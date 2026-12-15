@@ -1,136 +1,117 @@
 import { liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
-import { monitorAggregates, monitorResults, monitors } from "@/db/schema";
-import { uptimeResults } from "@/lib/monitor-result-filters";
+import { monitorAggregates, monitors } from "@/db/schema";
+import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
 
 /**
- * Raw check-row counts per UTC period for a project, served from monitor_aggregates where they hold and
- * from monitor_results only for the rest.
- *
- * Counts are rows (one per region), not cycles: the per-location aggregate rows are summed, never the
- * combined row. The aggregator builds both from the same raw rows with the same
- * `uptimeResults` filter (no superseded synthetic rows, no maintenance rows) as the raw path below, so the two agree.
+ * Dashboard availability, counted exactly like the monitor page and the status pages: one check per cycle,
+ * judged up or down by the monitor's own region rule (threshold, strategy), maintenance left out. Never one
+ * count per region row, so a 3-region monitor with one region down reads the same on every surface.
  */
-export type PeriodCounts = Map<number, { total: number; up: number }>;
-export type RawGap = { monitorId: string; from: number; to: number | null };
+export type CycleCounts = { total: number; up: number };
+export type DayCounts = CycleCounts & { date: string };
+type Scope = { organizationId: string; projectId: string; now: Date };
 
-const UNIT_MS = { hourly: 3_600_000, daily: 86_400_000 } as const;
+const DAY_MS = 86_400_000;
 
-/**
- * Raw ranges a monitor still needs: the partial first period, the last completed and the in-progress
- * period (late rows land in them until the next aggregator run), and every full period in between without
- * an aggregate row (not aggregated yet, missed, or no checks). Overlapping or adjacent ranges are merged.
- */
-export function planRawGaps(input: {
-  monitors: { id: string }[];
-  covered: Map<string, Set<number>>;
-  from: number;
-  now: number;
-  unit: number;
-}): RawGap[] {
-  const { from, now, unit } = input;
-  const firstFull = Math.ceil(from / unit) * unit;
-  const aggregatedEnd = Math.floor(now / unit) * unit - unit;
-  const gaps: RawGap[] = [];
-  for (const monitor of input.monitors) {
-    const ranges: [number, number | null][] = [[Math.max(aggregatedEnd, from), null]];
-    if (firstFull > from) ranges.push([from, firstFull]);
-    const have = input.covered.get(monitor.id);
-    for (let p = firstFull; p < aggregatedEnd; p += unit) {
-      if (!have?.has(p)) ranges.push([p, p + unit]);
-    }
-    ranges.sort((x, y) => x[0] - y[0]);
-    const merged: [number, number | null][] = [];
-    for (const [a, b] of ranges) {
-      const last = merged[merged.length - 1];
-      if (last && (last[1] === null || a <= last[1])) last[1] = last[1] === null || b === null ? null : Math.max(last[1], b);
-      else merged.push([a, b]);
-    }
-    for (const [a, b] of merged) gaps.push({ monitorId: monitor.id, from: a, to: b });
-  }
-  return gaps;
+async function liveMonitorIds(scope: Scope): Promise<string[]> {
+  const rows = await db
+    .select({ id: monitors.id })
+    .from(monitors)
+    .where(and(eq(monitors.projectId, scope.projectId), eq(monitors.organizationId, scope.organizationId), liveMonitor()));
+  return rows.map((row) => row.id);
 }
 
-export async function getRowCountsByPeriod(input: {
-  organizationId: string;
-  projectId: string;
-  from: Date;
-  now: Date;
-  period: "hourly" | "daily";
-}): Promise<PeriodCounts> {
-  const unit = UNIT_MS[input.period];
-  const from = input.from.getTime();
-  const firstFull = Math.ceil(from / unit) * unit;
-  // The last completed period is read raw too: results that arrive after the aggregator ran would be missed.
-  const aggregatedEnd = Math.floor(input.now.getTime() / unit) * unit - unit;
-  const scope = and(
-    eq(monitors.projectId, input.projectId),
-    eq(monitors.organizationId, input.organizationId),
-    liveMonitor(),
-  );
+/** Cycles of the project's monitors in the last 24 hours. */
+export async function getLast24hCycleCounts(scope: Scope): Promise<CycleCounts> {
+  const ids = await liveMonitorIds(scope);
+  const byMonitor = await monitorAggregationService.getCheckCountsForMonitors(ids, new Date(scope.now.getTime() - DAY_MS), scope.now);
+  let total = 0;
+  let up = 0;
+  for (const counts of byMonitor.values()) {
+    total += counts.totalChecks;
+    up += counts.successfulChecks;
+  }
+  return { total, up };
+}
 
-  const [projectMonitors, aggregated] = await Promise.all([
-    db.select({ id: monitors.id }).from(monitors).where(scope),
-    firstFull >= aggregatedEnd
-      ? []
-      : db
-          .select({
-            monitorId: monitorAggregates.monitorId,
-            periodStart: monitorAggregates.periodStart,
-            total: sql<number>`sum(${monitorAggregates.totalChecks})::int`,
-            up: sql<number>`sum(${monitorAggregates.successfulChecks})::int`,
-          })
-          .from(monitorAggregates)
-          .innerJoin(monitors, eq(monitorAggregates.monitorId, monitors.id))
-          .where(
-            and(
-              scope,
-              eq(monitorAggregates.periodType, input.period),
-              isNotNull(monitorAggregates.location),
-              gte(monitorAggregates.periodStart, new Date(firstFull)),
-              lt(monitorAggregates.periodStart, new Date(aggregatedEnd)),
+/**
+ * Cycles per UTC day for the last 30 days (today included), days without checks left out. Completed days come
+ * from the daily aggregates (combined row per monitor); today, and yesterday until its aggregate is written, are
+ * read through the same cycle counting as the monitor page.
+ */
+export async function getDailyCycleCounts(scope: Scope): Promise<DayCounts[]> {
+  const today = new Date(scope.now);
+  today.setUTCHours(0, 0, 0, 0);
+  const from = new Date(today.getTime() - 29 * DAY_MS);
+  const yesterday = new Date(today.getTime() - DAY_MS);
+  const ids = await liveMonitorIds(scope);
+  if (ids.length === 0) return [];
+
+  const combined = alias(monitorAggregates, "combined_aggregate");
+  const aggregated = await db
+    .select({
+      monitorId: monitorAggregates.monitorId,
+      day: sql<string>`to_char(${monitorAggregates.periodStart} at time zone 'UTC', 'YYYY-MM-DD')`,
+      total: sql<number>`sum(${monitorAggregates.totalChecks})::int`,
+      up: sql<number>`sum(${monitorAggregates.successfulChecks})::int`,
+    })
+    .from(monitorAggregates)
+    .innerJoin(monitors, eq(monitorAggregates.monitorId, monitors.id))
+    .where(
+      and(
+        eq(monitors.projectId, scope.projectId),
+        eq(monitors.organizationId, scope.organizationId),
+        liveMonitor(),
+        eq(monitorAggregates.periodType, "daily"),
+        gte(monitorAggregates.periodStart, from),
+        lt(monitorAggregates.periodStart, today),
+        // The combined row holds the cycle counts; located rows are only read when a day has no combined row.
+        or(
+          isNull(monitorAggregates.location),
+          notExists(
+            db.select({ id: combined.id }).from(combined).where(
+              and(
+                eq(combined.monitorId, monitorAggregates.monitorId),
+                eq(combined.periodType, monitorAggregates.periodType),
+                eq(combined.periodStart, monitorAggregates.periodStart),
+                isNull(combined.location),
+              ),
             ),
-          )
-          .groupBy(monitorAggregates.monitorId, monitorAggregates.periodStart),
-  ]);
+          ),
+        ),
+      ),
+    )
+    .groupBy(monitorAggregates.monitorId, sql`2`);
 
-  const out: PeriodCounts = new Map();
-  const add = (period: number, total: number, up: number) => {
-    const entry = out.get(period) ?? { total: 0, up: 0 };
+  const days = new Map<string, CycleCounts>();
+  const add = (day: string, total: number, up: number) => {
+    const entry = days.get(day) ?? { total: 0, up: 0 };
     entry.total += total;
     entry.up += up;
-    out.set(period, entry);
+    days.set(day, entry);
   };
-  const covered = new Map<string, Set<number>>();
+  const yesterdayKey = yesterday.toISOString().slice(0, 10);
+  const haveYesterday = new Set<string>();
   for (const row of aggregated) {
-    const t = row.periodStart.getTime();
-    add(t, Number(row.total), Number(row.up));
-    const set = covered.get(row.monitorId) ?? new Set<number>();
-    set.add(t);
-    covered.set(row.monitorId, set);
+    add(row.day, Number(row.total), Number(row.up));
+    if (row.day === yesterdayKey) haveYesterday.add(row.monitorId);
   }
 
-  const gaps = planRawGaps({ monitors: projectMonitors, covered, from, now: input.now.getTime(), unit });
-  if (gaps.length === 0) return out;
-  // Ranges travel as one JSON parameter (a bind per range would hit Postgres's 65,535 limit on big projects).
-  const ranges = JSON.stringify(
-    gaps.map((gap) => ({
-      m: gap.monitorId,
-      f: new Date(gap.from).toISOString(),
-      // "infinity" keeps the upper bound a plain comparison, so the (monitor_id, checked_at) index bounds both ends.
-      t: gap.to === null ? "infinity" : new Date(gap.to).toISOString(),
-    })),
-  );
-  const raw = await db.execute<{ period: string; total: number; up: number }>(sql`
-    SELECT floor(extract(epoch from ${monitorResults.checkedAt}) / ${sql.raw(String(unit / 1000))}) AS period,
-           count(*)::int AS total,
-           (count(*) filter (where ${monitorResults.isUp}))::int AS up
-    FROM jsonb_to_recordset(${ranges}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
-    JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m
-      AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
-    WHERE ${uptimeResults}
-    GROUP BY 1`);
-  for (const row of raw) add(Number(row.period) * unit, Number(row.total), Number(row.up));
-  return out;
+  const missingYesterday = ids.filter((id) => !haveYesterday.has(id));
+  const [todayCounts, yesterdayCounts] = await Promise.all([
+    monitorAggregationService.getCheckCountsForMonitors(ids, today, scope.now),
+    missingYesterday.length
+      ? monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, scope.now, today)
+      : new Map<string, { totalChecks: number; successfulChecks: number }>(),
+  ]);
+  for (const counts of todayCounts.values()) add(today.toISOString().slice(0, 10), counts.totalChecks, counts.successfulChecks);
+  for (const counts of yesterdayCounts.values()) add(yesterdayKey, counts.totalChecks, counts.successfulChecks);
+
+  return [...days]
+    .filter(([, counts]) => counts.total > 0) // an all-maintenance day has an aggregate with no checks: no data, not 100%
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, counts]) => ({ date, ...counts }));
 }

@@ -16,7 +16,7 @@ import { eq, gt, gte, and, count, sql, sum, inArray } from "drizzle-orm";
 import { subDays, subHours } from "date-fns";
 import { getQueueStats } from "@/lib/queue-stats";
 import { excludeSyntheticResults } from "@/lib/monitor-result-filters";
-import { getRowCountsByPeriod } from "@/lib/monitor-availability";
+import { getDailyCycleCounts, getLast24hCycleCounts } from "@/lib/monitor-availability";
 import { buildSystemIssues } from "@/lib/dashboard/system-health";
 import { FAILED_RUN_STATUSES } from "@/lib/dashboard/run-outcomes";
 import { runCancelledSql } from "@/lib/run-status-filter";
@@ -71,8 +71,8 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
       }).from(monitors)
         .where(monitorBaseCondition),
       
-      // Recent monitor results (last 24h): hourly aggregates plus raw rows for the unaggregated rest
-      getRowCountsByPeriod({ ...availabilityScope, from: last24Hours, period: "hourly" }),
+      // Checks of the last 24h, one per cycle as on the monitor page
+      getLast24hCycleCounts(availabilityScope),
 
       // Monitor count by type
       dbInstance.select({
@@ -292,16 +292,9 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
           sql`${auditLogs.details}->'metadata'->>'projectId' = ${targetProjectId}`
         )),
 
-      // Monitor availability trend (last 30 days): daily aggregates plus raw rows for the unaggregated rest
-      getRowCountsByPeriod({ ...availabilityScope, from: last30Days, period: "daily" }).then((counts) =>
-        [...counts]
-          .filter(([, { total }]) => total > 0) // an all-maintenance day has an aggregate row with no checks: no data, not 100%
-          .sort(([a], [b]) => a - b)
-          .map(([day, { total, up }]) => ({
-            date: new Date(day).toISOString().slice(0, 10),
-            upCount: up,
-            totalCount: total,
-          })),
+      // Monitor availability trend (last 30 days): one check per cycle, as on the monitor page
+      getDailyCycleCounts(availabilityScope).then((days) =>
+        days.map(({ date, up, total }) => ({ date, upCount: up, totalCount: total })),
       ),
 
       // Response time statistics - only for monitors in this project
@@ -346,10 +339,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
     const [monitorExecutionAggregated, playgroundExecutionAggregated, availabilityTrend, responseTimeStats, playgroundExecutionsTrend] =
       await trendBatch();
 
-    const recentChecks24h = [...recentMonitorCounts.values()].reduce(
-      (acc, c) => ({ total: acc.total + c.total, up: acc.up + c.up }),
-      { total: 0, up: 0 },
-    );
+    const recentChecks24h = recentMonitorCounts;
     // Uptime over the last 24h: the same hourly counts as recentChecks24h
     const uptimeResult = [{ totalChecks: recentChecks24h.total, successfulChecks: recentChecks24h.up }];
 

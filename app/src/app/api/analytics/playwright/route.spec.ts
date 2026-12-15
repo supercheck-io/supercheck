@@ -57,6 +57,7 @@ describe("playwright analytics run errors", () => {
     for (const w of wheres.slice(1)) expect(new PgDialect().sqlToQuery(w as SQL).params).not.toContain("Cancellation requested by user");
     expect(JSON.stringify(body)).toContain('"totalRuns":4');
     expect(body.stats.passRate).toBe(100);
+    expect(body.stats.cancelledRuns).toBe(1);
   });
 
   it("still truncates the text to 200 characters", async () => {

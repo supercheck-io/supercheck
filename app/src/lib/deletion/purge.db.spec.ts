@@ -24,7 +24,7 @@ jest.mock("@/lib/cancellation-service", () => ({ RUN_CANCELLATION_MARKER: "Cance
 jest.mock("./queue", () => ({ triggerDeletion: (...a: unknown[]) => mockTrigger(...a) }));
 process.env.DELETION_BATCH_PAUSE_MS = "0";
 import { requestJobDeletion, requestMonitorDeletion } from "./request";
-import { getRowCountsByPeriod } from "@/lib/monitor-availability";
+import { getLast24hCycleCounts } from "@/lib/monitor-availability";
 import { runDeletion } from "./runner";
 import { claimDeletion, completeDeletion, enqueueOrphanedDeletions, failDeletion, findDueDeletions, heartbeat, LostClaimError, pruneCompletedDeletions, releaseDeletion, retryFailedDeletion, MAX_ATTEMPTS, GLOBAL_CONCURRENCY } from "./jobs";
 import { MAX_TOTAL_STEPS } from "./config";
@@ -277,7 +277,7 @@ describe("job deletion", () => {
     const live = await seedMonitor(30);
     const doomed = await seedMonitor(30, live);
     await requestMonitorDeletion(scope(doomed));
-    const total = async () => [...(await getRowCountsByPeriod({ organizationId: live.orgId, projectId: live.projectId, from: new Date(Date.now() - 86_400_000), now: new Date(), period: "hourly" })).values()].reduce((n, v) => n + v.total, 0);
+    const total = async () => (await getLast24hCycleCounts({ organizationId: live.orgId, projectId: live.projectId, now: new Date() })).total;
     expect(await total()).toBe(30);
   });
 

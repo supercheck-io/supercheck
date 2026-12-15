@@ -225,6 +225,7 @@ export async function GET(request: NextRequest) {
         passedRuns,
         notPassedRuns,
         inFlightRuns,
+        cancelledRuns: Number(stats?.cancelledRuns) || 0,
         avgDurationMs,
         avgDurationFormatted: formatDuration(avgDurationMs),
         p95DurationMs,
