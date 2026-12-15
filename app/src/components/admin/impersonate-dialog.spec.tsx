@@ -44,7 +44,9 @@ it("does not keep the previous user's organizations when the next fetch fails", 
   );
 
   await waitFor(() => expect(screen.queryByText("Previous Org")).toBeNull());
-  expect(await screen.findByText(/no organization memberships/i)).toBeInTheDocument();
+  expect(await screen.findByText(/could not load this user/i)).toBeInTheDocument();
+  expect(screen.queryByText(/no organization memberships/i)).toBeNull();
+  expect(screen.getByRole("button", { name: /impersonate/i })).toBeDisabled();
 });
 
 it("clears organizations when the fetch throws", async () => {
@@ -70,7 +72,9 @@ it("clears organizations when the fetch throws", async () => {
   );
 
   await waitFor(() => expect(screen.queryByText("Previous Org")).toBeNull());
-  expect(await screen.findByText(/no organization memberships/i)).toBeInTheDocument();
+  expect(await screen.findByText(/could not load this user/i)).toBeInTheDocument();
+  expect(screen.queryByText(/no organization memberships/i)).toBeNull();
+  expect(screen.getByRole("button", { name: /impersonate/i })).toBeDisabled();
   errorLog.mockRestore();
 });
 

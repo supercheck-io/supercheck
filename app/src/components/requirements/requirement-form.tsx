@@ -326,6 +326,7 @@ export function RequirementForm({
 
             // Handle Test Linking/Unlinking
             let tagsSaved = true;
+            let testsLinked = true;
             if (targetId) {
                 const currentIds = Array.from(new Set(selectedTests.map(t => t.id)));
                 const originalIds = mode === "edit" ? Array.from(new Set(linkedTests.map(t => t.id))) : [];
@@ -337,16 +338,11 @@ export function RequirementForm({
                 if (testsChanged) {
                     const syncResult = await syncRequirementTests(targetId, currentIds);
                     if (!syncResult.success) {
-                        if (mode === "create") {
-                            // The requirement exists: open it so a retry does not create a duplicate.
-                            invalidatePostSaveQueries(targetId);
-                            toast.error("Requirement created, but its tests could not be linked", {
-                                description: syncResult.error || "Link the tests again and save.",
-                            });
-                            router.push(`/requirements/edit/${targetId}`);
-                            return;
+                        // The requirement exists: still save its tags, then report below.
+                        if (mode !== "create") {
+                            throw new Error(syncResult.error || "Failed to sync requirement tests");
                         }
-                        throw new Error(syncResult.error || "Failed to sync requirement tests");
+                        testsLinked = false;
                     }
                 }
 
@@ -358,15 +354,18 @@ export function RequirementForm({
 
             invalidatePostSaveQueries(targetId ?? null);
 
-            if (!tagsSaved) {
+            if (!tagsSaved || !testsLinked) {
+                const failed = [!testsLinked && "tests could not be linked", !tagsSaved && "tags could not be saved"]
+                    .filter(Boolean)
+                    .join(" and its ");
                 toast.error(
                     mode === "create"
-                        ? "Requirement created, but its tags could not be saved"
-                        : "Requirement saved, but its tags could not be saved",
+                        ? `Requirement created, but its ${failed}`
+                        : `Requirement saved, but its ${failed}`,
                     {
                         description:
                             mode === "create"
-                                ? "Add the tags again and save."
+                                ? "Open it, fix what failed, and save again."
                                 : "Click Save Changes again to retry the tags.",
                     }
                 );

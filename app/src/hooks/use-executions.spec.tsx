@@ -147,3 +147,32 @@ it("keeps the newest forced refresh when an older request resolves later", async
     mockProjectId = "p1";
   }
 });
+
+it("shows a slow response while a newer refresh is still in flight", async () => {
+  jest.useFakeTimers();
+  mockProjectId = "p-slow";
+  try {
+    let resolveOld: (value: unknown) => void = () => {};
+    fetchMock.mockReset();
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    const slowRunning = [{ runId: "slow", jobId: "j1", jobName: "Slow", jobType: "playwright", status: "running", startedAt: null }];
+    function SlowProbe() {
+      const { running, loading } = useExecutions();
+      return <span data-testid="slow">{loading ? "loading" : running.map((item) => item.runId).join(",")}</span>;
+    }
+    const view = render(<SlowProbe />);
+    await act(async () => { await Promise.resolve(); });
+    act(() => notifyExecutionsChanged());
+    await act(async () => { jest.advanceTimersByTime(300); await Promise.resolve(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveOld({ ok: true, json: async () => ({ running: slowRunning, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(view.getByTestId("slow")).toHaveTextContent("slow");
+    view.unmount();
+  } finally {
+    jest.useRealTimers();
+    mockProjectId = "p1";
+  }
+});

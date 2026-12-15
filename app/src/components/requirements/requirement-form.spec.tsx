@@ -1,13 +1,15 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { getLinkedTests, syncRequirementTests, updateRequirement } from "@/actions/requirements";
+import { createRequirement, getLinkedTests, syncRequirementTests, updateRequirement } from "@/actions/requirements";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RequirementForm, requirementFormSchema } from "./requirement-form";
 
 const mockReplace = jest.fn();
 let mockUserRole = "project_admin";
 const mockSaveRequirementTags = jest.fn();
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), replace: mockReplace, refresh: jest.fn() }) }));
+const mockNoTags: never[] = [];
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush, replace: mockReplace, refresh: jest.fn() }) }));
 jest.mock("@/actions/requirements", () => ({
   // Never resolves: the linked-tests query stays pending, which is when the old default looped.
   getLinkedTests: jest.fn(() => new Promise(() => {})),
@@ -18,7 +20,8 @@ jest.mock("@/actions/requirements", () => ({
 }));
 jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: [], isLoading: false }),
-  useRequirementTags: () => ({ requirementTags: [], isLoading: false }),
+  // Stable like the real hook (a new [] each render would loop the tag-reset effect).
+  useRequirementTags: () => ({ requirementTags: mockNoTags, isLoading: false }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveRequirementTags: () => ({ mutateAsync: mockSaveRequirementTags }),
 }));
@@ -28,7 +31,12 @@ jest.mock("@/hooks/use-project-context", () => ({
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "u1" } } }) }));
 jest.mock("@/components/shared/test-selector", () => ({
   __esModule: true,
-  default: ({ headerActions }: { headerActions?: React.ReactNode }) => <>{headerActions}</>,
+  default: ({ headerActions, onTestsSelected }: { headerActions?: React.ReactNode; onTestsSelected?: (tests: { id: string }[]) => void }) => (
+    <>
+      {headerActions}
+      <button type="button" onClick={() => onTestsSelected?.([{ id: "t1" }])}>Link test</button>
+    </>
+  ),
 }));
 jest.mock("@/components/ui/tag-selector", () => ({
   TagSelector: ({ onChange }: { onChange: (tags: Array<{ id: string; name: string; color: null }>) => void }) => (
@@ -211,5 +219,30 @@ it("warns and stays on the form when saving the changed tags fails", async () =>
     ),
   );
   expect(mockReplace).not.toHaveBeenCalled();
+  client.clear();
+});
+
+
+it("on create, still saves the tags and opens the new requirement when its tests fail to link", async () => {
+  mockPush.mockClear();
+  toastError.mockClear();
+  mockSaveRequirementTags.mockClear();
+  (createRequirement as jest.Mock).mockResolvedValueOnce({ success: true, id: "req-new" });
+  (syncRequirementTests as jest.Mock).mockResolvedValueOnce({ success: false, error: "link failed" });
+  mockSaveRequirementTags.mockResolvedValueOnce(undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RequirementForm mode="create" />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByPlaceholderText("User should be able to..."), { target: { value: "Checkout works" } });
+  fireEvent.click(screen.getByRole("button", { name: "Link test" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select tag" }));
+  fireEvent.click(screen.getByRole("button", { name: /create requirement/i }));
+
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/requirements/edit/req-new"));
+  expect(mockSaveRequirementTags).toHaveBeenCalled();
+  expect(toastError).toHaveBeenCalledWith("Requirement created, but its tests could not be linked", expect.anything());
   client.clear();
 });

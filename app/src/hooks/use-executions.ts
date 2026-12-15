@@ -60,6 +60,9 @@ const pendingFetches = new Map<string, Promise<{
 } | null>>();
 // Latest request generation per project: an older response must not overwrite a newer cache/emit.
 const requestGenerations = new Map<string, number>();
+// Generation of the response last written to the cache: a response older than it is dropped, but a
+// response may land while a newer request is still in flight (slow requests must not starve the cache).
+const writtenGenerations = new Map<string, number>();
 
 export async function getExecutionsData(projectId?: string | null): Promise<{
   running: ExecutionItem[];
@@ -125,8 +128,9 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
       const runningCapacity = typeof data.runningCapacity === 'number' ? data.runningCapacity : 1;
       const queuedCapacity = typeof data.queuedCapacity === 'number' ? data.queuedCapacity : 10;
 
-      // Update cache only when this is still the latest request for the project
-      if (requestGenerations.get(cacheKey) === generation) {
+      // Update cache unless a newer response already landed
+      if (generation > (writtenGenerations.get(cacheKey) ?? 0)) {
+        writtenGenerations.set(cacheKey, generation);
         if (projectId) {
           executionsCache[projectId] = {
             running,
@@ -187,7 +191,8 @@ async function refreshProject(projectId: string | null, forceRefresh = false): P
   const dataPromise = getExecutionsData(projectId);
   const generation = requestGenerations.get(key) ?? 0;
   const data = await dataPromise;
-  if ((requestGenerations.get(key) ?? 0) !== generation) return;
+  // A newer response already landed and emitted; this one is stale.
+  if ((writtenGenerations.get(key) ?? 0) > generation) return;
   if (!data && !executionsCache[key]) {
     // A failed first load still settles (empty, default capacity) instead of loading forever.
     executionsCache[key] = {
