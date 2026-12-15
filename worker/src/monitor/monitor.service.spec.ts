@@ -2293,6 +2293,17 @@ describe('MonitorService', () => {
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
+      it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        await runCheck({
+          ...httpJob,
+          config: { ...httpJob.config, aiEndpoint: { model: 'gpt-x' } },
+        });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
       it('website: one DNS failure then success is up', async () => {
         jest
           .mocked(requestPinnedMonitorTarget)
