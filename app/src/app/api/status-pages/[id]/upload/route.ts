@@ -125,7 +125,7 @@ export async function POST(request: Request, context: RouteContext) {
         eq(statusPages.organizationId, organizationId),
         eq(statusPages.projectId, project.id)
       ),
-      columns: { id: true, faviconLogo: true, transactionalLogo: true, heroCover: true },
+      columns: { id: true, faviconLogo: true, heroCover: true },
     });
 
     if (!statusPage) {
@@ -198,8 +198,9 @@ export async function POST(request: Request, context: RouteContext) {
       .set(updateData)
       .where(eq(statusPages.id, statusPageId));
 
-    // The replaced image is unreferenced now; best-effort, an orphan only costs storage.
-    const previous = { favicon: statusPage.faviconLogo, logo: statusPage.transactionalLogo, cover: statusPage.heroCover }[uploadType];
+    // The replaced image is unreferenced now; best-effort, an orphan only costs storage. Never the logo:
+    // emails already sent point at its URL, so it stays until the status page is deleted.
+    const previous = { favicon: statusPage.faviconLogo, logo: null, cover: statusPage.heroCover }[uploadType];
     const ownPrefix = `${BUCKET_NAME}/status-pages/${statusPageId}/`;
     if (previous?.startsWith(ownPrefix) && previous !== s3Reference) {
       await s3Client

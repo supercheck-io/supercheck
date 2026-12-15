@@ -145,6 +145,7 @@ export async function GET(request: NextRequest) {
           passed: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           // every terminal non-passed outcome (failed, error, blocked)
           failed: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
+          cancelled: sql<number>`SUM(CASE WHEN ${runCancelledSql} THEN 1 ELSE 0 END)`,
         })
         .from(runs)
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
@@ -239,6 +240,7 @@ export async function GET(request: NextRequest) {
         total: Number(day.count),
         passed: Number(day.passed),
         failed: Number(day.failed),
+        cancelled: Number(day.cancelled) || 0,
       })),
       period: periodDays,
       selectedJobId: jobId,

@@ -47,19 +47,38 @@ it("does not leak storage error details to the client", async () => {
   expect(JSON.stringify(await res.json())).not.toContain("minio.internal");
 });
 
-it("deletes the image a new upload replaces, but not another page's file", async () => {
+const PAGE = "00000000-0000-4000-8000-000000000001";
+function uploadOfType(type: string) {
+  const form = new FormData();
+  form.set("file", new File([Buffer.from(PNG)], "a", { type: "image/png" }));
+  form.set("type", type);
+  const headers = new Headers({ "content-length": "2048" });
+  return POST({ headers, formData: async () => form } as never, params);
+}
+
+it("deletes the favicon or cover an upload replaces, but not another page's file", async () => {
   const bucket = process.env.S3_STATUS_BUCKET_NAME || "status-page-artifacts";
-  const find = (await import("@/utils/db")).db.query.statusPages.findFirst as jest.Mock;
-  find.mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/00000000-0000-4000-8000-000000000001/logo/old.png` });
-  send.mockResolvedValue({});
   const { db } = await import("@/utils/db");
+  const find = db.query.statusPages.findFirst as jest.Mock;
   (db.update as jest.Mock).mockReturnValue({ set: () => ({ where: async () => undefined }) });
-  expect((await upload(PNG, "image/png")).status).toBe(200);
-  expect(send).toHaveBeenCalledWith(expect.objectContaining({ input: { Bucket: bucket, Key: "status-pages/00000000-0000-4000-8000-000000000001/logo/old.png" } }));
+  send.mockResolvedValue({});
+  find.mockResolvedValueOnce({ id: "p", faviconLogo: `${bucket}/status-pages/${PAGE}/favicon/old.png` });
+  expect((await uploadOfType("favicon")).status).toBe(200);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ input: { Bucket: bucket, Key: `status-pages/${PAGE}/favicon/old.png` } }));
 
   send.mockClear();
-  find.mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/someone-else/logo/old.png` });
-  expect((await upload(PNG, "image/png")).status).toBe(200);
+  find.mockResolvedValueOnce({ id: "p", heroCover: `${bucket}/status-pages/someone-else/cover/old.png` });
+  expect((await uploadOfType("cover")).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1); // only the upload itself
+});
+
+it("keeps the replaced logo: emails already sent link to it", async () => {
+  const bucket = process.env.S3_STATUS_BUCKET_NAME || "status-page-artifacts";
+  const { db } = await import("@/utils/db");
+  (db.update as jest.Mock).mockReturnValue({ set: () => ({ where: async () => undefined }) });
+  send.mockResolvedValue({});
+  (db.query.statusPages.findFirst as jest.Mock).mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/${PAGE}/logo/old.png` });
+  expect((await uploadOfType("logo")).status).toBe(200);
   expect(send).toHaveBeenCalledTimes(1); // only the upload itself
 });
 

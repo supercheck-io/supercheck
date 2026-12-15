@@ -17,10 +17,10 @@ import { resetBrandingToDefaults } from "./update-status-page-settings";
 const id = "00000000-0000-4000-8000-000000000001";
 beforeEach(() => jest.clearAllMocks());
 
-it("deletes only the images it read before the reset", async () => {
-  findFirst.mockResolvedValue({ id, faviconLogo: "b/status-pages/x/favicon/a.png", transactionalLogo: null, heroCover: "b/status-pages/x/cover/c.png" });
+it("deletes the favicon and cover it read before the reset, never the logo that sent emails link to", async () => {
+  findFirst.mockResolvedValue({ id, faviconLogo: "b/status-pages/x/favicon/a.png", transactionalLogo: "b/status-pages/x/logo/l.png", heroCover: "b/status-pages/x/cover/c.png" });
   expect((await resetBrandingToDefaults(id)).success).toBe(true);
-  expect(deleteImages).toHaveBeenCalledWith(id, ["b/status-pages/x/favicon/a.png", null, "b/status-pages/x/cover/c.png"]);
+  expect(deleteImages).toHaveBeenCalledWith(id, ["b/status-pages/x/favicon/a.png", "b/status-pages/x/cover/c.png"]);
 });
 
 it("deletes nothing when the ownership check fails", async () => {

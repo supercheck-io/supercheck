@@ -76,7 +76,8 @@ afterAll(async () => {
 });
 
 it("Playwright analytics: a cancelled run counts in the total, not as a failure or in the pass rate", async () => {
-  const { stats } = await (await playwrightAnalytics(new NextRequest("http://localhost/api/analytics/playwright"))).json();
+  const { stats, frequencyData } = await (await playwrightAnalytics(new NextRequest("http://localhost/api/analytics/playwright"))).json();
+  expect(frequencyData).toEqual([expect.objectContaining({ total: 3, passed: 1, failed: 1, cancelled: 1 })]);
   expect(stats).toEqual(expect.objectContaining({ totalRuns: 3, passedRuns: 1, notPassedRuns: 1, cancelledRuns: 1, passRate: 50 }));
 });
 

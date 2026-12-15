@@ -131,7 +131,7 @@ export async function resetBrandingToDefaults(statusPageId: string) {
       );
 
     // Only the images this reset unreferenced: a prefix delete could take an upload that landed after the UPDATE.
-    await deleteStatusPageImagesQuietly(statusPageId, [statusPage.faviconLogo, statusPage.transactionalLogo, statusPage.heroCover]);
+    await deleteStatusPageImagesQuietly(statusPageId, [statusPage.faviconLogo, statusPage.heroCover]); // not the logo: sent emails still link to it
 
     // Log audit event
     await logAuditEvent({
