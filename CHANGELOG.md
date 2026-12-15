@@ -8,6 +8,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+### Fixed
+
+- **Monitor alerts.** A late result from a region that missed the deadline no longer hides the failure alert of a single-location monitor, a missed check inside a maintenance window no longer sends a recovery alert, and pausing a monitor stops its pending alert.
+- **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
+
 ## [1.8.0] - 2026-12-11
 
 This release adds two-factor authentication, deploy tracking, status page incidents from CI and a setup guide, and makes runs, monitors and alerts more reliable.
