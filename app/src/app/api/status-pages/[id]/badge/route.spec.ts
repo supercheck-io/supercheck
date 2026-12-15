@@ -60,8 +60,11 @@ describe("status badge", () => {
 
   it("shows maintenance while a window is in progress, before its components change", async () => {
     const past = new Date(Date.now() - 60_000), later = new Date(Date.now() + 3_600_000);
-    mockSelects.push([{ status: "operational" }], [{ impact: "none", status: "scheduled", scheduledFor: past, scheduledUntil: later }]);
+    mockSelects.push([{ status: "operational" }], [{ impact: "critical", status: "identified", scheduledFor: past, scheduledUntil: later }]);
     expect(await call()).toContain("maintenance");
+    // A window is maintenance whatever impact it carries.
+    mockSelects.push([{ status: "operational" }], [{ impact: "critical", status: "identified", scheduledFor: past, scheduledUntil: later }]);
+    expect(await call()).not.toContain("outage");
   });
 
   it("ignores a maintenance window that has not started", async () => {
