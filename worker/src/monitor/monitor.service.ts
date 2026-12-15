@@ -359,17 +359,20 @@ export class MonitorService {
             expectedStatusCodes:
               jobData.config?.expectedStatusCodes || '200-299',
           };
-          // Reset per attempt, so a retried check does not shrink the SSL probe's budget.
-          let websiteStartedAt = Date.now();
-          ({ status, details, responseTimeMs, isUp } =
-            await this.retryOnNetworkError(() => {
-              websiteStartedAt = Date.now();
-              return this.executeHttpRequest(
+          // The SSL budget starts with the attempt that is kept, so a retry does not shrink it.
+          const websiteAttempt = await this.retryOnNetworkError(async () => {
+            const startedAt = Date.now();
+            return {
+              ...(await this.executeHttpRequest(
                 jobData.target,
                 websiteConfig,
                 jobData.monitorId,
-              );
-            }));
+              )),
+              startedAt,
+            };
+          });
+          ({ status, details, responseTimeMs, isUp } = websiteAttempt);
+          const websiteStartedAt = websiteAttempt.startedAt;
 
           // SSL checking - check independently of website success for better monitoring
           // SSL Check off or not HTTPS: drop a probe-failure marker left from an earlier run
@@ -1477,15 +1480,11 @@ export class MonitorService {
   /**
    * A check that got no answer (DNS, unreachable, no response) may have hit a blip in the worker's own network,
    * so run it once more before recording the target down. Only fast failures (DNS, unreachable) are retried, so the
-   * pair stays well inside the cycle deadline. The retry wins only if it reached the target; otherwise the first
-   * result (and its error text) is kept.
+   * pair stays well inside the cycle deadline. The retry is used only if it is up; otherwise the first result (and
+   * its error text) is kept.
    */
   private async retryOnNetworkError<
-    T extends {
-      status: MonitorResultStatus;
-      isUp: boolean;
-      networkError?: boolean;
-    },
+    T extends { isUp: boolean; networkError?: boolean },
   >(check: () => Promise<T>): Promise<T> {
     const first = await check();
     if (!first.networkError) return first;
@@ -1493,9 +1492,7 @@ export class MonitorService {
       setTimeout(resolve, this.networkRetryDelayMs),
     );
     const retry = await check();
-    return retry.isUp || (retry.status === 'down' && !retry.networkError)
-      ? retry
-      : first;
+    return retry.isUp ? retry : first;
   }
 
   private async executeHttpRequest(
@@ -1650,6 +1647,8 @@ export class MonitorService {
     // A target may echo the credential back; scrub the project secret from stored text.
     let resolvedSecretForms: string[] = [];
     let networkError = false;
+    // A redirect hop already answered: the request may have been processed, so it must not be replayed.
+    let answeredHops = 0;
 
     const timeout = config?.timeoutSeconds
       ? checkTimeoutSeconds(
@@ -1834,8 +1833,13 @@ export class MonitorService {
           allowInternalTargets: allowInternalMonitorTargets(),
           maxRedirects: SECURITY.MAX_REDIRECTS,
         },
-        (validatedConfig) =>
-          firstValueFrom(this.httpService.request(validatedConfig)),
+        async (validatedConfig) => {
+          const hop = await firstValueFrom(
+            this.httpService.request(validatedConfig),
+          );
+          answeredHops += 1;
+          return hop;
+        },
       );
 
       // Calculate response time in milliseconds with high precision
@@ -1991,7 +1995,7 @@ export class MonitorService {
             // Network error, no response from server
             status = 'down';
             // A refusal, reset or TLS error is the target answering; only DNS or an unreachable route may be the worker's.
-            networkError = isWorkerNetworkFailure(error);
+            networkError = answeredHops === 0 && isWorkerNetworkFailure(error);
           }
           isUp = false;
         }
@@ -2003,7 +2007,7 @@ export class MonitorService {
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         status = 'down';
         isUp = false;
-        networkError = true;
+        networkError = answeredHops === 0;
       } else if (error instanceof MonitorRedirectError) {
         details.errorMessage = error.message;
         status = 'down';

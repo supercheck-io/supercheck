@@ -2340,7 +2340,7 @@ describe('MonitorService', () => {
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
       });
 
-      it('HTTP: a retry that reaches the target reports its answer', async () => {
+      it('HTTP: a retry that fails another way keeps the first error', async () => {
         jest
           .mocked(requestPinnedMonitorTarget)
           .mockRejectedValueOnce(code('ENOTFOUND'));
@@ -2349,7 +2349,22 @@ describe('MonitorService', () => {
         );
         const result = await runCheck(httpJob);
         expect(result).toMatchObject({ status: 'down', isUp: false });
-        expect(result?.details?.errorMessage).toContain('503');
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+      });
+
+      it('HTTP: a DNS failure after a redirect hop answered is not replayed', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockImplementationOnce(async (config, _options, execute) => {
+            await execute(config);
+            throw code('ENOTFOUND');
+          });
+        const result = await runCheck({
+          ...httpJob,
+          config: { ...httpJob.config, method: 'POST' as const },
+        });
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
       });
 
       it.each(['ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH'])(
