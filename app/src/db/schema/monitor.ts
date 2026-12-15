@@ -169,6 +169,11 @@ export const monitorResults = pgTable(
       table.monitorId,
       table.executionGroupId
     ),
+    // One real result per region per check cycle: two workers delivered the same job cannot both store it. Synthetic
+    // deadline rows are excluded, so a late real result still lands beside them as a diagnostic.
+    executionGroupLocationUnique: uniqueIndex("monitor_results_group_location_uidx")
+      .on(table.monitorId, table.executionGroupId, table.location)
+      .where(sql`${table.executionGroupId} IS NOT NULL AND ${table.details}->>'synthetic' IS DISTINCT FROM 'true' AND ${table.details}->>'workerFailure' IS DISTINCT FROM 'true'`),
     // Serves the tenancy lookup of a report by its execution id (`test_execution_id = $1`); built concurrently in 0073.
     testExecutionIdIdx: index("monitor_results_test_execution_id_idx")
       .on(table.testExecutionId)

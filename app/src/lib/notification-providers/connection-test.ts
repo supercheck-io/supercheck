@@ -164,6 +164,9 @@ async function testSMTPConnection(
   }
 }
 
+// pinned-fetch has no socket timeout of its own; without a signal a stalled host hangs the route.
+const CONNECTION_TEST_TIMEOUT_MS = 10_000;
+
 export async function testSlackConnection(config: NotificationProviderConfig) {
   try {
     const typedConfig = config as Record<string, unknown>;
@@ -206,6 +209,7 @@ export async function testSlackConnection(config: NotificationProviderConfig) {
         text: "Test message from Supercheck - Connection test successful!",
         channel: typedConfig.channel,
       }),
+      signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -364,6 +368,7 @@ export async function testTelegramConnection(config: NotificationProviderConfig)
         chat_id: typedConfig.chatId,
         text: "Test message from Supercheck - Connection test successful!",
       }),
+      signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -436,6 +441,7 @@ export async function testDiscordConnection(config: NotificationProviderConfig) 
       body: JSON.stringify({
         content: "Test message from Supercheck - Connection test successful!",
       }),
+      signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
     });
 
     if (!response.ok) {

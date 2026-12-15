@@ -236,8 +236,8 @@ describe("getCheckCountsForMonitors", () => {
     );
     const { params } = new PgDialect().sqlToQuery(db.execute.mock.calls[0][0] as SQL);
     // A cycle that started just before midnight may finish up to an hour later; nothing after that is read.
-    expect(params).toContain("2026-10-11T01:00:00.000Z");
-    expect(params).not.toContain("2026-10-12T10:00:00.001Z");
+    const ranges = params.find((p) => typeof p === "string" && p.startsWith("[{")) as string;
+    expect(JSON.parse(ranges)).toEqual([{ m: "m1", f: "2026-10-09T23:00:00.000Z", t: "2026-10-11T01:00:00.000Z" }]);
   });
 
   it("sums completed-hour aggregates and the SQL cycle summary per monitor", async () => {
@@ -250,7 +250,7 @@ describe("getCheckCountsForMonitors", () => {
       ],
       [{ id: "m1", config: { locationConfig: { enabled: true, locations: ["a", "b", "c"], strategy: "majority", threshold: 50 } } }],
       [{ monitor_id: "m1", observed: 3, up: 2, recent: false, strategy: null, threshold: null, expected: null, cycles: 4 }],
-      [{ monitorId: "m1", total: 2, up: 1 }],
+      [{ monitor_id: "m1", total: 2, up: 1 }],
     );
     const result = await monitorAggregationService.getCheckCountsForMonitors(["m1"], hour(0), new Date(hour(5).getTime() + 30 * 60_000));
     expect(result.get("m1")).toEqual({ totalChecks: 16, successfulChecks: 14 });

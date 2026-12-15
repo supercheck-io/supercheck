@@ -24,6 +24,15 @@ describe("combineMonitorDay", () => {
   const up = { weight: 1, totalChecks: 100, successfulChecks: 100 };
   const down = { weight: 1, totalChecks: 100, successfulChecks: 0 };
 
+  it.each(["worst_case", "best_case", "majority_vote", "weighted_average"])("%s: a day with no observed checks is no data, never 100%", (method) => {
+    const idle = { weight: 1, totalChecks: 0, successfulChecks: 0 };
+    expect(combineMonitorDay([idle, idle], method, 1)).toEqual({ totalChecks: 0, successfulChecks: 0 });
+  });
+  it("weighted_average ignores an idle monitor on a day another monitor was observed", () => {
+    const idle = { weight: 1, totalChecks: 0, successfulChecks: 0 };
+    expect(combineMonitorDay([up, idle], "weighted_average", 1)).toEqual({ totalChecks: 10000, successfulChecks: 10000 });
+    expect(combineMonitorDay([down, idle], "weighted_average", 1)).toEqual({ totalChecks: 10000, successfulChecks: 0 });
+  });
   it("worst_case follows the worst monitor", () => {
     expect(combineMonitorDay([up, down], "worst_case", 1)).toEqual({ totalChecks: 100, successfulChecks: 0 });
   });

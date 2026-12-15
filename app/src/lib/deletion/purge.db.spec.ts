@@ -24,7 +24,7 @@ jest.mock("@/lib/cancellation-service", () => ({ RUN_CANCELLATION_MARKER: "Cance
 jest.mock("./queue", () => ({ triggerDeletion: (...a: unknown[]) => mockTrigger(...a) }));
 process.env.DELETION_BATCH_PAUSE_MS = "0";
 import { requestJobDeletion, requestMonitorDeletion } from "./request";
-import { getRowCountsByPeriod } from "@/lib/monitor-availability";
+import { getLast24hCycleCounts } from "@/lib/monitor-availability";
 import { runDeletion } from "./runner";
 import { claimDeletion, completeDeletion, enqueueOrphanedDeletions, failDeletion, findDueDeletions, heartbeat, LostClaimError, pruneCompletedDeletions, releaseDeletion, retryFailedDeletion, MAX_ATTEMPTS, GLOBAL_CONCURRENCY } from "./jobs";
 import { MAX_TOTAL_STEPS } from "./config";
@@ -151,6 +151,12 @@ describe("job deletion", () => {
     // 1300 runs / 500 per batch = 3 storage calls; statements stay far below one per row.
     expect(mockDeleteReports).toHaveBeenCalledTimes(3);
     expect(queries.length).toBeLessThan(80);
+    // Lock order runs -> reports, as retention cleanup and single-run delete take it, so overlapping deletes cannot deadlock.
+    const lowered = queries.map((q) => q.toLowerCase());
+    const lockRuns = lowered.findIndex((q) => q.includes('from "runs"') && q.includes("for update"));
+    const deleteReports = lowered.findIndex((q) => q.startsWith('delete from "reports"'));
+    expect(lockRuns).toBeGreaterThanOrEqual(0);
+    expect(lockRuns).toBeLessThan(deleteReports);
   });
 
   it("keeps rows when storage fails, then resumes after the crash and finishes", async () => {
@@ -271,7 +277,7 @@ describe("job deletion", () => {
     const live = await seedMonitor(30);
     const doomed = await seedMonitor(30, live);
     await requestMonitorDeletion(scope(doomed));
-    const total = async () => [...(await getRowCountsByPeriod({ organizationId: live.orgId, projectId: live.projectId, from: new Date(Date.now() - 86_400_000), now: new Date(), period: "hourly" })).values()].reduce((n, v) => n + v.total, 0);
+    const total = async () => (await getLast24hCycleCounts({ organizationId: live.orgId, projectId: live.projectId, now: new Date() })).total;
     expect(await total()).toBe(30);
   });
 

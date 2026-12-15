@@ -501,7 +501,11 @@ export class AuthService {
     }
     // Organization membership and project access are enforced by
     // hasPermissionForUser for the report's own org, so users who belong to
-    // several organizations can reach reports outside their active one.
+    // several organizations can reach reports outside their active one (view only).
+    // AI fix bills the active organization, so an update must target a report of that org.
+    if (action === "update" && context.organizationId !== session.user.organizationId) {
+      return false;
+    }
     return hasPermissionForUser(session.user.id, "test", action, {
       organizationId: context.organizationId,
       projectId: context.projectId,

@@ -255,6 +255,7 @@ async function sendTwoFactorChangeEmail(user: { email: string }, change: TwoFact
     const content = await renderTwoFactorChangeEmail({ change, userEmail: user.email, resetUrl: `${origin}/forgot-password` });
     const result = await EmailService.getInstance().sendEmail({ to: user.email, subject: content.subject, text: content.text, html: content.html });
     if (!result.success) console.error("Failed to send two-factor change email:", safeErrorFields(result.error));
+    else if (result.skipped) console.warn("Two-factor change email skipped: recipient domain does not accept email");
   } catch (error) {
     console.error("Failed to send two-factor change email:", error);
   }

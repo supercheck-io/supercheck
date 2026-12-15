@@ -1,7 +1,8 @@
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
-import { k6PerformanceRuns, jobs } from "@/db/schema";
+import { k6PerformanceRuns, jobs, runs } from "@/db/schema";
+import { runCancelledSql } from "@/lib/run-status-filter";
 import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
 import {
   IN_FLIGHT_RUN_STATUSES,
@@ -11,6 +12,7 @@ import {
 import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+import { isUuid } from '@/lib/uuid';
 import { runReportPath } from '@/lib/run-report-url';
 
 /**
@@ -42,6 +44,13 @@ export async function GET(request: NextRequest) {
     const period = parseInt(searchParams.get('period') || '30', 10);
     const leftRunId = searchParams.get('leftRunId');
     const rightRunId = searchParams.get('rightRunId');
+
+    // Postgres rejects malformed uuid text with a 500; answer 400 before querying.
+    for (const [name, value] of [['jobId', jobId], ['leftRunId', leftRunId], ['rightRunId', rightRunId]] as const) {
+      if (value && !isUuid(value)) {
+        return NextResponse.json({ error: `Invalid ${name}` }, { status: 400 });
+      }
+    }
 
     // Validate period
     const validPeriods = [30, 60, 90];
@@ -125,18 +134,21 @@ export async function GET(request: NextRequest) {
           avgRequestRate: avg(k6PerformanceRuns.requestRate),
           totalRequests: sql<number>`SUM(${k6PerformanceRuns.totalRequests})`,
           passedRuns: sql<number>`SUM(CASE WHEN ${k6PerformanceRuns.status} = 'passed' THEN 1 ELSE 0 END)`,
-          notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
+          // A user cancellation is a k6 'error' whose parent run carries the cancellation marker: not a failure.
+          notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
+          cancelledRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND ${runCancelledSql} THEN 1 ELSE 0 END)`,
           inFlightRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...IN_FLIGHT_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
         })
         .from(k6PerformanceRuns)
         .leftJoin(jobs, eq(k6PerformanceRuns.jobId, jobs.id))
+        .leftJoin(runs, eq(k6PerformanceRuns.runId, runs.id))
         .where(and(...baseConditions))
     ]);
 
     const stats = aggregateStats[0];
     const totalRuns = Number(stats?.totalRuns) || 0;
     const passedRuns = Number(stats?.passedRuns) || 0;
-    const passRate = passRatePercent(passedRuns, totalRuns, Number(stats?.inFlightRuns) || 0);
+    const passRate = passRatePercent(passedRuns, totalRuns, (Number(stats?.inFlightRuns) || 0) + (Number(stats?.cancelledRuns) || 0));
 
     // If comparison is requested, fetch both runs
     let comparisonData = null;
@@ -341,6 +353,7 @@ export async function GET(request: NextRequest) {
         passedRuns,
         notPassedRuns: Number(stats?.notPassedRuns) || 0,
         inFlightRuns: Number(stats?.inFlightRuns) || 0,
+        cancelledRuns: Number(stats?.cancelledRuns) || 0,
         passRate,
         avgP95: Math.round(Number(stats?.avgP95) || 0),
         avgP99: Math.round(Number(stats?.avgP99) || 0),

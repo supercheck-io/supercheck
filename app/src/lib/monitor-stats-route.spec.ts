@@ -49,9 +49,10 @@ beforeEach(() => {
 });
 
 it("reports exact up counts, the raw 24h p95 and the histogram 30d p95", async () => {
-  mockWindow.mockImplementation((_id, period) =>
+  // Like /history: 24h and 30d counts both come from hourly rows (30d with the raw-gap cap), p95 of 30d from daily rows.
+  mockWindow.mockImplementation((_id, period, _from, _now, _location, rawSince) =>
     Promise.resolve(
-      period === "hourly"
+      period === "hourly" && rawSince === undefined
         ? { totalChecks: 3, successfulChecks: 1, uptimePercentage: 100 / 3, avgResponseMs: 50, p95ResponseMs: 1 }
         : { totalChecks: 100000, successfulChecks: 99999, uptimePercentage: 99.999, avgResponseMs: 120, p95ResponseMs: 180 },
     ),
@@ -67,6 +68,7 @@ it("reports exact up counts, the raw 24h p95 and the histogram 30d p95", async (
   });
   // Exact count: not rebuilt from the rounded percentage.
   expect(data.period30d).toMatchObject({ upChecks: 99999, p95ResponseTimeMs: 180 });
+  expect(mockWindow).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000099", "hourly", expect.any(Date), expect.any(Date), null, expect.any(Number));
   expect(meta.source).toBe("aggregates+raw");
 });
 

@@ -85,6 +85,7 @@ interface FrequencyData {
     date: string;
     passed: number;
     failed: number;
+    cancelled?: number;
     total: number;
 }
 
@@ -274,6 +275,7 @@ export function PlaywrightAnalyticsTab({
     const chartConfig = {
         passed: { label: "Passed", color: "var(--success)" },
         failed: { label: "Not passed", color: "var(--failure)" },
+        cancelled: { label: "Cancelled", color: "var(--muted-foreground)" },
         durationMs: { label: "Duration (ms)", color: "var(--chart-1)" },
     };
 
@@ -389,7 +391,8 @@ export function PlaywrightAnalyticsTab({
                                             <YAxis fontSize={11} allowDecimals={false} />
                                             <ChartTooltip content={<ChartTooltipContent />} />
                                             <Bar dataKey="passed" stackId="a" fill="var(--success)" radius={[0, 0, 0, 0]} />
-                                            <Bar dataKey="failed" stackId="a" fill="var(--failure)" radius={[4, 4, 0, 0]} />
+                                            <Bar dataKey="failed" stackId="a" fill="var(--failure)" />
+                                            <Bar dataKey="cancelled" stackId="a" fill="var(--muted-foreground)" radius={[4, 4, 0, 0]} />
                                         </BarChart>
                                     </ResponsiveContainer>
                                 </ChartContainer>

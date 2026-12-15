@@ -357,6 +357,8 @@ export class K6ExecutionService {
   ): Promise<K6ExecutionResult> {
     const resolved = await this.variableResolverService.resolveProjectVariables(
       task.projectId,
+      // Only the secrets this script uses are decrypted, so an unreadable unused one cannot fail the run.
+      [task.script],
     );
     task = {
       ...task,

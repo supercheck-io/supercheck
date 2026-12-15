@@ -387,6 +387,8 @@ type CycleShape = {
   observed: number;
   up: number;
   recent: boolean;
+  /** UTC day of the cycle's earliest row. */
+  day: string;
   strategy: CyclePolicy["strategy"] | null;
   threshold: number | null;
   expected: number | null;
@@ -402,12 +404,16 @@ type CycleShape = {
 async function cycleShapes(input: {
   monitorIds: string[];
   base: SQL;
-  margin: [number, number][];
+  /** One time range set for every monitor (single-monitor callers). */
+  margin?: [number, number][];
+  /** Or a range set per monitor: only each monitor's own uncovered ranges are read (index on monitor_id, checked_at). */
+  monitorRanges?: { m: string; f: string; t: string }[];
   firstAtFilter: SQL;
   nowIso: string;
 }): Promise<CycleShape[]> {
+  if (input.monitorRanges?.length === 0) return [];
   const ranges = sql.join(
-    input.margin.map(
+    (input.margin ?? []).map(
       ([a, b]) =>
         sql`(${monitorResults.checkedAt} >= ${new Date(a).toISOString()}::timestamptz AND ${monitorResults.checkedAt} < ${new Date(b).toISOString()}::timestamptz)`,
     ),
@@ -420,8 +426,11 @@ async function cycleShapes(input: {
         ${monitorResults.checkedAt} AS checked_at,
         CASE WHEN jsonb_typeof(${monitorResults.details}->'expectedLocations') = 'array'
           THEN ${monitorResults.details}->'expectedLocations' END AS e
-      FROM ${monitorResults}
-      WHERE ${input.base} AND ${monitorResults.executionGroupId} IS NOT NULL AND (${ranges})
+      ${input.monitorRanges
+        ? sql`FROM jsonb_to_recordset(${JSON.stringify(input.monitorRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
+      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t`
+        : sql`FROM ${monitorResults}`}
+      WHERE ${input.base} AND ${monitorResults.executionGroupId} IS NOT NULL${input.margin ? sql` AND (${ranges})` : sql``}
     ),
     ex AS (
       SELECT b.mid, b.gid, array_agg(DISTINCT x) AS arr
@@ -453,9 +462,9 @@ async function cycleShapes(input: {
     )
     SELECT mid AS monitor_id, observed, up,
       (${input.nowIso}::timestamptz < COALESCE(deadline_at, first_at + interval '60 minutes')) AS recent,
-      strategy, threshold, expected, count(*)::int AS cycles
+      strategy, threshold, expected, to_char(first_at at time zone 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cycles
     FROM g
-    GROUP BY 1, 2, 3, 4, 5, 6, 7`);
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`);
 }
 
 /**
@@ -1617,7 +1626,8 @@ export class MonitorAggregationService {
           inArray(monitorAggregates.monitorId, monitorIds),
           eq(monitorAggregates.periodType, "hourly"),
           gte(monitorAggregates.periodStart, from),
-          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, endMs))),
+          // A whole hour only: an hourly row that would extend past an unaligned `end` is read raw instead.
+          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, Math.floor(endMs / HOUR_MS) * HOUR_MS))),
         ),
       );
     // One logical row per (monitor, hour): the combined row, else the location rollups.
@@ -1659,11 +1669,48 @@ export class MonitorAggregationService {
             SELECT c.m, c.h FROM jsonb_to_recordset(${coveredJson}::jsonb) AS c(m uuid, h timestamptz)))`;
     const fromIso = from.toISOString();
     const toIso = new Date(endMs).toISOString();
+
+    // Raw rows are read only where no aggregate row counted them: the partial first hour, hours without an
+    // aggregate, and the tail (in-progress hour), per monitor.
+    const fromMs = from.getTime();
+    const aggregatedEnd = Math.min(lastHour, endMs);
+    const firstFull = Math.ceil(fromMs / HOUR_MS) * HOUR_MS;
+    const coveredHours = new Map<string, Set<number>>();
+    for (const key of seen) {
+      const [id, t] = key.split("|");
+      const set = coveredHours.get(id) ?? new Set<number>();
+      set.add(Number(t));
+      coveredHours.set(id, set);
+    }
+    const mergeRanges = (ranges: [number, number][]) => {
+      const merged: [number, number][] = [];
+      for (const [a, b] of ranges.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+        const last = merged[merged.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        else merged.push([a, b]);
+      }
+      return merged;
+    };
+    const rawRanges = new Map<string, [number, number][]>();
+    for (const id of monitorIds) {
+      const have = coveredHours.get(id);
+      const ranges: [number, number][] = [[fromMs, Math.min(firstFull, endMs)], [Math.max(aggregatedEnd, fromMs), endMs]];
+      for (let p = firstFull; p < aggregatedEnd; p += HOUR_MS) if (!have?.has(p)) ranges.push([p, p + HOUR_MS]);
+      rawRanges.set(id, mergeRanges(ranges));
+    }
+    const toRecords = (widen: number) =>
+      monitorIds.flatMap((id) =>
+        mergeRanges(rawRanges.get(id)!.map(([a, b]): [number, number] => [a - widen, Math.min(b + widen, now.getTime() + 1)])).map(([a, b]) => ({
+          m: id,
+          f: new Date(a).toISOString(),
+          t: new Date(b).toISOString(),
+        })),
+      );
     const shapes = await cycleShapes({
       monitorIds,
       base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
-      // A cycle that started before `end` may finish after it: read a cycle margin past `end`, not all of today.
-      margin: [[from.getTime() - CYCLE_MARGIN_MS, Math.min(now.getTime() + 1, endMs + CYCLE_MARGIN_MS)]],
+      // A cycle that started before `end` may finish after it: read a cycle margin past each range.
+      monitorRanges: toRecords(CYCLE_MARGIN_MS),
       firstAtFilter: sql`min(first_at) >= ${fromIso}::timestamptz AND min(first_at) < ${toIso}::timestamptz AND ${notCovered(sql`mid`, sql`min(first_at)`)}`,
       nowIso: now.toISOString(),
     });
@@ -1676,26 +1723,104 @@ export class MonitorAggregationService {
       add(shape.monitor_id, shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
     }
 
-    const solo = await db
-      .select({
-        monitorId: monitorResults.monitorId,
-        total: sql<number>`count(*)::int`,
-        up: sql<number>`(count(*) filter (where ${monitorResults.isUp}))::int`,
-      })
-      .from(monitorResults)
-      .where(
-        and(
-          inArray(monitorResults.monitorId, monitorIds),
-          uptimeResults,
-          sql`${monitorResults.executionGroupId} IS NULL`,
-          gte(monitorResults.checkedAt, from),
-          lt(monitorResults.checkedAt, new Date(endMs)),
-          notCovered(sql`${monitorResults.monitorId}`, sql`${monitorResults.checkedAt}`),
-        ),
-      )
-      .groupBy(monitorResults.monitorId);
-    for (const row of solo) add(row.monitorId, row.total, row.up);
+    const soloRanges = toRecords(0);
+    const solo = soloRanges.length === 0 ? [] : await db.execute<{ monitor_id: string; total: number; up: number }>(sql`
+      SELECT ${monitorResults.monitorId} AS monitor_id, count(*)::int AS total,
+             (count(*) filter (where ${monitorResults.isUp}))::int AS up
+      FROM jsonb_to_recordset(${JSON.stringify(soloRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
+      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
+      WHERE ${uptimeResults} AND ${monitorResults.executionGroupId} IS NULL
+        AND ${monitorResults.checkedAt} >= ${fromIso}::timestamptz AND ${monitorResults.checkedAt} < ${toIso}::timestamptz
+        AND ${notCovered(sql`${monitorResults.monitorId}`, sql`${monitorResults.checkedAt}`)}
+      GROUP BY 1`);
+    for (const row of solo) add(row.monitor_id, Number(row.total), Number(row.up));
     return out;
+  }
+
+  /**
+   * Raw cycle counts of the given (monitor, UTC day) pairs, for days that have no aggregate row. Reads only each
+   * pair's own day (plus a cycle margin) through the monitor_id, checked_at index, with the same cycle rule and
+   * maintenance handling as getWindowMetrics' raw gaps, so every surface fills a missing day the same way.
+   */
+  async getRawCycleCountsForDays(
+    pairs: { monitorId: string; day: string }[],
+    now: Date,
+  ): Promise<{ monitorId: string; day: string; total: number; up: number }[]> {
+    // Like every other surface, nothing older than RAW_GAP_LOOKBACK_MS is read raw: such a day without an aggregate is no data.
+    const since = now.getTime() - RAW_GAP_LOOKBACK_MS;
+    if (pairs.length === 0) return [];
+    const DAY = 24 * HOUR_MS;
+    const monitorIds = [...new Set(pairs.map((pair) => pair.monitorId))];
+    const merge = (ranges: [number, number][]) => {
+      const merged: [number, number][] = [];
+      for (const [a, b] of ranges.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+        const last = merged[merged.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        else merged.push([a, b]);
+      }
+      return merged;
+    };
+    const byMonitor = new Map<string, [number, number][]>();
+    for (const { monitorId, day } of pairs) {
+      const start = Math.max(Date.parse(`${day}T00:00:00Z`), since);
+      const end = Math.min(Date.parse(`${day}T00:00:00Z`) + DAY, now.getTime() + 1);
+      if (end > start) byMonitor.set(monitorId, [...(byMonitor.get(monitorId) ?? []), [start, end]]);
+    }
+    const records = (widen: number) =>
+      [...byMonitor].flatMap(([m, ranges]) =>
+        merge(ranges.map(([a, b]): [number, number] => [a - widen, Math.min(b + widen, now.getTime() + 1)])).map(([a, b]) => ({
+          m,
+          f: new Date(a).toISOString(),
+          t: new Date(b).toISOString(),
+        })),
+      );
+    if (byMonitor.size === 0) return [];
+    const dayRanges = JSON.stringify(records(0));
+    const out = new Map<string, { monitorId: string; day: string; total: number; up: number }>();
+    const add = (monitorId: string, day: string, total: number, up: number) => {
+      const entry = out.get(`${monitorId}|${day}`) ?? { monitorId, day, total: 0, up: 0 };
+      entry.total += total;
+      entry.up += up;
+      out.set(`${monitorId}|${day}`, entry);
+    };
+
+    const configs = await db.select({ id: monitors.id, config: monitors.config }).from(monitors).where(inArray(monitors.id, monitorIds));
+    const configured = new Map(
+      configs.map((m) => {
+        const lc = m.config?.locationConfig;
+        if (!lc?.enabled || !lc.locations?.length) return [m.id, null] as const;
+        const { strategy, threshold } = monitorCyclePolicy(lc);
+        return [m.id, { strategy, threshold, expected: new Set(lc.locations).size }] as const;
+      }),
+    );
+    const shapes = await cycleShapes({
+      monitorIds,
+      base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
+      monitorRanges: records(CYCLE_MARGIN_MS),
+      // Cycles are counted on the day of their earliest row, and only for the requested (monitor, day) pairs.
+      firstAtFilter: sql`EXISTS (SELECT 1 FROM jsonb_to_recordset(${dayRanges}::jsonb) AS p(m uuid, f timestamptz, t timestamptz)
+        WHERE p.m = mid AND min(first_at) >= p.f AND min(first_at) < p.t)`,
+      nowIso: now.toISOString(),
+    });
+    const wanted = new Set(pairs.map((pair) => `${pair.monitorId}|${pair.day}`));
+    for (const shape of shapes) {
+      if (!wanted.has(`${shape.monitor_id}|${shape.day}`)) continue; // a merged range can span a neighbouring day that has an aggregate
+      const base = configured.get(shape.monitor_id) ?? null;
+      const policy = shape.strategy
+        ? { strategy: shape.strategy, threshold: shape.threshold ?? 50, expected: shape.expected ?? 0 }
+        : base && { ...base, expected: shape.expected ?? Math.max(base.expected, shape.observed) };
+      if (policy && shape.recent && shape.observed < policy.expected) continue;
+      add(shape.monitor_id, shape.day, shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
+    }
+    const solo = await db.execute<{ monitor_id: string; day: string; total: number; up: number }>(sql`
+      SELECT ${monitorResults.monitorId} AS monitor_id, to_char(${monitorResults.checkedAt} at time zone 'UTC', 'YYYY-MM-DD') AS day,
+             count(*)::int AS total, (count(*) filter (where ${monitorResults.isUp}))::int AS up
+      FROM jsonb_to_recordset(${dayRanges}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
+      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
+      WHERE ${uptimeResults} AND ${monitorResults.executionGroupId} IS NULL
+      GROUP BY 1, 2`);
+    for (const row of solo) if (wanted.has(`${row.monitor_id}|${row.day}`)) add(row.monitor_id, row.day, Number(row.total), Number(row.up));
+    return [...out.values()];
   }
 
   /**

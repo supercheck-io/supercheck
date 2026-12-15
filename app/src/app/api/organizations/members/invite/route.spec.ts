@@ -19,7 +19,9 @@ import { GET as billingNotifications } from "../../../billing/notifications/rout
 import { db } from "@/utils/db";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
+import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
 jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), insert: jest.fn(), update: jest.fn(), transaction: jest.fn(), query: { organization: { findFirst: jest.fn(async () => ({ name: "Host team" })) } } } }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(async () => ({ userId: "inviter", organizationId: "host" })), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn() }));
@@ -98,6 +100,17 @@ it("treats a platform administrator email exactly like any other address", async
   expect(response.status).toBe(200);
   expect(values).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "host", email: "owner@example.com" }));
   expect(renderOrganizationInvitationEmail).toHaveBeenCalled();
+});
+
+it("refuses an undeliverable address before inserting an invitation or taking a rate-limit slot", async () => {
+  const evalMock = jest.fn();
+  (getRedisConnection as jest.Mock).mockResolvedValue({ eval: evalMock, zrem: jest.fn() });
+  (isUndeliverableRecipient as jest.Mock).mockReturnValueOnce(true);
+  const response = await POST(request());
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: "This address cannot receive email" });
+  expect(mockInsert).not.toHaveBeenCalled();
+  expect(evalMock).not.toHaveBeenCalled();
 });
 
 it("fails closed with 503 when Redis never answers, and when it is not ready", async () => {
