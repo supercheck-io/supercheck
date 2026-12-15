@@ -24,6 +24,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
 - **Maintenance windows.** Editing a window's title or description now updates its status page post.
 - **Test tags.** Adding a tag with an invalid ID returns a clear error.
+- **Status page uptime.** A day when a component's monitors were only in maintenance now shows as no data instead of 100% when the component uses the weighted average method.
+- **Dashboard uptime.** The dashboard's uptime and 30-day trend now count one check per cycle, judged by the monitor's region rule, so they match the monitor page and status pages. A maintenance-only day shows no data instead of 100%.
+- **Cancelled runs.** Runs you cancel no longer count as failures in the dashboard or the Playwright and k6 analytics, and they are left out of the pass rate. They still count in total runs.
+- **Status page images.** Images are now removed from storage when you replace them, reset a status page's branding, or delete the status page.
 
 ## [1.8.0] - 2026-12-11
 

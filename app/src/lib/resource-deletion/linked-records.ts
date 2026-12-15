@@ -1,5 +1,6 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
+import { deleteStatusPageAssetsQuietly } from "@/lib/status-page-assets";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, runs, sreServiceResources, statusPageComponents, statusPages, trialSuspensions } from "@/db/schema";
 
@@ -82,5 +83,6 @@ export async function deleteStatusPageWithLinks(statusPageId: string, organizati
   });
   // After commit: the page is gone, so Cloud stops serving its custom domain.
   if (deleted.length) void removeCustomHostnameQuietly(customDomain); // never throws; don't make the delete wait on Cloudflare
+  if (deleted.length) await deleteStatusPageAssetsQuietly(statusPageId); // never throws; the uploaded images are unreachable once the row is gone
   return deleted;
 }

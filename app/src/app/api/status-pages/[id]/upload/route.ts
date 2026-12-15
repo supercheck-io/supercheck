@@ -1,6 +1,6 @@
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { createS3Client } from "@/lib/s3-client";
 import { generateProxyUrl } from "@/lib/asset-proxy";
 import { db } from "@/utils/db";
@@ -127,7 +127,7 @@ export async function POST(request: Request, context: RouteContext) {
         eq(statusPages.organizationId, organizationId),
         eq(statusPages.projectId, project.id)
       ),
-      columns: { id: true },
+      columns: { id: true, faviconLogo: true, heroCover: true },
     });
 
     if (!statusPage) {
@@ -199,6 +199,16 @@ export async function POST(request: Request, context: RouteContext) {
       .update(statusPages)
       .set(updateData)
       .where(eq(statusPages.id, statusPageId));
+
+    // The replaced image is unreferenced now; best-effort, an orphan only costs storage. Never the logo:
+    // emails already sent point at its URL, so it stays until the status page is deleted.
+    const previous = { favicon: statusPage.faviconLogo, logo: null, cover: statusPage.heroCover }[uploadType];
+    const ownPrefix = `${BUCKET_NAME}/status-pages/${statusPageId}/`;
+    if (previous?.startsWith(ownPrefix) && previous !== s3Reference) {
+      await s3Client
+        .send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: previous.slice(BUCKET_NAME.length + 1) }))
+        .catch((error) => console.error("[STATUS_PAGE] Could not delete replaced image:", error));
+    }
 
     // Generate proxy URL for the response (instead of presigned URL)
     const proxyUrl = generateProxyUrl(s3Reference);
