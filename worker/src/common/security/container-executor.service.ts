@@ -1235,8 +1235,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           outcome.exitCode === 137 ||
           outcome.exitCode === 143);
       killed = killed || (outcome.cancelled && !interrupted);
-      // The pod stayed Pending for the whole run timeout (no node free, a slow node scale-up or image
-      // pull): nothing ran. That is the cluster's capacity, not the run's result, so re-queue it like a
+      // The pod stayed unscheduled for the whole run timeout (no node free, or a slow node scale-up):
+      // nothing ran. A pod already bound to a node (for example still pulling its image) keeps the timeout. That is the cluster's capacity, not the run's result, so re-queue it like a
       // full quota instead of reporting a timeout (which a synthetic monitor would record as "down").
       let neverStarted = false;
       if (
