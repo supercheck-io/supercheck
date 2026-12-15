@@ -2237,9 +2237,10 @@ export class MonitorService {
         status = 'down';
         isUp = false;
         // Neither port answered and both failures are DNS or unreachable: may be the worker's own network.
-        networkError =
-          portErrors.length === tcpPorts.length &&
-          portErrors.every((e) => isWorkerNetworkFailure(e));
+        networkError = lookup
+          ? portErrors.length === tcpPorts.length &&
+            portErrors.every((e) => isWorkerNetworkFailure(e))
+          : isWorkerNetworkFailure(lastError);
         details = {
           errorMessage: lastError
             ? `Host unreachable: ${getErrorMessage(lastError)}`

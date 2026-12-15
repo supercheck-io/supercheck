@@ -1225,7 +1225,8 @@ describe('MonitorService', () => {
         type: 'ping_host' as const,
         target: 'google.com',
       });
-      expect(vettedLookup).toHaveBeenCalledTimes(1);
+      // One lookup per round: the unreachable result is retried once.
+      expect(vettedLookup).toHaveBeenCalledTimes(2);
 
       jest
         .mocked(vettedLookup)
@@ -2534,10 +2535,7 @@ describe('MonitorService', () => {
         });
 
         it('ping: both ports unreachable then success is up', async () => {
-          jest
-            .mocked(vettedLookup)
-            .mockRejectedValueOnce(code('ENOTFOUND'))
-            .mockRejectedValueOnce(code('ENOTFOUND'));
+          jest.mocked(vettedLookup).mockRejectedValueOnce(code('ENOTFOUND'));
           netState.behavior = 'connect';
           const result = await runCheck({
             ...mockJobData,
@@ -2545,11 +2543,11 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'up', isUp: true });
-          expect(vettedLookup).toHaveBeenCalledTimes(3);
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
         });
 
         it('ping: two failed rounds are down with the first error', async () => {
-          for (let i = 0; i < 4; i++)
+          for (let i = 0; i < 2; i++)
             jest.mocked(vettedLookup).mockRejectedValueOnce(code('ENOTFOUND'));
           const result = await runCheck({
             ...mockJobData,
@@ -2557,7 +2555,7 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'down', isUp: false });
-          expect(vettedLookup).toHaveBeenCalledTimes(4);
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
         });
 
         it('ping: timed-out ports are not retried', async () => {
@@ -2571,7 +2569,7 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'down', isUp: false });
-          expect(vettedLookup).toHaveBeenCalledTimes(2);
+          expect(vettedLookup).toHaveBeenCalledTimes(1);
         });
       });
 
