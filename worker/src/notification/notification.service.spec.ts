@@ -26,6 +26,7 @@ jest.mock('../common/utils/pinned-public-fetch', () => ({
   },
 }));
 
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import * as nodemailer from 'nodemailer';
 import {
@@ -493,6 +494,14 @@ describe('NotificationService', () => {
           }),
         }),
       );
+    });
+
+    it('never logs any part of the webhook URL', async () => {
+      const debug = jest.spyOn(Logger.prototype, 'debug');
+      await service.sendNotification(slackProvider, basePayload);
+      const logged = debug.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logged).not.toContain('hooks.slack.com');
+      debug.mockRestore();
     });
 
     it('should include attachments with fields', async () => {

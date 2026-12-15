@@ -4,7 +4,7 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
 import { requirePermissions, hasPermission, getImpersonationState } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -419,17 +419,33 @@ export async function resendVerificationEmail(subscriberId: string) {
       (byte) => byte.toString(16).padStart(2, "0")
     ).join("");
 
-    // FIX: Update both token and updatedAt so expiry check uses new timestamp
-    await db
+    // Claim the resend in one UPDATE (cooldown included) so concurrent resends cannot each rotate and send.
+    const claimed = await db
       .update(statusPageSubscribers)
       .set({
         verificationTokenHash: hashVerificationToken(newVerificationToken),
         verificationToken: null,
         updatedAt: new Date(), // This is now used for token expiry
       })
-      .where(eq(statusPageSubscribers.id, subscriberId));
+      .where(
+        and(
+          eq(statusPageSubscribers.id, subscriberId),
+          isNull(statusPageSubscribers.verifiedAt),
+          or(
+            isNull(statusPageSubscribers.updatedAt),
+            lt(statusPageSubscribers.updatedAt, new Date(Date.now() - 5 * 60 * 1000)),
+          ),
+        ),
+      )
+      .returning({ id: statusPageSubscribers.id });
+    if (claimed.length === 0) {
+      return { success: false, message: "Please wait a few minutes before resending" };
+    }
 
-    // Send verification email
+    // Send verification email; on failure put the old link back so it keeps working and the cooldown is not consumed.
+    const rotatedHash = hashVerificationToken(newVerificationToken);
+    let sent = false;
+    let skipped = false;
     try {
       const emailService = EmailService.getInstance();
       const baseUrl = emailAppUrl();
@@ -451,11 +467,36 @@ export async function resendVerificationEmail(subscriberId: string) {
         html: emailContent.html,
       });
 
-      if (!result.success) {
+      skipped = Boolean(result.skipped);
+      sent = result.success && !skipped;
+      if (!sent) {
         console.error("Failed to send verification email:", safeErrorFields(result.error));
       }
     } catch (emailError) {
       console.error("Error sending verification email:", emailError);
+    }
+
+    if (!sent) {
+      await db
+        .update(statusPageSubscribers)
+        .set({
+          verificationTokenHash: subscriber.verificationTokenHash,
+          verificationToken: subscriber.verificationToken,
+          updatedAt: subscriber.updatedAt,
+        })
+        .where(
+          and(
+            eq(statusPageSubscribers.id, subscriberId),
+            eq(statusPageSubscribers.verificationTokenHash, rotatedHash),
+            isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
+          ),
+        );
+      return {
+        success: false,
+        message: skipped
+          ? "This address cannot receive email."
+          : "Failed to send verification email. Please try again later.",
+      };
     }
 
     return {

@@ -1,4 +1,4 @@
-const mockSendEmail = jest.fn(async () => ({ success: true }));
+const mockSendEmail = jest.fn(async (_o?: unknown): Promise<{ success: boolean; skipped?: boolean }> => ({ success: true }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: (ref?: string | null) => (ref ? `https://app.test/api/assets/${ref}` : undefined) }));
@@ -306,7 +306,7 @@ describe("public subscribe hardening", () => {
     // The rollback's WHERE itself must require both the row id and the sent token (AND, not OR).
     const builder = write === "update" ? set.mock.results.at(-1)!.value : (mockDb.delete as jest.Mock).mock.results.at(-1)!.value;
     const where = new PgDialect().sqlToQuery(builder.where.mock.calls.at(-1)[0] as SQL);
-    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+\)/);
+    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+ and "status_page_subscribers"\."verified_at" is null\)/);
     expect(where.params).toContain(sentHash);
   };
 
@@ -344,6 +344,18 @@ describe("public subscribe hardening", () => {
     expectRollbackScopedToSentToken("delete");
   });
 
+  it("removes the new row when the recipient is skipped as undeliverable instead of reporting a sent email", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+
+    expect((await email()).success).toBe(false);
+    expect(mockDb.delete).toHaveBeenCalledWith(statusPageSubscribers);
+  });
+
   it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
     const purgeAt = new Date(Date.now() + 86_400_000);
     const verifiedAt = new Date(Date.now() - 86_400_000);
@@ -353,6 +365,40 @@ describe("public subscribe hardening", () => {
     expect((await email()).success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
     expectRollbackScopedToSentToken("update");
+  });
+
+  it("rolls a skipped (undeliverable) recipient back on the reactivate and pending-resend paths", async () => {
+    const purgeAt = new Date(Date.now() + 86_400_000);
+    row({ mode: "email", email: "a@example.com", purgeAt, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt }));
+
+    const before = new Date(Date.now() - 10 * 60_000);
+    row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+  });
+
+  it.each([
+    ["the snapshot hash", "old-hash", /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" = \$\d+/],
+    ["a null hash", null, /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" is null/],
+  ])("claims a reactivation only against %s of the row it read", async (_n, hash, pattern) => {
+    row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: hash });
+    await email();
+    const builder = set.mock.results[0].value;
+    const where = new PgDialect().sqlToQuery(builder.where.mock.calls[0][0] as SQL);
+    expect(where.sql).toMatch(pattern);
+    if (hash) expect(where.params).toContain(hash);
+  });
+
+  it("does not send or rotate when another reactivation already claimed an unsubscribed row", async () => {
+    row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: "old-hash" });
+    claimedRows = [];
+    const result = await email();
+    expect(result).toMatchObject({ success: true, requiresVerification: true });
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 
   it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {

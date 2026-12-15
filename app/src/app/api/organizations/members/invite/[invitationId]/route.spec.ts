@@ -10,13 +10,15 @@ jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: je
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn() } }));
 jest.mock("@/lib/email-renderer", () => ({ renderOrganizationInvitationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
+jest.mock("@/lib/email-recipient-policy", () => ({ isUndeliverableRecipient: jest.fn(() => false) }));
 import { DELETE, POST } from "./route";
+import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
+import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { db } from "@/utils/db";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { getRedisConnection } from "@/lib/queue";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
-import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 
 const ID = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
 const ctx = { params: Promise.resolve({ invitationId: ID }) };
@@ -149,4 +151,17 @@ describe("resend slot is released when no email goes out", () => {
     await POST(req("POST"), ctx);
     expect(zremMock).not.toHaveBeenCalled();
   });
+});
+
+it("refuses an undeliverable address before reviving the invite, reserving a seat or using the rate limit", async () => {
+  const zadd = jest.fn();
+  (getRedisConnection as jest.Mock).mockResolvedValueOnce({ zremrangebyscore: jest.fn(), zcard: async () => 0, zadd, expire: jest.fn() });
+  (db.select as jest.Mock).mockReset().mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 86400000) }] }) }) }) });
+  (isUndeliverableRecipient as jest.Mock).mockReturnValueOnce(true);
+  const res = await POST(req("POST"), ctx);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ error: "This address cannot receive email" });
+  expect(insertWithinPlanLimit).not.toHaveBeenCalled();
+  expect(db.update).not.toHaveBeenCalled();
+  expect(zadd).not.toHaveBeenCalled();
 });

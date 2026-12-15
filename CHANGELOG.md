@@ -19,6 +19,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - Re-subscribing a quarantined or unsubscribed webhook endpoint no longer changes it until the endpoint passes the verification challenge.
 - Status page viewers now see only the scheme and host of webhook subscriber URLs; editors and admins still see the full URL.
 - The k6 analytics API returns 400 instead of 500 for malformed ids.
+- **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
+- **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
+- **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
+- **Maintenance windows.** Editing a window's title or description now updates its status page post.
+- **Test tags.** Adding a tag with an invalid ID returns a clear error.
 
 ## [1.8.0] - 2026-12-11
 
