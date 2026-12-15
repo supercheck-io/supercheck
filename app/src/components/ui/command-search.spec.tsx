@@ -59,7 +59,7 @@ describe("command palette", () => {
     expect(sidebar).toEqual(["Check", "Respond", "Communicate", "More", "Settings"]);
   });
 
-  it("opens from the sidebar Commands entry with a navigation-only placeholder", () => {
+  it("opens from the sidebar Search entry with a navigation-only placeholder", () => {
     render(<CommandSearch />);
     expect(document.querySelector("[cmdk-input]")).toBeNull();
     act(() => openCommandMenu());

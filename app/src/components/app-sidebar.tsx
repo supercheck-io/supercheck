@@ -246,9 +246,9 @@ function SearchEntry() {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton tooltip={`Commands (${shortcut})`} aria-label="Commands" aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"} onClick={openCommandMenu} className="text-muted-foreground">
+        <SidebarMenuButton tooltip={`Search (${shortcut})`} aria-label="Search" aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"} onClick={openCommandMenu} className="text-muted-foreground">
           <Search />
-          <span>Commands</span>
+          <span>Search</span>
           <kbd aria-hidden="true" className="ml-auto rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
             {shortcut}
           </kbd>

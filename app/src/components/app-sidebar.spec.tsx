@@ -66,9 +66,9 @@ describe("AppSidebar", () => {
     expect(screen.queryByText("Quick Create")).toBeNull();
   });
 
-  it("opens the command palette from the Commands entry", () => {
+  it("opens the command palette from the Search entry", () => {
     render(<AppSidebar />);
-    fireEvent.click(screen.getByRole("button", { name: /Commands/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Search/ }));
     expect(mockOpenCommandMenu).toHaveBeenCalledTimes(1);
   });
 
@@ -77,7 +77,7 @@ describe("AppSidebar", () => {
     mockSidebar.setOpenMobile.mockClear();
     try {
       render(<AppSidebar />);
-      fireEvent.click(screen.getByRole("button", { name: /Commands/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Search/ }));
       expect(mockSidebar.setOpenMobile).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText("Monitors"));
       expect(mockSidebar.setOpenMobile).toHaveBeenCalledWith(false);
