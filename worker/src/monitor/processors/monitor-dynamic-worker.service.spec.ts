@@ -501,7 +501,16 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       {} as MonitorService,
       new ConfigService({ WORKER_LOCATION: location }),
       heartbeat as unknown as HeartbeatService,
-      { db: { execute } } as unknown as DbService,
+      {
+        db: {
+          execute,
+          query: {
+            monitorResults: {
+              findFirst: jest.fn().mockResolvedValue(undefined),
+            },
+          },
+        },
+      } as unknown as DbService,
     );
     service['connection'] = connection as unknown as Redis;
     service['createRedisConnection'] = jest.fn().mockReturnValue(connection);
@@ -1372,6 +1381,49 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       expect.objectContaining({ persisted: true }),
     );
   });
+  it('does not rerun the probe when a redelivered job already saved its result', async () => {
+    const executeMonitor = jest.fn();
+    const save = jest.fn().mockResolvedValue(undefined);
+    const row = {
+      monitorId: 'monitor-1',
+      location: 'eu',
+      status: 'up',
+      isUp: true,
+      checkedAt: new Date(),
+      details: null,
+      responseTimeMs: 1,
+      testExecutionId: null,
+      testReportS3Url: null,
+    };
+    const service = new MonitorDynamicWorkerService(
+      {
+        executeMonitor,
+        saveDistributedMonitorResult: save,
+      } as unknown as MonitorService,
+      new ConfigService(),
+      {} as HeartbeatService,
+      {
+        db: {
+          query: {
+            monitorResults: { findFirst: jest.fn().mockResolvedValue(row) },
+          },
+        },
+      } as unknown as DbService,
+    );
+    await service['processJob']({
+      name: 'executeMonitorJob',
+      data: {
+        monitorId: 'monitor-1',
+        executionLocation: 'eu',
+        executionGroupId: 'group-1',
+      },
+    } as unknown as Job<MonitorJobDataDto>);
+    expect(executeMonitor).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ monitorId: 'monitor-1', isUp: true }),
+      expect.objectContaining({ persisted: true }),
+    );
+  });
 });
 
 describe('a completed check whose result failed to save', () => {
@@ -1749,6 +1801,11 @@ describe('MonitorDynamicWorkerService stale scheduled checks', () => {
             .mockResolvedValue([
               { supports_browser: true, supports_k6: false },
             ]),
+          query: {
+            monitorResults: {
+              findFirst: jest.fn().mockResolvedValue(undefined),
+            },
+          },
           // Cycle lookup selects `status`, newer-result lookup selects `id`. By default there is no cycle row and a
           // later check already superseded a stale one.
           select: (fields: Record<string, unknown>) => ({

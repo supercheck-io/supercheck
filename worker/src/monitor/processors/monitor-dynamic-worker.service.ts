@@ -424,21 +424,22 @@ export class MonitorDynamicWorkerService
         await this.closeSkippedGroup(job);
         return [];
       }
-      const saved =
-        job.data.aggregationOnly && job.data.executionGroupId
-          ? await this.dbService.db.query.monitorResults.findFirst({
-              where: and(
-                eq(schema.monitorResults.monitorId, job.data.monitorId),
-                eq(
-                  schema.monitorResults.executionGroupId,
-                  job.data.executionGroupId,
-                ),
-                eq(schema.monitorResults.location, jobLocation),
-                realResultOnly,
+      // Also on a first start: a redelivered job (lock lost or crash before the ack) whose check already saved
+      // its row must not probe the target again, bill a synthetic check twice or insert a second row.
+      const saved = job.data.executionGroupId
+        ? await this.dbService.db.query.monitorResults.findFirst({
+            where: and(
+              eq(schema.monitorResults.monitorId, job.data.monitorId),
+              eq(
+                schema.monitorResults.executionGroupId,
+                job.data.executionGroupId,
               ),
-              orderBy: [desc(schema.monitorResults.checkedAt)],
-            })
-          : undefined;
+              eq(schema.monitorResults.location, jobLocation),
+              realResultOnly,
+            ),
+            orderBy: [desc(schema.monitorResults.checkedAt)],
+          })
+        : undefined;
       // A completed check whose result row failed to save is retried from the stored result, never re-run:
       // re-running would bill a synthetic check twice and could replace the failure that was observed.
       const pending =
