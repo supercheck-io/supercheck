@@ -151,6 +151,12 @@ describe("job deletion", () => {
     // 1300 runs / 500 per batch = 3 storage calls; statements stay far below one per row.
     expect(mockDeleteReports).toHaveBeenCalledTimes(3);
     expect(queries.length).toBeLessThan(80);
+    // Lock order runs -> reports, as retention cleanup and single-run delete take it, so overlapping deletes cannot deadlock.
+    const lowered = queries.map((q) => q.toLowerCase());
+    const lockRuns = lowered.findIndex((q) => q.includes('from "runs"') && q.includes("for update"));
+    const deleteReports = lowered.findIndex((q) => q.startsWith('delete from "reports"'));
+    expect(lockRuns).toBeGreaterThanOrEqual(0);
+    expect(lockRuns).toBeLessThan(deleteReports);
   });
 
   it("keeps rows when storage fails, then resumes after the crash and finishes", async () => {

@@ -8,6 +8,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+### Fixed
+
+- **Status page uptime.** A day when a component's monitors were only in maintenance now shows as no data instead of 100% when the component uses the weighted average method.
+- **Dashboard.** Runs you cancel no longer count as failures in the dashboard or the Playwright analytics, and a maintenance-only day shows no data in the monitor uptime trend instead of 100%.
+- **Status page images.** Images are now removed from storage when you replace them, reset a status page's branding, or delete the status page.
+
 ## [1.8.0] - 2026-12-11
 
 This release adds two-factor authentication, deploy tracking, status page incidents from CI and a setup guide, and makes runs, monitors and alerts more reliable.

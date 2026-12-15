@@ -1171,47 +1171,24 @@ export class DbService implements OnModuleInit {
     try {
       const now = new Date();
 
-      // Upsert the coverage snapshot
-      const existing = await this.db
-        .select()
-        .from(schema.requirementCoverageSnapshots)
-        .where(
-          eq(schema.requirementCoverageSnapshots.requirementId, requirementId),
-        )
-        .limit(1);
-
-      if (existing.length > 0) {
-        await this.db
-          .update(schema.requirementCoverageSnapshots)
-          .set({
-            status: stats.status,
-            linkedTestCount: stats.linkedTestCount,
-            passedTestCount: stats.passedTestCount,
-            failedTestCount: stats.failedTestCount,
-            lastFailedTestId: stats.lastFailedTestId ?? null,
-            lastFailedAt: stats.lastFailedAt ?? null,
-            lastEvaluatedAt: now,
-            updatedAt: now,
-          })
-          .where(
-            eq(
-              schema.requirementCoverageSnapshots.requirementId,
-              requirementId,
-            ),
-          );
-      } else {
-        await this.db.insert(schema.requirementCoverageSnapshots).values({
-          requirementId,
-          status: stats.status,
-          linkedTestCount: stats.linkedTestCount,
-          passedTestCount: stats.passedTestCount,
-          failedTestCount: stats.failedTestCount,
-          lastFailedTestId: stats.lastFailedTestId ?? null,
-          lastFailedAt: stats.lastFailedAt ?? null,
-          lastEvaluatedAt: now,
-          updatedAt: now,
+      // One atomic upsert: concurrent job completions for the same requirement cannot lose an insert to the unique key.
+      const values = {
+        status: stats.status,
+        linkedTestCount: stats.linkedTestCount,
+        passedTestCount: stats.passedTestCount,
+        failedTestCount: stats.failedTestCount,
+        lastFailedTestId: stats.lastFailedTestId ?? null,
+        lastFailedAt: stats.lastFailedAt ?? null,
+        lastEvaluatedAt: now,
+        updatedAt: now,
+      };
+      await this.db
+        .insert(schema.requirementCoverageSnapshots)
+        .values({ requirementId, ...values })
+        .onConflictDoUpdate({
+          target: schema.requirementCoverageSnapshots.requirementId,
+          set: values,
         });
-      }
 
       this.logger.debug(
         `Updated coverage for requirement ${requirementId}: ${stats.status}`,

@@ -1,3 +1,4 @@
+import { runCancelledSql } from "@/lib/run-status-filter";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from '@/lib/uuid';
 import { NextRequest, NextResponse } from "next/server";
@@ -59,6 +60,8 @@ export async function GET(request: NextRequest) {
       gte(runs.startedAt, startDate),
       eq(runs.projectId, targetProjectId),
       sql`${runs.completedAt} IS NOT NULL`,
+      // A user cancellation is stored as 'error'; it is neither a pass nor a failure.
+      sql`NOT ${runCancelledSql}`,
       // Runs of a job being deleted are gone at once.
       liveRunOfLiveJob(runs.jobId),
     ];

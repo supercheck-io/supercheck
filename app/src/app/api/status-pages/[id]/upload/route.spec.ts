@@ -3,6 +3,7 @@ const send = jest.fn();
 jest.mock("@aws-sdk/client-s3", () => ({
   S3Client: jest.fn(() => ({ send: (...a: unknown[]) => send(...a) })),
   PutObjectCommand: jest.fn(),
+  DeleteObjectCommand: class { constructor(public input: unknown) {} },
 }));
 jest.mock("@/utils/db", () => ({
   db: { query: { statusPages: { findFirst: jest.fn(async () => ({ id: "p" })) } }, update: jest.fn() },
@@ -44,6 +45,22 @@ it("does not leak storage error details to the client", async () => {
   expect(send).toHaveBeenCalled();
   expect(res.status).toBe(500);
   expect(JSON.stringify(await res.json())).not.toContain("minio.internal");
+});
+
+it("deletes the image a new upload replaces, but not another page's file", async () => {
+  const bucket = process.env.S3_STATUS_BUCKET_NAME || "status-page-artifacts";
+  const find = (await import("@/utils/db")).db.query.statusPages.findFirst as jest.Mock;
+  find.mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/00000000-0000-4000-8000-000000000001/logo/old.png` });
+  send.mockResolvedValue({});
+  const { db } = await import("@/utils/db");
+  (db.update as jest.Mock).mockReturnValue({ set: () => ({ where: async () => undefined }) });
+  expect((await upload(PNG, "image/png")).status).toBe(200);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ input: { Bucket: bucket, Key: "status-pages/00000000-0000-4000-8000-000000000001/logo/old.png" } }));
+
+  send.mockClear();
+  find.mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/someone-else/logo/old.png` });
+  expect((await upload(PNG, "image/png")).status).toBe(200);
+  expect(send).toHaveBeenCalledTimes(1); // only the upload itself
 });
 
 it("requires Content-Length and rejects oversized bodies before parsing", async () => {

@@ -21,6 +21,7 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 import { GET } from "./route";
 import { getQueueStats } from "@/lib/queue-stats";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 
 const execFileAsync = promisify(execFile);
 const name = `dashboard_${randomUUID().replaceAll("-", "")}`;
@@ -84,6 +85,8 @@ beforeAll(async () => {
     run(job.id, "passed", daysAgo(2), "schedule"),
     run(job.id, "passed", daysAgo(2), "remote"),
     run(job.id, "failed", daysAgo(40)),
+    // A user cancellation is stored as 'error'; it must not read as a failure anywhere on the dashboard.
+    { ...run(job.id, "error", daysAgo(3)), errorDetails: RUN_CANCELLATION_MARKER },
     run(siblingJob.id, "failed", daysAgo(0)),
     run(foreignJob.id, "failed", daysAgo(0)),
     // k6 job runs stay out of the Playwright run counts but count in the 24h/7d failure signals
@@ -141,8 +144,8 @@ it("returns the project's 7-day failures and daily trigger counts without other 
 
 it("excludes k6 job runs from Playwright run counts", async () => {
   const { jobs } = await (await GET()).json();
-  // 1 k6 failed + 1 k6 passed run were seeded; 7 failures + 3 passed + 1 blocked remain
-  expect(jobs.recentRuns30d).toBe(11);
+  // 1 k6 failed + 1 k6 passed run were seeded; 7 failures + 3 passed + 1 blocked + 1 cancelled remain
+  expect(jobs.recentRuns30d).toBe(12);
   expect(jobs.passedRuns30d).toBe(3);
 });
 
@@ -177,6 +180,18 @@ it("counts monitors under an active maintenance window while their status stays 
   expect(monitors.maintenance).toBe(1);
   expect(monitors.up + monitors.paused).toBe(2);
   await mockDatabase.delete(schema.maintenanceWindows).where(eq(schema.maintenanceWindows.id, window.id));
+});
+
+it("shows an all-maintenance day (an aggregate with no checks) as no data, not 100% uptime", async () => {
+  const [monitor] = await mockDatabase.select({ id: schema.monitors.id })
+    .from(schema.monitors).where(eq(schema.monitors.projectId, mockContext.project.id)).limit(1);
+  const day = daysAgo(5);
+  day.setUTCHours(0, 0, 0, 0);
+  const row = { monitorId: monitor.id, periodType: "daily", periodStart: day, location: "eu-central", uptimePercentage: "0" } as const;
+  await mockDatabase.insert(schema.monitorAggregates).values(row);
+  const { monitors } = await (await GET()).json();
+  expect(monitors.availabilityTrend.map((d: { date: string }) => d.date)).not.toContain(dayKey(day));
+  await mockDatabase.delete(schema.monitorAggregates).where(eq(schema.monitorAggregates.monitorId, monitor.id));
 });
 
 it("reports null uptime when the project has no checks", async () => {

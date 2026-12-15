@@ -8,6 +8,7 @@ import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-c
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit-logger";
+import { deleteStatusPageAssetsQuietly } from "@/lib/status-page-assets";
 import {
   statusPageSettingsFieldsSchema,
   updateStatusPageSettings as updateStatusPageSettingsService,
@@ -128,6 +129,9 @@ export async function resetBrandingToDefaults(statusPageId: string) {
           eq(statusPages.projectId, project.id)
         )
       );
+
+    // The images are unreferenced now; drop them instead of leaving them in the bucket.
+    await deleteStatusPageAssetsQuietly(statusPageId);
 
     // Log audit event
     await logAuditEvent({

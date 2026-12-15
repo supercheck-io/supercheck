@@ -19,6 +19,7 @@ import { excludeSyntheticResults } from "@/lib/monitor-result-filters";
 import { getRowCountsByPeriod } from "@/lib/monitor-availability";
 import { buildSystemIssues } from "@/lib/dashboard/system-health";
 import { FAILED_RUN_STATUSES } from "@/lib/dashboard/run-outcomes";
+import { runCancelledSql } from "@/lib/run-status-filter";
 import { monitorInMaintenanceSql } from "@/lib/maintenance/predicate";
 
 import type { AuthContext } from "@/lib/auth-context";
@@ -119,7 +120,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
       dbInstance.select({
         count: count(),
         passed: sql<number>`count(*) filter (where ${runs.status} = 'passed')`.mapWith(Number),
-        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error'))`.mapWith(Number),
+        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runCancelledSql})`.mapWith(Number),
       })
         .from(runs)
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
@@ -133,7 +134,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
         total: count(),
         passed: sql<number>`count(*) filter (where ${runs.status} = 'passed')`.mapWith(Number),
         // `error` is a failure too (see lib/dashboard/run-outcomes.ts)
-        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error'))`.mapWith(Number),
+        failed: sql<number>`count(*) filter (where ${runs.status} in ('failed', 'error') and not ${runCancelledSql})`.mapWith(Number),
       })
         .from(runs)
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
@@ -160,6 +161,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
         .where(and(
           gte(runs.startedAt, last7Days),
           inArray(runs.status, [...FAILED_RUN_STATUSES]),
+          sql`not ${runCancelledSql}`, // a user cancellation is stored as 'error' but is not a failure
           jobBaseCondition
         )),
 
@@ -293,6 +295,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
       // Monitor availability trend (last 30 days): daily aggregates plus raw rows for the unaggregated rest
       getRowCountsByPeriod({ ...availabilityScope, from: last30Days, period: "daily" }).then((counts) =>
         [...counts]
+          .filter(([, { total }]) => total > 0) // an all-maintenance day has an aggregate row with no checks: no data, not 100%
           .sort(([a], [b]) => a - b)
           .map(([day, { total, up }]) => ({
             date: new Date(day).toISOString().slice(0, 10),
