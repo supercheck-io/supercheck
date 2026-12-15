@@ -5,7 +5,7 @@ jest.mock("@/utils/db", () => ({ db: {
   },
 } }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
-jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(), hasPermission: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: jest.fn() }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn() }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
@@ -13,6 +13,7 @@ jest.mock("@/lib/api-key-rate-limiter", () => ({
   apiKeyRateLimiter: { checkAndIncrement: jest.fn(async () => ({ allowed: true })) },
 }));
 import { db } from "@/utils/db";
+import { hasPermission } from "@/lib/rbac/middleware";
 import { requireProjectContext } from "@/lib/project-context";
 import { getStatusPageSubscribers } from "./get-status-page-subscribers";
 import { getSubscriberByToken } from "./unsubscribe-from-status-page";
@@ -55,7 +56,8 @@ describe("subscriber reads never select secrets or tokens", () => {
     expect(args.with.statusPage.columns).toEqual({ name: true, language: true });
   });
 
-  it("masks Slack webhook URLs but leaves other endpoints intact", async () => {
+  it("masks Slack webhook URLs but leaves other endpoints intact for roles that manage subscribers", async () => {
+    (hasPermission as jest.Mock).mockResolvedValue(true);
     const slack = "https://hooks.slack.com/services/T000/B000/SECRETVALUE1234";
     const hook = "https://example.com/hook";
     (db.query.statusPageSubscribers.findMany as jest.Mock).mockResolvedValue([
@@ -66,6 +68,19 @@ describe("subscriber reads never select secrets or tokens", () => {
     expect(result.subscribers[0].endpoint).toBe("hooks.slack.com/…1234");
     expect(JSON.stringify(result)).not.toContain("SECRETVALUE");
     expect(result.subscribers[1].endpoint).toBe(hook);
+  });
+
+  it("shows viewers only scheme and host of a generic webhook URL", async () => {
+    (hasPermission as jest.Mock).mockResolvedValue(false);
+    (db.query.statusPageSubscribers.findMany as jest.Mock).mockResolvedValue([
+      { id: "1", mode: "webhook", endpoint: "https://hooks.example.com/a/path-secret?token=query-secret", email: null },
+      { id: "2", mode: "email", endpoint: null, email: "a@example.com" },
+    ]);
+    const result = await getStatusPageSubscribers(pageId);
+    expect(result.subscribers[0].endpoint).toBe("https://hooks.example.com/…");
+    expect(JSON.stringify(result)).not.toMatch(/path-secret|query-secret/);
+    expect(result.subscribers[1].email).toBe("a@example.com");
+    expect(hasPermission).toHaveBeenCalledWith("status_page", "update", expect.objectContaining({ projectId: expect.anything() }));
   });
 
   it("does not count quarantined subscribers as verified", async () => {

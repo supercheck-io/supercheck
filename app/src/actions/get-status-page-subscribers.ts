@@ -6,7 +6,7 @@ import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-to
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
+import { requirePermissions, hasPermission, getImpersonationState } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
@@ -181,6 +181,16 @@ function maskSlackEndpoint(endpoint: string | null): string | null {
   }
 }
 
+/** Viewers see only scheme and host of a generic webhook URL: the path or query may carry a bearer token. */
+function maskWebhookEndpoint(endpoint: string | null): string | null {
+  if (!endpoint) return endpoint;
+  try {
+    return `${new URL(endpoint).origin}/…`;
+  } catch {
+    return "…";
+  }
+}
+
 /**
  * Get subscribers for a status page (authenticated, for internal management)
  *
@@ -239,6 +249,9 @@ export async function getStatusPageSubscribers(statusPageId: string) {
       orderBy: (subscribers, { desc }) => [desc(subscribers.createdAt)],
     });
 
+    // Only callers who can manage subscribers get a full generic webhook URL.
+    const canManage = await hasPermission("status_page", "update", { organizationId, projectId: project.id });
+
     // Calculate stats
     // Quarantined endpoints receive nothing, so they are not "verified" for delivery.
     const quarantinedCount = subscribers.filter((s) => s.quarantinedAt).length;
@@ -250,7 +263,11 @@ export async function getStatusPageSubscribers(statusPageId: string) {
     return {
       success: true,
       subscribers: subscribers.map((s) =>
-        s.mode === "slack" ? { ...s, endpoint: maskSlackEndpoint(s.endpoint) } : s
+        s.mode === "slack"
+          ? { ...s, endpoint: maskSlackEndpoint(s.endpoint) }
+          : s.mode === "webhook" && !canManage
+            ? { ...s, endpoint: maskWebhookEndpoint(s.endpoint) }
+            : s
       ),
       stats: {
         total: subscribers.length,
