@@ -99,6 +99,8 @@ export async function unsubscribeFromStatusPage(token: string) {
       .update(statusPageSubscribers)
       .set({
         purgeAt: purgeDate,
+        webhookVerificationTokenHash: null,
+        webhookVerificationExpiresAt: null,
         updatedAt: new Date(),
       })
       .where(eq(statusPageSubscribers.id, subscriber.id));

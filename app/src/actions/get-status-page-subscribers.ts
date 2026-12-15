@@ -4,9 +4,10 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { requirePermissions, hasPermission, getImpersonationState } from "@/lib/rbac/middleware";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { statusPageEmailLogoUrl } from "@/lib/incident-notifications/status-page-email-logo";
@@ -24,10 +25,30 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       return { success: false, message: "Invalid subscriber ID" };
     }
     const { organizationId, project } = await requireProjectContext();
-    await requirePermissions(
+    const { userId } = await requirePermissions(
       { status_page: ["update"] },
       { organizationId, projectId: project.id },
     );
+    // The new signing secret is returned in plaintext and outlives the session, so an impersonating admin must not mint it.
+    const impersonation = await getImpersonationState();
+    if (impersonation !== "none") {
+      const unknown = impersonation === "unknown"; // lookup failed: still refuse, but do not claim impersonation
+      await logAuditEvent({
+        userId,
+        organizationId,
+        action: "webhook_secret_rotate_impersonation_blocked",
+        resource: "status_page_subscriber",
+        resourceId: subscriberId,
+        metadata: { projectId: project.id, reason: unknown ? "impersonation_state_unknown" : "impersonated_session" },
+        success: false,
+      });
+      return {
+        success: false,
+        message: unknown
+          ? "Could not verify the session. Please try again."
+          : "Signing secrets cannot be rotated while impersonating a user",
+      };
+    }
     const subscriber = await db.query.statusPageSubscribers.findFirst({
       where: and(
         eq(statusPageSubscribers.id, subscriberId),
@@ -43,6 +64,15 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       .where(and(eq(statusPageSubscribers.id, subscriberId), isNull(statusPageSubscribers.purgeAt)))
       .returning({ id: statusPageSubscribers.id });
     if (!updated.length) return { success: false, message: "Subscriber is no longer active" };
+    await logAuditEvent({
+      userId,
+      organizationId,
+      action: "webhook_secret_rotated",
+      resource: "status_page_subscriber",
+      resourceId: subscriberId,
+      metadata: { projectId: project.id, statusPageId: subscriber.statusPageId },
+      success: true,
+    });
     return { success: true, webhookSecret, message: "Signing secret rotated" };
   } catch (error) {
     console.error("Error rotating subscriber signing secret:", error);
@@ -151,6 +181,16 @@ function maskSlackEndpoint(endpoint: string | null): string | null {
   }
 }
 
+/** Viewers see only scheme and host of a generic webhook URL: the path or query may carry a bearer token. */
+function maskWebhookEndpoint(endpoint: string | null): string | null {
+  if (!endpoint) return endpoint;
+  try {
+    return `${new URL(endpoint).origin}/…`;
+  } catch {
+    return "…";
+  }
+}
+
 /**
  * Get subscribers for a status page (authenticated, for internal management)
  *
@@ -209,6 +249,9 @@ export async function getStatusPageSubscribers(statusPageId: string) {
       orderBy: (subscribers, { desc }) => [desc(subscribers.createdAt)],
     });
 
+    // Only callers who can manage subscribers get a full generic webhook URL.
+    const canManage = await hasPermission("status_page", "update", { organizationId, projectId: project.id });
+
     // Calculate stats
     // Quarantined endpoints receive nothing, so they are not "verified" for delivery.
     const quarantinedCount = subscribers.filter((s) => s.quarantinedAt).length;
@@ -220,7 +263,11 @@ export async function getStatusPageSubscribers(statusPageId: string) {
     return {
       success: true,
       subscribers: subscribers.map((s) =>
-        s.mode === "slack" ? { ...s, endpoint: maskSlackEndpoint(s.endpoint) } : s
+        s.mode === "slack"
+          ? { ...s, endpoint: canManage ? maskSlackEndpoint(s.endpoint) : maskWebhookEndpoint(s.endpoint) }
+          : s.mode === "webhook" && !canManage
+            ? { ...s, endpoint: maskWebhookEndpoint(s.endpoint) }
+            : s
       ),
       stats: {
         total: subscribers.length,
@@ -287,6 +334,8 @@ export async function deleteSubscriber(subscriberId: string) {
       .update(statusPageSubscribers)
       .set({
         purgeAt: purgeDate,
+        webhookVerificationTokenHash: null,
+        webhookVerificationExpiresAt: null,
         updatedAt: new Date(),
       })
       .where(eq(statusPageSubscribers.id, subscriberId));
@@ -370,17 +419,33 @@ export async function resendVerificationEmail(subscriberId: string) {
       (byte) => byte.toString(16).padStart(2, "0")
     ).join("");
 
-    // FIX: Update both token and updatedAt so expiry check uses new timestamp
-    await db
+    // Claim the resend in one UPDATE (cooldown included) so concurrent resends cannot each rotate and send.
+    const claimed = await db
       .update(statusPageSubscribers)
       .set({
         verificationTokenHash: hashVerificationToken(newVerificationToken),
         verificationToken: null,
         updatedAt: new Date(), // This is now used for token expiry
       })
-      .where(eq(statusPageSubscribers.id, subscriberId));
+      .where(
+        and(
+          eq(statusPageSubscribers.id, subscriberId),
+          isNull(statusPageSubscribers.verifiedAt),
+          or(
+            isNull(statusPageSubscribers.updatedAt),
+            lt(statusPageSubscribers.updatedAt, new Date(Date.now() - 5 * 60 * 1000)),
+          ),
+        ),
+      )
+      .returning({ id: statusPageSubscribers.id });
+    if (claimed.length === 0) {
+      return { success: false, message: "Please wait a few minutes before resending" };
+    }
 
-    // Send verification email
+    // Send verification email; on failure put the old link back so it keeps working and the cooldown is not consumed.
+    const rotatedHash = hashVerificationToken(newVerificationToken);
+    let sent = false;
+    let skipped = false;
     try {
       const emailService = EmailService.getInstance();
       const baseUrl = emailAppUrl();
@@ -402,11 +467,36 @@ export async function resendVerificationEmail(subscriberId: string) {
         html: emailContent.html,
       });
 
-      if (!result.success) {
+      skipped = Boolean(result.skipped);
+      sent = result.success && !skipped;
+      if (!sent) {
         console.error("Failed to send verification email:", safeErrorFields(result.error));
       }
     } catch (emailError) {
       console.error("Error sending verification email:", emailError);
+    }
+
+    if (!sent) {
+      await db
+        .update(statusPageSubscribers)
+        .set({
+          verificationTokenHash: subscriber.verificationTokenHash,
+          verificationToken: subscriber.verificationToken,
+          updatedAt: subscriber.updatedAt,
+        })
+        .where(
+          and(
+            eq(statusPageSubscribers.id, subscriberId),
+            eq(statusPageSubscribers.verificationTokenHash, rotatedHash),
+            isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
+          ),
+        );
+      return {
+        success: false,
+        message: skipped
+          ? "This address cannot receive email."
+          : "Failed to send verification email. Please try again later.",
+      };
     }
 
     return {

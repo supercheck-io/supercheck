@@ -15,7 +15,6 @@ import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
 import { HTMLReportParser } from "@/lib/html-report-parser";
 import { ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
 import { createS3Client } from "@/lib/s3-client";
-import { getActiveOrganization } from "@/lib/session";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
 import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -65,7 +64,8 @@ export async function POST(request: NextRequest) {
     });
 
     // Step 3.5: CRITICAL - Check subscription and AI credits in cloud mode
-    const activeOrg = await getActiveOrganization();
+    // The org resolved once in validateUserAccess and checked against the report; re-reading the session could bill another org.
+    const activeOrg = session.user.organizationId ? { id: session.user.organizationId } : null;
     if (!activeOrg) {
       return NextResponse.json(
         { success: false, reason: "organization_required", message: "Select an organization before using AI features." },

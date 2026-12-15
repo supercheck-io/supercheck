@@ -202,3 +202,36 @@ describe('settleJobsWithoutActiveRuns', () => {
     expect(sync.mock.calls).toEqual([['job-a'], ['job-b']]);
   });
 });
+
+describe('updateRequirementCoverageSnapshot', () => {
+  it('writes the snapshot as one upsert on requirement_id, never read-then-write', async () => {
+    const onConflictDoUpdate = jest.fn(async () => undefined);
+    const values = jest.fn(() => ({ onConflictDoUpdate }));
+    const database = {
+      select: jest.fn(),
+      update: jest.fn(),
+      insert: jest.fn(() => ({ values })),
+    };
+    const service = new DbService(database as never, {} as never);
+    await service.updateRequirementCoverageSnapshot('req-1', 'org', {
+      status: 'covered',
+      linkedTestCount: 2,
+      passedTestCount: 2,
+      failedTestCount: 0,
+    });
+    expect(database.select).not.toHaveBeenCalled();
+    expect(database.update).not.toHaveBeenCalled();
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ requirementId: 'req-1', status: 'covered' }),
+    );
+    const { target, set } = (
+      onConflictDoUpdate.mock.calls as unknown as [
+        { target: { name: string }; set: Record<string, unknown> },
+      ][]
+    )[0][0];
+    expect(target.name).toBe('requirement_id');
+    expect(set).toEqual(
+      expect.objectContaining({ status: 'covered', linkedTestCount: 2 }),
+    );
+  });
+});

@@ -608,6 +608,7 @@ describe('MonitorService', () => {
     }).compile();
 
     service = module.get<MonitorService>(MonitorService);
+    service['networkRetryDelayMs'] = 0;
   });
 
   afterEach(() => {
@@ -2270,6 +2271,315 @@ describe('MonitorService', () => {
           expect(result).toMatchObject({ status: 'down', isUp: false });
           expect(result?.details?.errorMessage).toContain('DNS lookup failed');
         }
+      });
+    });
+
+    describe('retry after a network-level failure', () => {
+      const code = (c: string) =>
+        Object.assign(new Error(`connect ${c} db.example.com`), { code: c });
+      const httpJob = { ...mockJobData, target: 'https://api.example.com' };
+
+      it.each([
+        ['no response', new AxiosError('connect ENETUNREACH', 'ENETUNREACH')],
+        ['DNS', code('ENOTFOUND')],
+      ])('HTTP: one %s failure then success is up', async (_label, error) => {
+        jest.mocked(requestPinnedMonitorTarget).mockRejectedValueOnce(error);
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'up', isUp: true });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['no response', new AxiosError('connect ENETUNREACH', 'ENETUNREACH')],
+        ['DNS', code('ENOTFOUND')],
+      ])(
+        'HTTP: two %s failures are down with the first error text',
+        async (_label, error) => {
+          jest
+            .mocked(requestPinnedMonitorTarget)
+            .mockRejectedValueOnce(error)
+            .mockRejectedValueOnce(
+              new AxiosError('connect EHOSTUNREACH', 'EHOSTUNREACH'),
+            );
+          const result = await runCheck(httpJob);
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toMatch(
+            /ENETUNREACH|ENOTFOUND/,
+          );
+          expect(result?.details?.errorMessage).not.toContain('EHOSTUNREACH');
+          expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      it.each([
+        ['refused', new AxiosError('connect ECONNREFUSED', 'ECONNREFUSED')],
+        ['reset', new AxiosError('socket hang up', 'ECONNRESET')],
+        ['TLS', new AxiosError('certificate has expired', 'CERT_HAS_EXPIRED')],
+        ['timeout', new AxiosError('timeout', 'ECONNABORTED')],
+      ])('HTTP: a %s failure is not retried', async (_label, error) => {
+        jest.mocked(requestPinnedMonitorTarget).mockRejectedValueOnce(error);
+        const result = await runCheck(httpJob);
+        expect(result?.isUp).toBe(false);
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
+      });
+
+      it('HTTP: a retry that times out keeps the first DNS error', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'))
+          .mockRejectedValueOnce(new AxiosError('timeout', 'ECONNABORTED'));
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        await runCheck({
+          ...httpJob,
+          config: { ...httpJob.config, aiEndpoint: { model: 'gpt-x' } },
+        });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it('website: one DNS failure then success is up', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        const result = await runCheck({ ...httpJob, type: 'website' as const });
+        expect(result).toMatchObject({ status: 'up', isUp: true });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it('waits before the retry', async () => {
+        service['networkRetryDelayMs'] = 2000;
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        try {
+          jest
+            .mocked(requestPinnedMonitorTarget)
+            .mockRejectedValueOnce(code('ENOTFOUND'));
+          const pending = runCheck(httpJob);
+          await jest.advanceTimersByTimeAsync(1999);
+          expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
+          await jest.advanceTimersByTimeAsync(1);
+          await expect(pending).resolves.toMatchObject({ isUp: true });
+          expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it('port: addresses that are each unreachable are retried', async () => {
+        jest
+          .mocked(vettedLookup)
+          .mockRejectedValueOnce(
+            new AggregateError([code('EHOSTUNREACH'), code('ENETUNREACH')]),
+          );
+        netState.behavior = 'connect';
+        const result = await runCheck(portJob());
+        expect(result).toMatchObject({ status: 'up', isUp: true });
+        expect(vettedLookup).toHaveBeenCalledTimes(2);
+      });
+
+      it('HTTP: a wrong status code is not retried', async () => {
+        mockHttpService.request.mockReturnValueOnce(
+          of({ status: 500, statusText: 'Error', headers: {}, data: '' }),
+        );
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
+      });
+
+      it('HTTP: a retry that fails another way keeps the first error', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        mockHttpService.request.mockReturnValueOnce(
+          of({ status: 503, statusText: 'Unavailable', headers: {}, data: '' }),
+        );
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it('HTTP: a DNS failure after a redirect hop answered is not replayed', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockImplementationOnce(async (config, _options, execute) => {
+            await execute(config);
+            throw code('ENOTFOUND');
+          });
+        const result = await runCheck({
+          ...httpJob,
+          config: { ...httpJob.config, method: 'POST' as const },
+        });
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(1);
+      });
+
+      it.each(['ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH'])(
+        'port: one %s failure then success is up',
+        async (c) => {
+          jest.mocked(vettedLookup).mockRejectedValueOnce(code(c));
+          netState.behavior = 'connect';
+          const result = await runCheck(portJob());
+          expect(result).toMatchObject({ status: 'up', isUp: true });
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      it.each([
+        ['ENOTFOUND', 'DNS lookup failed'],
+        ['EHOSTUNREACH', 'Host unreachable'],
+        ['ENETUNREACH', 'Network unreachable'],
+      ])(
+        'port: two %s failures are down with that error text',
+        async (c, message) => {
+          jest
+            .mocked(vettedLookup)
+            .mockRejectedValueOnce(code(c))
+            .mockRejectedValueOnce(code(c));
+          netState.behavior = 'connect';
+          const result = await runCheck(portJob());
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toContain(message);
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
+        },
+      );
+
+      describe('shared deadline', () => {
+        const down = {
+          status: 'down' as const,
+          details: { errorMessage: 'DNS lookup failed' },
+          isUp: false,
+          networkError: true,
+        };
+        const up = { status: 'up' as const, details: {}, isUp: true };
+
+        // Drop once-queued rejections an earlier test left behind.
+        beforeEach(() => {
+          jest
+            .mocked(vettedLookup)
+            .mockReset()
+            .mockImplementation(async () => jest.fn());
+        });
+
+        it('gives the retry only the time left after the pause', async () => {
+          service['networkRetryDelayMs'] = 2000;
+          const spy = jest
+            .spyOn(service as any, 'executeHttpRequest')
+            .mockResolvedValueOnce(down)
+            .mockResolvedValueOnce(up);
+          jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+          try {
+            const pending = runCheck({
+              ...httpJob,
+              config: { ...httpJob.config, timeoutSeconds: 10 },
+            });
+            await jest.advanceTimersByTimeAsync(2000);
+            await expect(pending).resolves.toMatchObject({ isUp: true });
+            expect((spy.mock.calls[0][1] as any)?.timeoutSeconds).toBe(10);
+            expect((spy.mock.calls[1][1] as any)?.timeoutSeconds).toBe(8);
+          } finally {
+            jest.useRealTimers();
+          }
+        });
+
+        it('skips the retry when under a second would be left', async () => {
+          service['networkRetryDelayMs'] = 2000;
+          const spy = jest
+            .spyOn(service as any, 'executeHttpRequest')
+            .mockResolvedValue(down);
+          const result = await runCheck({
+            ...httpJob,
+            config: { ...httpJob.config, timeoutSeconds: 2 },
+          });
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(spy).toHaveBeenCalledTimes(1);
+        });
+
+        it('website: the SSL probe gets the budget left after the retry', async () => {
+          service['networkRetryDelayMs'] = 2000;
+          jest
+            .spyOn(service as any, 'executeHttpRequest')
+            .mockResolvedValueOnce(down)
+            .mockResolvedValueOnce(up);
+          jest
+            .spyOn(service as any, 'shouldPerformSslCheck')
+            .mockResolvedValue(true);
+          const ssl = jest
+            .spyOn(service as any, 'executeSslCheck')
+            .mockResolvedValue({ status: 'up', isUp: true, details: {} });
+          jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+          try {
+            const pending = runCheck({
+              ...httpJob,
+              type: 'website' as const,
+              config: {
+                ...httpJob.config,
+                enableSslCheck: true,
+                timeoutSeconds: 10,
+              },
+            });
+            await jest.advanceTimersByTimeAsync(2000);
+            await pending;
+            expect((ssl.mock.calls[0][1] as any)?.timeoutSeconds).toBe(8);
+          } finally {
+            jest.useRealTimers();
+          }
+        });
+
+        it('ping: both ports unreachable then success is up', async () => {
+          jest
+            .mocked(vettedLookup)
+            .mockRejectedValueOnce(code('ENOTFOUND'))
+            .mockRejectedValueOnce(code('ENOTFOUND'));
+          netState.behavior = 'connect';
+          const result = await runCheck({
+            ...mockJobData,
+            type: 'ping_host' as const,
+            target: 'example.com',
+          });
+          expect(result).toMatchObject({ status: 'up', isUp: true });
+          expect(vettedLookup).toHaveBeenCalledTimes(3);
+        });
+
+        it('ping: two failed rounds are down with the first error', async () => {
+          for (let i = 0; i < 4; i++)
+            jest.mocked(vettedLookup).mockRejectedValueOnce(code('ENOTFOUND'));
+          const result = await runCheck({
+            ...mockJobData,
+            type: 'ping_host' as const,
+            target: 'example.com',
+          });
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(vettedLookup).toHaveBeenCalledTimes(4);
+        });
+
+        it('ping: timed-out ports are not retried', async () => {
+          netState.attempts.push(
+            { outcome: 'timeout' },
+            { outcome: 'timeout' },
+          );
+          const result = await runCheck({
+            ...mockJobData,
+            type: 'ping_host' as const,
+            target: 'example.com',
+          });
+          expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
+        });
+      });
+
+      it('port: a refused connection is not retried', async () => {
+        netState.behavior = 'error'; // the fake socket refuses
+        const result = await runCheck(portJob());
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(vettedLookup).toHaveBeenCalledTimes(1);
       });
     });
 

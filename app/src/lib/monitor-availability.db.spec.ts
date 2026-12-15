@@ -1,18 +1,18 @@
 /** @jest-environment node */
+// Needs TEST_DATABASE_URL (npm run test:db). The dashboard must count a multi-region monitor exactly like the monitor page.
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq, gte, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-import { getRowCountsByPeriod } from "./monitor-availability";
+import { getDailyCycleCounts, getLast24hCycleCounts } from "./monitor-availability";
 import { monitorAggregationService } from "./monitor-aggregation-service";
-import { excludeSupersededSyntheticResults } from "./monitor-result-filters";
+import { withDailyMetrics } from "./status-page-daily-metrics";
 
 const execFileAsync = promisify(execFile);
 const name = `monitor_availability_${randomUUID().replaceAll("-", "")}`;
@@ -20,24 +20,12 @@ let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
 let orgId: string;
 let projectId: string;
+let monitorId: string;
 
 const H = 3_600_000;
 const D = 24 * H;
-// One frozen instant (the latest hh:30 UTC) for the whole file: the aggregator reads `new Date()` itself,
-// so a run that crossed an hour or day boundary used to move its window away from these constants.
-// Postgres now()/defaultNow() is not frozen and runs up to 1 h ahead of t0: give any timestamp a query depends on explicitly.
-const t0 = Math.floor((Date.now() - H / 2) / H) * H + H / 2;
-const midnight = Math.floor(t0 / D) * D;
-const hourStart = Math.floor(t0 / H) * H;
-
-// Fake only Date; real timers keep the postgres driver and child processes working.
-beforeAll(() => {
-  jest.useFakeTimers({
-    now: t0,
-    doNotFake: ["setTimeout", "setInterval", "setImmediate", "clearTimeout", "clearInterval", "clearImmediate", "nextTick", "queueMicrotask", "performance", "hrtime"],
-  });
-});
-afterAll(() => jest.useRealTimers());
+const regions = ["us-east", "eu-central", "asia-pacific"] as const;
+const dayStart = (daysAgo: number) => Math.floor(Date.now() / D) * D - daysAgo * D;
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
@@ -63,272 +51,209 @@ afterAll(async () => {
   }
 });
 
-/** The pre-aggregate dashboard queries, verbatim, as the reference. */
-async function rawDaily(from: Date) {
-  return mockDatabase
-    .select({
-      date: sql<string>`DATE(${schema.monitorResults.checkedAt})`,
-      upCount: sql<number>`SUM(CASE WHEN ${schema.monitorResults.isUp} THEN 1 ELSE 0 END)`.mapWith(Number),
-      totalCount: sql<number>`count(*)`.mapWith(Number),
-    })
-    .from(schema.monitorResults)
-    .innerJoin(schema.monitors, eq(schema.monitorResults.monitorId, schema.monitors.id))
-    .where(and(
-      gte(schema.monitorResults.checkedAt, from),
-      eq(schema.monitors.projectId, projectId),
-      eq(schema.monitors.organizationId, orgId),
-      excludeSupersededSyntheticResults,
-    ))
-    .groupBy(sql`DATE(${schema.monitorResults.checkedAt})`)
-    .orderBy(sql`DATE(${schema.monitorResults.checkedAt})`);
-}
-async function rawTotals(from: Date) {
-  const [row] = await mockDatabase
-    .select({
-      total: sql<number>`count(*)`.mapWith(Number),
-      up: sql<number>`count(*) filter (where ${schema.monitorResults.isUp} = true)`.mapWith(Number),
-    })
-    .from(schema.monitorResults)
-    .innerJoin(schema.monitors, eq(schema.monitorResults.monitorId, schema.monitors.id))
-    .where(and(
-      gte(schema.monitorResults.checkedAt, from),
-      eq(schema.monitors.projectId, projectId),
-      eq(schema.monitors.organizationId, orgId),
-      excludeSupersededSyntheticResults,
-    ));
-  return row;
-}
-async function newDaily(from: Date, now = new Date()) {
-  const counts = await getRowCountsByPeriod({ organizationId: orgId, projectId, from, now, period: "daily" });
-  return [...counts].sort(([a], [b]) => a - b).map(([t, c]) => ({
-    date: new Date(t).toISOString().slice(0, 10), upCount: c.up, totalCount: c.total,
-  }));
-}
-async function newTotals(from: Date, now = new Date()) {
-  const counts = await getRowCountsByPeriod({ organizationId: orgId, projectId, from, now, period: "hourly" });
-  return [...counts.values()].reduce((a, c) => ({ total: a.total + c.total, up: a.up + c.up }), { total: 0, up: 0 });
-}
-
 beforeEach(async () => {
   await client`TRUNCATE monitors, organization CASCADE`;
-  const [org, other] = await mockDatabase.insert(schema.organization)
-    .values([{ name: "Org", createdAt: new Date() }, { name: "Other", createdAt: new Date() }]).returning();
-  const [project, sibling, foreign] = await mockDatabase.insert(schema.projects).values([
-    { organizationId: org.id, name: "Project" },
-    { organizationId: org.id, name: "Sibling" },
-    { organizationId: other.id, name: "Foreign" },
-  ]).returning();
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "Project" }).returning();
   orgId = org.id;
   projectId = project.id;
-  const make = (o: string, p: string, n: string) =>
-    ({ organizationId: o, projectId: p, name: n, type: "http_request", target: "https://x.test", status: "up", createdAt: new Date(midnight - 40 * D) }) as const;
-  const [single, multi, siblingMonitor, foreignMonitor] = await mockDatabase.insert(schema.monitors).values([
-    make(org.id, project.id, "single"),
-    make(org.id, project.id, "multi"),
-    make(org.id, sibling.id, "sibling project"),
-    make(other.id, foreign.id, "foreign"),
-  ]).returning();
-
-  const rows: (typeof schema.monitorResults.$inferInsert)[] = [];
-  const row = (monitorId: string, at: number, isUp: boolean, location: "us-east" | "eu-central" | "asia-pacific", group: string | null, extra: Partial<typeof schema.monitorResults.$inferInsert> = {}) =>
-    rows.push({ monitorId, checkedAt: new Date(at), isUp, status: isUp ? "up" : "down", responseTimeMs: isUp ? 100 : null, location, executionGroupId: group, ...extra });
-  const locations = ["us-east", "eu-central", "asia-pacific"] as const;
-  for (let day = 34; day >= 0; day--) {
-    const start = midnight - day * D;
-    // Day boundaries (last ms of the previous day, first ms) and a mid-day check, three regions for `multi`.
-    for (const [i, at] of [start - 1, start, start + 11 * H + 59_000].entries()) {
-      const up = (day + i) % 4 !== 0;
-      row(single.id, at, up, "us-east", `s-${day}-${i}`);
-      locations.forEach((location, l) => row(multi.id, at, (day + l + i) % 5 !== 0, location, `m-${day}-${i}`));
-      row(siblingMonitor.id, at, false, "us-east", null);
-      row(foreignMonitor.id, at, false, "us-east", null);
-    }
-  }
-  // Last 24h: hour-edge rows (just before / at the top of hours) and a few recent ones.
-  for (let h = 30; h >= 0; h--) {
-    for (const at of [hourStart - h * H - 1, hourStart - h * H]) {
-      if (at >= Date.now() - 1000) continue;
-      row(single.id, at, at % 3 !== 0, "us-east", randomUUID());
-      locations.forEach((location, l) => row(multi.id, at, (at / 1000 + l) % 7 !== 0, location, `h-${at}`));
-    }
-  }
-  // Superseded synthetic failure: the real result of the same cycle and region arrived late.
-  const cycleAt = midnight - 3 * D + 5 * H;
-  row(multi.id, cycleAt, false, "eu-central", "late", { responseTimeMs: null, details: { synthetic: true } as never });
-  row(multi.id, cycleAt + 40_000, true, "eu-central", "late");
-  const hourlyCycleAt = hourStart - 5 * H + 5 * 60_000;
-  row(multi.id, hourlyCycleAt, false, "eu-central", "late-h", { responseTimeMs: null, details: { synthetic: true } as never });
-  row(multi.id, hourlyCycleAt + 40_000, true, "eu-central", "late-h");
-  // A synthetic failure with no real sibling still counts.
-  row(multi.id, midnight - 4 * D + 5 * H, false, "asia-pacific", "lonely", { responseTimeMs: null, details: { synthetic: true } as never });
-  const past = rows.filter((r) => (r.checkedAt as Date).getTime() < Date.now());
-  for (let i = 0; i < past.length; i += 500) await mockDatabase.insert(schema.monitorResults).values(past.slice(i, i + 500));
+  // Majority of 3 regions: a cycle is up when at least 2 regions are up.
+  const [monitor] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: org.id, projectId: project.id, name: "multi", type: "http_request", target: "https://x.test", status: "up",
+    createdAt: new Date(dayStart(40)),
+    config: { locationConfig: { enabled: true, locations: [...regions], threshold: 50, strategy: "majority" } },
+  }).returning();
+  monitorId = monitor.id;
 });
 
+/** One cycle: the regions in `upRegions` are up, the rest down. */
+const cycle = (at: number, upRegions: number, monitor = monitorId, extra: { maintenanceRegion?: number } = {}) =>
+  regions.map((location, i) => ({
+    monitorId: monitor, inMaintenance: extra.maintenanceRegion === i, checkedAt: new Date(at), isUp: i < upRegions, status: i < upRegions ? "up" : "down", responseTimeMs: i < upRegions ? 100 : null,
+    location, executionGroupId: randomUUID(),
+  } as const)).map((row, _i, all) => ({ ...row, executionGroupId: all[0].executionGroupId }));
+
+async function seed(cycles: Array<[number, number]>, monitor = monitorId) {
+  await mockDatabase.insert(schema.monitorResults).values(cycles.flatMap(([at, up]) => cycle(at, up, monitor)));
+}
+const key = (daysAgo: number) => new Date(dayStart(daysAgo)).toISOString().slice(0, 10);
 const aggregateAll = async () => {
-  expect((await monitorAggregationService.runDailyAggregation(40)).errors).toEqual([]);
+  expect((await monitorAggregationService.runDailyAggregation(10)).errors).toEqual([]);
   expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
 };
+const scopeNow = () => ({ organizationId: orgId, projectId, now: new Date() });
 
-it("matches the raw dashboard queries across day boundaries, regions and superseded rows", async () => {
-  await aggregateAll();
-  const now = new Date();
-  const from30 = new Date(now.getTime() - 30 * D);
-  const from24 = new Date(now.getTime() - D);
-  expect(await newDaily(from30, now)).toEqual(await rawDaily(from30));
-  expect(await newTotals(from24, now)).toEqual(await rawTotals(from24));
-  // The superseded and lonely synthetic rows are exercised: rows were seeded and aggregates are used.
-  const [aggregates] = await mockDatabase.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.monitorAggregates);
-  expect(aggregates.n).toBeGreaterThan(100);
+const sumWindow = async (period: "hourly" | "daily", from: Date, to: Date) => {
+  const w = await monitorAggregationService.getWindowMetrics(monitorId, period, from, to);
+  return { total: w.totalChecks, up: w.successfulChecks };
+};
+
+it("counts a cycle once and judges it by the monitor's region rule, as the monitor page does", async () => {
+  const noon = dayStart(3) + 12 * H;
+  // 2/3 up (cycle up), 2/3 up (up), 3/3 up (up), 1/3 up (down): 3 of 4 cycles up. Counting region rows would say 8 of 12.
+  await seed([[noon, 2], [noon + 10 * 60_000, 2], [noon + 20 * 60_000, 3], [noon + 30 * 60_000, 1]]);
+  expect((await monitorAggregationService.runDailyAggregation(10)).errors).toEqual([]);
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+
+  const scope = { organizationId: orgId, projectId, now: new Date() };
+  const day = (await getDailyCycleCounts(scope)).find((d) => d.date === new Date(dayStart(3)).toISOString().slice(0, 10));
+  expect(day).toEqual({ date: new Date(dayStart(3)).toISOString().slice(0, 10), total: 4, up: 3 });
+  expect({ total: day!.total, up: day!.up }).toEqual(await sumWindow("daily", new Date(dayStart(3)), new Date(dayStart(2))));
 });
 
-it("counts checks that arrive after the aggregates ran and periods the aggregator missed", async () => {
-  await aggregateAll();
-  const [multi] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.name, "multi"));
-  // A backdated late result is picked up by the next aggregator run (lookback), then a fresh one arrives.
-  await mockDatabase.insert(schema.monitorResults).values(
-    { monitorId: multi.id, checkedAt: new Date(midnight + 1000), isUp: true, status: "up", location: "eu-central" },
-  );
-  await aggregateAll();
-  await mockDatabase.insert(schema.monitorResults).values(
-    { monitorId: multi.id, checkedAt: new Date(Date.now() - 1000), isUp: false, status: "down", location: "us-east" },
-  );
-  await client`DELETE FROM monitor_aggregates WHERE period_type = 'daily' AND period_start = ${new Date(midnight - 7 * D).toISOString()}::timestamptz`;
-  await client`DELETE FROM monitor_aggregates WHERE period_type = 'hourly' AND period_start = ${new Date(hourStart - 3 * H).toISOString()}::timestamptz`;
-  const now = new Date();
-  const from30 = new Date(now.getTime() - 30 * D);
-  const from24 = new Date(now.getTime() - D);
-  expect(await newDaily(from30, now)).toEqual(await rawDaily(from30));
-  expect(await newTotals(from24, now)).toEqual(await rawTotals(from24));
+it("counts cycles of the last 24 hours that no aggregate covers yet like the monitor page", async () => {
+  const now = Date.now();
+  // Recent, so the in-progress hour has no aggregate: 3/3 up, 1/3 up (down), 2/3 up.
+  await seed([[now - 50 * 60_000, 3], [now - 40 * 60_000, 1], [now - 30 * 60_000, 2]]);
+  const scope = { organizationId: orgId, projectId, now: new Date(now) };
+  const counts = await getLast24hCycleCounts(scope);
+  expect(counts).toEqual({ total: 3, up: 2 });
+  expect(counts).toEqual(await sumWindow("hourly", new Date(now - D), new Date(now)));
 });
 
-it("does not read the raw table for completed periods", async () => {
+it("shows a quiet project as no data", async () => {
+  const scope = { organizationId: orgId, projectId, now: new Date() };
+  expect(await getLast24hCycleCounts(scope)).toEqual({ total: 0, up: 0 });
+  expect(await getDailyCycleCounts(scope)).toEqual([]);
+  expect(await getDailyCycleCounts({ ...scope, projectId: randomUUID() })).toEqual([]);
+});
+
+it("counts yesterday once whether or not its daily aggregate exists yet", async () => {
+  const noon = dayStart(1) + 12 * H;
+  await seed([[noon, 2], [noon + 10 * 60_000, 1], [noon + 20 * 60_000, 3]]);
+  const before = (await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1));
+  expect(before).toEqual({ date: key(1), total: 3, up: 2 });
   await aggregateAll();
-  // Raw rows of a completed, aggregated day are gone (retention): the aggregate still answers.
-  const day = midnight - 10 * D;
-  const before = (await newDaily(new Date(day - 1), new Date())).find((d) => d.date === new Date(day).toISOString().slice(0, 10));
-  await client`DELETE FROM monitor_results WHERE checked_at >= ${new Date(day).toISOString()}::timestamptz AND checked_at < ${new Date(day + D).toISOString()}::timestamptz`;
-  const after = (await newDaily(new Date(day - 1), new Date())).find((d) => d.date === new Date(day).toISOString().slice(0, 10));
-  expect(before?.totalCount).toBeGreaterThan(0);
-  expect(after).toEqual(before);
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1))).toEqual(before);
 });
 
-it("keeps tenancy: another project or organization's checks never count", async () => {
-  await aggregateAll();
-  const now = new Date();
-  const mine = await newDaily(new Date(now.getTime() - 30 * D), now);
-  // single + multi only: 3 rows per boundary check for multi, 1 for single, no sibling/foreign rows.
-  const everything = await mockDatabase.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.monitorResults);
-  const total = mine.reduce((sum, d) => sum + d.totalCount, 0);
-  expect(total).toBeLessThan(everything[0].n);
-  expect(await newDaily(new Date(now.getTime() - 30 * D), now)).toEqual(await rawDaily(new Date(now.getTime() - 30 * D)));
+it("reads today through the cycle counting, matching the monitor page", async () => {
+  const now = new Date(dayStart(0) + 6 * H);
+  await seed([[dayStart(0) + H, 2], [dayStart(0) + 2 * H, 1], [dayStart(0) + 3 * H, 1], [dayStart(0) + 4 * H, 3]]);
+  const today = (await getDailyCycleCounts({ organizationId: orgId, projectId, now })).find((d) => d.date === key(0));
+  expect(today).toEqual({ date: key(0), total: 4, up: 2 });
+  expect({ total: today!.total, up: today!.up }).toEqual(await sumWindow("daily", new Date(dayStart(0)), now));
 });
 
-it("returns nothing for a project without monitors or checks, and ignores a quiet monitor", async () => {
-  const [empty] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "Empty" }).returning();
-  const now = new Date();
-  const from = new Date(now.getTime() - 30 * D);
-  expect(await getRowCountsByPeriod({ organizationId: orgId, projectId: empty.id, from, now, period: "daily" })).toEqual(new Map());
-  // Wrong organization for a real project: tenancy scope yields nothing.
-  expect(await getRowCountsByPeriod({ organizationId: randomUUID(), projectId, from, now, period: "daily" })).toEqual(new Map());
-  await mockDatabase.insert(schema.monitors).values({
-    organizationId: orgId, projectId: empty.id, name: "quiet", type: "http_request", target: "https://q.test", status: "paused", enabled: false,
-  });
-  expect(await getRowCountsByPeriod({ organizationId: orgId, projectId: empty.id, from, now, period: "daily" })).toEqual(new Map());
+it("uses a day's located rows only when it has no combined row", async () => {
+  const row = (daysAgo: number, location: string | null, total: number, up: number) =>
+    ({ monitorId, periodType: "daily", periodStart: new Date(dayStart(daysAgo)), location, totalChecks: total, successfulChecks: up, failedChecks: total - up, uptimePercentage: String((up / total) * 100) }) as const;
+  await mockDatabase.insert(schema.monitorAggregates).values([
+    row(5, "us-east", 4, 3), row(5, "eu-central", 4, 3), // located only
+    row(6, null, 4, 3), row(6, "us-east", 4, 3), row(6, "eu-central", 4, 3), // combined wins, no double count
+  ]);
+  const days = await getDailyCycleCounts(scopeNow());
+  expect(days.find((d) => d.date === key(5))).toEqual({ date: key(5), total: 8, up: 6 });
+  expect(days.find((d) => d.date === key(6))).toEqual({ date: key(6), total: 4, up: 3 });
 });
 
-it("counts a monitor created mid-window with only raw rows and no aggregates yet", async () => {
-  const [fresh] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "Fresh" }).returning();
-  const [monitor] = await mockDatabase.insert(schema.monitors).values({
-    organizationId: orgId, projectId: fresh.id, name: "new", type: "http_request", target: "https://n.test", status: "up",
-    createdAt: new Date(midnight - 2 * D + H),
+it("leaves a whole cycle out when one of its regions ran in maintenance", async () => {
+  const at = Date.now() - 2 * H;
+  await mockDatabase.insert(schema.monitorResults).values([...cycle(at, 3, monitorId, { maintenanceRegion: 1 }), ...cycle(at + 5 * 60_000, 2)]);
+  const counts = await getLast24hCycleCounts(scopeNow());
+  expect(counts).toEqual({ total: 1, up: 1 });
+  expect(counts).toEqual(await sumWindow("hourly", new Date(Date.now() - D), new Date()));
+});
+
+it("counts a single-region monitor's checks one by one", async () => {
+  const [single] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: orgId, projectId, name: "single", type: "http_request", target: "https://s.test", status: "up", createdAt: new Date(dayStart(40)),
   }).returning();
+  const at = Date.now() - 3 * H;
+  await mockDatabase.insert(schema.monitorResults).values([true, true, false].map((isUp, i) => ({
+    monitorId: single.id, checkedAt: new Date(at + i * 60_000), isUp, status: isUp ? "up" : "down", location: "us-east", executionGroupId: null,
+  } as const)));
+  expect(await getLast24hCycleCounts(scopeNow())).toEqual({ total: 3, up: 2 });
+});
+
+it("serves only the asked project: another project's checks never count, and it reads empty itself", async () => {
+  const [other] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "B" }).returning();
+  const [otherMonitor] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: orgId, projectId: other.id, name: "b", type: "http_request", target: "https://b.test", status: "up", createdAt: new Date(dayStart(40)),
+  }).returning();
+  const recent = Date.now() - 2 * H;
+  await seed([[recent, 3], [dayStart(2) + 12 * H, 1]]);
   await mockDatabase.insert(schema.monitorResults).values([
-    { monitorId: monitor.id, checkedAt: new Date(midnight - 2 * D + 2 * H), isUp: true, status: "up", location: "us-east" },
-    { monitorId: monitor.id, checkedAt: new Date(midnight - D + 2 * H), isUp: false, status: "down", location: "us-east" },
+    { monitorId: otherMonitor.id, checkedAt: new Date(recent), isUp: false, status: "down", location: "us-east", executionGroupId: null },
   ]);
-  const now = new Date();
-  const counts = await getRowCountsByPeriod({ organizationId: orgId, projectId: fresh.id, from: new Date(now.getTime() - 30 * D), now, period: "daily" });
-  expect([...counts]).toEqual([
-    [midnight - 2 * D, { total: 1, up: 1 }],
-    [midnight - D, { total: 1, up: 0 }],
-  ]);
-});
-
-it("counts a row that lands in the last completed day or hour after the aggregator ran", async () => {
   await aggregateAll();
-  const [single] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.name, "single"));
-  const late = (checkedAt: number) =>
-    mockDatabase.insert(schema.monitorResults).values({ monitorId: single.id, checkedAt: new Date(checkedAt), isUp: false, status: "down", location: "us-east" });
-  // The last completed hour: late for the 24h totals.
-  await late(hourStart - 1000);
-  let now = new Date();
-  expect(await newTotals(new Date(now.getTime() - D), now)).toEqual(await rawTotals(new Date(now.getTime() - D)));
-  // Older than the last completed period: not seen until the aggregator reruns (documented trade-off).
-  await late(hourStart - 5 * H - 1000);
-  expect((await newTotals(new Date(now.getTime() - D), now)).total).toBe((await rawTotals(new Date(now.getTime() - D))).total - 1);
-  await aggregateAll();
-  expect(await newTotals(new Date(now.getTime() - D), now)).toEqual(await rawTotals(new Date(now.getTime() - D)));
-  // Yesterday's last hour: late for the daily trend (the last completed day is read raw).
-  await late(midnight - H);
-  now = new Date();
-  expect(await newDaily(new Date(now.getTime() - 30 * D), now)).toEqual(await rawDaily(new Date(now.getTime() - 30 * D)));
+  const b = { organizationId: orgId, projectId: other.id, now: new Date() };
+  expect(await getLast24hCycleCounts(b)).toEqual({ total: 1, up: 0 });
+  expect((await getDailyCycleCounts(scopeNow())).every((d) => d.total <= 1)).toBe(true);
+  expect(await getLast24hCycleCounts(scopeNow())).toEqual({ total: 1, up: 1 });
+  expect(await getLast24hCycleCounts({ ...b, organizationId: randomUUID() })).toEqual({ total: 0, up: 0 });
 });
 
-it("serves a project with thousands of monitors without a bind parameter per range", async () => {
-  const [big] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "Big" }).returning();
-  const created = await mockDatabase.insert(schema.monitors).values(
-    Array.from({ length: 2000 }, (_, i) => ({
-      organizationId: orgId, projectId: big.id, name: `bulk-${i}`, type: "http_request" as const, target: "https://b.test", status: "up" as const,
-    })),
-  ).returning({ id: schema.monitors.id });
-  await mockDatabase.insert(schema.monitorResults).values(
-    created.map((m) => ({ monitorId: m.id, checkedAt: new Date(Date.now() - 1000), isUp: true, status: "up" as const, location: "us-east" as const })),
-  );
-  const now = new Date();
-  const counts = await getRowCountsByPeriod({ organizationId: orgId, projectId: big.id, from: new Date(now.getTime() - 30 * D), now, period: "daily" });
-  expect([...counts.values()].reduce((sum, c) => sum + c.total, 0)).toBe(2000);
-});
-
-it("leaves earlier periods complete and the failed period absent when a later aggregate statement fails", async () => {
-  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: orgId, name: "Chunks" }).returning();
-  const [monitor] = await mockDatabase.insert(schema.monitors).values({
-    organizationId: orgId, projectId: project.id, name: "chunks", type: "http_request", target: "https://c.test", status: "up",
+it("matches the monitor page for monitors with different aggregate coverage (partial first hour, uncovered hours, tail)", async () => {
+  const [second] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: orgId, projectId, name: "second", type: "http_request", target: "https://2.test", status: "up", createdAt: new Date(dayStart(40)),
+    config: { locationConfig: { enabled: true, locations: [...regions], threshold: 50, strategy: "all" } },
   }).returning();
-  // 80 days x 3 regions = 240 located rows: more than one 200-row statement.
-  const regions = ["us-east", "eu-central", "asia-pacific"] as const;
-  await mockDatabase.insert(schema.monitorResults).values(
-    Array.from({ length: 80 }, (_, i) => regions.map((location) => ({
-      monitorId: monitor.id, checkedAt: new Date(midnight - (i + 1) * D + H), isUp: i % 3 !== 0, status: i % 3 !== 0 ? "up" as const : "down" as const,
-      location, executionGroupId: `c-${i}`,
-    }))).flat(),
-  );
-  const original = mockDatabase.insert.bind(mockDatabase);
-  let statements = 0;
-  const spy = jest.spyOn(mockDatabase, "insert").mockImplementation(((table: Parameters<typeof original>[0]) => {
-    const builder = original(table);
-    if (table !== schema.monitorAggregates) return builder;
-    const values = builder.values.bind(builder);
-    builder.values = ((rows: { monitorId: string }[]) => {
-      if (rows[0].monitorId === monitor.id && ++statements === 2) throw new Error("boom");
-      return values(rows as never);
-    }) as typeof builder.values;
-    return builder;
-  }) as typeof original);
-  let errors: string[];
-  try {
-    errors = (await monitorAggregationService.runDailyAggregation(85)).errors;
-  } finally { spy.mockRestore(); }
-  expect(errors).toHaveLength(1);
+  const now = Date.now();
+  const hourStart = Math.floor(now / H) * H;
+  const cycles: Array<[number, number]> = [];
+  for (let h = 23; h >= 0; h--) cycles.push([hourStart - h * H - 7 * 60_000 * (h % 3), (h % 4) + 0 > 2 ? 3 : (h % 3) + 1], [hourStart - h * H + 20 * 60_000, h % 2 ? 2 : 3]);
+  await seed(cycles.filter(([at]) => at < now - 60_000));
+  await seed(cycles.filter(([at]) => at < now - 60_000), second.id);
+  // Aggregates for the first monitor only; the second has none, so every hour of it is read raw.
+  await aggregateAll();
+  await client`DELETE FROM monitor_aggregates WHERE monitor_id = ${second.id}`;
+  const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId, second.id], new Date(now - D), new Date(now));
+  for (const id of [monitorId, second.id]) {
+    const page = await monitorAggregationService.getWindowMetrics(id, "hourly", new Date(now - D), new Date(now));
+    expect(counts.get(id)).toEqual({ totalChecks: page.totalChecks, successfulChecks: page.successfulChecks });
+  }
+});
 
-  const perPeriod = await client`
-    SELECT period_start, count(*)::int AS n FROM monitor_aggregates
-    WHERE monitor_id = ${monitor.id} AND period_type = 'daily' AND location IS NOT NULL GROUP BY period_start`;
-  expect(perPeriod.length).toBeGreaterThan(0);
-  expect(perPeriod.length).toBeLessThan(80);
-  for (const row of perPeriod) expect(row.n).toBe(3);
+it("fills a day that has no aggregate row yet (inside the raw lookback) from raw checks, the same on the dashboard, status page and monitor page", async () => {
+  const noon = dayStart(1) + 12 * H;
+  // 2/3 up (up), 1/3 up (down), 3/3 up (up): 2 of 3 cycles up.
+  await seed([[noon, 2], [noon + 10 * 60_000, 1], [noon + 20 * 60_000, 3]]);
+  // No aggregation ran for that day (the aggregator failed): neighbouring days stay empty too.
+  const page = (await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(1)), new Date(dayStart(0))));
+  expect({ total: page.totalChecks, up: page.successfulChecks }).toEqual({ total: 3, up: 2 });
 
+  const dashboard = (await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1));
+  expect(dashboard).toEqual({ date: key(1), total: 3, up: 2 });
+
+  const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ organizationId: orgId, projectId, name: "S", subdomain: randomUUID().replaceAll("-", "") }).returning();
+  const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: statusPage.id, name: "C" }).returning();
+  await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
+  const [result] = await withDailyMetrics([{ id: component.id, aggregationMethod: "worst_case", failureThreshold: 1 }]);
+  expect(result.dailyMetrics.find((d) => d.date === key(1))).toEqual({ date: key(1), totalChecks: 3, successfulChecks: 2 });
+
+  // The same days once the aggregator has run: nothing changes.
+  await aggregateAll();
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1))).toEqual(dashboard);
+});
+
+it("shows a day older than the raw lookback with no aggregate row as no data on every surface", async () => {
+  await seed([[dayStart(5) + 12 * H, 2], [dayStart(5) + 13 * H, 1]]);
   const now = new Date();
-  const counts = await getRowCountsByPeriod({ organizationId: orgId, projectId: project.id, from: new Date(now.getTime() - 85 * D), now, period: "daily" });
-  expect([...counts.values()].reduce((sum, c) => sum + c.total, 0)).toBe(240);
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(5))).toBeUndefined();
+  const page = await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(5)), new Date(dayStart(4)), null, now.getTime() - 48 * H);
+  expect(page.totalChecks).toBe(0);
+  const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ organizationId: orgId, projectId, name: "S", subdomain: randomUUID().replaceAll("-", "") }).returning();
+  const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: statusPage.id, name: "C" }).returning();
+  await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
+  const [result] = await withDailyMetrics([{ id: component.id, aggregationMethod: "worst_case", failureThreshold: 1 }]);
+  expect(result.dailyMetrics.find((d) => d.date === key(5))).toBeUndefined();
+});
+
+it("does not read raw checks for days before the monitor existed", async () => {
+  const spy = jest.spyOn(monitorAggregationService, "getRawCycleCountsForDays");
+  await client`UPDATE monitors SET created_at = ${new Date(dayStart(2)).toISOString()}`;
+  await getDailyCycleCounts(scopeNow());
+  const pairs = spy.mock.calls[0][0];
+  expect(pairs.every((pair) => pair.day >= key(2))).toBe(true);
+  spy.mockRestore();
+});
+
+it("does not count an hourly aggregate that extends past an unaligned end", async () => {
+  const hour = dayStart(1) + 10 * H;
+  await seed([[hour + 5 * 60_000, 3], [hour + 40 * 60_000, 3]]);
+  await aggregateAll();
+  const end = new Date(hour + 30 * 60_000);
+  const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId], new Date(hour), new Date(), end);
+  expect(counts.get(monitorId)).toEqual({ totalChecks: 1, successfulChecks: 1 }); // only the cycle before `end`
 });

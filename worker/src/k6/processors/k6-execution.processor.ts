@@ -647,14 +647,15 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       };
     } catch (caught) {
       // The container started but the result is not saved; a retry would run k6 against the target again.
-      const error: unknown =
+      const resultNotSaved =
         containerStarted &&
         !usagePersisted &&
-        !(caught instanceof UnrecoverableError)
-          ? new UnrecoverableError(
-              `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
-            )
-          : caught;
+        !(caught instanceof UnrecoverableError);
+      const error: unknown = resultNotSaved
+        ? new UnrecoverableError(
+            `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
+          )
+        : caught;
       if (error instanceof ExecutionCapacityError) {
         return deferForCapacity(
           job,
@@ -693,30 +694,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         !(error instanceof UnrecoverableError) &&
         (job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)
       ) {
-        const attemptBillableMs = Math.max(
-          getBillableMs(error),
-          observedBillableMs,
-        );
-        if (attemptBillableMs > 0 && !usagePersisted) {
-          await this.usageTrackerService.completeRunWithUsage(
-            {
-              organizationId: taskData.organizationId,
-              runId: `${runId}:attempt:${job.attemptsMade ?? 0}`,
-              eventType: 'k6_execution',
-              durationMs: attemptBillableMs,
-              virtualUsers:
-                getBillableVirtualUsers(error) ?? observedVirtualUsers,
-              metadata: {
-                executionRunId: runId,
-                retryAttempt: job.attemptsMade ?? 0,
-                requiresAllocationReconciliation:
-                  (getBillableVirtualUsers(error) ?? observedVirtualUsers) ===
-                  undefined,
-              },
-            },
-            async () => {},
-          );
-        }
+        // A failed attempt that will be retried is not metered: the retry runs the work again and is
+        // metered on its own, so metering both would charge the customer for a platform fault.
         throw error;
       }
 
@@ -756,7 +735,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
           getBillableMs(error),
           observedBillableMs,
         );
-        if (failureBillableMs > 0 && !usagePersisted) {
+        // Not metered when the result could not be saved: the customer has nothing for this run.
+        if (failureBillableMs > 0 && !usagePersisted && !resultNotSaved) {
           await this.usageTrackerService.completeRunWithUsage(
             {
               organizationId: taskData.organizationId,

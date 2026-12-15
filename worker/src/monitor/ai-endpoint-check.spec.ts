@@ -335,6 +335,47 @@ describe('executeAiEndpointCheck', () => {
     expect(hits).toBe(1);
   });
 
+  it.each([
+    ['ENOTFOUND', 'DNS lookup failed'],
+    ['EHOSTUNREACH', 'connect EHOSTUNREACH'],
+    ['ENETUNREACH', 'connect ENETUNREACH'],
+  ])(
+    'marks a %s failure as a network error so the caller retries it',
+    async (code, message) => {
+      const r = await executeAiEndpointCheck(
+        `${base}/v1/chat`,
+        { aiEndpoint: { model: 'gpt-x' } },
+        {
+          execute: () =>
+            Promise.reject(
+              Object.assign(new Error(`connect ${code}`), { code }),
+            ),
+          resolveSecret,
+        },
+      );
+      expect(r).toMatchObject({ status: 'down', networkError: true });
+      expect(r.details.errorMessage).toContain(message);
+    },
+  );
+
+  it('does not mark a refused connection as a network error', async () => {
+    const r = await executeAiEndpointCheck(
+      `${base}/v1/chat`,
+      { aiEndpoint: { model: 'gpt-x' } },
+      {
+        execute: () =>
+          Promise.reject(
+            Object.assign(new Error('connect ECONNREFUSED'), {
+              code: 'ECONNREFUSED',
+            }),
+          ),
+        resolveSecret,
+      },
+    );
+    expect(r.status).toBe('down');
+    expect(r.networkError).toBeUndefined();
+  });
+
   it('refuses a private target unless internal targets are allowed', async () => {
     delete process.env.ALLOW_INTERNAL_TARGETS;
     const r = await run();

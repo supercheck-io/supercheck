@@ -1190,10 +1190,6 @@ export class NotificationService implements OnApplicationShutdown {
       secrets.push(webhookUrl);
       assertAllowedHost(webhookUrl, ['hooks.slack.com'], 'Slack');
 
-      this.logger.debug(
-        `Sending Slack notification to: ${webhookUrl.substring(0, 50)}...`,
-      );
-
       const retryConfig = createRetryConfig();
 
       const result = await fetchWithRetry(

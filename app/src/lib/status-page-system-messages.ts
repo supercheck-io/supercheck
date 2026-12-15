@@ -247,6 +247,13 @@ export function formatSystemMessage(
   );
 }
 
+/** Every language's rendering of the "incident created" message for a name, to recognise an untouched system message. */
+export function incidentCreatedBodies(name: string): Map<string, string> {
+  return new Map(
+    Object.entries(SYSTEM_MESSAGES).map(([language, m]) => [formatSystemMessage(m.incidentCreatedBody, { name }), language]),
+  );
+}
+
 /** Falls back to English for unknown or regional language codes. */
 export function getSystemMessages(language: string): StatusPageSystemMessages {
   const normalized = language.split("-")[0]?.toLowerCase() ?? "";

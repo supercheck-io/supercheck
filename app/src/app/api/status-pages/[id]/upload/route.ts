@@ -1,13 +1,13 @@
 import { isUuid } from "@/lib/uuid";
 import { NextResponse } from "next/server";
-import { PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { createS3Client } from "@/lib/s3-client";
 import { generateProxyUrl } from "@/lib/asset-proxy";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isOrgPendingDeletionError, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { v4 as uuidv4 } from "uuid";
 import { sniffImageType } from "@/lib/image-sniff";
@@ -46,13 +46,15 @@ export async function POST(request: Request, context: RouteContext) {
     const statusPageId = params.id;
 
     // Check authentication and permissions
-    const { organizationId, project, userId, isCliAuth } = await requireAuthContext();
+    const authCtx = await requireAuthContext();
+    const { organizationId, project, userId, isCliAuth } = authCtx;
     const originError = requireSessionSameOrigin(request, isCliAuth);
     if (originError) return originError;
-    await requirePermissions(
-      { status_page: ["update"] },
-      { organizationId, projectId: project.id }
-    );
+    // Context-based check: requirePermissions() reads the cookie session, which CLI bearer callers do not have.
+    if (authCtx.orgPendingDeletion) return pendingDeletionResponse();
+    if (!checkPermissionWithContext("status_page", "update", authCtx)) {
+      return NextResponse.json({ success: false, message: "Insufficient permissions" }, { status: 403 });
+    }
 
     const limit = await apiKeyRateLimiter.checkAndIncrement(`status-page-upload:${userId}`, UPLOAD_RATE_LIMIT);
     if (!limit.allowed) {
@@ -125,7 +127,7 @@ export async function POST(request: Request, context: RouteContext) {
         eq(statusPages.organizationId, organizationId),
         eq(statusPages.projectId, project.id)
       ),
-      columns: { id: true },
+      columns: { id: true, faviconLogo: true, heroCover: true },
     });
 
     if (!statusPage) {
@@ -197,6 +199,16 @@ export async function POST(request: Request, context: RouteContext) {
       .update(statusPages)
       .set(updateData)
       .where(eq(statusPages.id, statusPageId));
+
+    // The replaced image is unreferenced now; best-effort, an orphan only costs storage. Never the logo:
+    // emails already sent point at its URL, so it stays until the status page is deleted.
+    const previous = { favicon: statusPage.faviconLogo, logo: null, cover: statusPage.heroCover }[uploadType];
+    const ownPrefix = `${BUCKET_NAME}/status-pages/${statusPageId}/`;
+    if (previous?.startsWith(ownPrefix) && previous !== s3Reference) {
+      await s3Client
+        .send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: previous.slice(BUCKET_NAME.length + 1) }))
+        .catch((error) => console.error("[STATUS_PAGE] Could not delete replaced image:", error));
+    }
 
     // Generate proxy URL for the response (instead of presigned URL)
     const proxyUrl = generateProxyUrl(s3Reference);

@@ -30,6 +30,11 @@ describe("AI report access", () => {
     expect(await AuthService.canAccessTestReport(session, "artifact-id", "browser")).toBe(true);
     expect(hasPermissionForUser).toHaveBeenCalledWith("user", "test", "view", { organizationId: "other-org", projectId: "project" });
   });
+  it("refuses AI fix on a report outside the active organization, which would bill the wrong org", async () => {
+    jest.mocked(resolveAccessContext).mockResolvedValue({ organizationId: "other-org", projectId: "project" });
+    jest.mocked(hasPermissionForUser).mockResolvedValue(true);
+    expect(await AuthService.canAccessTestReport(session, "artifact-id", "browser", "update")).toBe(false);
+  });
   it("denies a foreign organization's report when the user has no membership there", async () => {
     jest.mocked(resolveAccessContext).mockResolvedValue({ organizationId: "foreign", projectId: "project" });
     jest.mocked(hasPermissionForUser).mockResolvedValue(false);
