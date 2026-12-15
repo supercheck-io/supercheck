@@ -481,16 +481,10 @@ describe('PlaywrightExecutionProcessor', () => {
         await expect(processor.process(job)).rejects.toThrow(
           'temporary failure',
         );
+        // The failed attempt is not metered; only the retry that completes the run is.
         expect(
           mockUsageTrackerService.completeRunWithUsage,
-        ).toHaveBeenCalledWith(
-          expect.objectContaining({
-            runId: `${task.runId}:attempt:0`,
-            eventType: 'playwright_execution',
-            durationMs: 7000,
-          }),
-          expect.any(Function),
-        );
+        ).not.toHaveBeenCalled();
         expect(mockDbService.updateRunStatus).not.toHaveBeenCalled();
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -1444,15 +1438,10 @@ describe('PlaywrightExecutionProcessor', () => {
           expect(failure).toBeInstanceOf(ResultNotPersistedError);
           expect(failure).toBeInstanceOf(UnrecoverableError);
           expect(execute).toHaveBeenCalledTimes(1);
-          // 3 save attempts, then one metering-only call (rejects here too, and must not mask the error).
-          const calls = mockUsageTrackerService.completeRunWithUsage.mock.calls;
-          expect(calls).toHaveLength(4);
-          expect(calls[3][0]).toMatchObject({
-            runId,
-            eventType: 'playwright_execution',
-            durationMs: expect.any(Number),
-          });
-          expect(calls[3][0].durationMs).toBeGreaterThan(0);
+          // 3 save attempts and no metering-only call: an unsaved result is not billed.
+          expect(
+            mockUsageTrackerService.completeRunWithUsage,
+          ).toHaveBeenCalledTimes(3);
           expect(
             mockDbService.updateRunStatus.mock.calls.filter(
               ([id, status]) => id === runId && status === 'failed',
@@ -1504,27 +1493,6 @@ describe('PlaywrightExecutionProcessor', () => {
           mockJobNotificationService.handleJobNotifications,
         ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: true }));
       });
-
-      it.each(['test', 'job'])(
-        'meters a %s run once when its saves fail but metering succeeds',
-        async (kind) => {
-          const { job, execute } = run(kind);
-          for (let i = 0; i < 3; i++) {
-            mockUsageTrackerService.completeRunWithUsage.mockRejectedValueOnce(
-              new Error('db down'),
-            );
-          }
-          mockUsageTrackerService.completeRunWithUsage.mockResolvedValueOnce(
-            undefined,
-          );
-          const failure = await processor.process(job).catch((e: unknown) => e);
-          expect(failure).toBeInstanceOf(ResultNotPersistedError);
-          expect(execute).toHaveBeenCalledTimes(1);
-          expect(
-            mockUsageTrackerService.completeRunWithUsage,
-          ).toHaveBeenCalledTimes(4);
-        },
-      );
 
       it.each(['test', 'job'])(
         'still retries a %s execution that fails before any result exists',

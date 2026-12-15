@@ -10,6 +10,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
 - AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
