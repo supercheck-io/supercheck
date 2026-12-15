@@ -2036,6 +2036,7 @@ export class MonitorService {
           const lookup = await vettedLookup(
             target,
             allowInternalMonitorTargets(),
+            timeout,
           );
           await new Promise<void>((resolve, reject) => {
             const socket = createConnection({
@@ -2229,7 +2230,7 @@ export class MonitorService {
     try {
       const allowInternal = allowInternalMonitorTargets();
       if (protocol === 'tcp') {
-        const lookup = await vettedLookup(target, allowInternal);
+        const lookup = await vettedLookup(target, allowInternal, timeout);
         if (expectClosed) {
           aliveProbe = this.probeHostAlive(
             target,
@@ -2530,6 +2531,7 @@ export class MonitorService {
       const lookup = await vettedLookup(
         hostname,
         allowInternalMonitorTargets(),
+        timeout,
       );
 
       const certificateInfo = await new Promise<{

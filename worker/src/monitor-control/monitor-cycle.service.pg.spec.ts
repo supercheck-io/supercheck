@@ -936,6 +936,50 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       expect(sendNotification).toHaveBeenCalledTimes(1);
     });
 
+    it('alerts on the deadline failure even when a late up result lands before the alert', async () => {
+      await openCycle('late-single', { locations: ['eu'], strategy: 'any' });
+      await service.closeCycle('late-single', afterDeadline);
+      await report('late-single', 'eu', true, new Date(t0.getTime() + 400_000));
+      expect(await service.notifyCycle('late-single')).toBe(true);
+      expect(sendNotification).toHaveBeenCalledWith(
+        monitorId,
+        'failure',
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('marks a deadline failure inside a maintenance window so its recovery sends no alert', async () => {
+      await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+        SELECT uuidv7(), organization_id, project_id, 'Deploy', 'project', 'once', 'UTC', '10:00', 60, '2026-10-21',
+          ${t0.toISOString()}::timestamptz, ${new Date(t0.getTime() + 3_600_000).toISOString()}::timestamptz
+        FROM monitors WHERE id = ${monitorId}`;
+      try {
+        await openCycle('mw-deadline', { locations: ['eu'], strategy: 'any' });
+        await service.closeCycle('mw-deadline', afterDeadline);
+        const [row] = await results('mw-deadline');
+        expect(row.details).toMatchObject({
+          synthetic: true,
+          maintenanceOnly: true,
+        });
+      } finally {
+        await client`DELETE FROM maintenance_windows`;
+      }
+    });
+
+    it('sends no alert for a monitor paused after the cycle closed', async () => {
+      await openCycle('paused-after', { locations: ['eu'], strategy: 'any' });
+      await service.closeCycle('paused-after', afterDeadline);
+      await db
+        .update(schema.monitors)
+        .set({ enabled: false, status: 'paused' })
+        .where(eq(schema.monitors.id, monitorId));
+      expect(await service.notifyCycle('paused-after')).toBe(false);
+      expect(sendNotification).not.toHaveBeenCalled();
+      expect((await cycleRow('paused-after')).notifiedAt).not.toBeNull();
+    });
+
     it('describes regions that have not reported yet as awaiting, not failed, on an early closure', async () => {
       await openCycle('r8', { strategy: 'all' });
       await report('r8', 'eu', false);

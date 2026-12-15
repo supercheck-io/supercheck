@@ -591,4 +591,11 @@ describe('vettedLookup', () => {
       'private or reserved networks',
     );
   });
+
+  it('gives up on a resolver that never answers once the check timeout passes', async () => {
+    mockLookup.mockReturnValue(new Promise(() => undefined) as never);
+    await expect(
+      vettedLookup('hung.example.com', false, 20),
+    ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+  });
 });

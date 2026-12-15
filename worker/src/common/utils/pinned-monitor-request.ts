@@ -89,10 +89,33 @@ export async function resolvePublicAddress(
 export async function vettedLookup(
   hostname: string,
   allowInternalTargets: boolean,
+  timeoutMs?: number,
 ): Promise<LookupFunction> {
-  return createPinnedLookup(
-    await resolvePublicAddresses(hostname, allowInternalTargets),
-  );
+  const resolving = resolvePublicAddresses(hostname, allowInternalTargets);
+  if (!timeoutMs) return createPinnedLookup(await resolving);
+  // dns.lookup cannot take a signal, so race it: a hung resolver must not outlive the check timeout.
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return createPinnedLookup(
+      await Promise.race([
+        resolving,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                Object.assign(
+                  new Error(`DNS lookup timeout after ${timeoutMs}ms`),
+                  { code: 'ETIMEDOUT' },
+                ),
+              ),
+            timeoutMs,
+          );
+        }),
+      ]),
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function pinRequestConfig(
