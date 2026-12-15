@@ -8,7 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
-- **Alert flags round-trip.** `pull` keeps `alertOnFailure: false` (monitors and jobs) and `alertOnRecovery: false` (monitors); before, they were dropped, so deploying the pulled config turned those alerts back on. A monitor update now sends the default for each alert flag the config leaves out, so `plan` and the deployed monitor agree.
+- **Alert flags round-trip.** `pull` keeps `alertOnFailure: false` (monitors and jobs) and `alertOnRecovery: false` (monitors); before, they were dropped, so deploying the pulled config turned those alerts back on. A monitor update whose config has an `alertConfig` now sends the default for each alert flag it leaves out, so `plan` and the deployed monitor agree.
 - **`var download --json`** returns the file base64-encoded inside the JSON; before, the raw file was printed ahead of the JSON.
 - **`login --token`** clears the organization and project saved by an earlier browser login, so `init` and `pull` no longer fall back to them.
 

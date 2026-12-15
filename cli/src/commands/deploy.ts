@@ -348,7 +348,9 @@ async function applyChange(
       }
       // Diff treats an omitted alert flag as its default, but the server keeps a stored flag it is not sent; send the default.
       if (change.type === 'monitor' && change.action === 'update' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {
-        rawBody.alertConfig = { ...MONITOR_ALERT_FLAG_DEFAULTS, ...rawBody.alertConfig as Record<string, unknown> }
+        // An undefined flag counts as omitted (it is dropped when sent), so it gets the default too.
+        const set = Object.entries(rawBody.alertConfig as Record<string, unknown>).filter(([, value]) => value !== undefined)
+        rawBody.alertConfig = { ...MONITOR_ALERT_FLAG_DEFAULTS, ...Object.fromEntries(set) }
       }
       // Diff treats an omitted warning as its default, but the server keeps a stored toggle it is not sent; send the default for each one.
       const remoteWarnings = (change.remote?.raw.alertConfig as Record<string, unknown> | undefined)?.warnings
