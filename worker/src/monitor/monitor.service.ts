@@ -93,6 +93,7 @@ import {
   MonitorRedirectError,
   isDnsError,
   isTimeoutError,
+  isWorkerNetworkFailure,
   networkErrorCodes,
 } from '../common/utils/network-error';
 import {
@@ -135,15 +136,6 @@ const NO_CONNECT_CODES = new Set([
   'EHOSTUNREACH',
   'ENETUNREACH',
 ]);
-// Failures where the target never answered, which a blip in the worker's own network can cause.
-const UNREACHABLE_CODES = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
-const isWorkerNetworkFailure = (error: unknown): boolean => {
-  const codes = networkErrorCodes(error);
-  return (
-    isDnsError(error) ||
-    (codes.length > 0 && codes.every((code) => UNREACHABLE_CODES.has(code)))
-  );
-};
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
 /** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
@@ -359,20 +351,18 @@ export class MonitorService {
             expectedStatusCodes:
               jobData.config?.expectedStatusCodes || '200-299',
           };
-          // The SSL budget starts with the attempt that is kept, so a retry does not shrink it.
+          // The SSL budget counts only the attempt that is kept, so a retry neither shrinks nor resets it.
           const websiteAttempt = await this.retryOnNetworkError(async () => {
             const startedAt = Date.now();
-            return {
-              ...(await this.executeHttpRequest(
-                jobData.target,
-                websiteConfig,
-                jobData.monitorId,
-              )),
-              startedAt,
-            };
+            const result = await this.executeHttpRequest(
+              jobData.target,
+              websiteConfig,
+              jobData.monitorId,
+            );
+            return { ...result, elapsedMs: Date.now() - startedAt };
           });
           ({ status, details, responseTimeMs, isUp } = websiteAttempt);
-          const websiteStartedAt = websiteAttempt.startedAt;
+          const websiteStartedAt = Date.now() - websiteAttempt.elapsedMs;
 
           // SSL checking - check independently of website success for better monitoring
           // SSL Check off or not HTTPS: drop a probe-failure marker left from an earlier run
@@ -2502,6 +2492,11 @@ export class MonitorService {
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         isUp = false;
         networkError = true;
+      } else if (errorCode === 'ENETUNREACH') {
+        status = 'down';
+        details.errorMessage = 'Network unreachable';
+        isUp = false;
+        networkError = true;
       } else if (
         errorCode === 'EHOSTUNREACH' ||
         isWorkerNetworkFailure(error)
@@ -2509,11 +2504,6 @@ export class MonitorService {
         // Addresses that disagree only between host and network unreachable are reported as host unreachable.
         status = 'down';
         details.errorMessage = 'Host unreachable';
-        isUp = false;
-        networkError = true;
-      } else if (errorCode === 'ENETUNREACH') {
-        status = 'down';
-        details.errorMessage = 'Network unreachable';
         isUp = false;
         networkError = true;
       } else {

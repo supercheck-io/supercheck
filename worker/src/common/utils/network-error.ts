@@ -39,3 +39,13 @@ export function isTimeoutError(error: unknown): boolean {
 export function isDnsError(error: unknown): boolean {
   return networkErrorCodes(error).some((code) => DNS_CODES.has(code));
 }
+
+// Failures where the target never answered, which a blip in the worker's own network can also cause.
+const UNREACHABLE_CODES = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
+export function isWorkerNetworkFailure(error: unknown): boolean {
+  const codes = networkErrorCodes(error);
+  return (
+    isDnsError(error) ||
+    (codes.length > 0 && codes.every((code) => UNREACHABLE_CODES.has(code)))
+  );
+}

@@ -2290,6 +2290,7 @@ describe('MonitorService', () => {
         const result = await runCheck(httpJob);
         expect(result).toMatchObject({ status: 'down', isUp: false });
         expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
       it('website: one DNS failure then success is up', async () => {
@@ -2350,6 +2351,7 @@ describe('MonitorService', () => {
         const result = await runCheck(httpJob);
         expect(result).toMatchObject({ status: 'down', isUp: false });
         expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
       it('HTTP: a DNS failure after a redirect hop answered is not replayed', async () => {
@@ -2378,9 +2380,13 @@ describe('MonitorService', () => {
         },
       );
 
-      it.each(['ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH'])(
-        'port: two %s failures are down',
-        async (c) => {
+      it.each([
+        ['ENOTFOUND', 'DNS lookup failed'],
+        ['EHOSTUNREACH', 'Host unreachable'],
+        ['ENETUNREACH', 'Network unreachable'],
+      ])(
+        'port: two %s failures are down with that error text',
+        async (c, message) => {
           jest
             .mocked(vettedLookup)
             .mockRejectedValueOnce(code(c))
@@ -2388,6 +2394,7 @@ describe('MonitorService', () => {
           netState.behavior = 'connect';
           const result = await runCheck(portJob());
           expect(result).toMatchObject({ status: 'down', isUp: false });
+          expect(result?.details?.errorMessage).toContain(message);
           expect(vettedLookup).toHaveBeenCalledTimes(2);
         },
       );
