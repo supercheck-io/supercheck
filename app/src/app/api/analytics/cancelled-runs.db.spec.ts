@@ -59,9 +59,11 @@ beforeAll(async () => {
   ]);
   const k6Runs = await mockDatabase.insert(schema.runs).values([
     run(k6Job.id, "passed"), run(k6Job.id, "failed"), run(k6Job.id, "error", RUN_CANCELLATION_MARKER),
+    // The user cancelled after the k6 row already passed: the passed row stays a pass and is not also "cancelled".
+    run(k6Job.id, "error", RUN_CANCELLATION_MARKER),
   ]).returning();
-  await mockDatabase.insert(schema.k6PerformanceRuns).values(k6Runs.map((r) => ({
-    runId: r.id, jobId: k6Job.id, projectId: project.id, organizationId: org.id, status: r.status, startedAt: at, completedAt: at,
+  await mockDatabase.insert(schema.k6PerformanceRuns).values(k6Runs.map((r, i) => ({
+    runId: r.id, jobId: k6Job.id, projectId: project.id, organizationId: org.id, status: i === 3 ? ("passed" as const) : r.status, startedAt: at, completedAt: at,
   })));
 }, 100000);
 
@@ -73,15 +75,15 @@ afterAll(async () => {
   }
 });
 
-it.each([
-  ["Playwright", playwrightAnalytics, "playwright"],
-  ["k6", k6Analytics, "k6"],
-] as const)("%s analytics: a cancelled run counts in the total, not as a failure or in the pass rate", async (_label, GET, path) => {
-  const response = await GET(new NextRequest(`http://localhost/api/analytics/${path}`));
-  const { stats } = await response.json();
-  expect(stats.totalRuns).toBe(3);
-  expect(stats.passedRuns).toBe(1);
-  expect(stats.notPassedRuns).toBe(1);
-  expect(stats.cancelledRuns).toBe(1);
-  expect(stats.passRate).toBe(50); // 1 passed of 2 finished
+it("Playwright analytics: a cancelled run counts in the total, not as a failure or in the pass rate", async () => {
+  const { stats } = await (await playwrightAnalytics(new NextRequest("http://localhost/api/analytics/playwright"))).json();
+  expect(stats).toEqual(expect.objectContaining({ totalRuns: 3, passedRuns: 1, notPassedRuns: 1, cancelledRuns: 1, passRate: 50 }));
+});
+
+it("k6 analytics: same rule, and a cancelled parent of a passed k6 row stays a pass", async () => {
+  const { stats } = await (await k6Analytics(new NextRequest("http://localhost/api/analytics/k6"))).json();
+  // passed (2: one with a cancelled parent), failed 1, cancelled 1; 2 of 3 finished runs passed
+  expect(stats).toEqual(expect.objectContaining({ totalRuns: 4, passedRuns: 2, notPassedRuns: 1, cancelledRuns: 1 }));
+  expect(stats.passedRuns + stats.notPassedRuns + stats.inFlightRuns + stats.cancelledRuns).toBe(stats.totalRuns);
+  expect(stats.passRate).toBe(66.7);
 });

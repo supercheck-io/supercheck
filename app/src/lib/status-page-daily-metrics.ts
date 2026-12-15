@@ -48,7 +48,7 @@ export async function withDailyMetrics<T extends ComponentForMetrics>(
             componentId: statusPageComponentMonitors.componentId,
             monitorId: statusPageComponentMonitors.monitorId,
             weight: statusPageComponentMonitors.weight,
-            date: sql<string>`to_char(${monitorAggregates.periodStart}, 'YYYY-MM-DD')`,
+            date: sql<string>`to_char(${monitorAggregates.periodStart} at time zone 'UTC', 'YYYY-MM-DD')`,
             totalChecks: sql<number>`sum(${monitorAggregates.totalChecks})::integer`,
             successfulChecks: sql<number>`sum(${monitorAggregates.successfulChecks})::integer`,
           })

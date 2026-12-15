@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
           passedRuns: sql<number>`SUM(CASE WHEN ${k6PerformanceRuns.status} = 'passed' THEN 1 ELSE 0 END)`,
           // A user cancellation is a k6 'error' whose parent run carries the cancellation marker: not a failure.
           notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
-          cancelledRuns: sql<number>`SUM(CASE WHEN ${runCancelledSql} THEN 1 ELSE 0 END)`,
+          cancelledRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND ${runCancelledSql} THEN 1 ELSE 0 END)`,
           inFlightRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...IN_FLIGHT_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
         })
         .from(k6PerformanceRuns)
