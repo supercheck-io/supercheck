@@ -104,7 +104,11 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
   );
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [rotateSubscriberId, setRotateSubscriberId] = useState<string | null>(null);
-  const [rotatedSecret, setRotatedSecret] = useState<string | null>(null);
+  // Secrets waiting to be shown once, oldest first: overlapping rotations or resends each keep theirs.
+  const [pendingSecrets, setPendingSecrets] = useState<string[]>([]);
+  const rotatedSecret = pendingSecrets[0] ?? null;
+  const showSecret = (secret: string) => setPendingSecrets((queue) => [...queue, secret]);
+  const dismissSecret = () => setPendingSecrets((queue) => queue.slice(1));
 
   const handleRotateSecret = async () => {
     if (!rotateSubscriberId) return;
@@ -112,7 +116,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     const result = await rotateSubscriberWebhookSecret(rotateSubscriberId);
     setActionLoading(null);
     setRotateSubscriberId(null);
-    if (result.success && result.webhookSecret) setRotatedSecret(result.webhookSecret);
+    if (result.success && result.webhookSecret) showSecret(result.webhookSecret);
     else toast.error(result.message);
   };
   const [pageState, setCurrentPage] = useState(1);
@@ -253,7 +257,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     if (result.success) {
       // Verifying replaces the pending signing secret; show the new one once.
       toast.success(result.message);
-      if (result.webhookSecret) setRotatedSecret(result.webhookSecret);
+      if (result.webhookSecret) showSecret(result.webhookSecret);
       await loadSubscribers();
     } else {
       toast.error("Webhook verification failed", {
@@ -818,7 +822,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <AlertDialog open={!!rotatedSecret} onOpenChange={(open) => { if (!open) setRotatedSecret(null); }}>
+        <AlertDialog open={!!rotatedSecret} onOpenChange={(open) => { if (!open) dismissSecret(); }}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Save your new signing secret</AlertDialogTitle>
@@ -830,7 +834,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                 try { await navigator.clipboard.writeText(rotatedSecret!); toast.success("Secret copied"); }
                 catch { toast.error("Could not copy. Select and copy the secret manually."); }
               }}><Copy className={cn("mr-2 h-4 w-4", ACTION_ICON.copy)} />Copy secret</Button>
-              <AlertDialogAction onClick={() => setRotatedSecret(null)}>Done</AlertDialogAction>
+              <AlertDialogAction>Done</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

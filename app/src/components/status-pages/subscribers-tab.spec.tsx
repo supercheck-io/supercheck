@@ -52,6 +52,25 @@ it("shows the replacement signing secret once after a resent challenge verifies"
   expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("new-secret");
 });
 
+it("keeps every replacement secret when two resends finish back to back", async () => {
+  const { resendWebhookVerification } = jest.requireMock("@/actions/get-status-page-subscribers") as { resendWebhookVerification: jest.Mock };
+  getSubscribers.mockResolvedValue({
+    success: true,
+    subscribers: [subscriber, { ...subscriber, id: "s2", endpoint: "https://example.test/hook2" }],
+    stats: { total: 2, verified: 0, pending: 2 },
+  });
+  resendWebhookVerification
+    .mockResolvedValueOnce({ success: true, webhookSecret: "first", message: "Webhook endpoint verified" })
+    .mockResolvedValueOnce({ success: true, webhookSecret: "second", message: "Webhook endpoint verified" });
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  const [a, b] = await screen.findAllByRole("menuitem", { name: "Resend challenge" });
+  fireEvent.click(a);
+  fireEvent.click(b);
+  expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("first");
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("second");
+});
+
 it("hides mutating actions from viewers", async () => {
   render(<SubscribersTab statusPageId="p1" canUpdate={false} />);
   await screen.findByText("https://example.test/hook");
