@@ -6,6 +6,12 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+
+- **Alert flags round-trip.** `pull` keeps `alertOnFailure: false` and `alertOnRecovery: false`; before, they were dropped, so deploying the pulled config turned those alerts back on. A monitor update now sends the default for each alert flag the config leaves out, so `plan` and the deployed monitor agree.
+
 ## [0.8.0] - 2026-12-11
 
 This release adds deploy tracking, status page incident commands and monitor flags.
