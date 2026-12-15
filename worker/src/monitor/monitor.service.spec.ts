@@ -2205,6 +2205,55 @@ describe('MonitorService', () => {
           expect(result).toMatchObject({ isUp: false, networkFailure: true });
         });
 
+        it.each(['POST', 'PUT', 'PATCH', 'DELETE'])(
+          'does not flag a %s with no response, which the target may already have applied',
+          async (method) => {
+            jest
+              .mocked(requestPinnedMonitorTarget)
+              .mockRejectedValueOnce(noResponse());
+            const result = await http({ method });
+            expect(result.isUp).toBe(false);
+            expect(result.networkFailure).toBe(false);
+          },
+        );
+
+        it('flags a POST whose host name did not resolve, since nothing was sent', async () => {
+          jest
+            .mocked(requestPinnedMonitorTarget)
+            .mockRejectedValueOnce(dnsError());
+          expect(await http({ method: 'POST' })).toMatchObject({
+            isUp: false,
+            networkFailure: true,
+          });
+        });
+
+        it('does not flag a refused connection, which the target host sent', async () => {
+          const error = new AxiosError('connect ECONNREFUSED 1.2.3.4:443');
+          error.code = 'ECONNREFUSED';
+          error.request = {};
+          jest.mocked(requestPinnedMonitorTarget).mockRejectedValueOnce(error);
+          const result = await http();
+          expect(result.isUp).toBe(false);
+          expect(result.networkFailure).toBe(false);
+        });
+
+        it('flags the resource timer firing before the request timeout, for a safe method only', async () => {
+          const limits = jest.spyOn(
+            service['resourceManager'],
+            'executeWithResourceLimits',
+          );
+          limits.mockRejectedValueOnce(new Error('Operation timeout: 1000ms'));
+          expect(await http()).toMatchObject({
+            status: 'error',
+            networkFailure: true,
+          });
+          limits.mockRejectedValueOnce(new Error('Operation timeout: 1000ms'));
+          expect((await http({ method: 'POST' })).networkFailure).toBe(false);
+          limits.mockRejectedValueOnce(new Error('Memory limit exceeded'));
+          expect((await http()).networkFailure).toBe(false);
+          limits.mockRestore();
+        });
+
         it('does not flag an unexpected status code', async () => {
           jest.mocked(requestPinnedMonitorTarget).mockResolvedValueOnce({
             status: 500,
@@ -2234,6 +2283,19 @@ describe('MonitorService', () => {
             });
           },
         );
+
+        it('flags an unreachable host when expectClosed is set', async () => {
+          netState.behavior = 'timeout';
+          netState.attempts.push(
+            { outcome: 'timeout' },
+            { outcome: 'timeout' },
+          );
+          const result = await service['executePortCheck']('db.example.com', {
+            port: 5432,
+            expectClosed: true,
+          });
+          expect(result).toMatchObject({ isUp: false, networkFailure: true });
+        });
 
         it('does not flag a refused connection, which the target host sent', async () => {
           netState.behavior = 'error';

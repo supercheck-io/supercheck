@@ -130,6 +130,13 @@ const RESULT_SAVE_BACKOFF_MS = 250;
 const UDP_SILENCE_WAIT_MS = 2000;
 /** Pause before the single re-check of a network-level failure (no response, DNS, unreachable). */
 export const NETWORK_RETRY_DELAY_MS = 2000;
+
+/**
+ * Methods a monitor may send a second time. A request with no response may still have reached the target,
+ * so a POST, PUT, PATCH or DELETE is never re-sent: the target could apply it twice.
+ */
+const isRetrySafeMethod = (method: string | undefined): boolean =>
+  ['GET', 'HEAD', 'OPTIONS'].includes((method || 'GET').toUpperCase());
 /** A check result plus whether its failure was network-level, which the worker's own network can also cause. */
 type CheckOutcome = {
   status: MonitorResultStatus;
@@ -1612,6 +1619,11 @@ export class MonitorService {
           correlationId: standardError.correlationId,
         },
         isUp: false,
+        // The resource timer can fire just before the request's own timeout does; it is the same no-response case.
+        networkFailure:
+          !config?.aiEndpoint &&
+          isRetrySafeMethod(config?.method) &&
+          getErrorMessage(error).startsWith('Operation timeout:'),
       };
     }
   }
@@ -1623,6 +1635,8 @@ export class MonitorService {
     monitorId?: string,
   ): Promise<CheckOutcome> {
     let networkFailure = false;
+    // True only when the request cannot have reached the target (the name did not resolve).
+    let neverSent = false;
     // 🔴 CRITICAL: Secure logging - mask sensitive data
     const logConfig = this.credentialSecurityService.maskCredentials({
       target,
@@ -1980,7 +1994,8 @@ export class MonitorService {
           } else if (!error.response) {
             // Network error, no response from server
             status = 'down'; // Or 'error' as per preference
-            networkFailure = true;
+            // A refused connection is the target host's own answer, not a network fault.
+            networkFailure = !networkErrorCodes(error).includes('ECONNREFUSED');
           }
           isUp = false;
         }
@@ -1994,6 +2009,7 @@ export class MonitorService {
         status = 'down';
         isUp = false;
         networkFailure = true;
+        neverSent = true;
       } else if (error instanceof MonitorRedirectError) {
         details.errorMessage = error.message;
         status = 'down';
@@ -2021,7 +2037,14 @@ export class MonitorService {
     );
     if (resolvedSecretForms.length)
       details = scrubSecrets(details, resolvedSecretForms);
-    return { status, details, responseTimeMs, isUp, networkFailure };
+    return {
+      status,
+      details,
+      responseTimeMs,
+      isUp,
+      networkFailure:
+        networkFailure && (neverSent || isRetrySafeMethod(config?.method)),
+    };
   }
 
   private async executePingHost(
@@ -2452,6 +2475,7 @@ export class MonitorService {
           isUp = false;
           details.errorMessage =
             'Host unreachable: the port did not answer and the host did not respond on ports 443 or 80';
+          networkFailure = true;
         } else if (noAddressAccepted) {
           status = 'down';
           details.errorMessage = `No address accepted the connection (${[...new Set(codes)].join(', ')})`;

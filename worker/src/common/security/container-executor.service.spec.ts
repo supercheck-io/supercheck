@@ -785,6 +785,7 @@ describe('ContainerExecutorService', () => {
       const runWithPendingPod = async (
         podAfterDelete: unknown,
         outcome = { exitCode: 124, timedOut: true, cancelled: false },
+        podAfterJobDelete?: unknown,
       ) => {
         const deleteNamespacedJob = jest.fn().mockResolvedValue({});
         service['batchApi'] = {
@@ -793,11 +794,17 @@ describe('ContainerExecutorService', () => {
             .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
           deleteNamespacedJob,
         } as unknown as NonNullable<(typeof service)['batchApi']>;
+        const readNamespacedPod =
+          podAfterDelete instanceof Error
+            ? jest.fn().mockRejectedValue(podAfterDelete)
+            : jest.fn().mockResolvedValue(podAfterDelete);
+        if (podAfterJobDelete) {
+          readNamespacedPod
+            .mockResolvedValueOnce(podAfterDelete)
+            .mockResolvedValueOnce(podAfterJobDelete);
+        }
         service['coreApi'] = {
-          readNamespacedPod:
-            podAfterDelete instanceof Error
-              ? jest.fn().mockRejectedValue(podAfterDelete)
-              : jest.fn().mockResolvedValue(podAfterDelete),
+          readNamespacedPod,
         } as unknown as NonNullable<(typeof service)['coreApi']>;
         service['createExecutionSecret'] = jest
           .fn()
@@ -815,7 +822,7 @@ describe('ContainerExecutorService', () => {
           ...defaultOptions,
           runId: 'run-pending',
         });
-        return { result, deleteNamespacedJob };
+        return { result, deleteNamespacedJob, readNamespacedPod };
       };
 
       it.each([
@@ -854,6 +861,42 @@ describe('ContainerExecutorService', () => {
         expect(result.capacityExhausted).toBeUndefined();
         expect(result).toMatchObject({ success: false, timedOut: true });
         expect(result.error).toContain('timed out');
+      });
+
+      it('keeps the timeout result when the container starts between the read and the delete', async () => {
+        const { result, readNamespacedPod } = await runWithPendingPod({
+          status: { phase: 'Pending' },
+        });
+        expect(readNamespacedPod).toHaveBeenCalledTimes(2);
+        expect(result.capacityExhausted).toBe(true);
+
+        const started = {
+          status: {
+            containerStatuses: [
+              { name: 'execution', state: { terminated: { exitCode: 0 } } },
+            ],
+          },
+        };
+        const second = await runWithPendingPod(
+          { status: { phase: 'Pending' } },
+          undefined,
+          started,
+        );
+        expect(second.deleteNamespacedJob).toHaveBeenCalledTimes(1);
+        expect(second.result.capacityExhausted).toBeUndefined();
+        expect(second.result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('does not delete the Job to find out when the container had already started', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          status: {
+            containerStatuses: [
+              { name: 'execution', state: { running: { startedAt: 'x' } } },
+            ],
+          },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ success: false, timedOut: true });
       });
 
       it('does not re-queue a run that finished or was not timed out', async () => {

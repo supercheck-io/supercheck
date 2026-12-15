@@ -1223,13 +1223,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       // The pod stayed Pending for the whole run timeout (no node free, a slow node scale-up or image
       // pull): nothing ran. That is the cluster's capacity, not the run's result, so re-queue it like a
       // full quota instead of reporting a timeout (which a synthetic monitor would record as "down").
-      if (
+      const neverStarted =
         outcome.timedOut &&
         !killed &&
         !interrupted &&
         !hasStartEvidence(startEvidence) &&
-        (await this.confirmPodNeverStarted(jobName, podName))
-      ) {
+        (await this.confirmPodNeverStarted(jobName, podName));
+      // A cancellation that landed during that check wins: it must be reported as cancelled, not re-queued.
+      if (neverStarted && !killed) {
         this.logger.warn(
           `[${jobName}] Execution pod ${podName} never started within the run timeout; the run is re-queued`,
         );
@@ -2035,23 +2036,15 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * True when the execution container of a timed-out pod never started, so a re-queued run cannot
-   * execute twice. The Job is deleted first (a pod that is still Pending is then removed, not started),
-   * and the pod is read once more: gone, or still without a started execution container, means unstarted.
-   * Any error answers false, which keeps the plain timeout result.
+   * execute twice. The pod is read before the Job is deleted and again after: a started container seen
+   * at either read keeps the plain timeout. A pod that is gone counts as unstarted only because the
+   * read just before the delete showed it unstarted. Any error answers false (plain timeout).
    */
   private async confirmPodNeverStarted(
     jobName: string,
     podName: string,
   ): Promise<boolean> {
-    try {
-      await this.batchApi!.deleteNamespacedJob({
-        name: jobName,
-        namespace: this.executionNamespace,
-        gracePeriodSeconds: 0,
-        propagationPolicy: 'Background',
-      }).catch((error: unknown) => {
-        if ((error as { code?: unknown })?.code !== 404) throw error;
-      });
+    const unstarted = async (): Promise<boolean> => {
       let pod: k8s.V1Pod;
       try {
         pod = await this.coreApi!.readNamespacedPod({
@@ -2075,6 +2068,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         (container) => container.name === 'execution',
       )?.state;
       return !state?.running && !state?.terminated;
+    };
+    try {
+      if (!(await unstarted())) return false;
+      await this.batchApi!.deleteNamespacedJob({
+        name: jobName,
+        namespace: this.executionNamespace,
+        gracePeriodSeconds: 0,
+        propagationPolicy: 'Background',
+      }).catch((error: unknown) => {
+        if ((error as { code?: unknown })?.code !== 404) throw error;
+      });
+      return await unstarted();
     } catch {
       return false;
     }
