@@ -139,6 +139,12 @@ describe("Audit API Route", () => {
     expect(logsQuery.offset).toHaveBeenCalledWith(0);
   });
 
+  it("returns 400 for pagination params outside the safe integer range", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/audit?page=99999999999999999999"));
+    expect(response.status).toBe(400);
+    expect(mockDb.select).not.toHaveBeenCalled();
+  });
+
   it("returns 401 for authentication failures without leaking internals", async () => {
     const authError = new Error("Authentication required");
     mockRequireUserAuthContext.mockRejectedValue(authError);

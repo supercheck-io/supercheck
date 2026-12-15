@@ -48,6 +48,12 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const pageParam = Number.parseInt(searchParams.get("page") ?? "1", 10);
     const limitParam = Number.parseInt(searchParams.get("limit") ?? "100", 10);
+    if (
+      (!Number.isNaN(pageParam) && !Number.isSafeInteger(pageParam)) ||
+      (!Number.isNaN(limitParam) && !Number.isSafeInteger(limitParam))
+    ) {
+      return NextResponse.json({ error: "Invalid pagination parameters" }, { status: 400 });
+    }
 
     const page = Number.isNaN(pageParam) ? 1 : Math.max(1, pageParam);
     const limit = Number.isNaN(limitParam)

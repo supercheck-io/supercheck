@@ -16,8 +16,16 @@ export async function GET(request: NextRequest) {
     await requireAdmin();
     
     const { searchParams } = new URL(request.url);
-    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50') || 50, 1), 200);
-    const offset = Math.max(parseInt(searchParams.get('offset') || '0') || 0, 0);
+    const rawLimit = parseInt(searchParams.get('limit') || '50');
+    const rawOffset = parseInt(searchParams.get('offset') || '0');
+    if (
+      (Number.isFinite(rawLimit) && !Number.isSafeInteger(rawLimit)) ||
+      (Number.isFinite(rawOffset) && !Number.isSafeInteger(rawOffset))
+    ) {
+      return NextResponse.json({ success: false, error: 'Invalid pagination parameters' }, { status: 400 });
+    }
+    const limit = Math.min(Math.max(rawLimit || 50, 1), 200);
+    const offset = Math.max(rawOffset || 0, 0);
     
     const users = await getAllUsers(limit, offset);
     
@@ -63,6 +71,9 @@ export async function PATCH(request: NextRequest) {
     
     switch (action) {
       case 'ban':
+        if (typeof userId !== 'string' || !isUuid(userId)) {
+          return NextResponse.json({ success: false, error: 'Invalid user ID' }, { status: 400 });
+        }
         if (!reason) {
           return NextResponse.json(
             { success: false, error: 'Ban reason is required' },
@@ -96,7 +107,12 @@ export async function PATCH(request: NextRequest) {
         }
         const banExpires = duration ? new Date(Date.now() + duration) : null;
         
-        await suspendAccount(userId, reason, banExpires);
+        if (!(await suspendAccount(userId, reason, banExpires))) {
+          return NextResponse.json(
+            { success: false, error: 'User not found' },
+            { status: 404 }
+          );
+        }
 
         // Audit log the ban action
         await logAdminEvent(

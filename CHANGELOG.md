@@ -10,6 +10,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- List endpoints return 400 instead of 500 for page or limit values too large to be a whole number.
+- Two notification channels added to a monitor at the same moment can no longer go past the channel limit.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.

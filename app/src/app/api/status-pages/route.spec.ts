@@ -33,7 +33,7 @@ jest.mock("@/lib/status-pages/service", () => {
 });
 
 import { NextRequest } from "next/server";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const authCtx = { userId: "u1", organizationId: "o1", project: { id: "p1", name: "P" } };
 const post = (body: unknown) =>
@@ -44,6 +44,11 @@ describe("POST /api/status-pages", () => {
     jest.clearAllMocks();
     requireAuthContext.mockResolvedValue(authCtx);
     checkPermissionWithContext.mockReturnValue(true);
+  });
+
+  it("GET 400s pagination params outside the safe integer range", async () => {
+    const res = await GET(new NextRequest("http://localhost/api/status-pages?page=99999999999999999999"));
+    expect(res.status).toBe(400);
   });
 
   it("401 when unauthenticated", async () => {

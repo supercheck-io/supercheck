@@ -172,6 +172,13 @@ describe("POST /api/alerts/history", () => {
 });
 
 describe("GET /api/alerts/history errors", () => {
+  it("rejects pagination params outside the safe integer range with 400", async () => {
+    db.execute.mockClear();
+    expect((await GET(new NextRequest("http://localhost/api/alerts/history?page=1e309"))).status).toBe(400);
+    expect((await GET(new NextRequest("http://localhost/api/alerts/history?limit=99999999999999999999"))).status).toBe(400);
+    expect(db.execute).not.toHaveBeenCalled();
+  });
+
   it("does not leak internal error messages", async () => {
     requireAuthContext.mockRejectedValue(new Error("relation alert_history_secret does not exist"));
     jest.spyOn(console, "error").mockImplementation(() => undefined);

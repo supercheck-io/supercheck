@@ -10,9 +10,17 @@ export async function GET(request: NextRequest) {
     await requireAdmin();
 
     const { searchParams } = new URL(request.url);
+    const rawLimit = parseInt(searchParams.get("limit") || "50", 10);
+    const rawOffset = parseInt(searchParams.get("offset") || "0", 10);
+    if (
+      (Number.isFinite(rawLimit) && !Number.isSafeInteger(rawLimit)) ||
+      (Number.isFinite(rawOffset) && !Number.isSafeInteger(rawOffset))
+    ) {
+      return NextResponse.json({ success: false, error: "Invalid pagination parameters" }, { status: 400 });
+    }
     // No upper cap: the Super Admin page loads every organization in one request.
-    const limit = Math.max(parseInt(searchParams.get("limit") || "50", 10) || 50, 1);
-    const offset = Math.max(parseInt(searchParams.get("offset") || "0", 10) || 0, 0);
+    const limit = Math.max(rawLimit || 50, 1);
+    const offset = Math.max(rawOffset || 0, 0);
     const includeStats = searchParams.get("stats") === "true";
 
     // Base query for organizations

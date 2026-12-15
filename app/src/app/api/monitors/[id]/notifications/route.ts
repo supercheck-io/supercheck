@@ -200,22 +200,17 @@ export async function POST(
       process.env.MAX_MONITOR_NOTIFICATION_CHANNELS || "10",
       10,
     );
-    const currentLinks = await db
-      .select({ value: count() })
-      .from(monitorNotificationSettings)
-      .where(eq(monitorNotificationSettings.monitorId, id));
-    if ((currentLinks[0]?.value ?? 0) + 1 > maxMonitorChannels) {
-      return NextResponse.json(
-        {
-          error: `You can only select up to ${maxMonitorChannels} notification channels`,
-        },
-        { status: 400 },
-      );
-    }
 
     // Create the link and mirror the list into alertConfig in one transaction, so the UI and the worker agree.
     const newLink = await db.transaction(async (tx) => {
       await lockMonitorRow(tx, id);
+      const currentLinks = await tx
+        .select({ value: count() })
+        .from(monitorNotificationSettings)
+        .where(eq(monitorNotificationSettings.monitorId, id));
+      if ((currentLinks[0]?.value ?? 0) + 1 > maxMonitorChannels) {
+        return null;
+      }
       const [link] = await tx
         .insert(monitorNotificationSettings)
         .values({ monitorId: id, notificationProviderId })
@@ -223,6 +218,15 @@ export async function POST(
       await mirrorProviderRowsToAlertConfig(tx, id);
       return link;
     });
+
+    if (!newLink) {
+      return NextResponse.json(
+        {
+          error: `You can only select up to ${maxMonitorChannels} notification channels`,
+        },
+        { status: 400 },
+      );
+    }
 
     return NextResponse.json(newLink, { status: 201 });
   } catch (error) {
