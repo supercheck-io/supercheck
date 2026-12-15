@@ -70,6 +70,12 @@ beforeAll(async () => {
       })
       .join('\n'),
   );
+  // Columns the worker schema now carries (trial and usage emails, migrations 0088 and 0105).
+  await client.unsafe(
+    `ALTER TABLE "execution_entitlements"
+      ADD COLUMN "welcome_notified_at" timestamptz, ADD COLUMN "day3_tip_notified_at" timestamptz,
+      ADD COLUMN "browser_half_notified_at" timestamptz, ADD COLUMN "browser_full_notified_at" timestamptz`,
+  );
   await client`INSERT INTO organization(id) VALUES (${org})`;
   await client`INSERT INTO plan_limits VALUES ('plus',2),('pro',3)`;
   service = new ExecutionAdmissionService(drizzle(client, { schema }));

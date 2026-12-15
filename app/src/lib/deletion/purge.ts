@@ -161,6 +161,8 @@ export async function purgeRunBatch(ctx: StepContext, column: "jobId" | "project
   await ctx.beat();
   await db.transaction(async (tx) => {
     await limits(tx);
+    // Same lock order as retention cleanup and single-run delete (runs, then reports) so overlapping deletes cannot deadlock.
+    await tx.select({ id: runs.id }).from(runs).where(inArray(runs.id, ids)).orderBy(asc(runs.id)).for("update");
     await deleteReportRows(tx, reportRows);
     await removeK6RunLinks(tx, ids);
     await tx.delete(runs).where(and(eq(col, id), inArray(runs.id, ids)));

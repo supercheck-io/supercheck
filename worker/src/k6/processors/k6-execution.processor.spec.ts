@@ -150,13 +150,8 @@ describe('k6 durable completion', () => {
         await expect(processor.process(job)).rejects.toThrow(
           'temporary failure',
         );
-        expect(usage.completeRunWithUsage).toHaveBeenCalledWith(
-          expect.objectContaining({
-            runId: 'run-id:attempt:0',
-            durationMs: 20_000,
-          }),
-          expect.any(Function),
-        );
+        // The failed attempt is not metered; only the retry that completes the run is.
+        expect(usage.completeRunWithUsage).not.toHaveBeenCalled();
         expect(outsideSet).toHaveBeenCalledTimes(1);
         expect(outsideSet).toHaveBeenLastCalledWith(
           expect.objectContaining({ status: 'running' }),
@@ -572,11 +567,8 @@ describe('k6 container-start metering', () => {
     await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
     await expect(failure).rejects.toThrow(/could not be saved.*db down/);
     expect(runK6Test).toHaveBeenCalledTimes(1);
-    // The failure is still recorded for the run, with the container time that ran.
-    expect(usage.completeRunWithUsage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ durationMs: 4000, runId: 'run-id' }),
-      expect.any(Function),
-    );
+    // The unsaved result is not metered: only the failed save attempt reached the usage tracker.
+    expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(1);
   });
 
   it('records a restart-interrupted run as an error without alerting anyone', async () => {

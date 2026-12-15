@@ -299,6 +299,8 @@ it("summarises a window with no aggregates in SQL: cycle rule, missing region, i
 });
 
 it("lets the latest attempt of a retried region decide, the same in the aggregates and in the SQL tail", async () => {
+  // History written before the one-result-per-region index can hold several attempts for a region; current workers store one.
+  await client.unsafe('DROP INDEX IF EXISTS "monitor_results_group_location_uidx"');
   await mockDatabase
     .update(schema.monitors)
     .set({ config: { locationConfig: { enabled: true, locations: ["a", "b"], strategy: "all", threshold: 100 } } })

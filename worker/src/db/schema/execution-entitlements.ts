@@ -54,6 +54,17 @@ export const executionEntitlements = pgTable(
     midwayNotifiedAt: timestamp('midway_notified_at', { withTimezone: true }),
     endingNotifiedAt: timestamp('ending_notified_at', { withTimezone: true }),
     endedNotifiedAt: timestamp('ended_notified_at', { withTimezone: true }),
+    welcomeNotifiedAt: timestamp('welcome_notified_at', { withTimezone: true }),
+    day3TipNotifiedAt: timestamp('day3_tip_notified_at', {
+      withTimezone: true,
+    }),
+    /** Set when the usage email for 50% / 100% of the browser-minute allowance was sent, so each goes out once. */
+    browserHalfNotifiedAt: timestamp('browser_half_notified_at', {
+      withTimezone: true,
+    }),
+    browserFullNotifiedAt: timestamp('browser_full_notified_at', {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index('execution_entitlements_open_expiry_idx')

@@ -103,6 +103,12 @@ describe('execution reservation lease (embedded PostgreSQL)', () => {
         ),
       ),
     );
+    // Columns the worker schema now carries (trial and usage emails, migrations 0088 and 0105).
+    await pg.exec(
+      `ALTER TABLE "execution_entitlements"
+        ADD COLUMN "welcome_notified_at" timestamptz, ADD COLUMN "day3_tip_notified_at" timestamptz,
+        ADD COLUMN "browser_half_notified_at" timestamptz, ADD COLUMN "browser_full_notified_at" timestamptz`,
+    );
     service = new ExecutionAdmissionService(
       drizzle(pg, { schema }) as unknown as PostgresJsDatabase<typeof schema>,
     );

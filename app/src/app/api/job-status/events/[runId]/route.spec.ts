@@ -10,6 +10,8 @@ jest.mock("@/utils/db", () => {
 jest.mock("@/lib/queue-event-hub", () => ({ getQueueEventHub: jest.fn() }));
 jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthError: () => false, authErrorStatus: () => 500 }));
 jest.mock("@/lib/deletion/visibility", () => ({ liveRunOfLiveJob: jest.fn() }));
+const mockCanView = jest.fn((..._args: unknown[]) => true);
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: unknown[]) => mockCanView(...a) }));
 
 import { getQueueEventHub } from "@/lib/queue-event-hub";
 import { requireAuthContext } from "@/lib/auth-context";
@@ -59,4 +61,16 @@ beforeAll(() => {
 afterAll(() => {
   if (originalSelfHosted === undefined) delete process.env.SELF_HOSTED;
   else process.env.SELF_HOSTED = originalSelfHosted;
+});
+
+describe("job-status events for one run: permission", () => {
+  it("returns 403 when the role may not view runs, before the run is looked up", async () => {
+    jest.clearAllMocks();
+    mockCanView.mockReturnValueOnce(false);
+    (requireAuthContext as jest.Mock).mockResolvedValue({ organizationId: "o", project: { id: "p" } });
+    const response = await GET(new Request(`http://localhost/api/job-status/events/${runId}`));
+    expect(response.status).toBe(403);
+    expect(mockCanView).toHaveBeenCalledWith("job", "view", expect.objectContaining({ organizationId: "o" }));
+    expect(mockLimit).not.toHaveBeenCalled();
+  });
 });
