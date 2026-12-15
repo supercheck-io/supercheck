@@ -793,33 +793,6 @@ describe('JobNotificationService', () => {
       );
     });
 
-    it("dates the recovery at the passing run's completion, not when it is processed", async () => {
-      const { service, dbService, sreAlertTriageQueueService } =
-        createService();
-      dbService.getJobById.mockResolvedValue({
-        id: 'job-1',
-        name: 'J',
-        projectId: 'project-1',
-        alertConfig: { enabled: false, recoveryThreshold: 1 },
-      });
-      const completedAt = new Date('2026-01-01T10:01:00Z');
-      dbService.getRecentRunsForJob.mockResolvedValue([
-        { id: 'run-new', status: 'passed', completedAt },
-        { id: 'r0', status: 'failed' },
-      ]);
-      await service.handleJobNotifications({
-        jobId: 'job-1',
-        runId: 'run-new',
-        finalStatus: 'passed',
-        durationSeconds: 1,
-      });
-      expect(
-        sreAlertTriageQueueService.enqueueSourceRecovery,
-      ).toHaveBeenCalledWith(
-        expect.objectContaining({ recoveredAt: completedAt.toISOString() }),
-      );
-    });
-
     it('logs and carries on when the recovery signal could not be queued', async () => {
       const errorSpy = jest
         .spyOn(Logger.prototype, 'error')

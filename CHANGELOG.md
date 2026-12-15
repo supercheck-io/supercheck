@@ -22,7 +22,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
 - **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
-- **Incidents.** A recovery no longer closes an incident when a later check or run has already failed again.
+- **Incidents.** A monitor recovery no longer closes an incident when a later check has already failed again.
 - **Status badge.** The badge shows maintenance as soon as a maintenance window starts, like the status page.
 - **MCP connectors.** A tool discovery that no Private Agent picks up in time is cancelled instead of running later.
 - **Maintenance windows.** Editing a window's title or description now updates its status page post.

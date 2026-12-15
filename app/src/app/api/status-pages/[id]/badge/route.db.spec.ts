@@ -58,19 +58,26 @@ afterAll(async () => {
 });
 
 describe("status badge incident predicate (real database)", () => {
-  it("ignores other pages' incidents, resolved incidents and scheduled maintenance", async () => {
+  it("ignores other pages' incidents, resolved incidents and maintenance that has not started", async () => {
     const mine = await page("mine");
     const other = await page("other");
     const now = new Date();
     await incident(other, { status: "investigating", impact: "critical" });
     await incident(mine, { status: "resolved", impact: "critical" });
     await incident(mine, {
-      status: "scheduled", impact: "critical", scheduledFor: now, scheduledUntil: new Date(now.getTime() + 3600_000),
-    });
-    await incident(mine, {
-      status: "monitoring", impact: "critical", scheduledFor: now, scheduledUntil: new Date(now.getTime() + 3600_000),
+      status: "scheduled", impact: "critical",
+      scheduledFor: new Date(now.getTime() + 600_000), scheduledUntil: new Date(now.getTime() + 3600_000),
     });
     expect(await badge(mine)).toContain("operational");
+  });
+
+  it("shows maintenance, not the window's impact, while a window is in progress", async () => {
+    const id = await page("window");
+    const now = new Date();
+    await incident(id, {
+      status: "monitoring", impact: "critical", scheduledFor: now, scheduledUntil: new Date(now.getTime() + 3600_000),
+    });
+    expect(await badge(id)).toContain("maintenance");
   });
 
   it("shows the worst open incident impact", async () => {
