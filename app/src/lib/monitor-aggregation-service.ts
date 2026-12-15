@@ -387,6 +387,8 @@ type CycleShape = {
   observed: number;
   up: number;
   recent: boolean;
+  /** UTC day of the cycle's earliest row. */
+  day: string;
   strategy: CyclePolicy["strategy"] | null;
   threshold: number | null;
   expected: number | null;
@@ -460,9 +462,9 @@ async function cycleShapes(input: {
     )
     SELECT mid AS monitor_id, observed, up,
       (${input.nowIso}::timestamptz < COALESCE(deadline_at, first_at + interval '60 minutes')) AS recent,
-      strategy, threshold, expected, count(*)::int AS cycles
+      strategy, threshold, expected, to_char(first_at at time zone 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cycles
     FROM g
-    GROUP BY 1, 2, 3, 4, 5, 6, 7`);
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`);
 }
 
 /**
@@ -1732,6 +1734,88 @@ export class MonitorAggregationService {
       GROUP BY 1`);
     for (const row of solo) add(row.monitor_id, Number(row.total), Number(row.up));
     return out;
+  }
+
+  /**
+   * Raw cycle counts of the given (monitor, UTC day) pairs, for days that have no aggregate row. Reads only each
+   * pair's own day (plus a cycle margin) through the monitor_id, checked_at index, with the same cycle rule and
+   * maintenance handling as getWindowMetrics' raw gaps, so every surface fills a missing day the same way.
+   */
+  async getRawCycleCountsForDays(
+    pairs: { monitorId: string; day: string }[],
+    now: Date,
+  ): Promise<{ monitorId: string; day: string; total: number; up: number }[]> {
+    if (pairs.length === 0) return [];
+    const DAY = 24 * HOUR_MS;
+    const monitorIds = [...new Set(pairs.map((pair) => pair.monitorId))];
+    const merge = (ranges: [number, number][]) => {
+      const merged: [number, number][] = [];
+      for (const [a, b] of ranges.filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
+        const last = merged[merged.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        else merged.push([a, b]);
+      }
+      return merged;
+    };
+    const byMonitor = new Map<string, [number, number][]>();
+    for (const { monitorId, day } of pairs) {
+      const start = Date.parse(`${day}T00:00:00Z`);
+      byMonitor.set(monitorId, [...(byMonitor.get(monitorId) ?? []), [start, Math.min(start + DAY, now.getTime() + 1)]]);
+    }
+    const records = (widen: number) =>
+      [...byMonitor].flatMap(([m, ranges]) =>
+        merge(ranges.map(([a, b]): [number, number] => [a - widen, Math.min(b + widen, now.getTime() + 1)])).map(([a, b]) => ({
+          m,
+          f: new Date(a).toISOString(),
+          t: new Date(b).toISOString(),
+        })),
+      );
+    const dayRanges = JSON.stringify(records(0));
+    const out = new Map<string, { monitorId: string; day: string; total: number; up: number }>();
+    const add = (monitorId: string, day: string, total: number, up: number) => {
+      const entry = out.get(`${monitorId}|${day}`) ?? { monitorId, day, total: 0, up: 0 };
+      entry.total += total;
+      entry.up += up;
+      out.set(`${monitorId}|${day}`, entry);
+    };
+
+    const configs = await db.select({ id: monitors.id, config: monitors.config }).from(monitors).where(inArray(monitors.id, monitorIds));
+    const configured = new Map(
+      configs.map((m) => {
+        const lc = m.config?.locationConfig;
+        if (!lc?.enabled || !lc.locations?.length) return [m.id, null] as const;
+        const { strategy, threshold } = monitorCyclePolicy(lc);
+        return [m.id, { strategy, threshold, expected: new Set(lc.locations).size }] as const;
+      }),
+    );
+    const shapes = await cycleShapes({
+      monitorIds,
+      base: and(inArray(monitorResults.monitorId, monitorIds), uptimeResults)!,
+      monitorRanges: records(CYCLE_MARGIN_MS),
+      // Cycles are counted on the day of their earliest row, and only for the requested (monitor, day) pairs.
+      firstAtFilter: sql`EXISTS (SELECT 1 FROM jsonb_to_recordset(${dayRanges}::jsonb) AS p(m uuid, f timestamptz, t timestamptz)
+        WHERE p.m = mid AND min(first_at) >= p.f AND min(first_at) < p.t)`,
+      nowIso: now.toISOString(),
+    });
+    const wanted = new Set(pairs.map((pair) => `${pair.monitorId}|${pair.day}`));
+    for (const shape of shapes) {
+      if (!wanted.has(`${shape.monitor_id}|${shape.day}`)) continue; // a merged range can span a neighbouring day that has an aggregate
+      const base = configured.get(shape.monitor_id) ?? null;
+      const policy = shape.strategy
+        ? { strategy: shape.strategy, threshold: shape.threshold ?? 50, expected: shape.expected ?? 0 }
+        : base && { ...base, expected: shape.expected ?? Math.max(base.expected, shape.observed) };
+      if (policy && shape.recent && shape.observed < policy.expected) continue;
+      add(shape.monitor_id, shape.day, shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
+    }
+    const solo = await db.execute<{ monitor_id: string; day: string; total: number; up: number }>(sql`
+      SELECT ${monitorResults.monitorId} AS monitor_id, to_char(${monitorResults.checkedAt} at time zone 'UTC', 'YYYY-MM-DD') AS day,
+             count(*)::int AS total, (count(*) filter (where ${monitorResults.isUp}))::int AS up
+      FROM jsonb_to_recordset(${dayRanges}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
+      JOIN ${monitorResults} ON ${monitorResults.monitorId} = g.m AND ${monitorResults.checkedAt} >= g.f AND ${monitorResults.checkedAt} < g.t
+      WHERE ${uptimeResults} AND ${monitorResults.executionGroupId} IS NULL
+      GROUP BY 1, 2`);
+    for (const row of solo) if (wanted.has(`${row.monitor_id}|${row.day}`)) add(row.monitor_id, row.day, Number(row.total), Number(row.up));
+    return [...out.values()];
   }
 
   /**

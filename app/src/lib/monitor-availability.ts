@@ -16,17 +16,37 @@ type Scope = { organizationId: string; projectId: string; now: Date };
 
 const DAY_MS = 86_400_000;
 
-async function liveMonitorIds(scope: Scope): Promise<string[]> {
-  const rows = await db
-    .select({ id: monitors.id })
+async function liveMonitors(scope: Scope): Promise<{ id: string; createdAt: Date | null }[]> {
+  return db
+    .select({ id: monitors.id, createdAt: monitors.createdAt })
     .from(monitors)
     .where(and(eq(monitors.projectId, scope.projectId), eq(monitors.organizationId, scope.organizationId), liveMonitor()));
-  return rows.map((row) => row.id);
+}
+
+/**
+ * (monitor, UTC day) pairs in [from, until) that no aggregate row covers, from the monitor's creation on. These
+ * days are read from raw checks, as the monitor page does, so a missed aggregator run never makes surfaces disagree.
+ */
+export function missingAggregateDays(
+  monitorList: { id: string; createdAt: Date | null }[],
+  covered: Set<string>,
+  from: Date,
+  until: Date,
+): { monitorId: string; day: string }[] {
+  const pairs: { monitorId: string; day: string }[] = [];
+  for (let t = from.getTime(); t < until.getTime(); t += DAY_MS) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    for (const monitor of monitorList) {
+      if (monitor.createdAt && monitor.createdAt.getTime() >= t + DAY_MS) continue;
+      if (!covered.has(`${monitor.id}|${day}`)) pairs.push({ monitorId: monitor.id, day });
+    }
+  }
+  return pairs;
 }
 
 /** Cycles of the project's monitors in the last 24 hours. */
 export async function getLast24hCycleCounts(scope: Scope): Promise<CycleCounts> {
-  const ids = await liveMonitorIds(scope);
+  const ids = (await liveMonitors(scope)).map((monitor) => monitor.id);
   const byMonitor = await monitorAggregationService.getCheckCountsForMonitors(ids, new Date(scope.now.getTime() - DAY_MS), scope.now);
   let total = 0;
   let up = 0;
@@ -46,8 +66,8 @@ export async function getDailyCycleCounts(scope: Scope): Promise<DayCounts[]> {
   const today = new Date(scope.now);
   today.setUTCHours(0, 0, 0, 0);
   const from = new Date(today.getTime() - 29 * DAY_MS);
-  const yesterday = new Date(today.getTime() - DAY_MS);
-  const ids = await liveMonitorIds(scope);
+  const monitorList = await liveMonitors(scope);
+  const ids = monitorList.map((monitor) => monitor.id);
   if (ids.length === 0) return [];
 
   const combined = alias(monitorAggregates, "combined_aggregate");
@@ -93,22 +113,20 @@ export async function getDailyCycleCounts(scope: Scope): Promise<DayCounts[]> {
     entry.up += up;
     days.set(day, entry);
   };
-  const yesterdayKey = yesterday.toISOString().slice(0, 10);
-  const haveYesterday = new Set<string>();
+  const covered = new Set<string>();
   for (const row of aggregated) {
     add(row.day, Number(row.total), Number(row.up));
-    if (row.day === yesterdayKey) haveYesterday.add(row.monitorId);
+    covered.add(`${row.monitorId}|${row.day}`);
   }
 
-  const missingYesterday = ids.filter((id) => !haveYesterday.has(id));
-  const [todayCounts, yesterdayCounts] = await Promise.all([
+  // Days with no aggregate row (not written yet, or the aggregator failed) are read from raw checks, only for the
+  // (monitor, day) pairs that need it; nothing extra runs while the aggregates are complete.
+  const [todayCounts, missing] = await Promise.all([
     monitorAggregationService.getCheckCountsForMonitors(ids, today, scope.now),
-    missingYesterday.length
-      ? monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, scope.now, today)
-      : new Map<string, { totalChecks: number; successfulChecks: number }>(),
+    monitorAggregationService.getRawCycleCountsForDays(missingAggregateDays(monitorList, covered, from, today), scope.now),
   ]);
   for (const counts of todayCounts.values()) add(today.toISOString().slice(0, 10), counts.totalChecks, counts.successfulChecks);
-  for (const counts of yesterdayCounts.values()) add(yesterdayKey, counts.totalChecks, counts.successfulChecks);
+  for (const row of missing) add(row.day, row.total, row.up);
 
   return [...days]
     .filter(([, counts]) => counts.total > 0) // an all-maintenance day has an aggregate with no checks: no data, not 100%

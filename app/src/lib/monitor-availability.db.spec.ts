@@ -12,6 +12,7 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 import { getDailyCycleCounts, getLast24hCycleCounts } from "./monitor-availability";
 import { monitorAggregationService } from "./monitor-aggregation-service";
+import { withDailyMetrics } from "./status-page-daily-metrics";
 
 const execFileAsync = promisify(execFile);
 const name = `monitor_availability_${randomUUID().replaceAll("-", "")}`;
@@ -202,4 +203,35 @@ it("matches the monitor page for monitors with different aggregate coverage (par
     const page = await monitorAggregationService.getWindowMetrics(id, "hourly", new Date(now - D), new Date(now));
     expect(counts.get(id)).toEqual({ totalChecks: page.totalChecks, successfulChecks: page.successfulChecks });
   }
+});
+
+it("fills a day older than yesterday that has no aggregate row from raw checks, the same on the dashboard, status page and monitor page", async () => {
+  const noon = dayStart(3) + 12 * H;
+  // 2/3 up (up), 1/3 up (down), 3/3 up (up): 2 of 3 cycles up.
+  await seed([[noon, 2], [noon + 10 * 60_000, 1], [noon + 20 * 60_000, 3]]);
+  // No aggregation ran for that day (the aggregator failed): neighbouring days stay empty too.
+  const page = (await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(3)), new Date(dayStart(2))));
+  expect({ total: page.totalChecks, up: page.successfulChecks }).toEqual({ total: 3, up: 2 });
+
+  const dashboard = (await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(3));
+  expect(dashboard).toEqual({ date: key(3), total: 3, up: 2 });
+
+  const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ organizationId: orgId, projectId, name: "S", subdomain: randomUUID().replaceAll("-", "") }).returning();
+  const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: statusPage.id, name: "C" }).returning();
+  await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
+  const [result] = await withDailyMetrics([{ id: component.id, aggregationMethod: "worst_case", failureThreshold: 1 }]);
+  expect(result.dailyMetrics.find((d) => d.date === key(3))).toEqual({ date: key(3), totalChecks: 3, successfulChecks: 2 });
+
+  // The same days once the aggregator has run: nothing changes.
+  await aggregateAll();
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(3))).toEqual(dashboard);
+});
+
+it("does not read raw checks for days before the monitor existed", async () => {
+  const spy = jest.spyOn(monitorAggregationService, "getRawCycleCountsForDays");
+  await client`UPDATE monitors SET created_at = ${new Date(dayStart(2)).toISOString()}`;
+  await getDailyCycleCounts(scopeNow());
+  const pairs = spy.mock.calls[0][0];
+  expect(pairs.every((pair) => pair.day >= key(2))).toBe(true);
+  spy.mockRestore();
 });

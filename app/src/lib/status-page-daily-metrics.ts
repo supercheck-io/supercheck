@@ -2,6 +2,7 @@ import { db } from "@/utils/db";
 import {
   statusPageComponentMonitors,
   monitorAggregates,
+  monitors,
 } from "@/db/schema";
 import {
   and,
@@ -20,6 +21,8 @@ import {
   type MonitorDayCounts,
 } from "@/lib/status-page-uptime";
 import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
+import { liveMonitor } from "@/lib/deletion/visibility";
+import { missingAggregateDays } from "@/lib/monitor-availability";
 
 type ComponentForMetrics = {
   id: string;
@@ -127,26 +130,23 @@ export async function withDailyMetrics<T extends ComponentForMetrics>(
       ? [{ ...link, date: todayKey, totalChecks: metrics.totalChecks, successfulChecks: metrics.successfulChecks }]
       : [];
   });
-  // Yesterday's daily aggregate is written some time after midnight: until it exists, read the day the same
-  // way as today so its bar is not blank for a monitor that has checks.
-  const yesterday = new Date(today);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  const yesterdayKey = yesterday.toISOString().slice(0, 10);
-  const haveYesterday = new Set(
-    historical.filter((row) => row.date === yesterdayKey).map((row) => row.monitorId),
+  // A day with no aggregate row (yesterday's is written after midnight, or the aggregator missed it) is read from
+  // raw checks for just those (monitor, day) pairs, the way the monitor page fills a gap.
+  const linkedIds = [...new Set(links.map((link) => link.monitorId))];
+  const created = linkedIds.length
+    ? await db.select({ id: monitors.id, createdAt: monitors.createdAt }).from(monitors).where(and(inArray(monitors.id, linkedIds), liveMonitor()))
+    : [];
+  const covered = new Set(historical.map((row) => `${row.monitorId}|${row.date}`));
+  const rawDays = await monitorAggregationService.getRawCycleCountsForDays(
+    missingAggregateDays(created, covered, from, today),
+    now,
   );
-  const missingYesterday = [
-    ...new Set(links.filter((link) => !haveYesterday.has(link.monitorId)).map((link) => link.monitorId)),
-  ];
-  const yesterdayByMonitor = missingYesterday.length
-    ? await monitorAggregationService.getCheckCountsForMonitors(missingYesterday, yesterday, now, today)
-    : new Map<string, { totalChecks: number; successfulChecks: number }>();
-  const previous = links.flatMap((link) => {
-    const metrics = haveYesterday.has(link.monitorId) ? undefined : yesterdayByMonitor.get(link.monitorId);
-    return metrics && metrics.totalChecks > 0
-      ? [{ ...link, date: yesterdayKey, totalChecks: metrics.totalChecks, successfulChecks: metrics.successfulChecks }]
-      : [];
-  });
+  const rawByMonitorDay = new Map(rawDays.map((row) => [`${row.monitorId}|${row.day}`, row]));
+  const previous = links.flatMap((link) =>
+    [...rawByMonitorDay.values()]
+      .filter((row) => row.monitorId === link.monitorId && row.total > 0)
+      .map((row) => ({ ...link, date: row.day, totalChecks: row.total, successfulChecks: row.up })),
+  );
   const dailyMetrics = [...historical, ...previous, ...current];
 
   // Linked monitor names/ids/status are internal; only the aggregated metrics are public.
