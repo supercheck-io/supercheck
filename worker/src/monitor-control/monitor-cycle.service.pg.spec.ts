@@ -681,13 +681,11 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('reports the synthetic missing row, not a late real up result, in the alert metadata', async () => {
-      await withoutResultIndex();
       await openCycle('late-up', { strategy: 'all', locations: ['eu', 'us'] });
       await report('late-up', 'eu', false, new Date(t0.getTime() + 1000));
       await service.closeCycle('late-up', afterDeadline);
       // us missed the deadline (synthetic down); then its real result lands.
       await report('late-up', 'us', true, new Date(t0.getTime() + 400_000));
-      await report('late-up', 'eu', true, new Date(t0.getTime() + 410_000));
       expect(await service.notifyCycle('late-up')).toBe(true);
       const metadata = sendNotification.mock.calls[0][3] as {
         locationResults: Array<{ location: string; isUp: boolean }>;

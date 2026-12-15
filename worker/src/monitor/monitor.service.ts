@@ -1062,10 +1062,21 @@ export class MonitorService {
         : result;
 
     // A monitor purged mid-check has nowhere to record the result: drop it without evaluating or alerting.
+    const outcome: { lost?: boolean } = {};
     const insertedId = options.persisted
       ? null
-      : await this.insertResultWithRetry(persistedResult);
-    if (!options.persisted && !insertedId) return;
+      : await this.insertResultWithRetry(persistedResult, false, outcome);
+    if (!options.persisted && !insertedId) {
+      // The winner may crash before it records its arrival; the hint is idempotent (a re-arm of the same
+      // row, a no-op once the cycle is closed), so the loser leaves it too instead of waiting for the deadline.
+      if (outcome.lost && executionGroupId && options.monitorCycle)
+        await this.recordCycleArrival(
+          executionGroupId,
+          result.monitorId,
+          result.location,
+        );
+      return;
+    }
 
     if (!executionGroupId) {
       await this.saveMonitorResults([persistedResult], {
@@ -2938,6 +2949,8 @@ export class MonitorService {
   private async insertResultWithRetry(
     result: MonitorExecutionResult,
     freshSequence = false,
+    /** Set when another worker's copy of this check won the insert (as opposed to a purged monitor). */
+    outcome: { lost?: boolean } = {},
   ): Promise<string | null> {
     const id = randomUUID();
     for (let attempt = 1; ; attempt++) {
@@ -2954,6 +2967,7 @@ export class MonitorService {
         this.logger.warn(
           `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
         );
+        outcome.lost = true;
         return null;
       } catch (error) {
         if (isForeignKeyViolation(error)) {

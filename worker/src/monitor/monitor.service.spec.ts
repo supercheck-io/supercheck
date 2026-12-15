@@ -2903,10 +2903,16 @@ describe('MonitorService', () => {
         .mockReturnValueOnce({
           returning: () => Promise.reject(new Error('connection reset')),
         })
-        .mockReturnValue({ returning: () => Promise.resolve([{ id: 'row' }]) });
+        .mockReturnValue({ returning: () => Promise.resolve([]) });
       const values = jest.fn().mockReturnValue({ onConflictDoNothing });
       mockDbService.db.insert.mockReturnValue({ values });
-      jest.spyOn(service, 'saveMonitorResults').mockResolvedValue(undefined);
+      // Real Postgres returns no row when the conflict is this row's own committed id.
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue({
+        id: 'committed',
+      });
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
       await service.saveDistributedMonitorResult(
         {
           monitorId: mockMonitor.id,
@@ -2921,6 +2927,11 @@ describe('MonitorService', () => {
       const ids = values.mock.calls.map(([row]) => row.id);
       expect(ids[0]).toEqual(expect.any(String));
       expect(ids[1]).toBe(ids[0]);
+      // The row counts as stored: evaluation still runs, keyed by the id.
+      expect(aggregate).toHaveBeenCalledWith(
+        [expect.anything()],
+        expect.objectContaining({ cycleKey: ids[0] }),
+      );
     });
     it('drops the result, without evaluating or counting it, when another worker already stored this region for the cycle', async () => {
       // The one-result-per-region-per-cycle index skips the row; no row with this id exists afterwards.
@@ -2934,7 +2945,9 @@ describe('MonitorService', () => {
       const aggregate = jest
         .spyOn(service, 'saveMonitorResults')
         .mockResolvedValue(undefined);
-      const arrival = jest.spyOn(service as any, 'recordCycleArrival');
+      const arrival = jest
+        .spyOn(service as any, 'recordCycleArrival')
+        .mockResolvedValue(true);
       await service.saveDistributedMonitorResult(
         {
           monitorId: mockMonitor.id,
@@ -2946,7 +2959,9 @@ describe('MonitorService', () => {
         { executionGroupId: 'g1', monitorCycle: true },
       );
       expect(aggregate).not.toHaveBeenCalled();
-      expect(arrival).not.toHaveBeenCalled();
+      // Only the wake-up hint, in case the winner crashed before leaving its own.
+      expect(arrival).toHaveBeenCalledTimes(1);
+      expect(arrival).toHaveBeenCalledWith('g1', mockMonitor.id, 'eu');
       expect(countMetric).not.toHaveBeenCalledWith(
         'monitor.check',
         expect.anything(),
