@@ -121,9 +121,19 @@ export async function resendWebhookVerification(subscriberId: string) {
     // the same write and only this admin sees the new one. Like rotation, an impersonating admin must not mint it.
     const impersonation = await getImpersonationState();
     if (impersonation !== "none") {
+      const unknown = impersonation === "unknown"; // lookup failed: still refuse, but do not claim impersonation
+      await logAuditEvent({
+        userId,
+        organizationId,
+        action: "webhook_verify_impersonation_blocked",
+        resource: "status_page_subscriber",
+        resourceId: subscriberId,
+        metadata: { projectId: project.id, reason: unknown ? "impersonation_state_unknown" : "impersonated_session" },
+        success: false,
+      });
       return {
         success: false,
-        message: impersonation === "unknown"
+        message: unknown
           ? "Could not verify the session. Please try again."
           : "Webhook endpoints cannot be verified while impersonating a user",
       };

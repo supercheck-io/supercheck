@@ -54,6 +54,11 @@ describe("admin resend of webhook verification", () => {
     expect(result.success).toBe(false);
     expect(result).not.toHaveProperty("webhookSecret");
     expect(sendWebhookChallenge).not.toHaveBeenCalled();
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      action: "webhook_verify_impersonation_blocked",
+      success: false,
+      metadata: expect.objectContaining({ reason: state === "unknown" ? "impersonation_state_unknown" : "impersonated_session" }),
+    }));
   });
 
   it("does not audit or reveal a secret when the endpoint does not verify", async () => {
