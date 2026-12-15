@@ -175,7 +175,7 @@ export function CommandSearch({
             application, or use the shortcuts.
           </DialogDescription>
           <Command className="rounded-lg border-0 shadow-md">
-            <CommandInput placeholder="Type a command or search..." />
+            <CommandInput placeholder="Jump to a page or action..." />
             <CommandList>
               <CommandEmpty>No results found.</CommandEmpty>
 

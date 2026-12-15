@@ -237,7 +237,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   );
 }
 
-/** Opens the command palette (the header's search button does the same below md). */
+/** Opens the command palette (the header's command button does the same below md). */
 function SearchEntry() {
   // The shortcut differs by platform; it is read after hydration so the server HTML matches.
   const hydrated = useHydrated();
@@ -246,9 +246,9 @@ function SearchEntry() {
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <SidebarMenuButton tooltip={`Search (${shortcut})`} aria-label="Search" aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"} onClick={openCommandMenu} className="text-muted-foreground">
+        <SidebarMenuButton tooltip={`Commands (${shortcut})`} aria-label="Commands" aria-keyshortcuts={shortcut === "⌘K" ? "Meta+K" : "Control+K"} onClick={openCommandMenu} className="text-muted-foreground">
           <Search />
-          <span>Search</span>
+          <span>Commands</span>
           <kbd aria-hidden="true" className="ml-auto rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
             {shortcut}
           </kbd>
