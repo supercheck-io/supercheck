@@ -216,6 +216,26 @@ suite('MonitorCycleProcessor (PostgreSQL)', () => {
     });
   });
 
+  it('re-arms the hints it claimed but did not close when it is stopping', async () => {
+    await open('p-stop', 'any');
+    await report('p-stop', 'eu');
+    await hint('p-stop', 'eu');
+    const internals = processor as unknown as {
+      stopping: boolean;
+      processArrivals(now: Date): Promise<number>;
+    };
+    internals.stopping = true;
+    try {
+      await internals.processArrivals(new Date(t0.getTime() + 5000));
+    } finally {
+      internals.stopping = false;
+    }
+    expect((await cycle('p-stop')).status).toBe('open');
+    const [armed] =
+      await client`SELECT processed_at FROM monitor_cycle_arrivals WHERE cycle_id = 'p-stop'`;
+    expect(armed.processed_at).toBeNull();
+  });
+
   it('reports arrival lag and overdue age and deletes finished cycles past retention', async () => {
     await open('p8');
     await hint('p8', 'eu');
@@ -370,6 +390,18 @@ suite('MonitorCycleProcessor (PostgreSQL)', () => {
         status === 'aborted' ? 1 : 0,
       );
       spy.mockRestore();
+    });
+
+    it('aborts a cycle past 24 h whose closure keeps failing on billing, even when it retries through arrival hints', async () => {
+      await open('arrival-age', 'any');
+      await report('arrival-age', 'eu');
+      await hint('arrival-age', 'eu');
+      const spy = jest
+        .spyOn(MonitorCycleService.prototype, 'closeCycle')
+        .mockRejectedValue(new BillingVerificationError('down'));
+      await processor.tick(new Date(deadline.getTime() + 25 * 3_600_000));
+      spy.mockRestore();
+      expect((await cycle('arrival-age')).status).toBe('aborted');
     });
 
     it('does not count an abort that failed to persist', async () => {

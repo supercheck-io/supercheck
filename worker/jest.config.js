@@ -1,6 +1,8 @@
 module.exports = {
   moduleFileExtensions: ['js', 'json', 'ts', 'tsx'],
   rootDir: 'src',
+  // The schema parity spec loads the app's schema files; their packages resolve from the worker's install (CI installs only worker/).
+  modulePaths: ['<rootDir>/../node_modules'],
   setupFilesAfterEnv: ['<rootDir>/../jest.setup.ts'],
   testRegex: '.*\\.spec\\.ts$',
   transform: {

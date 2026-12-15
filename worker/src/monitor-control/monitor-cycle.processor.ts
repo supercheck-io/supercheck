@@ -192,19 +192,33 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
         ORDER BY created_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
       ) RETURNING cycle_id`);
     const ids = [...new Set(Array.from(claimed, (row) => row.cycle_id))];
+    // The deadline bounds a cycle's age on this path too, or a closure failing forever (billing) never expires.
+    const deadlines = new Map(
+      ids.length
+        ? (
+            await this.dbService.db
+              .select({
+                id: schema.monitorCycles.id,
+                deadlineAt: schema.monitorCycles.deadlineAt,
+              })
+              .from(schema.monitorCycles)
+              .where(sql`${schema.monitorCycles.id} in ${idList(ids)}`)
+          ).map((row) => [row.id, row.deadlineAt] as const)
+        : [],
+    );
     for (const id of ids) {
-      if (this.stopping) break;
-      if (await this.close(id, now)) continue;
-      // The closure failed: re-arm the hints, or the cycle would wait for its deadline.
-      try {
-        await this.dbService.db.execute(sql`
-          UPDATE monitor_cycle_arrivals SET processed_at = NULL
-          WHERE cycle_id = ${id} AND processed_at = ${now.toISOString()}::timestamptz`);
-      } catch (error) {
-        // The deadline still closes it; one failed re-arm must not strand the rest of the batch.
-        this.logger.error(
-          `Re-arming arrivals of cycle ${id} failed: ${describeError(error)}`,
-        );
+      // Stopping leaves the rest unclosed: their hints go back too, or they would wait for the deadline.
+      if (this.stopping || !(await this.close(id, now, deadlines.get(id)))) {
+        try {
+          await this.dbService.db.execute(sql`
+            UPDATE monitor_cycle_arrivals SET processed_at = NULL
+            WHERE cycle_id = ${id} AND processed_at = ${now.toISOString()}::timestamptz`);
+        } catch (error) {
+          // The deadline still closes it; one failed re-arm must not strand the rest of the batch.
+          this.logger.error(
+            `Re-arming arrivals of cycle ${id} failed: ${describeError(error)}`,
+          );
+        }
       }
     }
     return claimed.length;

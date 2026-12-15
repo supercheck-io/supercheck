@@ -39,7 +39,7 @@ it("is a no-transaction, idempotent concurrent build", () => {
   expect(migration).toMatch(/CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS "monitor_results_group_location_uidx"/);
 });
 
-it("deletes duplicates keeping the earliest, spares synthetic and ungrouped rows, then rejects a new duplicate", async () => {
+it("deletes duplicates keeping the newest, spares synthetic and ungrouped rows, then rejects a new duplicate", async () => {
   await client.unsafe(`INSERT INTO monitor_results VALUES
     ('a1','m','eu','g1','2026-01-01T00:00:02Z', NULL),
     ('a2','m','eu','g1','2026-01-01T00:00:01Z', NULL),
@@ -52,7 +52,7 @@ it("deletes duplicates keeping the earliest, spares synthetic and ungrouped rows
     ('n2','m','eu',NULL,'2026-01-01T00:00:02Z', NULL)`);
   await run();
   const ids = (await client`SELECT id FROM monitor_results ORDER BY id`).map((row) => row.id);
-  expect(ids).toEqual(["a2", "b1", "n1", "n2", "r1", "s1", "s2"]);
+  expect(ids).toEqual(["a3", "b1", "n1", "n2", "r1", "s1", "s2"]);
   await expect(client.unsafe(`INSERT INTO monitor_results VALUES ('x','m','eu','g1', now(), NULL)`)).rejects.toThrow(/monitor_results_group_location_uidx/);
   // A late real result beside the synthetic row is fine; a second real one is not.
   await client.unsafe(`INSERT INTO monitor_results VALUES ('ok','m','us','g2', now(), NULL)`);

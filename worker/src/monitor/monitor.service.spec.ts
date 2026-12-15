@@ -1216,6 +1216,28 @@ describe('MonitorService', () => {
       expect(result?.details?.errorMessage).toContain('Host unreachable');
     });
 
+    it('resolves a ping host once for both ports, and reports a failed lookup as down', async () => {
+      netState.behavior = 'error';
+      jest.mocked(vettedLookup).mockClear();
+      await runCheck({
+        ...mockJobData,
+        type: 'ping_host' as const,
+        target: 'google.com',
+      });
+      expect(vettedLookup).toHaveBeenCalledTimes(1);
+
+      jest
+        .mocked(vettedLookup)
+        .mockRejectedValueOnce(new Error('DNS lookup timeout after 10000ms'));
+      const result = await runCheck({
+        ...mockJobData,
+        type: 'ping_host' as const,
+        target: 'google.com',
+      });
+      expect(result).toMatchObject({ status: 'down', isUp: false });
+      expect(result?.details?.errorMessage).toContain('DNS lookup timeout');
+    });
+
     it('reports a host as up when a TCP port accepts the connection', async () => {
       netState.behavior = 'connect';
 

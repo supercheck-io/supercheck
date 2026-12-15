@@ -2041,16 +2041,23 @@ export class MonitorService {
       let answerMs: number | undefined;
       let lastError: Error | null = null;
 
-      for (const port of tcpPorts) {
+      // Resolved once, within the check timeout: a second lookup per port would stack that wait again.
+      // A lookup failure still reports the host as down.
+      let lookup: Awaited<ReturnType<typeof vettedLookup>> | undefined;
+      try {
+        lookup = await vettedLookup(
+          target,
+          allowInternalMonitorTargets(),
+          timeout,
+        );
+      } catch (lookupError) {
+        lastError = lookupError as Error;
+      }
+
+      for (const port of lookup ? tcpPorts : []) {
         // Timed per attempt: a 443 timeout must not inflate the latency of the 80 attempt that answers.
         const attemptStart = process.hrtime.bigint();
         try {
-          // Resolved per attempt so a lookup failure still reports the host as down.
-          const lookup = await vettedLookup(
-            target,
-            allowInternalMonitorTargets(),
-            timeout,
-          );
           await new Promise<void>((resolve, reject) => {
             const socket = createConnection({
               host: target,
