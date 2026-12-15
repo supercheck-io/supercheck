@@ -236,6 +236,28 @@ suite('MonitorCycleProcessor (PostgreSQL)', () => {
     expect(armed.processed_at).toBeNull();
   });
 
+  it('still closes claimed cycles when loading their deadlines fails', async () => {
+    await open('p-dl', 'any');
+    await report('p-dl', 'eu');
+    await hint('p-dl', 'eu');
+    const db = (
+      processor as unknown as {
+        dbService: { db: { select: (...a: unknown[]) => unknown } };
+      }
+    ).dbService.db;
+    const spy = jest.spyOn(db, 'select').mockImplementationOnce(() => ({
+      from: () => ({ where: () => Promise.reject(new Error('lookup failed')) }),
+    }));
+    await (
+      processor as unknown as { processArrivals(now: Date): Promise<number> }
+    ).processArrivals(new Date(t0.getTime() + 5000));
+    spy.mockRestore();
+    expect(await cycle('p-dl')).toMatchObject({
+      status: 'closed',
+      closedBy: 'arrival',
+    });
+  });
+
   it('reports arrival lag and overdue age and deletes finished cycles past retention', async () => {
     await open('p8');
     await hint('p8', 'eu');

@@ -193,17 +193,25 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
       ) RETURNING cycle_id`);
     const ids = [...new Set(Array.from(claimed, (row) => row.cycle_id))];
     // The deadline bounds a cycle's age on this path too, or a closure failing forever (billing) never expires.
-    const deadlines = new Map(
+    // A failed lookup must not strand the claimed hints: close without deadlines this tick (the next tick has them).
+    const deadlines = new Map<string, Date>(
       ids.length
-        ? (
-            await this.dbService.db
-              .select({
-                id: schema.monitorCycles.id,
-                deadlineAt: schema.monitorCycles.deadlineAt,
-              })
-              .from(schema.monitorCycles)
-              .where(sql`${schema.monitorCycles.id} in ${idList(ids)}`)
-          ).map((row) => [row.id, row.deadlineAt] as const)
+        ? await this.dbService.db
+            .select({
+              id: schema.monitorCycles.id,
+              deadlineAt: schema.monitorCycles.deadlineAt,
+            })
+            .from(schema.monitorCycles)
+            .where(sql`${schema.monitorCycles.id} in ${idList(ids)}`)
+            .then((rows) =>
+              rows.map((row) => [row.id, row.deadlineAt] as const),
+            )
+            .catch((error: unknown) => {
+              this.logger.error(
+                `Loading cycle deadlines failed: ${describeError(error)}`,
+              );
+              return [];
+            })
         : [],
     );
     for (const id of ids) {
