@@ -11,6 +11,7 @@ import {
   MonitorRedirectError,
   isDnsError,
   isTimeoutError,
+  isWorkerNetworkFailure,
 } from '../common/utils/network-error';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import { readSse } from '../common/utils/sse';
@@ -41,6 +42,8 @@ export interface AiEndpointResult {
   details: MonitorResultDetails;
   responseTimeMs: number;
   isUp: boolean;
+  /** DNS or unreachable failure that the worker's own network can cause; the caller retries once. */
+  networkError?: boolean;
 }
 
 interface Outcome {
@@ -448,7 +451,10 @@ export async function executeAiEndpointCheck(
     ) {
       return finish('timeout', `Timed out after ${seconds(totalLimitMs)} s`);
     }
-    if (isDnsError(error)) return finish('down', 'DNS lookup failed');
+    if (isDnsError(error))
+      return { ...finish('down', 'DNS lookup failed'), networkError: true };
+    if (isWorkerNetworkFailure(error))
+      return { ...finish('down', message), networkError: true };
     // Unexpected errors (private target refused, bad URL) are check errors, not outages.
     return finish(
       /private or reserved|must use HTTP|credentials/.test(message)
