@@ -6,7 +6,8 @@ import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-to
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { requirePermissions, isImpersonatedSession } from "@/lib/rbac/middleware";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { statusPageEmailLogoUrl } from "@/lib/incident-notifications/status-page-email-logo";
@@ -24,10 +25,23 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       return { success: false, message: "Invalid subscriber ID" };
     }
     const { organizationId, project } = await requireProjectContext();
-    await requirePermissions(
+    const { userId } = await requirePermissions(
       { status_page: ["update"] },
       { organizationId, projectId: project.id },
     );
+    // The new signing secret is returned in plaintext and outlives the session, so an impersonating admin must not mint it.
+    if (await isImpersonatedSession()) {
+      await logAuditEvent({
+        userId,
+        organizationId,
+        action: "webhook_secret_rotate_impersonation_blocked",
+        resource: "status_page_subscriber",
+        resourceId: subscriberId,
+        metadata: { projectId: project.id, reason: "impersonated_session" },
+        success: false,
+      });
+      return { success: false, message: "Signing secrets cannot be rotated while impersonating a user" };
+    }
     const subscriber = await db.query.statusPageSubscribers.findFirst({
       where: and(
         eq(statusPageSubscribers.id, subscriberId),
@@ -43,6 +57,15 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       .where(and(eq(statusPageSubscribers.id, subscriberId), isNull(statusPageSubscribers.purgeAt)))
       .returning({ id: statusPageSubscribers.id });
     if (!updated.length) return { success: false, message: "Subscriber is no longer active" };
+    await logAuditEvent({
+      userId,
+      organizationId,
+      action: "webhook_secret_rotated",
+      resource: "status_page_subscriber",
+      resourceId: subscriberId,
+      metadata: { projectId: project.id, statusPageId: subscriber.statusPageId },
+      success: true,
+    });
     return { success: true, webhookSecret, message: "Signing secret rotated" };
   } catch (error) {
     console.error("Error rotating subscriber signing secret:", error);

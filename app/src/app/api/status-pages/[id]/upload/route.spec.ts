@@ -8,10 +8,10 @@ jest.mock("@/utils/db", () => ({
   db: { query: { statusPages: { findFirst: jest.fn(async () => ({ id: "p" })) } }, update: jest.fn() },
 }));
 jest.mock("@/lib/auth-context", () => ({
-  requireAuthContext: jest.fn(async () => ({ organizationId: "o", userId: "u1", project: { id: "pr" } })),
+  requireAuthContext: jest.fn(async () => ({ organizationId: "o", userId: "u1", orgPendingDeletion: false, isCliAuth: true, project: { id: "pr", userRole: "project_editor" } })),
   isAuthError: () => false,
 }));
-jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 jest.mock("@/lib/asset-proxy", () => ({ generateProxyUrl: (v: string) => v }));
 const mockLimit = jest.fn();
 jest.mock("@/lib/api-key-rate-limiter", () => ({
@@ -19,7 +19,7 @@ jest.mock("@/lib/api-key-rate-limiter", () => ({
   createRateLimitHeaders: () => ({ "Retry-After": "30" }),
 }));
 import { POST } from "./route";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const params = { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) };
@@ -34,7 +34,7 @@ function upload(bytes: Uint8Array, type: string, contentLength: string | null = 
 
 beforeEach(() => {
   send.mockReset();
-  (requirePermissions as jest.Mock).mockReset();
+  (checkPermissionWithContext as jest.Mock).mockReset().mockReturnValue(true);
 });
 
 
@@ -58,9 +58,18 @@ it("rejects content that does not match the declared image type", async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+it("authorizes CLI bearer callers from the auth context, not a cookie session", async () => {
+  send.mockResolvedValue({});
+  const res = await upload(PNG, "image/png");
+  expect(res.status).not.toBe(401);
+  expect(send).toHaveBeenCalled();
+  expect(checkPermissionWithContext).toHaveBeenCalledWith("status_page", "update", expect.objectContaining({ userId: "u1", isCliAuth: true }));
+});
+
 it("returns 403 when the caller lacks status_page:update", async () => {
-  (requirePermissions as jest.Mock).mockRejectedValue(new Error("Permission check failed: Access denied: Missing status_page:update permission"));
+  (checkPermissionWithContext as jest.Mock).mockReturnValue(false);
   expect((await upload(PNG, "image/png")).status).toBe(403);
+  expect(send).not.toHaveBeenCalled();
 });
 
 it("answers 429 with Retry-After when the upload limit is exceeded", async () => {
