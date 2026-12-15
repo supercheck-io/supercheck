@@ -205,26 +205,39 @@ it("matches the monitor page for monitors with different aggregate coverage (par
   }
 });
 
-it("fills a day older than yesterday that has no aggregate row from raw checks, the same on the dashboard, status page and monitor page", async () => {
-  const noon = dayStart(3) + 12 * H;
+it("fills a day that has no aggregate row yet (inside the raw lookback) from raw checks, the same on the dashboard, status page and monitor page", async () => {
+  const noon = dayStart(1) + 12 * H;
   // 2/3 up (up), 1/3 up (down), 3/3 up (up): 2 of 3 cycles up.
   await seed([[noon, 2], [noon + 10 * 60_000, 1], [noon + 20 * 60_000, 3]]);
   // No aggregation ran for that day (the aggregator failed): neighbouring days stay empty too.
-  const page = (await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(3)), new Date(dayStart(2))));
+  const page = (await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(1)), new Date(dayStart(0))));
   expect({ total: page.totalChecks, up: page.successfulChecks }).toEqual({ total: 3, up: 2 });
 
-  const dashboard = (await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(3));
-  expect(dashboard).toEqual({ date: key(3), total: 3, up: 2 });
+  const dashboard = (await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1));
+  expect(dashboard).toEqual({ date: key(1), total: 3, up: 2 });
 
   const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ organizationId: orgId, projectId, name: "S", subdomain: randomUUID().replaceAll("-", "") }).returning();
   const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: statusPage.id, name: "C" }).returning();
   await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
   const [result] = await withDailyMetrics([{ id: component.id, aggregationMethod: "worst_case", failureThreshold: 1 }]);
-  expect(result.dailyMetrics.find((d) => d.date === key(3))).toEqual({ date: key(3), totalChecks: 3, successfulChecks: 2 });
+  expect(result.dailyMetrics.find((d) => d.date === key(1))).toEqual({ date: key(1), totalChecks: 3, successfulChecks: 2 });
 
   // The same days once the aggregator has run: nothing changes.
   await aggregateAll();
-  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(3))).toEqual(dashboard);
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(1))).toEqual(dashboard);
+});
+
+it("shows a day older than the raw lookback with no aggregate row as no data on every surface", async () => {
+  await seed([[dayStart(5) + 12 * H, 2], [dayStart(5) + 13 * H, 1]]);
+  const now = new Date();
+  expect((await getDailyCycleCounts(scopeNow())).find((d) => d.date === key(5))).toBeUndefined();
+  const page = await monitorAggregationService.getWindowMetrics(monitorId, "daily", new Date(dayStart(5)), new Date(dayStart(4)), null, now.getTime() - 48 * H);
+  expect(page.totalChecks).toBe(0);
+  const [statusPage] = await mockDatabase.insert(schema.statusPages).values({ organizationId: orgId, projectId, name: "S", subdomain: randomUUID().replaceAll("-", "") }).returning();
+  const [component] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: statusPage.id, name: "C" }).returning();
+  await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId: component.id, monitorId });
+  const [result] = await withDailyMetrics([{ id: component.id, aggregationMethod: "worst_case", failureThreshold: 1 }]);
+  expect(result.dailyMetrics.find((d) => d.date === key(5))).toBeUndefined();
 });
 
 it("does not read raw checks for days before the monitor existed", async () => {
@@ -234,4 +247,13 @@ it("does not read raw checks for days before the monitor existed", async () => {
   const pairs = spy.mock.calls[0][0];
   expect(pairs.every((pair) => pair.day >= key(2))).toBe(true);
   spy.mockRestore();
+});
+
+it("does not count an hourly aggregate that extends past an unaligned end", async () => {
+  const hour = dayStart(1) + 10 * H;
+  await seed([[hour + 5 * 60_000, 3], [hour + 40 * 60_000, 3]]);
+  await aggregateAll();
+  const end = new Date(hour + 30 * 60_000);
+  const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId], new Date(hour), new Date(), end);
+  expect(counts.get(monitorId)).toEqual({ totalChecks: 1, successfulChecks: 1 }); // only the cycle before `end`
 });

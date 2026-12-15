@@ -6,7 +6,7 @@ import { monitors, MonitoringLocation } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
+import { monitorAggregationService, RAW_GAP_LOOKBACK_MS } from "@/lib/monitor-aggregation-service";
 import { createLogger } from "@/lib/logger/index";
 
 const logger = createLogger({ module: "monitor-stats-api" }) as {
@@ -89,7 +89,7 @@ export async function GET(
 
     const [window24h, window30d, p95Raw24h] = await Promise.all([
       monitorAggregationService.getWindowMetrics(id, "hourly", last24Hours, now, locationParam),
-      monitorAggregationService.getWindowMetrics(id, "daily", last30Days, now, locationParam),
+      monitorAggregationService.getWindowMetrics(id, "daily", last30Days, now, locationParam, now.getTime() - RAW_GAP_LOOKBACK_MS),
       monitorAggregationService.getRawP95(id, last24Hours, locationParam),
     ]);
 

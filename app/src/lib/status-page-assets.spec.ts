@@ -48,3 +48,15 @@ describe("deleteStatusPageImagesQuietly", () => {
     expect(deleteObjectsBatch).not.toHaveBeenCalled();
   });
 });
+
+describe("storage setup failures", () => {
+  it("never rejects when the S3 service cannot even be created", async () => {
+    jest.resetModules();
+    jest.doMock("@/lib/s3-cleanup", () => ({ createS3CleanupService: () => { throw new Error("no config"); } }));
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { deleteStatusPageAssetsQuietly, deleteStatusPageImagesQuietly } = await import("./status-page-assets");
+    await expect(deleteStatusPageAssetsQuietly("page-1")).resolves.toBeUndefined();
+    await expect(deleteStatusPageImagesQuietly("page-1", ["x"])).resolves.toBeUndefined();
+    log.mockRestore();
+  });
+});

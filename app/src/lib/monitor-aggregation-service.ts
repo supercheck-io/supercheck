@@ -1626,7 +1626,8 @@ export class MonitorAggregationService {
           inArray(monitorAggregates.monitorId, monitorIds),
           eq(monitorAggregates.periodType, "hourly"),
           gte(monitorAggregates.periodStart, from),
-          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, endMs))),
+          // A whole hour only: an hourly row that would extend past an unaligned `end` is read raw instead.
+          lt(monitorAggregates.periodStart, new Date(Math.min(lastHour, Math.floor(endMs / HOUR_MS) * HOUR_MS))),
         ),
       );
     // One logical row per (monitor, hour): the combined row, else the location rollups.
@@ -1745,6 +1746,8 @@ export class MonitorAggregationService {
     pairs: { monitorId: string; day: string }[],
     now: Date,
   ): Promise<{ monitorId: string; day: string; total: number; up: number }[]> {
+    // Like every other surface, nothing older than RAW_GAP_LOOKBACK_MS is read raw: such a day without an aggregate is no data.
+    const since = now.getTime() - RAW_GAP_LOOKBACK_MS;
     if (pairs.length === 0) return [];
     const DAY = 24 * HOUR_MS;
     const monitorIds = [...new Set(pairs.map((pair) => pair.monitorId))];
@@ -1759,8 +1762,9 @@ export class MonitorAggregationService {
     };
     const byMonitor = new Map<string, [number, number][]>();
     for (const { monitorId, day } of pairs) {
-      const start = Date.parse(`${day}T00:00:00Z`);
-      byMonitor.set(monitorId, [...(byMonitor.get(monitorId) ?? []), [start, Math.min(start + DAY, now.getTime() + 1)]]);
+      const start = Math.max(Date.parse(`${day}T00:00:00Z`), since);
+      const end = Math.min(Date.parse(`${day}T00:00:00Z`) + DAY, now.getTime() + 1);
+      if (end > start) byMonitor.set(monitorId, [...(byMonitor.get(monitorId) ?? []), [start, end]]);
     }
     const records = (widen: number) =>
       [...byMonitor].flatMap(([m, ranges]) =>
@@ -1770,6 +1774,7 @@ export class MonitorAggregationService {
           t: new Date(b).toISOString(),
         })),
       );
+    if (byMonitor.size === 0) return [];
     const dayRanges = JSON.stringify(records(0));
     const out = new Map<string, { monitorId: string; day: string; total: number; up: number }>();
     const add = (monitorId: string, day: string, total: number, up: number) => {
