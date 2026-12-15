@@ -11,3 +11,24 @@ export async function deleteStatusPageAssetsQuietly(statusPageId: string): Promi
     s3.destroy();
   }
 }
+
+/**
+ * Best-effort removal of specific stored images (`bucket/key` references) of one status page. Only keys under the
+ * page's own prefix go, so a concurrent upload's new image is never touched and a bad reference cannot hit another page.
+ */
+export async function deleteStatusPageImagesQuietly(statusPageId: string, references: Array<string | null | undefined>): Promise<void> {
+  const { createS3CleanupService } = await import("@/lib/s3-cleanup");
+  const s3 = createS3CleanupService();
+  try {
+    const bucket = s3.bucket("statusBucketName");
+    const keys = references
+      .filter((ref): ref is string => !!ref && ref.startsWith(`${bucket}/`))
+      .map((ref) => ref.slice(bucket.length + 1))
+      .filter((key) => key.startsWith(`status-pages/${statusPageId}/`));
+    if (keys.length) await s3.deleteObjectsBatch(bucket, keys);
+  } catch (error) {
+    console.error(`[STATUS_PAGE] Could not delete images of status page ${statusPageId}:`, error instanceof Error ? error.message : error);
+  } finally {
+    s3.destroy();
+  }
+}
