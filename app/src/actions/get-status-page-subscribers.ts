@@ -6,7 +6,7 @@ import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-to
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions, isImpersonatedSession } from "@/lib/rbac/middleware";
+import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
@@ -30,17 +30,24 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       { organizationId, projectId: project.id },
     );
     // The new signing secret is returned in plaintext and outlives the session, so an impersonating admin must not mint it.
-    if (await isImpersonatedSession()) {
+    const impersonation = await getImpersonationState();
+    if (impersonation !== "none") {
+      const unknown = impersonation === "unknown"; // lookup failed: still refuse, but do not claim impersonation
       await logAuditEvent({
         userId,
         organizationId,
         action: "webhook_secret_rotate_impersonation_blocked",
         resource: "status_page_subscriber",
         resourceId: subscriberId,
-        metadata: { projectId: project.id, reason: "impersonated_session" },
+        metadata: { projectId: project.id, reason: unknown ? "impersonation_state_unknown" : "impersonated_session" },
         success: false,
       });
-      return { success: false, message: "Signing secrets cannot be rotated while impersonating a user" };
+      return {
+        success: false,
+        message: unknown
+          ? "Could not verify the session. Please try again."
+          : "Signing secrets cannot be rotated while impersonating a user",
+      };
     }
     const subscriber = await db.query.statusPageSubscribers.findFirst({
       where: and(

@@ -19,6 +19,7 @@ jest.mock("@/lib/api-key-rate-limiter", () => ({
   createRateLimitHeaders: () => ({ "Retry-After": "30" }),
 }));
 import { POST } from "./route";
+import { requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
@@ -64,6 +65,23 @@ it("authorizes CLI bearer callers from the auth context, not a cookie session", 
   expect(res.status).not.toBe(401);
   expect(send).toHaveBeenCalled();
   expect(checkPermissionWithContext).toHaveBeenCalledWith("status_page", "update", expect.objectContaining({ userId: "u1", isCliAuth: true }));
+});
+
+it("authorizes a cookie-session caller from the same context", async () => {
+  send.mockResolvedValue({});
+  (requireAuthContext as jest.Mock).mockResolvedValueOnce({ organizationId: "o", userId: "u2", orgPendingDeletion: false, isCliAuth: false, project: { id: "pr", userRole: "project_editor" } });
+  const res = await upload(PNG, "image/png");
+  expect(res.status).not.toBe(401);
+  expect(checkPermissionWithContext).toHaveBeenCalledWith("status_page", "update", expect.objectContaining({ userId: "u2", isCliAuth: false }));
+});
+
+it("returns the pending-deletion response and uploads nothing when the org is pending deletion", async () => {
+  (requireAuthContext as jest.Mock).mockResolvedValueOnce({ organizationId: "o", userId: "u1", orgPendingDeletion: true, isCliAuth: true, project: { id: "pr", userRole: "project_editor" } });
+  const res = await upload(PNG, "image/png");
+  expect(res.status).toBe(403);
+  expect((await res.json()).code).toBe("ORG_PENDING_DELETION");
+  expect(send).not.toHaveBeenCalled();
+  expect(checkPermissionWithContext).not.toHaveBeenCalled();
 });
 
 it("returns 403 when the caller lacks status_page:update", async () => {

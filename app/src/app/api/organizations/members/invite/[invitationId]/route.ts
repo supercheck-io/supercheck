@@ -25,10 +25,11 @@ const RESEND_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:resend:ratelimit";
 const RESEND_RATE_LIMIT_MAX = 5; // Max 5 resends per hour per user
 const RESEND_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
-async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number; unavailable?: boolean }> {
+async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number; unavailable?: boolean; reservation?: { key: string; token: string } }> {
   try {
     const redis = await getRedisConnection();
     // One atomic script; a unique member per resend so same-millisecond requests are all counted.
+    const reservation = { key: `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`, token: randomUUID() };
     const retryMs = Number(
       await withRedisDeadline(redis, () => redis!.eval(
         `
@@ -44,18 +45,29 @@ async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean;
       return 0
     `,
         1,
-        `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`,
+        reservation.key,
         Date.now(),
         RESEND_RATE_LIMIT_WINDOW_MS,
         RESEND_RATE_LIMIT_MAX,
-        randomUUID(),
+        reservation.token,
       )),
     );
-    return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true };
+    return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true, reservation };
   } catch (error) {
     console.error('[RESEND_RATE_LIMIT] Error checking rate limit:', error);
     // Fail closed: without the limiter an admin could send unlimited invitation emails.
     return { allowed: false, unavailable: true, retryAfter: 30 };
+  }
+}
+
+/** Gives the slot back when no email went out, so a refused or failed resend does not count against the hourly limit. */
+async function releaseResendReservation(reservation?: { key: string; token: string }) {
+  if (!reservation) return;
+  try {
+    const redis = await getRedisConnection();
+    await withRedisDeadline(redis, () => redis!.zrem(reservation.key, reservation.token));
+  } catch (error) {
+    console.error('[RESEND_RATE_LIMIT] Error releasing resend quota:', error);
   }
 }
 
@@ -304,6 +316,7 @@ export async function POST(
           return true;
         },
       });
+      if (!revived.ok) await releaseResendReservation(rateLimitResult.reservation);
       if (!revived.ok && revived.busy) {
         return NextResponse.json(
           { error: "Too many concurrent requests. Please retry shortly." },
@@ -348,6 +361,7 @@ export async function POST(
     });
 
     if (!emailResult.success) {
+      await releaseResendReservation(rateLimitResult.reservation);
       console.error(
         `Failed to resend invitation email for organization ${organizationId}:`,
         safeErrorFields(emailResult.error)

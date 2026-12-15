@@ -16,6 +16,7 @@ import { requireUserAuthContext } from "@/lib/auth-context";
 import { getRedisConnection } from "@/lib/queue";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
+import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 
 const ID = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
 const ctx = { params: Promise.resolve({ invitationId: ID }) };
@@ -23,10 +24,12 @@ const req = (method: string) => new NextRequest(`http://localhost/api/organizati
 const invite = { id: ID, email: "i@example.com", role: "project_editor", status: "pending", expiresAt: new Date(Date.now() + 86400000), organizationId: "org-1", orgName: "Org", selectedProjects: ["11111111-1111-4111-8111-111111111111"] };
 
 const evalMock = jest.fn();
+const zremMock = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
   evalMock.mockReset().mockResolvedValue(0);
-  (getRedisConnection as jest.Mock).mockReset().mockResolvedValue({ eval: evalMock });
+  zremMock.mockReset().mockResolvedValue(1);
+  (getRedisConnection as jest.Mock).mockReset().mockResolvedValue({ eval: evalMock, zrem: zremMock });
   (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "u1", organizationId: "org-1", isCliAuth: false });
   (db.select as jest.Mock)
     .mockReset()
@@ -93,4 +96,27 @@ it("answers 429 with Retry-After once the resend limit is reached, using a uniqu
   expect(sendEmail).not.toHaveBeenCalled();
   const tokens = evalMock.mock.calls.map((c) => c[6]);
   expect(new Set(tokens).size).toBe(tokens.length);
+});
+
+describe("resend slot is released when no email goes out", () => {
+  const reservedToken = () => evalMock.mock.calls[0][6];
+  it("after a failed email send", async () => {
+    (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: false, error: "x" }) });
+    expect((await POST(req("POST"), ctx)).status).toBe(500);
+    expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
+  });
+  it.each([[{ ok: false, busy: true }, 503], [{ ok: false, check: { error: "full" } }, 403]])("after the seat check refuses an expired invitation (%j)", async (result, status) => {
+    (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }) }) });
+    (insertWithinPlanLimit as jest.Mock).mockResolvedValue(result);
+    const sendEmail = jest.fn();
+    (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+    expect((await POST(req("POST"), ctx)).status).toBe(status);
+    expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+  it("but keeps the slot after a successful send", async () => {
+    (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
+    await POST(req("POST"), ctx);
+    expect(zremMock).not.toHaveBeenCalled();
+  });
 });
