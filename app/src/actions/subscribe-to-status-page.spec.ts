@@ -160,6 +160,8 @@ describe("subscribeToStatusPage", () => {
       expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
       // selections are not rewritten
       expect(mockDb.delete).not.toHaveBeenCalled();
+      expect(result.message).toMatch(/did not confirm.*Try again/);
+      expect(result.message).not.toMatch(/unchanged/);
     });
 
     it("applies the new selection only after a successful challenge, which clears the old state itself", async () => {
@@ -173,6 +175,37 @@ describe("subscribeToStatusPage", () => {
       expect(result).toMatchObject({ success: true, requiresVerification: false });
       expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
       expect(mockDb.delete).toHaveBeenCalled();
+    });
+
+    it("aborts the activation when a requested component or incident was deleted meanwhile", async () => {
+      existing({ quarantinedAt: new Date() });
+      const wanted = "00000000-0000-4000-8000-0000000000aa";
+      const executor = { delete: jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) })), insert: jest.fn(),
+        select: jest.fn(() => ({ from: () => ({ where: async () => [] }) })) };
+      let activation: unknown;
+      (mockDb.select as jest.Mock).mockReturnValueOnce({ from: () => ({ where: async () => [{ id: wanted }] }) });
+      (sendWebhookChallenge as jest.Mock).mockImplementation(async (p: { onActivate: (e: unknown) => Promise<void> }) => {
+        activation = p.onActivate(executor);
+        await activation;
+        return { verified: true };
+      });
+      const result = await subscribeToStatusPage({
+        statusPageId: "00000000-0000-4000-8000-000000000123", subscriptionMode: "webhook", endpoint,
+        subscribeToAllComponents: false, selectedComponentIds: [wanted], subscribeToAllIncidents: false,
+      } as never);
+      expect(result.success).toBe(false);
+      expect(sendWebhookChallenge).toHaveBeenCalled();
+      await expect(activation).rejects.toThrow(/no longer exists/);
+      expect(executor.insert).not.toHaveBeenCalled();
+    });
+
+    it("claims the row at a known version and hands it to the challenge", async () => {
+      existing({ quarantinedAt: new Date() });
+      (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "x" });
+      await subscribe();
+      const claimedAt = set.mock.calls[0][0].updatedAt;
+      expect(claimedAt).toBeInstanceOf(Date);
+      expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true, expectedUpdatedAt: claimedAt }));
     });
 
     it("does not report success when saving the scope fails inside the activation", async () => {

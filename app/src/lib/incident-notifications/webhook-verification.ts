@@ -38,6 +38,8 @@ export async function sendWebhookChallenge(params: {
    * untouched until the endpoint proves ownership, then clear them in the activation step.
    */
   resume?: boolean;
+  /** Resume mode: the row version the caller claimed; if a removal changed the row since, the challenge is not started. */
+  expectedUpdatedAt?: Date;
   /**
    * Resume mode only: runs in the same transaction as the activation update, so a failure leaves the row
    * exactly as it was. Used to save the new subscription scope together with the activation.
@@ -62,10 +64,23 @@ export async function sendWebhookChallenge(params: {
       eq(statusPageSubscribers.statusPageId, params.statusPageId),
       eq(statusPageSubscribers.endpoint, params.endpoint),
       eq(statusPageSubscribers.mode, "webhook"),
-      ...(params.resume ? [] : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
+      ...(params.resume
+        ? (params.expectedUpdatedAt ? [eq(statusPageSubscribers.updatedAt, params.expectedUpdatedAt)] : [])
+        : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
     ))
     .returning({ id: statusPageSubscribers.id });
   if (!pending) return { verified: false, error: "Subscriber is no longer pending verification." };
+
+  // A failed resume must not leave a live challenge on a row that stays quarantined or unsubscribed.
+  const abandon = async () => {
+    if (!params.resume) return;
+    await db.update(statusPageSubscribers)
+      .set({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null })
+      .where(and(
+        eq(statusPageSubscribers.id, params.subscriberId),
+        eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
+      ));
+  };
 
   const result = await sendWebhookVerificationChallenge(params.endpoint, {
     type: "supercheck.webhook.verification",
@@ -74,6 +89,7 @@ export async function sendWebhookChallenge(params: {
     createdAt: now.toISOString(),
   });
   if (!result.success) {
+    await abandon();
     // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
     if (result.statusCode === undefined) {
       console.warn("Webhook verification challenge failed:", result.error);
@@ -143,6 +159,7 @@ export async function sendWebhookChallenge(params: {
         insert: activate,
       })
     : { ok: true as const, row: await activate(db) };
+  if (!activated.ok || !activated.row.length) await abandon();
   if (!activated.ok) return {
     verified: false,
     error: activated.busy

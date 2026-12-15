@@ -83,6 +83,15 @@ it("fails closed with 503 and sends no email when the limiter is unavailable", a
   expect(sendEmail).not.toHaveBeenCalled();
 });
 
+it("releases the reservation when the limiter times out, so a late eval cannot leave a counted slot", async () => {
+  evalMock.mockRejectedValue(new Error("timed out"));
+  const sendEmail = jest.fn();
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+  expect((await POST(req("POST"), ctx)).status).toBe(503);
+  expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), evalMock.mock.calls[0][6]);
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
 it("answers 429 with Retry-After once the resend limit is reached, using a unique member per resend", async () => {
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
   await POST(req("POST"), ctx);
@@ -111,6 +120,14 @@ describe("resend slot is released when no email goes out", () => {
     const sendEmail = jest.fn();
     (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
     expect((await POST(req("POST"), ctx)).status).toBe(status);
+    expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
+    expect(sendEmail).not.toHaveBeenCalled();
+  });
+  it("when rendering the email throws unexpectedly", async () => {
+    (renderOrganizationInvitationEmail as jest.Mock).mockRejectedValueOnce(new Error("render failed"));
+    const sendEmail = jest.fn();
+    (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+    expect((await POST(req("POST"), ctx)).status).toBe(500);
     expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
     expect(sendEmail).not.toHaveBeenCalled();
   });

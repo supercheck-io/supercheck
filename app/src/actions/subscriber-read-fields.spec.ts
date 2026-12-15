@@ -83,6 +83,16 @@ describe("subscriber reads never select secrets or tokens", () => {
     expect(hasPermission).toHaveBeenCalledWith("status_page", "update", expect.objectContaining({ projectId: expect.anything() }));
   });
 
+  it("shows viewers only the host of Slack webhook URLs, with no trailing characters", async () => {
+    (hasPermission as jest.Mock).mockResolvedValue(false);
+    (db.query.statusPageSubscribers.findMany as jest.Mock).mockResolvedValue([
+      { id: "1", mode: "slack", endpoint: "https://hooks.slack.com/services/T000/B000/SECRETVALUE1234", email: null },
+    ]);
+    const result = await getStatusPageSubscribers(pageId);
+    expect(result.subscribers[0].endpoint).toBe("https://hooks.slack.com/…");
+    expect(JSON.stringify(result)).not.toContain("1234");
+  });
+
   it("does not count quarantined subscribers as verified", async () => {
     (db.query.statusPageSubscribers.findMany as jest.Mock).mockResolvedValue([
       { id: "1", mode: "webhook", endpoint: "https://example.com/a", verifiedAt: new Date(), quarantinedAt: null },

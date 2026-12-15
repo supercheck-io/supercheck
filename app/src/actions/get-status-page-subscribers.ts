@@ -264,7 +264,7 @@ export async function getStatusPageSubscribers(statusPageId: string) {
       success: true,
       subscribers: subscribers.map((s) =>
         s.mode === "slack"
-          ? { ...s, endpoint: maskSlackEndpoint(s.endpoint) }
+          ? { ...s, endpoint: canManage ? maskSlackEndpoint(s.endpoint) : maskWebhookEndpoint(s.endpoint) }
           : s.mode === "webhook" && !canManage
             ? { ...s, endpoint: maskWebhookEndpoint(s.endpoint) }
             : s
@@ -334,6 +334,8 @@ export async function deleteSubscriber(subscriberId: string) {
       .update(statusPageSubscribers)
       .set({
         purgeAt: purgeDate,
+        webhookVerificationTokenHash: null,
+        webhookVerificationExpiresAt: null,
         updatedAt: new Date(),
       })
       .where(eq(statusPageSubscribers.id, subscriberId));

@@ -81,9 +81,11 @@ it("resume mode leaves the row alone when the endpoint does not echo the challen
   jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
   jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
   await sendWebhookChallenge({ ...params, resume: true });
-  expect(sets).toHaveLength(1);
-  expect(sets[0]).not.toHaveProperty("verifiedAt");
-  expect(sets[0]).not.toHaveProperty("quarantinedAt");
+  for (const set of sets) {
+    expect(set).not.toHaveProperty("verifiedAt");
+    expect(set).not.toHaveProperty("quarantinedAt");
+    expect(set).not.toHaveProperty("purgeAt");
+  }
 });
 
 it("resume activation only matches the row as the challenge left it, so a concurrent unsubscribe wins", async () => {
@@ -112,4 +114,26 @@ it("a failing scope save fails the activation instead of activating with the wro
   jest.mocked(db.transaction).mockImplementation((async (fn: (tx: typeof db) => unknown) => fn(db)) as never);
   const onActivate = jest.fn().mockRejectedValue(new Error("sync failed"));
   await expect(sendWebhookChallenge({ ...params, resume: true, onActivate })).rejects.toThrow("sync failed");
+});
+
+it("resume does not start a challenge when a removal changed the row after it was claimed", async () => {
+  const claimedAt = new Date();
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  await sendWebhookChallenge({ ...params, resume: true, expectedUpdatedAt: claimedAt });
+  const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
+  expect(sql).toContain('"updated_at" = $');
+  returned.mockResolvedValue([]); // removal bumped updatedAt, so the version no longer matches
+  await expect(sendWebhookChallenge({ ...params, resume: true, expectedUpdatedAt: claimedAt })).resolves.toMatchObject({ verified: false });
+  expect(sendWebhookVerificationChallenge).toHaveBeenCalledTimes(1);
+});
+
+it("a failed resume challenge removes the pending token it wrote, leaving the row's state as it was", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
+  await sendWebhookChallenge({ ...params, resume: true });
+  expect(sets).toHaveLength(2);
+  expect(sets[0]).toMatchObject({ webhookVerificationTokenHash: expect.any(String) });
+  expect(sets[1]).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
 });

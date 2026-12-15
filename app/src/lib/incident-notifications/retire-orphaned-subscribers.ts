@@ -34,7 +34,7 @@ export async function retireOrphanedSubscribers(
 
   await executor
     .update(subscribers)
-    .set({ purgeAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), updatedAt: new Date() })
+    .set({ purgeAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null, updatedAt: new Date() })
     .where(
       and(
         isNull(subscribers.purgeAt),

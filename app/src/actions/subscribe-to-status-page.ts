@@ -220,6 +220,8 @@ function subscriberLimitFailure(
 
 async function syncComponentSubscriptions(params: {
   executor?: Pick<typeof db, "delete" | "select" | "insert">;
+  /** Abort when a requested id no longer exists: saving fewer rows than asked would widen the scope to "all". */
+  strict?: boolean;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllComponents?: unknown;
@@ -256,6 +258,10 @@ async function syncComponentSubscriptions(params: {
       )
     );
 
+  if (params.strict && validComponents.length !== new Set(selectedComponentIds).size) {
+    throw new Error("A selected component no longer exists");
+  }
+
   if (validComponents.length === 0) {
     return;
   }
@@ -274,6 +280,8 @@ async function syncComponentSubscriptions(params: {
 
 async function syncIncidentSubscriptions(params: {
   executor?: Pick<typeof db, "delete" | "select" | "insert">;
+  /** Abort when a requested id no longer exists: saving fewer rows than asked would widen the scope to "all". */
+  strict?: boolean;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllIncidents?: unknown;
@@ -309,6 +317,10 @@ async function syncIncidentSubscriptions(params: {
         inArray(incidents.id, selectedIncidentIds)
       )
     );
+
+  if (params.strict && validIncidents.length !== new Set(selectedIncidentIds).size) {
+    throw new Error("A selected incident no longer exists");
+  }
 
   if (validIncidents.length === 0) {
     return;
@@ -817,6 +829,7 @@ async function handleWebhookSubscription(
       const neverVerified =
         !existingSubscriber.verifiedAt && !existingSubscriber.purgeAt && !existingSubscriber.quarantinedAt;
       const rotatedSecret = neverVerified ? generateWebhookSecret() : null;
+      const claimedAt = new Date();
       // Anyone can submit this URL, so the cooldown check and the update are one atomic statement. A row that
       // was verified before keeps its verification, quarantine and unsubscribe state until the challenge passes.
       const claimed = await db
@@ -824,7 +837,7 @@ async function handleWebhookSubscription(
         .set({
           ...(rotatedSecret ? { webhookSecretEncrypted: encryptWebhookSecret(rotatedSecret) } : {}),
           ...(neverVerified ? { verifiedAt: null, webhookFailures: 0 } : {}),
-          updatedAt: new Date(),
+          updatedAt: claimedAt,
         })
         .where(
           and(
@@ -847,6 +860,7 @@ async function handleWebhookSubscription(
       const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
         await syncComponentSubscriptions({
           executor,
+          strict: Boolean(executor),
           subscriberId: existingSubscriber.id,
           statusPageId: statusPage.id as string,
           subscribeToAllComponents: data.subscribeToAllComponents,
@@ -854,6 +868,7 @@ async function handleWebhookSubscription(
         });
         await syncIncidentSubscriptions({
           executor,
+          strict: Boolean(executor),
           subscriberId: existingSubscriber.id,
           statusPageId: statusPage.id as string,
           subscribeToAllIncidents: data.subscribeToAllIncidents,
@@ -868,6 +883,7 @@ async function handleWebhookSubscription(
         endpoint: endpoint,
         statusPageId: statusPage.id as string,
         resume: !neverVerified,
+        expectedUpdatedAt: claimedAt,
         // Activation and the new scope commit together: a retired row has no scope rows, which means "all events".
         onActivate: neverVerified ? undefined : (executor) => syncSelections(executor),
       });
@@ -878,7 +894,7 @@ async function handleWebhookSubscription(
           ? "Webhook subscription verified and updated successfully"
           : neverVerified
             ? `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`
-            : `Endpoint verification failed: ${challenge.error}. The existing subscription was left unchanged.`,
+            : `The endpoint did not confirm the verification (${challenge.error}). Try again in a few minutes.`,
         subscriberId: existingSubscriber.id,
         ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
       };

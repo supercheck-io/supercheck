@@ -26,10 +26,10 @@ const RESEND_RATE_LIMIT_MAX = 5; // Max 5 resends per hour per user
 const RESEND_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
 async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number; unavailable?: boolean; reservation?: { key: string; token: string } }> {
+  // One atomic script; a unique member per resend so same-millisecond requests are all counted.
+  const reservation = { key: `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`, token: randomUUID() };
   try {
     const redis = await getRedisConnection();
-    // One atomic script; a unique member per resend so same-millisecond requests are all counted.
-    const reservation = { key: `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`, token: randomUUID() };
     const retryMs = Number(
       await withRedisDeadline(redis, () => redis!.eval(
         `
@@ -55,6 +55,8 @@ async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean;
     return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true, reservation };
   } catch (error) {
     console.error('[RESEND_RATE_LIMIT] Error checking rate limit:', error);
+    // A timed-out eval may still run later; queued behind it on the same connection, this removes its slot.
+    await releaseResendReservation(reservation);
     // Fail closed: without the limiter an admin could send unlimited invitation emails.
     return { allowed: false, unavailable: true, retryAfter: 30 };
   }
@@ -199,6 +201,8 @@ export async function POST(
   { params }: { params: Promise<{ invitationId: string }> }
 ) {
   const resolvedParams = await params;
+  // Held from the limiter until the email is sent; any other exit gives the slot back.
+  let heldReservation: { key: string; token: string } | undefined;
   try {
     const { userId, organizationId, isCliAuth } = await requireUserAuthContext();
     const originError = requireSessionSameOrigin(request, isCliAuth);
@@ -265,6 +269,7 @@ export async function POST(
     // Only count a resend against the limit once the invitation is valid.
     // Rate limit resend operations
     const rateLimitResult = await checkResendRateLimit(userId);
+    heldReservation = rateLimitResult.reservation;
     if (!rateLimitResult.allowed) {
       return NextResponse.json(
         { error: rateLimitResult.unavailable ? "Invitations are temporarily unavailable. Please try again shortly." : "Too many resend requests. Please try again later." },
@@ -372,6 +377,8 @@ export async function POST(
       );
     }
 
+    heldReservation = undefined; // the email went out: the slot stays counted
+
     // Log the audit event
     await logAuditEvent({
       userId,
@@ -409,6 +416,7 @@ export async function POST(
         { status: authErrorStatus(error) }
       );
     }
+    await releaseResendReservation(heldReservation);
     console.error("Error resending invitation:", error);
     return NextResponse.json(
       { error: "Failed to resend invitation" },
