@@ -101,7 +101,8 @@ test.describe('database read health check', () => {
     const connection = await oracledb.getConnection({
       user: getVariable('DB_USER'),
       password: getSecret('DB_PASSWORD'),
-      connectString: `${getVariable('DB_HOST')}:${getVariable('DB_PORT')}/${getVariable('DB_NAME')}`,
+      // tcps:// encrypts the connection and verifies the server certificate
+      connectString: `tcps://${getVariable('DB_HOST')}:${getVariable('DB_PORT')}/${getVariable('DB_NAME')}`,
     });
 
     try {
@@ -124,7 +125,7 @@ test.describe('database read health check', () => {
 </Tabs>
 
 <Callout type="warn">
-For databases reachable over a public network, keep TLS on (`ssl: true` for `pg`, `tls: true` for `mongodb`) so the connection is encrypted and the certificate is verified. For a private CA use `ssl: { ca: getSecret('DB_CA_CERT') }` with `pg`. Never set `rejectUnauthorized: false`.
+For databases reachable over a public network, keep TLS on (`ssl: true` for `pg`, `tls: true` for `mongodb`, a `tcps://` connect string for `oracledb`) so the connection is encrypted and the certificate is verified. For a private CA use `ssl: { ca: getSecret('DB_CA_CERT') }` with `pg`. Never set `rejectUnauthorized: false`.
 </Callout>
 
 ## Reference
