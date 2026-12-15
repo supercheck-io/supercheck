@@ -58,6 +58,8 @@ const pendingFetches = new Map<string, Promise<{
   runningCapacity: number;
   queuedCapacity: number;
 } | null>>();
+// Latest request generation per project: an older response must not overwrite a newer cache/emit.
+const requestGenerations = new Map<string, number>();
 
 export async function getExecutionsData(projectId?: string | null): Promise<{
   running: ExecutionItem[];
@@ -86,6 +88,8 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
   }
 
   // Start a new fetch and store the promise
+  const generation = (requestGenerations.get(cacheKey) ?? 0) + 1;
+  requestGenerations.set(cacheKey, generation);
   const request = (async () => {
     try {
       // Pass projectId in header if available to ensure correct context
@@ -121,24 +125,26 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
       const runningCapacity = typeof data.runningCapacity === 'number' ? data.runningCapacity : 1;
       const queuedCapacity = typeof data.queuedCapacity === 'number' ? data.queuedCapacity : 10;
 
-      // Update cache
-      if (projectId) {
-        executionsCache[projectId] = {
-          running,
-          queued,
-          runningCapacity,
-          queuedCapacity,
-          timestamp: Date.now(),
-        };
-      } else {
-         // Fallback for when projectId is missing (should be rare)
-         executionsCache["unknown"] = {
-           running,
-           queued,
-           runningCapacity,
-           queuedCapacity,
-           timestamp: Date.now(),
-         };
+      // Update cache only when this is still the latest request for the project
+      if (requestGenerations.get(cacheKey) === generation) {
+        if (projectId) {
+          executionsCache[projectId] = {
+            running,
+            queued,
+            runningCapacity,
+            queuedCapacity,
+            timestamp: Date.now(),
+          };
+        } else {
+           // Fallback for when projectId is missing (should be rare)
+           executionsCache["unknown"] = {
+             running,
+             queued,
+             runningCapacity,
+             queuedCapacity,
+             timestamp: Date.now(),
+           };
+        }
       }
 
       return { running, queued, runningCapacity, queuedCapacity };
@@ -178,7 +184,10 @@ async function refreshProject(projectId: string | null, forceRefresh = false): P
     if (executionsCache[key]) executionsCache[key].timestamp = 0;
     pendingFetches.delete(key);
   }
-  const data = await getExecutionsData(projectId);
+  const dataPromise = getExecutionsData(projectId);
+  const generation = requestGenerations.get(key) ?? 0;
+  const data = await dataPromise;
+  if ((requestGenerations.get(key) ?? 0) !== generation) return;
   if (!data && !executionsCache[key]) {
     // A failed first load still settles (empty, default capacity) instead of loading forever.
     executionsCache[key] = {

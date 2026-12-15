@@ -56,6 +56,8 @@ export function ImpersonateDialog({
 
   const fetchUserOrganizations = useCallback(async () => {
     setLoading(true);
+    setOrganizations([]);
+    setSelectedOrgId(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/organizations`);
       if (response.ok) {

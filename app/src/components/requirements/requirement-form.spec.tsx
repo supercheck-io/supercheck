@@ -1,9 +1,13 @@
+import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getLinkedTests, syncRequirementTests, updateRequirement } from "@/actions/requirements";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RequirementForm, requirementFormSchema } from "./requirement-form";
 
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+const mockReplace = jest.fn();
+let mockUserRole = "project_admin";
+const mockSaveRequirementTags = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn(), replace: mockReplace, refresh: jest.fn() }) }));
 jest.mock("@/actions/requirements", () => ({
   // Never resolves: the linked-tests query stays pending, which is when the old default looped.
   getLinkedTests: jest.fn(() => new Promise(() => {})),
@@ -16,13 +20,23 @@ jest.mock("@/hooks/use-tags", () => ({
   useTags: () => ({ tags: [], isLoading: false }),
   useRequirementTags: () => ({ requirementTags: [], isLoading: false }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
-  useSaveRequirementTags: () => ({ mutateAsync: jest.fn() }),
+  useSaveRequirementTags: () => ({ mutateAsync: mockSaveRequirementTags }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({
-  useProjectContext: () => ({ currentProject: { id: "p1", userRole: "project_admin" } }),
+  useProjectContext: () => ({ currentProject: { id: "p1", userRole: mockUserRole } }),
 }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "u1" } } }) }));
-jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
+jest.mock("@/components/shared/test-selector", () => ({
+  __esModule: true,
+  default: ({ headerActions }: { headerActions?: React.ReactNode }) => <>{headerActions}</>,
+}));
+jest.mock("@/components/ui/tag-selector", () => ({
+  TagSelector: ({ onChange }: { onChange: (tags: Array<{ id: string; name: string; color: null }>) => void }) => (
+    <button type="button" onClick={() => onChange([{ id: "t1", name: "qa", color: null }])}>
+      Select tag
+    </button>
+  ),
+}));
 const toastError = jest.fn();
 jest.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastError(...a), success: jest.fn() } }));
 
@@ -78,6 +92,7 @@ function renderEdit(client: QueryClient) {
 }
 
 it("saves a requirement with no linked tests without touching links", async () => {
+  mockUserRole = "project_admin";
   (getLinkedTests as jest.Mock).mockResolvedValueOnce([]);
   (updateRequirement as jest.Mock).mockResolvedValueOnce({ success: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
@@ -159,5 +174,42 @@ it("sends a cleared description as null", async () => {
   await waitFor(() => expect(client.getQueryState(["requirement-linked-tests", "req-1"])?.status).toBe("success"));
   fireEvent.submit(container.querySelector("form")!);
   await waitFor(() => expect(updateRequirement).toHaveBeenCalledWith(expect.objectContaining({ description: null })));
+  client.clear();
+});
+
+it("hides Delete for a user without requirement delete permission", async () => {
+  mockUserRole = "project_viewer";
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  const viewer = renderEdit(client);
+  expect(await screen.findByDisplayValue("Login works")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
+  viewer.unmount();
+
+  mockUserRole = "project_admin";
+  renderEdit(client);
+  expect(await screen.findByRole("button", { name: /^delete$/i })).toBeInTheDocument();
+  client.clear();
+});
+
+it("warns and stays on the form when saving the changed tags fails", async () => {
+  mockReplace.mockClear();
+  toastError.mockClear();
+  (getLinkedTests as jest.Mock).mockResolvedValueOnce([]);
+  (updateRequirement as jest.Mock).mockResolvedValueOnce({ success: true });
+  mockSaveRequirementTags.mockRejectedValueOnce(new Error("tags failed"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  renderEdit(client);
+  await waitFor(() => expect(client.getQueryState(["requirement-linked-tests", "req-1"])?.status).toBe("success"));
+  fireEvent.click(screen.getByRole("button", { name: "Select tag" }));
+  fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+  await waitFor(() => expect(mockSaveRequirementTags).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(toastError).toHaveBeenCalledWith(
+      "Requirement saved, but its tags could not be saved",
+      expect.anything(),
+    ),
+  );
+  expect(mockReplace).not.toHaveBeenCalled();
   client.clear();
 });
