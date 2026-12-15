@@ -19,8 +19,8 @@ export async function GET(request: NextRequest) {
     const rawLimit = parseInt(searchParams.get('limit') || '50');
     const rawOffset = parseInt(searchParams.get('offset') || '0');
     if (
-      (Number.isFinite(rawLimit) && !Number.isSafeInteger(rawLimit)) ||
-      (Number.isFinite(rawOffset) && !Number.isSafeInteger(rawOffset))
+      (!Number.isNaN(rawLimit) && !Number.isSafeInteger(rawLimit)) ||
+      (!Number.isNaN(rawOffset) && !Number.isSafeInteger(rawOffset))
     ) {
       return NextResponse.json({ success: false, error: 'Invalid pagination parameters' }, { status: 400 });
     }
