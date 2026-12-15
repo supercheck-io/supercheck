@@ -46,6 +46,10 @@ function notifyBudgetMs(): number {
 /** Notifications in flight at once: one slow tenant endpoint must not serialize everyone's alerts. */
 const NOTIFY_CONCURRENCY = 8;
 
+// Ids travel as one jsonb parameter, so a large outage cannot exceed the postgres.js bind limit.
+const idList = (ids: string[]) =>
+  sql`(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
+
 /** Drizzle wraps driver errors; the cause (connection, TLS, SQLSTATE) is what operators need. */
 function describeError(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
@@ -176,24 +180,30 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
   }
 
   private async processArrivals(now: Date): Promise<number> {
+    // Cycles in backoff keep their hints unclaimed, so a failing closure is retried on its schedule.
+    const backedOff = [...this.failing]
+      .filter(([, state]) => state.nextAt > Date.now())
+      .map(([id]) => id);
     const claimed = await this.dbService.db.execute<{ cycle_id: string }>(sql`
       UPDATE monitor_cycle_arrivals SET processed_at = ${now.toISOString()}::timestamptz
       WHERE id IN (
         SELECT id FROM monitor_cycle_arrivals WHERE processed_at IS NULL
+        ${backedOff.length ? sql`AND cycle_id NOT IN ${idList(backedOff)}` : sql``}
         ORDER BY created_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED
       ) RETURNING cycle_id`);
     const ids = [...new Set(Array.from(claimed, (row) => row.cycle_id))];
     for (const id of ids) {
       if (this.stopping) break;
-      await this.close(id, now);
+      if (await this.close(id, now)) continue;
+      // The closure failed: re-arm the hints, or the cycle would wait for its deadline.
+      await this.dbService.db.execute(sql`
+        UPDATE monitor_cycle_arrivals SET processed_at = NULL
+        WHERE cycle_id = ${id} AND processed_at = ${now.toISOString()}::timestamptz`);
     }
     return claimed.length;
   }
 
   private async processDeadlines(now: Date): Promise<number> {
-    // Ids travel as one jsonb parameter, so a large outage cannot exceed the postgres.js bind limit.
-    const idList = (ids: string[]) =>
-      sql`(select jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))`;
     const failingIds = [...this.failing.keys()];
     // Cycles in backoff are excluded in SQL, so they can never crowd healthy ones out of the batch.
     const backedOff = [...this.failing]
@@ -262,7 +272,11 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  private async close(id: string, now: Date, deadlineAt?: Date): Promise<void> {
+  private async close(
+    id: string,
+    now: Date,
+    deadlineAt?: Date,
+  ): Promise<boolean> {
     const expiresAt = deadlineAt
       ? deadlineAt.getTime() + MAX_OPEN_AGE_MS
       : Infinity;
@@ -272,6 +286,7 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
       this.failing.delete(id);
       this.state.closed[outcome] = (this.state.closed[outcome] ?? 0) + 1;
       if (outcome === 'closed') this.toNotify.push(id);
+      return true;
     } catch (error) {
       this.state.cycleFailures += 1;
       // Billing outages and other failures are counted apart: a few transient errors (a lock
@@ -312,13 +327,14 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
           this.logger.error(
             `Aborting cycle ${id} failed: ${describeError(abortError)}`,
           );
-          return;
+          return false;
         }
         this.state.abortedCycles += 1;
         this.logger.error(
           `Aborted cycle ${id} after ${failures + billingFailures} failed closures; investigate the cause above`,
         );
       }
+      return false;
     } finally {
       this.beat();
     }

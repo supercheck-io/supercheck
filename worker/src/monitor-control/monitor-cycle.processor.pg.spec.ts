@@ -194,6 +194,28 @@ suite('MonitorCycleProcessor (PostgreSQL)', () => {
     expect(processor.snapshot().cycleFailures).toBeGreaterThanOrEqual(1);
   });
 
+  it('re-arms an arrival hint when its closure failed, so the cycle is retried before the deadline', async () => {
+    await open('p-rearm', 'any');
+    await report('p-rearm', 'eu');
+    await hint('p-rearm', 'eu');
+    const spy = jest
+      .spyOn(MonitorCycleService.prototype, 'closeCycle')
+      .mockImplementationOnce(() => Promise.reject(new Error('transient')));
+    await processor.tick(new Date(t0.getTime() + 5000));
+    spy.mockRestore();
+    expect((await cycle('p-rearm')).status).toBe('open');
+    const [armed] =
+      await client`SELECT processed_at FROM monitor_cycle_arrivals WHERE cycle_id = 'p-rearm'`;
+    expect(armed.processed_at).toBeNull();
+    // Retried once its backoff passes, still before the deadline.
+    (processor as unknown as { failing: Map<string, unknown> }).failing.clear();
+    await processor.tick(new Date(t0.getTime() + 6000));
+    expect(await cycle('p-rearm')).toMatchObject({
+      status: 'closed',
+      closedBy: 'arrival',
+    });
+  });
+
   it('reports arrival lag and overdue age and deletes finished cycles past retention', async () => {
     await open('p8');
     await hint('p8', 'eu');

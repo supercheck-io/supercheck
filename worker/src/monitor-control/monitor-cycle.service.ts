@@ -391,7 +391,7 @@ export class MonitorCycleService {
     // Paused after the closure: the user stopped the monitor, so its pending alert must not go out.
     if (
       monitor.deletingAt ||
-      !monitor.enabled ||
+      monitor.enabled === false ||
       monitor.status === 'paused'
     ) {
       await this.dbService.db
