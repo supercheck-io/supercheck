@@ -73,3 +73,30 @@ it("clears organizations when the fetch throws", async () => {
   expect(await screen.findByText(/no organization memberships/i)).toBeInTheDocument();
   errorLog.mockRestore();
 });
+
+it("ignores a late response for the previous user", async () => {
+  let resolveFirst: (value: unknown) => void = () => {};
+  fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }));
+  const { rerender } = renderDialog("u1", "Ada");
+
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ organizations: [] }) });
+  rerender(
+    <ImpersonateDialog
+      open
+      onOpenChange={jest.fn()}
+      userId="u2"
+      userName="Bo"
+      userEmail="bo@example.test"
+    />,
+  );
+  expect(await screen.findByText(/no organization memberships/i)).toBeInTheDocument();
+
+  resolveFirst({
+    ok: true,
+    json: async () => ({
+      organizations: [{ organizationId: "o1", organizationName: "Ada's Org", role: "org_owner" }],
+    }),
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(screen.queryByText("Ada's Org")).toBeNull();
+});

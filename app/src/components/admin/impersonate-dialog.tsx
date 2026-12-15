@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -54,14 +54,20 @@ export function ImpersonateDialog({
   const [impersonating, setImpersonating] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
 
+  // The user whose organizations were last requested: a late response for another user is dropped.
+  const requestedUserId = useRef<string | null>(null);
+
   const fetchUserOrganizations = useCallback(async () => {
+    requestedUserId.current = userId;
     setLoading(true);
     setOrganizations([]);
     setSelectedOrgId(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/organizations`);
+      if (requestedUserId.current !== userId) return;
       if (response.ok) {
         const data = await response.json();
+        if (requestedUserId.current !== userId) return;
         setOrganizations(data.organizations || []);
         // Auto-select first org if only one
         if (data.organizations?.length === 1) {
@@ -75,7 +81,7 @@ export function ImpersonateDialog({
       console.error("Error fetching organizations:", error);
       toast.error("Failed to load user organizations");
     } finally {
-      setLoading(false);
+      if (requestedUserId.current === userId) setLoading(false);
     }
   }, [userId]);
 

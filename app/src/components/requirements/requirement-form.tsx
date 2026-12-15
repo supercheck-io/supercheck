@@ -337,6 +337,15 @@ export function RequirementForm({
                 if (testsChanged) {
                     const syncResult = await syncRequirementTests(targetId, currentIds);
                     if (!syncResult.success) {
+                        if (mode === "create") {
+                            // The requirement exists: open it so a retry does not create a duplicate.
+                            invalidatePostSaveQueries(targetId);
+                            toast.error("Requirement created, but its tests could not be linked", {
+                                description: syncResult.error || "Link the tests again and save.",
+                            });
+                            router.push(`/requirements/edit/${targetId}`);
+                            return;
+                        }
                         throw new Error(syncResult.error || "Failed to sync requirement tests");
                     }
                 }
