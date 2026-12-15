@@ -19,7 +19,6 @@ import { requireUserAuthContext } from "@/lib/auth-context";
 import { getRedisConnection } from "@/lib/queue";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
-import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 
 const ID = "93ce4a2e-7846-5b60-b753-1ab3563f0fce";
 const ctx = { params: Promise.resolve({ invitationId: ID }) };
