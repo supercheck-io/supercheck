@@ -196,6 +196,20 @@ describe('JobNotificationService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('still resolves when the newer runs that pushed the pass out did not fail', async () => {
+      const ctx = withPaging(false);
+      ctx.dbService.getOpenJobPages.mockResolvedValue(new Set(['pd']));
+      ctx.dbService.getRecentRunsForJob.mockResolvedValue(
+        Array.from({ length: 30 }, (_, i) => ({
+          id: `newer-${i}`,
+          status: 'blocked',
+          createdAt: new Date(Date.UTC(2026, 0, 1, 1, 30 - i)),
+        })),
+      );
+      await ctx.service.handleJobNotifications(passedRun);
+      expect(sentTo(ctx)).toEqual([{ ids: ['pd'], type: 'job_success' }]);
+    });
+
     it('sends nothing on a passing run with success alerts off and no open page', async () => {
       const ctx = withPaging(false);
       await ctx.service.handleJobNotifications(passedRun);

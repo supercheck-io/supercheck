@@ -48,8 +48,16 @@ function hasNewerFailure(
   limit: number,
 ): boolean {
   const current = runs.find((run) => run.id === runId);
-  // Pushed out of a full window of newest runs: newer runs finished after it, so it cannot speak for the job.
-  if (!current) return runs.length >= limit;
+  // Pushed out of a full window of newest runs: it speaks for the job only if none of them failed.
+  if (!current)
+    return (
+      runs.length >= limit &&
+      runs.some(
+        (run) =>
+          !isCancelledRun(run) &&
+          (run.status === 'failed' || run.status === 'error'),
+      )
+    );
   const startedAt = current.createdAt;
   if (!startedAt) return false;
   return runs.some(
