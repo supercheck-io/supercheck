@@ -143,6 +143,9 @@ describe("Audit API Route", () => {
     const response = await GET(new NextRequest("http://localhost/api/audit?page=99999999999999999999"));
     expect(response.status).toBe(400);
     expect(mockDb.select).not.toHaveBeenCalled();
+    // 400 digits parse to Infinity.
+    const huge = await GET(new NextRequest(`http://localhost/api/audit?limit=${"9".repeat(400)}`));
+    expect(huge.status).toBe(400);
   });
 
   it("returns 401 for authentication failures without leaking internals", async () => {

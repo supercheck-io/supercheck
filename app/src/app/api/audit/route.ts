@@ -61,8 +61,9 @@ export async function GET(request: NextRequest) {
     const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
     const rawLimit = Number.parseInt(searchParams.get('limit') || '10', 10);
     if (
-      (Number.isFinite(rawPage) && !Number.isSafeInteger(rawPage)) ||
-      (Number.isFinite(rawLimit) && !Number.isSafeInteger(rawLimit))
+      // A huge numeric string parses to Infinity, so test for NaN rather than finiteness.
+      (!Number.isNaN(rawPage) && !Number.isSafeInteger(rawPage)) ||
+      (!Number.isNaN(rawLimit) && !Number.isSafeInteger(rawLimit))
     ) {
       return NextResponse.json({ success: false, error: "Invalid pagination parameters" }, { status: 400 });
     }

@@ -29,4 +29,11 @@ describe("suspendAccount", () => {
     expect(where).toHaveBeenCalledWith({ column: session.userId, value: "user-1" });
     expect(where).toHaveBeenCalledWith({ column: oauthRefreshToken.userId, value: "user-1" });
   });
+
+  it("returns false and touches no sessions or tokens when the user does not exist", async () => {
+    returning.mockResolvedValueOnce([]);
+    await expect(suspendAccount("missing", "abuse", null)).resolves.toBe(false);
+    expect(tx.update).not.toHaveBeenCalledWith(session);
+    expect(tx.delete).not.toHaveBeenCalled();
+  });
 });
