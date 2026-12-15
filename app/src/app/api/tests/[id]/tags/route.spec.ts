@@ -156,6 +156,7 @@ describe("POST /api/tests/[id]/tags", () => {
     );
     expect(res.status).toBe(400);
     expect(mockTransaction).not.toHaveBeenCalled();
+    expect(mockSelectQueue).toContainEqual([{ id: "not-a-uuid" }]); // the tag lookup was never reached
   });
 
   it.each([
