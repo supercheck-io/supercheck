@@ -21,8 +21,6 @@ const id = "550e8400-e29b-41d4-a716-446655440000";
 const anonymousSecret = "a".repeat(64);
 
 describe("admin resend of webhook verification", () => {
-  const returning = jest.fn();
-  const set = jest.fn();
   beforeEach(() => {
     jest.clearAllMocks();
     (requireProjectContext as jest.Mock).mockResolvedValue({ organizationId: "org", project: { id: "project" } });
@@ -34,17 +32,15 @@ describe("admin resend of webhook verification", () => {
     });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page" });
     (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: true });
-    returning.mockResolvedValue([{ id }]);
-    set.mockReturnValue({ where: jest.fn().mockReturnValue({ returning }) });
-    (db.update as jest.Mock).mockReturnValue({ set });
   });
 
-  it("replaces the secret an anonymous resubmit learned once the endpoint verifies, and shows the new one only to the admin", async () => {
+  it("replaces the secret an anonymous resubmit learned in the verifying write, and shows the new one only to the admin", async () => {
     const result = await resendWebhookVerification(id);
     expect(result).toMatchObject({ success: true });
-    const stored = set.mock.calls[0][0].webhookSecretEncrypted;
+    const stored = (sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecretEncrypted;
     expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe(result.webhookSecret);
     expect(result.webhookSecret).not.toBe(anonymousSecret);
+    expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
       action: "webhook_secret_rotated",
       metadata: expect.objectContaining({ reason: "verified_by_admin_resend" }),
@@ -52,26 +48,18 @@ describe("admin resend of webhook verification", () => {
     expect(JSON.stringify((logAuditEvent as jest.Mock).mock.calls)).not.toContain(result.webhookSecret as string);
   });
 
-  it("still replaces the secret while impersonating, but does not reveal it", async () => {
-    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
-    const result = await resendWebhookVerification(id);
-    expect(result.success).toBe(true);
-    expect(result).not.toHaveProperty("webhookSecret");
-    expect(result.message).toMatch(/rotate its signing secret/i);
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ webhookSecretEncrypted: expect.stringMatching(/^enc:v1:/) }));
-  });
-
-  it("leaves the secret alone when the endpoint does not verify", async () => {
-    (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "timeout" });
-    const result = await resendWebhookVerification(id);
-    expect(result).toEqual({ success: false, message: "Verification failed: timeout" });
-    expect(db.update).not.toHaveBeenCalled();
-  });
-
-  it("reveals no secret when the subscription was removed concurrently", async () => {
-    returning.mockResolvedValue([]);
+  it.each(["impersonated", "unknown"])("refuses to verify while the impersonation state is %s", async (state) => {
+    (getImpersonationState as jest.Mock).mockResolvedValue(state);
     const result = await resendWebhookVerification(id);
     expect(result.success).toBe(false);
     expect(result).not.toHaveProperty("webhookSecret");
+    expect(sendWebhookChallenge).not.toHaveBeenCalled();
+  });
+
+  it("does not audit or reveal a secret when the endpoint does not verify", async () => {
+    (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "timeout" });
+    const result = await resendWebhookVerification(id);
+    expect(result).toEqual({ success: false, message: "Verification failed: timeout" });
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });

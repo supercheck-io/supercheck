@@ -44,6 +44,14 @@ it("shows delete, resend and rotate actions to users who can update", async () =
   expect(screen.getByRole("menuitem", { name: "Resend challenge" })).toBeInTheDocument();
 });
 
+it("shows the replacement signing secret once after a resent challenge verifies", async () => {
+  const { resendWebhookVerification } = jest.requireMock("@/actions/get-status-page-subscribers") as { resendWebhookVerification: jest.Mock };
+  resendWebhookVerification.mockResolvedValue({ success: true, webhookSecret: "new-secret", message: "Webhook endpoint verified" });
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Resend challenge" }));
+  expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("new-secret");
+});
+
 it("hides mutating actions from viewers", async () => {
   render(<SubscribersTab statusPageId="p1" canUpdate={false} />);
   await screen.findByText("https://example.test/hook");

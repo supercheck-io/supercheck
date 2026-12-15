@@ -117,25 +117,28 @@ export async function resendWebhookVerification(subscriberId: string) {
     if (subscriber.verifiedAt)
       return { success: false, message: "Subscriber is already verified" };
 
+    // Anyone can submit a pending endpoint anonymously and receive its secret, so verification replaces it in
+    // the same write and only this admin sees the new one. Like rotation, an impersonating admin must not mint it.
+    const impersonation = await getImpersonationState();
+    if (impersonation !== "none") {
+      return {
+        success: false,
+        message: impersonation === "unknown"
+          ? "Could not verify the session. Please try again."
+          : "Webhook endpoints cannot be verified while impersonating a user",
+      };
+    }
+    const webhookSecret = generateWebhookSecret();
     const challenge = await sendWebhookChallenge({
       subscriberId: subscriber.id,
       endpoint: subscriber.endpoint,
       statusPageId: subscriber.statusPageId,
       revealReason: true,
+      webhookSecretEncrypted: encryptWebhookSecret(webhookSecret),
     });
     if (!challenge.verified)
       return { success: false, message: `Verification failed: ${challenge.error}` };
 
-    // Anyone can submit a pending endpoint anonymously and receive its secret, so the secret that
-    // was pending when the endpoint proved ownership is replaced; only this admin sees the new one.
-    // An impersonating admin must not mint a secret that outlives the session: rotate, but withhold it.
-    const impersonation = await getImpersonationState();
-    const webhookSecret = generateWebhookSecret();
-    const rotated = await db.update(statusPageSubscribers)
-      .set({ webhookSecretEncrypted: encryptWebhookSecret(webhookSecret), updatedAt: new Date() })
-      .where(and(eq(statusPageSubscribers.id, subscriber.id), isNull(statusPageSubscribers.purgeAt)))
-      .returning({ id: statusPageSubscribers.id });
-    if (!rotated.length) return { success: false, message: "Subscriber is no longer active" };
     await logAuditEvent({
       userId,
       organizationId,
@@ -145,9 +148,7 @@ export async function resendWebhookVerification(subscriberId: string) {
       metadata: { projectId: project.id, statusPageId: subscriber.statusPageId, reason: "verified_by_admin_resend" },
       success: true,
     });
-    return impersonation === "none"
-      ? { success: true, webhookSecret, message: "Webhook endpoint verified" }
-      : { success: true, message: "Webhook endpoint verified. Rotate its signing secret to get the new secret." };
+    return { success: true, webhookSecret, message: "Webhook endpoint verified" };
   } catch (error) {
     console.error("Error resending webhook verification:", error);
     return { success: false, message: "Failed to resend verification" };
