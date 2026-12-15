@@ -270,9 +270,24 @@ interface ExecSocket {
   on(event: 'error', listener: (error: Error) => void): unknown;
 }
 
+// Reads of a deleted Job's pod while waiting for it to be gone or terminating.
+const POD_TERMINATING_READS = 5;
+// Waiting reasons that point at the image or pod config, not capacity; report them as a timeout so they show.
+const POD_START_FAILURES = new Set([
+  'ErrImagePull',
+  'ImagePullBackOff',
+  'InvalidImageName',
+  'CreateContainerConfigError',
+  'CreateContainerError',
+  'ErrImageNeverPull',
+  'RunContainerError',
+  'ContainerStatusUnknown',
+]);
+
 @Injectable()
 export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ContainerExecutorService.name);
+  private podTerminatingPollMs = 1000;
   private static readonly WORKSPACE_ROOT = '/tmp/supercheck';
   private static readonly POST_EXECUTION_GRACE_SECONDS = 300;
   private static readonly DEFAULT_DNS_OPTIONS: ReadonlyArray<k8s.V1PodDNSConfigOption> =
@@ -1220,6 +1235,46 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           outcome.exitCode === 137 ||
           outcome.exitCode === 143);
       killed = killed || (outcome.cancelled && !interrupted);
+      // The pod stayed unscheduled for the whole run timeout (no node free, or a slow node scale-up):
+      // nothing ran. A pod already bound to a node (for example still pulling its image) keeps the timeout. That is the cluster's capacity, not the run's result, so re-queue it like a
+      // full quota instead of reporting a timeout (which a synthetic monitor would record as "down").
+      let neverStarted = false;
+      if (
+        outcome.timedOut &&
+        !killed &&
+        !interrupted &&
+        !hasStartEvidence(startEvidence)
+      ) {
+        const confirmation = await this.confirmPodNeverStarted(
+          jobName,
+          podName,
+        );
+        neverStarted = confirmation.neverStarted;
+        // A container seen running or finished during the reads started: keep it billable.
+        if (confirmation.startedAtMs !== undefined) {
+          startEvidence.startedAtMs = confirmation.startedAtMs;
+          startEvidence.finishedAtMs ??= confirmation.finishedAtMs ?? null;
+        }
+      }
+      // A cancellation that landed during that check wins: it must be reported as cancelled, not re-queued.
+      if (neverStarted && !killed) {
+        this.logger.warn(
+          `[${jobName}] Execution pod ${podName} never started within the run timeout; the run is re-queued`,
+        );
+        if (logAbort) logAbort.abort();
+        return {
+          success: false,
+          exitCode: 1,
+          stdout: '',
+          stderr: EXECUTION_QUOTA_ERROR,
+          duration: Date.now() - startTime,
+          billableMs: 0,
+          timedOut: false,
+          started: false,
+          capacityExhausted: true,
+          error: EXECUTION_QUOTA_ERROR,
+        };
+      }
       if (
         outcome.exitCode === 0 &&
         options.extractFromContainer &&
@@ -2003,6 +2058,116 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return items.length === 0;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Whether the execution container of a timed-out pod never started and now never can, so a re-queued
+   * run cannot execute twice. Capacity exhaustion leaves the pod unschedulable, so only a pod that was
+   * never bound to a node (no `spec.nodeName`, phase Pending) counts: a bound pod may start its container
+   * at any moment, and pod status lags the start. The pod is read before the Job is deleted (a missing pod
+   * proves nothing: it may have run and been removed), then the Job is deleted in the foreground and the
+   * pod is read until it is gone or terminating, still unbound. Anything else keeps the plain timeout.
+   * When a read shows the container running or finished, its start time is returned for billing.
+   */
+  private async confirmPodNeverStarted(
+    jobName: string,
+    podName: string,
+  ): Promise<{
+    neverStarted: boolean;
+    startedAtMs?: number;
+    finishedAtMs?: number;
+  }> {
+    let observed: { startedAtMs: number; finishedAtMs?: number } | undefined;
+    const bounded = <T>(request: Promise<T>): Promise<T> => {
+      request.catch(() => undefined);
+      let timer: NodeJS.Timeout | undefined;
+      return Promise.race([
+        request,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Kubernetes request timed out')),
+            ContainerExecutorService.POD_EVENT_CHECK_MS,
+          );
+        }),
+      ]).finally(() => clearTimeout(timer));
+    };
+    /** The pod, or null when it is gone. */
+    const readPod = async (): Promise<k8s.V1Pod | null> => {
+      try {
+        return await bounded(
+          this.coreApi!.readNamespacedPod({
+            name: podName,
+            namespace: this.executionNamespace,
+          }),
+        );
+      } catch (podError) {
+        if ((podError as { code?: unknown })?.code === 404) return null;
+        throw podError;
+      }
+    };
+    /** True for a pod that was never bound to a node and shows no start or start failure. */
+    const unstarted = (pod: k8s.V1Pod): boolean => {
+      const statuses = pod.status?.containerStatuses ?? [];
+      const initStatuses = pod.status?.initContainerStatuses ?? [];
+      const state = statuses.find(
+        (container) => container.name === 'execution',
+      )?.state;
+      const startedAt =
+        state?.running?.startedAt ?? state?.terminated?.startedAt;
+      const parsed = startedAt ? new Date(startedAt).getTime() : NaN;
+      if (Number.isFinite(parsed) && parsed >= MIN_PLAUSIBLE_START_MS) {
+        const finished = state?.terminated?.finishedAt
+          ? new Date(state.terminated.finishedAt).getTime()
+          : NaN;
+        observed = {
+          startedAtMs: parsed,
+          finishedAtMs: Number.isFinite(finished) ? finished : undefined,
+        };
+      }
+      if (
+        [...statuses, ...initStatuses].some((container) =>
+          POD_START_FAILURES.has(
+            container.state?.waiting?.reason ??
+              container.state?.terminated?.reason ??
+              '',
+          ),
+        )
+      )
+        return false;
+      return (
+        pod.status?.phase === 'Pending' &&
+        !pod.spec?.nodeName &&
+        !state?.running &&
+        !state?.terminated
+      );
+    };
+    const result = (neverStarted: boolean) => ({ neverStarted, ...observed });
+    try {
+      const before = await readPod();
+      if (!before || !unstarted(before)) return result(false);
+      await bounded(
+        this.batchApi!.deleteNamespacedJob({
+          name: jobName,
+          namespace: this.executionNamespace,
+          gracePeriodSeconds: 0,
+          propagationPolicy: 'Foreground',
+        }),
+      ).catch((error: unknown) => {
+        if ((error as { code?: unknown })?.code !== 404) throw error;
+      });
+      for (let attempt = 0; attempt < POD_TERMINATING_READS; attempt += 1) {
+        const pod = await readPod();
+        if (!pod) return result(true);
+        if (!unstarted(pod)) return result(false);
+        if (pod.metadata?.deletionTimestamp) return result(true);
+        await new Promise((resolve) =>
+          setTimeout(resolve, this.podTerminatingPollMs),
+        );
+      }
+      return result(false);
+    } catch {
+      return result(false);
     }
   }
 

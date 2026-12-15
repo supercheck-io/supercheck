@@ -36,8 +36,9 @@ export function combineMonitorDay(
 ): { totalChecks: number; successfulChecks: number } {
   // A monitor with no checks that day says nothing; selecting it would turn an observed day grey.
   const observed = allMonitors.filter((m) => m.totalChecks > 0);
-  const monitors = observed.length ? observed : allMonitors;
-  if (monitors.length === 0) return { totalChecks: 0, successfulChecks: 0 };
+  // No observed check at all (e.g. only maintenance) is no data for every method, never a fabricated 100%.
+  if (observed.length === 0) return { totalChecks: 0, successfulChecks: 0 };
+  const monitors = observed;
   const ratio = (m: MonitorDayCounts) =>
     m.totalChecks === 0 ? 1 : m.successfulChecks / m.totalChecks;
   // Like the status aggregator for every method: fewer failing monitors than the threshold keep the component up.

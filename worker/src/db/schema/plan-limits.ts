@@ -80,6 +80,7 @@ export const planLimits = pgTable('plan_limits', {
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
     .notNull(),
+  defaultSpendingLimitCents: integer('default_spending_limit_cents'),
 });
 
 // Zod schemas for validation

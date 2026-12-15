@@ -16,6 +16,8 @@ jest.mock("@/utils/db", () => ({
     return mockDatabase;
   },
 }));
+const mockDeleteAssets = jest.fn();
+jest.mock("@/lib/status-page-assets", () => ({ deleteStatusPageAssetsQuietly: (...a: unknown[]) => mockDeleteAssets(...a) }));
 import {
   deleteStatusPageWithLinks,
   removeK6RunLinks,
@@ -137,8 +139,10 @@ it("deleting a status page removes its component links and trial suspension, and
   // Another project's id must not delete it or its links.
   expect(await deleteStatusPageWithLinks(page.id, organization.id, randomUUID())).toEqual([]);
   expect(await linksOf(service.id)).toHaveLength(1);
+  expect(mockDeleteAssets).not.toHaveBeenCalled();
 
   expect(await deleteStatusPageWithLinks(page.id, organization.id, project.id)).toEqual([{ id: page.id }]);
+  expect(mockDeleteAssets).toHaveBeenCalledWith(page.id); // uploaded images go with the page
   expect(await linksOf(service.id)).toEqual([]);
   expect(await mockDatabase.select().from(schema.trialSuspensions).where(eq(schema.trialSuspensions.resourceId, page.id))).toEqual([]);
   expect(await mockDatabase.select().from(schema.statusPages).where(eq(schema.statusPages.id, page.id))).toEqual([]);

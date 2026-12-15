@@ -100,6 +100,7 @@ export const statusPages = pgTable('status_pages', {
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  language: varchar('language', { length: 10 }).default('en').notNull(),
 });
 
 /**
@@ -140,6 +141,13 @@ export const statusPageComponents = pgTable(
     lastReconciledAt: timestamp('last_reconciled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    autoIncidentImpact: varchar('auto_incident_impact', { length: 20 })
+      .default('major')
+      .notNull(),
+    autoIncidentNotify: boolean('auto_incident_notify').default(true).notNull(),
+    autoIncidentSuppressed: boolean('auto_incident_suppressed')
+      .default(false)
+      .notNull(),
   },
   (table) => ({
     serviceIdx: index('status_page_components_service_idx').on(table.serviceId),
@@ -239,6 +247,8 @@ export const incidents = pgTable(
     shortlink: varchar('shortlink', { length: 255 }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    // The worker has no maintenance_windows table copy, so no foreign key here.
+    maintenanceWindowId: uuid('maintenance_window_id'),
   },
   (table) => ({
     automaticOpenIdx: uniqueIndex('incidents_open_automatic_component_idx')
@@ -721,6 +731,7 @@ export const statusPageNotificationDeliveries = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
+    enqueuedAt: timestamp('enqueued_at', { withTimezone: true }),
   },
   (table) => ({
     recipientUnique: uniqueIndex(

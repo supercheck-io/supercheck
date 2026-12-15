@@ -3,12 +3,14 @@ jest.mock("@/utils/db", () => ({ db: {
   update: jest.fn(),
 } }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
-jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(), getImpersonationState: jest.fn() }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: jest.fn() }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn() }));
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { logAuditEvent } from "@/lib/audit-logger";
+import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { resolveWebhookSecret } from "@/lib/subscriber-tokens";
 import { rotateSubscriberWebhookSecret } from "./get-status-page-subscribers";
 const id = "550e8400-e29b-41d4-a716-446655440000";
@@ -18,7 +20,8 @@ describe("webhook secret rotation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (requireProjectContext as jest.Mock).mockResolvedValue({ organizationId: "org", project: { id: "project" } });
-    (requirePermissions as jest.Mock).mockResolvedValue(undefined);
+    (requirePermissions as jest.Mock).mockResolvedValue({ userId: "u1" });
+    (getImpersonationState as jest.Mock).mockResolvedValue("none");
     (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({ id, statusPageId: "page" });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page" });
     returning.mockResolvedValue([{ id }]);
@@ -34,6 +37,29 @@ describe("webhook secret rotation", () => {
     const stored = set.mock.calls[0][0].webhookSecretEncrypted;
     expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe(result.webhookSecret);
     expect(requirePermissions).toHaveBeenCalledWith({ status_page: ["update"] }, { organizationId: "org", projectId: "project" });
+  });
+  it("audits a rotation without logging the secret", async () => {
+    const result = await rotateSubscriberWebhookSecret(id);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "webhook_secret_rotated", userId: "u1", success: true }));
+    expect(JSON.stringify((logAuditEvent as jest.Mock).mock.calls)).not.toContain(result.webhookSecret as string);
+    expect((logAuditEvent as jest.Mock).mock.calls[0][0].metadata).not.toHaveProperty("webhookSecret");
+  });
+  it("refuses to mint a secret while impersonating and audits the attempt", async () => {
+    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
+    const result = await rotateSubscriberWebhookSecret(id);
+    expect(result.success).toBe(false);
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(db.update).not.toHaveBeenCalled();
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "webhook_secret_rotate_impersonation_blocked", success: false }));
+  });
+  it("refuses with a retryable message and its own audit reason when the impersonation lookup fails", async () => {
+    (getImpersonationState as jest.Mock).mockResolvedValue("unknown");
+    const result = await rotateSubscriberWebhookSecret(id);
+    expect(result.success).toBe(false);
+    expect(result.message).toMatch(/try again/i);
+    expect(result.message).not.toMatch(/impersonating/i);
+    expect(db.update).not.toHaveBeenCalled();
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ reason: "impersonation_state_unknown" }) }));
   });
   it("does not update a subscriber outside the active project", async () => {
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue(null);

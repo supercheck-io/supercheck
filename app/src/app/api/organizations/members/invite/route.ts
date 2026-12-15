@@ -21,6 +21,7 @@ import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { emailAppUrl } from "@/emails/base-layout";
+import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 // Redis-based rate limiting for distributed/serverless environments
 const INVITE_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:ratelimit";
@@ -294,6 +295,11 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         );
       }
+    }
+
+    // Mail to this address can never be delivered: refuse before an invitation holds a seat or a rate-limit slot.
+    if (isUndeliverableRecipient(normalizedEmail)) {
+      return NextResponse.json({ error: "This address cannot receive email" }, { status: 400 });
     }
 
     // Reserve quota only after authorization, request, duplicate, and project validation.

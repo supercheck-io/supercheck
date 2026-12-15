@@ -103,9 +103,14 @@ export async function testWebhook(data: z.infer<typeof testWebhookSchema>) {
       validatedData.statusPageId
     ) as WebhookEvent;
 
+    // Webhook URLs often carry bearer tokens in the path or query: logs and audit keep only the host.
+    const endpointHost = (() => {
+      try { return new URL(subscriber.endpoint).host; } catch { return "invalid-endpoint"; }
+    })();
+
     // Attempt delivery
     console.log(
-      `[Webhook Test] Testing webhook delivery to ${subscriber.endpoint}`
+      `[Webhook Test] Testing webhook delivery to ${endpointHost} (subscriber ${validatedData.subscriberId})`
     );
 
     const result = await deliverWebhook(
@@ -116,7 +121,7 @@ export async function testWebhook(data: z.infer<typeof testWebhookSchema>) {
 
     if (result.success) {
       console.log(
-        `[Webhook Test] Test successful for ${subscriber.endpoint}, status: ${result.statusCode}`
+        `[Webhook Test] Test successful for ${endpointHost}, status: ${result.statusCode}`
       );
 
       // Update last attempt timestamp on success
@@ -140,7 +145,7 @@ export async function testWebhook(data: z.infer<typeof testWebhookSchema>) {
           organizationId,
           projectId: project.id,
           statusPageId: validatedData.statusPageId,
-          endpoint: subscriber.endpoint,
+          endpointHost,
           statusCode: result.statusCode,
         },
         success: true,
@@ -154,7 +159,7 @@ export async function testWebhook(data: z.infer<typeof testWebhookSchema>) {
       };
     } else {
       console.error(
-        `[Webhook Test] Test failed for ${subscriber.endpoint}: ${result.error}`
+        `[Webhook Test] Test failed for ${endpointHost}: ${result.error}`
       );
 
       return {

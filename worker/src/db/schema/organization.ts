@@ -77,6 +77,22 @@ export const organization = pgTable('organization', {
   deletionRequestedAt: timestamp('deletion_requested_at', {
     withTimezone: true,
   }),
+  memberUnits: integer('member_units'),
+  polarWebhookTimestamp: timestamp('polar_webhook_timestamp', {
+    withTimezone: true,
+  }),
+  polarWebhookEventKey: text('polar_webhook_event_key'),
+  polarRetiredSubscriptionIds: jsonb('polar_retired_subscription_ids')
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+
+  deletionPurgeAfter: timestamp('deletion_purge_after', { withTimezone: true }),
+  deletionRequestedByUserId: uuid('deletion_requested_by_user_id'),
+  deletionMeta: jsonb('deletion_meta')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
 });
 // Cloud/self-hosted entitlement enforcement lives in the app SubscriptionService.
 // A database row cannot infer hosting mode from the presence of a Polar ID.
@@ -132,6 +148,9 @@ export const invitation = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     selectedProjects: jsonb('selected_projects'), // JSON array of project IDs
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
   },
   (table) => ({
     // Index on organization_id for listing invitations

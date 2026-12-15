@@ -92,7 +92,7 @@ export async function GET(
       // p95: exact from raw rows on 24h; on 7d and 30d from the daily response-time histograms (within ~2.5%).
       range === "24h"
         ? monitorAggregationService.getRawP95(id, windowStart, location)
-        : monitorAggregationService.getWindowMetrics(id, "daily", windowStart, now, location).then((w) => w.p95ResponseMs),
+        : monitorAggregationService.getWindowMetrics(id, "daily", windowStart, now, location, now.getTime() - RAW_GAP_LOOKBACK_MS).then((w) => w.p95ResponseMs),
       range === "24h" ? undefined : getAggregateRetentionDays(monitor.organizationId),
       // Maintenance windows over the range, shaded on both charts.
       // Decorative: a failure here must not hide the history, so it logs and returns no spans.

@@ -1,4 +1,4 @@
-const mockSendEmail = jest.fn(async () => ({ success: true }));
+const mockSendEmail = jest.fn(async (_o?: unknown): Promise<{ success: boolean; skipped?: boolean }> => ({ success: true }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: (ref?: string | null) => (ref ? `https://app.test/api/assets/${ref}` : undefined) }));
@@ -51,6 +51,7 @@ import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
+import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 
 const mockDb = db as jest.Mocked<typeof db>;
 
@@ -121,8 +122,101 @@ describe("subscribeToStatusPage", () => {
     expect(mockDb.query.statusPageSubscribers.findFirst).not.toHaveBeenCalled();
   });
 
+  describe("resubscribing an existing webhook endpoint", () => {
+    const endpoint = "https://example.com/webhooks/status";
+    const rowId = "00000000-0000-4000-8000-000000000777";
+    let set: jest.Mock;
+    beforeEach(() => {
+      set = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), { returning: async () => [{ id: "x" }] })) });
+      (mockDb.update as jest.Mock).mockReturnValue({ set });
+      (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+      (sendWebhookChallenge as jest.Mock).mockReset();
+    });
+    afterEach(() => (sendWebhookChallenge as jest.Mock).mockReset().mockImplementation(async () => ({ verified: true })));
+    const existing = (o: Record<string, unknown>) =>
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue({
+        id: rowId, mode: "webhook", endpoint, verifiedAt: new Date(), purgeAt: null, quarantinedAt: null, ...o,
+      });
+    const subscribe = () => subscribeToStatusPage({
+      statusPageId: "00000000-0000-4000-8000-000000000123", subscriptionMode: "webhook", endpoint,
+      subscribeToAllComponents: true, subscribeToAllIncidents: false,
+    });
+    const written = () => set.mock.calls.map((c) => c[0]);
+
+    it.each([
+      ["quarantined", { quarantinedAt: new Date() }],
+      ["unsubscribed", { purgeAt: new Date(Date.now() + 86400000) }],
+    ])("leaves a %s row exactly as it was when the challenge fails", async (_n, over) => {
+      existing(over);
+      (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "Could not reach the endpoint" });
+      const result = await subscribe();
+      expect(result).toMatchObject({ requiresVerification: true });
+      for (const w of written()) {
+        expect(w).not.toHaveProperty("verifiedAt");
+        expect(w).not.toHaveProperty("quarantinedAt");
+        expect(w).not.toHaveProperty("purgeAt");
+        expect(w).not.toHaveProperty("webhookFailures");
+      }
+      expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
+      // selections are not rewritten
+      expect(mockDb.delete).not.toHaveBeenCalled();
+      expect(result.message).toMatch(/did not confirm.*Try again/);
+      expect(result.message).not.toMatch(/unchanged/);
+    });
+
+    it("applies the new selection only after a successful challenge, which clears the old state itself", async () => {
+      existing({ quarantinedAt: new Date() });
+      // the real challenge runs the callback inside its activation transaction
+      (sendWebhookChallenge as jest.Mock).mockImplementation(async (p: { onActivate?: (e: unknown) => Promise<void> }) => {
+        await p.onActivate?.(mockDb);
+        return { verified: true };
+      });
+      const result = await subscribe();
+      expect(result).toMatchObject({ success: true, requiresVerification: false });
+      expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
+      expect(mockDb.delete).toHaveBeenCalled();
+    });
+
+    it("aborts the activation when a requested component or incident was deleted meanwhile", async () => {
+      existing({ quarantinedAt: new Date() });
+      const wanted = "00000000-0000-4000-8000-0000000000aa";
+      const executor = { delete: jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) })), insert: jest.fn(),
+        select: jest.fn(() => ({ from: () => ({ where: async () => [] }) })) };
+      let activation: unknown;
+      (mockDb.select as jest.Mock).mockReturnValueOnce({ from: () => ({ where: async () => [{ id: wanted }] }) });
+      (sendWebhookChallenge as jest.Mock).mockImplementation(async (p: { onActivate: (e: unknown) => Promise<void> }) => {
+        activation = p.onActivate(executor);
+        await activation;
+        return { verified: true };
+      });
+      const result = await subscribeToStatusPage({
+        statusPageId: "00000000-0000-4000-8000-000000000123", subscriptionMode: "webhook", endpoint,
+        subscribeToAllComponents: false, selectedComponentIds: [wanted], subscribeToAllIncidents: false,
+      } as never);
+      expect(result.success).toBe(false);
+      expect(sendWebhookChallenge).toHaveBeenCalled();
+      await expect(activation).rejects.toThrow(/no longer exists/);
+      expect(executor.insert).not.toHaveBeenCalled();
+    });
+
+    it("claims the row at a known version and hands it to the challenge", async () => {
+      existing({ quarantinedAt: new Date() });
+      (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "x" });
+      await subscribe();
+      const claimedAt = set.mock.calls[0][0].updatedAt;
+      expect(claimedAt).toBeInstanceOf(Date);
+      expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true, expectedUpdatedAt: claimedAt }));
+    });
+
+    it("does not report success when saving the scope fails inside the activation", async () => {
+      existing({ quarantinedAt: new Date() });
+      (sendWebhookChallenge as jest.Mock).mockRejectedValue(new Error("sync failed"));
+      const result = await subscribe();
+      expect(result.success).toBe(false);
+    });
+  });
+
   describe.each([
-    ["webhook", "https://example.com/webhooks/status"],
     ["slack", "https://hooks.slack.com/services/T/B/x"],
   ])("resubscribing an existing %s endpoint", (mode, endpoint) => {
     let set: jest.Mock;
@@ -212,7 +306,7 @@ describe("public subscribe hardening", () => {
     // The rollback's WHERE itself must require both the row id and the sent token (AND, not OR).
     const builder = write === "update" ? set.mock.results.at(-1)!.value : (mockDb.delete as jest.Mock).mock.results.at(-1)!.value;
     const where = new PgDialect().sqlToQuery(builder.where.mock.calls.at(-1)[0] as SQL);
-    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+\)/);
+    expect(where.sql).toMatch(/\("status_page_subscribers"\."id" = \$\d+ and "status_page_subscribers"\."verification_token_hash" = \$\d+ and "status_page_subscribers"\."verified_at" is null\)/);
     expect(where.params).toContain(sentHash);
   };
 
@@ -250,6 +344,18 @@ describe("public subscribe hardening", () => {
     expectRollbackScopedToSentToken("delete");
   });
 
+  it("removes the new row when the recipient is skipped as undeliverable instead of reporting a sent email", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+
+    expect((await email()).success).toBe(false);
+    expect(mockDb.delete).toHaveBeenCalledWith(statusPageSubscribers);
+  });
+
   it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {
     const purgeAt = new Date(Date.now() + 86_400_000);
     const verifiedAt = new Date(Date.now() - 86_400_000);
@@ -259,6 +365,40 @@ describe("public subscribe hardening", () => {
     expect((await email()).success).toBe(false);
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt, verifiedAt }));
     expectRollbackScopedToSentToken("update");
+  });
+
+  it("rolls a skipped (undeliverable) recipient back on the reactivate and pending-resend paths", async () => {
+    const purgeAt = new Date(Date.now() + 86_400_000);
+    row({ mode: "email", email: "a@example.com", purgeAt, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt }));
+
+    const before = new Date(Date.now() - 10 * 60_000);
+    row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+  });
+
+  it.each([
+    ["the snapshot hash", "old-hash", /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" = \$\d+/],
+    ["a null hash", null, /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" is null/],
+  ])("claims a reactivation only against %s of the row it read", async (_n, hash, pattern) => {
+    row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: hash });
+    await email();
+    const builder = set.mock.results[0].value;
+    const where = new PgDialect().sqlToQuery(builder.where.mock.calls[0][0] as SQL);
+    expect(where.sql).toMatch(pattern);
+    if (hash) expect(where.params).toContain(hash);
+  });
+
+  it("does not send or rotate when another reactivation already claimed an unsubscribed row", async () => {
+    row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: "old-hash" });
+    claimedRows = [];
+    const result = await email();
+    expect(result).toMatchObject({ success: true, requiresVerification: true });
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 
   it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
@@ -321,7 +461,9 @@ describe("public subscribe hardening", () => {
     expect(result.webhookSecret).toBeUndefined();
     const written = set.mock.calls[0][0];
     expect(written).not.toHaveProperty("webhookSecretEncrypted");
-    expect(written).toMatchObject({ verifiedAt: null, purgeAt: null, quarantinedAt: null });
+    expect(written).not.toHaveProperty("verifiedAt");
+      expect(written).not.toHaveProperty("quarantinedAt");
+      expect(written).not.toHaveProperty("purgeAt");
   });
 
   it("looks webhook rows up by mode, so a Slack row with the same URL is never touched", async () => {

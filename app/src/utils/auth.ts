@@ -150,7 +150,9 @@ async function deliverPasswordResetEmail({
   if (!result.success) {
     throw new Error(`Failed to send password reset email: ${result.error}`);
   }
-  console.log("Password reset email sent successfully:", result.message);
+  // Not an error, so the response never reveals which addresses can receive mail; and not "sent" either.
+  if (result.skipped) console.warn("Password reset email skipped: recipient domain does not accept email");
+  else console.log("Password reset email sent successfully:", result.message);
 }
 
 export const auth = betterAuth({
@@ -295,7 +297,8 @@ export const auth = betterAuth({
               throw new Error("Failed to send verification email");
             }
 
-            console.log("Verification email sent for user", user.id);
+            if (result.skipped) console.warn("Verification email skipped for user", user.id, ": recipient domain does not accept email");
+            else console.log("Verification email sent for user", user.id);
           } catch (error) {
             console.error("Error sending verification email:", error);
             throw error;
