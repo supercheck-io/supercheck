@@ -346,6 +346,12 @@ export async function POST(
       html: emailContent.html,
     });
 
+    if (emailResult.skipped) {
+      return NextResponse.json(
+        { error: "This address cannot receive email" },
+        { status: 400 }
+      );
+    }
     if (!emailResult.success) {
       console.error(
         `Failed to resend invitation email for organization ${organizationId}:`,

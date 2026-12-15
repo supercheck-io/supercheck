@@ -522,7 +522,8 @@ async function handleEmailSubscription(
       // Reactivate unsubscribed user - clear purgeAt and issue new tokens
       const newVerificationToken = generateHexToken();
 
-      await db
+      // Claim the row against the state we read, so concurrent reactivations cannot each rotate and send.
+      const reactivated = await db
         .update(statusPageSubscribers)
         .set({
           verificationTokenHash: hashVerificationToken(newVerificationToken),
@@ -531,7 +532,23 @@ async function handleEmailSubscription(
           verifiedAt: null, // Require re-verification
           updatedAt: new Date(),
         })
-        .where(eq(statusPageSubscribers.id, existingSubscriber.id));
+        .where(
+          and(
+            eq(statusPageSubscribers.id, existingSubscriber.id),
+            isNotNull(statusPageSubscribers.purgeAt),
+            existingSubscriber.verificationTokenHash
+              ? eq(statusPageSubscribers.verificationTokenHash, existingSubscriber.verificationTokenHash)
+              : isNull(statusPageSubscribers.verificationTokenHash),
+          ),
+        )
+        .returning({ id: statusPageSubscribers.id });
+      if (reactivated.length === 0) {
+        return {
+          success: true,
+          message: "A verification email was sent recently. Please check your inbox.",
+          requiresVerification: true,
+        };
+      }
 
       // Send verification email
       const emailResult = await sendVerificationEmail({
@@ -559,6 +576,7 @@ async function handleEmailSubscription(
             and(
               eq(statusPageSubscribers.id, existingSubscriber.id),
               eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(newVerificationToken)),
+              isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
             ),
           );
         return {
@@ -650,6 +668,7 @@ async function handleEmailSubscription(
             and(
               eq(statusPageSubscribers.id, existingSubscriber.id),
               eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(newVerificationToken)),
+              isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
             ),
           );
         return {
@@ -746,6 +765,7 @@ async function handleEmailSubscription(
         and(
           eq(statusPageSubscribers.id, subscriber.id),
           eq(statusPageSubscribers.verificationTokenHash, hashVerificationToken(verificationToken)),
+          isNull(statusPageSubscribers.verifiedAt),
         ),
       );
     return {

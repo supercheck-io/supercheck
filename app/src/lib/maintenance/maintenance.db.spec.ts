@@ -305,6 +305,26 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(cleared!.body).toBe("Incident created: Renamed");
   });
 
+  it("keeps the post's reminder-relevant timestamp, a custom first update and its original language on a text edit", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S5c', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    const [before] = await client`SELECT updated_at FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    // The page language changed after the post was written in English.
+    await client`UPDATE status_pages SET language = 'de' WHERE id = ${page!.id}`;
+    expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Renamed" }, "api")).toMatchObject({ ok: true });
+    const [after] = await client`SELECT updated_at, name FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    expect(after!.name).toBe("Renamed");
+    expect(new Date(after!.updated_at).getTime()).toBe(new Date(before!.updated_at).getTime());
+    const first = () => client`SELECT u.id, u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
+    expect((await first())[0]!.body).toBe("Incident created: Renamed");
+    // An owner-edited first update is not ours to overwrite.
+    await client`UPDATE incident_updates SET body = 'Owner wrote this' WHERE id = ${(await first())[0]!.id}`;
+    expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Again" }, "api")).toMatchObject({ ok: true });
+    expect((await first())[0]!.body).toBe("Owner wrote this");
+  });
+
   // SC-448: the notify choice made at creation could not be changed afterwards.
   it("changes the start and end notice choice of a window on a status page, only there and never through MCP", async () => {
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S448', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;

@@ -118,7 +118,7 @@ describe("EmailService", () => {
       text: "Hi",
       html: "<p>Hi</p>",
     });
-    expect(single).toEqual(expect.objectContaining({ success: true }));
+    expect(single).toEqual(expect.objectContaining({ success: true, skipped: true }));
 
     const multi = await service.sendEmailToMultiple({
       recipients: ["a@example.com", "ok@test.com"],

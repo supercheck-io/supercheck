@@ -4,7 +4,7 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { EmailService } from "@/lib/email-service";
@@ -370,15 +370,28 @@ export async function resendVerificationEmail(subscriberId: string) {
       (byte) => byte.toString(16).padStart(2, "0")
     ).join("");
 
-    // FIX: Update both token and updatedAt so expiry check uses new timestamp
-    await db
+    // Claim the resend in one UPDATE (cooldown included) so concurrent resends cannot each rotate and send.
+    const claimed = await db
       .update(statusPageSubscribers)
       .set({
         verificationTokenHash: hashVerificationToken(newVerificationToken),
         verificationToken: null,
         updatedAt: new Date(), // This is now used for token expiry
       })
-      .where(eq(statusPageSubscribers.id, subscriberId));
+      .where(
+        and(
+          eq(statusPageSubscribers.id, subscriberId),
+          isNull(statusPageSubscribers.verifiedAt),
+          or(
+            isNull(statusPageSubscribers.updatedAt),
+            lt(statusPageSubscribers.updatedAt, new Date(Date.now() - 5 * 60 * 1000)),
+          ),
+        ),
+      )
+      .returning({ id: statusPageSubscribers.id });
+    if (claimed.length === 0) {
+      return { success: false, message: "Please wait a few minutes before resending" };
+    }
 
     // Send verification email; on failure put the old link back so it keeps working and the cooldown is not consumed.
     const rotatedHash = hashVerificationToken(newVerificationToken);
@@ -426,6 +439,7 @@ export async function resendVerificationEmail(subscriberId: string) {
           and(
             eq(statusPageSubscribers.id, subscriberId),
             eq(statusPageSubscribers.verificationTokenHash, rotatedHash),
+            isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
           ),
         );
       return {

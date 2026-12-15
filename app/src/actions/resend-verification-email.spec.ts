@@ -9,6 +9,8 @@ jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ 
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/emails/base-layout", () => ({ emailAppUrl: () => "https://app.test" }));
 jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: () => undefined }));
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
 import { resendVerificationEmail } from "./get-status-page-subscribers";
@@ -36,13 +38,15 @@ it.each([
 
 describe("when the verification email cannot be delivered", () => {
   let set: jest.Mock;
+  let claimedRows: unknown[];
   beforeEach(() => {
     (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({
       id, statusPageId: "page", mode: "email", email: "a@example.com", verifiedAt: null, purgeAt: null,
       verificationTokenHash: "old-hash", verificationToken: null, createdAt: old, updatedAt: old,
     });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page", name: "P", language: "en", transactionalLogo: null });
-    set = jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    claimedRows = [{ id }];
+    set = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), { returning: async () => claimedRows })) });
     (db.update as jest.Mock).mockReturnValue({ set });
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -57,6 +61,18 @@ describe("when the verification email cannot be delivered", () => {
     expect(result.success).toBe(false);
     expect(result.message).toBe(_n === "a skipped recipient" ? "This address cannot receive email." : "Failed to send verification email. Please try again later.");
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: old }));
+    // The rollback must require the rotated hash and a still-unverified row, and the claim must be conditional.
+    const sql = (n: number) => new PgDialect().sqlToQuery(set.mock.results[0].value.where.mock.calls[n][0] as SQL);
+    expect(sql(1).sql).toMatch(/"verification_token_hash" = \$\d+ and "status_page_subscribers"\."verified_at" is null/);
+    expect(sql(0).sql).toMatch(/"verified_at" is null and \("status_page_subscribers"\."updated_at" is null or "status_page_subscribers"\."updated_at" < \$\d+\)/);
+  });
+
+  it("does not send or rotate again when a concurrent resend already claimed the row", async () => {
+    claimedRows = [];
+    const result = await resendVerificationEmail(id);
+    expect(result.success).toBe(false);
+    expect(mockSendEmail).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the new link when the email is sent", async () => {
