@@ -947,6 +947,75 @@ describe('ContainerExecutorService', () => {
         expect(second.result).toMatchObject({ success: false, timedOut: true });
       });
 
+      it('keeps the timeout result for a Pending pod already bound to a node', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          spec: { nodeName: 'node-1' },
+          status: { phase: 'Pending' },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it.each([
+        [
+          'a terminating pod that was bound after the first read',
+          {
+            metadata: { deletionTimestamp: new Date() },
+            spec: { nodeName: 'node-1' },
+            status: { phase: 'Pending' },
+          },
+        ],
+        ['a Failed pod', { status: { phase: 'Failed' } }],
+      ])('keeps the timeout result for %s', async (_label, after) => {
+        const { result } = await runWithPendingPod(pending, undefined, after);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('keeps the timeout result for a Failed pod before the Job delete', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          status: { phase: 'Failed' },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+      });
+
+      it.each([
+        'ErrImageNeverPull',
+        'RunContainerError',
+        'ContainerStatusUnknown',
+      ])(
+        'keeps the timeout result when the container reports %s',
+        async (reason) => {
+          const { result } = await runWithPendingPod({
+            status: {
+              phase: 'Pending',
+              containerStatuses: [
+                { name: 'execution', state: { waiting: { reason } } },
+              ],
+            },
+          });
+          expect(result.capacityExhausted).toBeUndefined();
+          expect(result).toMatchObject({ success: false, timedOut: true });
+        },
+      );
+
+      it('bills a container seen running while the pod was being confirmed', async () => {
+        const startedAt = new Date(Date.now() - 5_000).toISOString();
+        const { result } = await runWithPendingPod(pending, undefined, {
+          status: {
+            phase: 'Running',
+            containerStatuses: [
+              { name: 'execution', state: { running: { startedAt } } },
+            ],
+          },
+        });
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result.started).toBe(true);
+        expect(result.billableMs).toBeGreaterThanOrEqual(4_000);
+      });
+
       it('does not delete the Job to find out when the container had already started', async () => {
         const { result, deleteNamespacedJob } = await runWithPendingPod({
           status: {
