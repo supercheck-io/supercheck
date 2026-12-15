@@ -107,11 +107,11 @@ export async function POST(
     }
 
     const validTagIds = tagIds.filter(
-      (tagId): tagId is string => typeof tagId === 'string' && tagId.trim().length > 0
+      (tagId): tagId is string => typeof tagId === 'string' && isUuid(tagId)
     );
 
     if (validTagIds.length !== tagIds.length) {
-      return NextResponse.json({ error: 'Tag IDs must be non-empty strings' }, { status: 400 });
+      return NextResponse.json({ error: 'Tag IDs must be valid IDs' }, { status: 400 });
     }
 
     const normalizedTagIds = Array.from(new Set(validTagIds));

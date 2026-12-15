@@ -12,6 +12,7 @@ import {
 import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+import { isUuid } from '@/lib/uuid';
 import { runReportPath } from '@/lib/run-report-url';
 
 /**
@@ -43,6 +44,13 @@ export async function GET(request: NextRequest) {
     const period = parseInt(searchParams.get('period') || '30', 10);
     const leftRunId = searchParams.get('leftRunId');
     const rightRunId = searchParams.get('rightRunId');
+
+    // Postgres rejects malformed uuid text with a 500; answer 400 before querying.
+    for (const [name, value] of [['jobId', jobId], ['leftRunId', leftRunId], ['rightRunId', rightRunId]] as const) {
+      if (value && !isUuid(value)) {
+        return NextResponse.json({ error: `Invalid ${name}` }, { status: 400 });
+      }
+    }
 
     // Validate period
     const validPeriods = [30, 60, 90];

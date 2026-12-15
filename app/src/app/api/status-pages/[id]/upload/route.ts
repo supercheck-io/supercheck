@@ -7,7 +7,7 @@ import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { requirePermissions } from "@/lib/rbac/middleware";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isOrgPendingDeletionError, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { v4 as uuidv4 } from "uuid";
 import { sniffImageType } from "@/lib/image-sniff";
@@ -46,13 +46,15 @@ export async function POST(request: Request, context: RouteContext) {
     const statusPageId = params.id;
 
     // Check authentication and permissions
-    const { organizationId, project, userId, isCliAuth } = await requireAuthContext();
+    const authCtx = await requireAuthContext();
+    const { organizationId, project, userId, isCliAuth } = authCtx;
     const originError = requireSessionSameOrigin(request, isCliAuth);
     if (originError) return originError;
-    await requirePermissions(
-      { status_page: ["update"] },
-      { organizationId, projectId: project.id }
-    );
+    // Context-based check: requirePermissions() reads the cookie session, which CLI bearer callers do not have.
+    if (authCtx.orgPendingDeletion) return pendingDeletionResponse();
+    if (!checkPermissionWithContext("status_page", "update", authCtx)) {
+      return NextResponse.json({ success: false, message: "Insufficient permissions" }, { status: 403 });
+    }
 
     const limit = await apiKeyRateLimiter.checkAndIncrement(`status-page-upload:${userId}`, UPLOAD_RATE_LIMIT);
     if (!limit.allowed) {

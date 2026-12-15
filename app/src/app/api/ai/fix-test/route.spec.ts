@@ -342,6 +342,14 @@ describe("POST /api/ai/fix-test", () => {
     expect(AIFixService.generateScriptFix).not.toHaveBeenCalled();
   });
 
+  it("bills the organization checked for report access even if the session's active org changes meanwhile", async () => {
+    getActiveOrganization.mockResolvedValue({ id: "org-other" });
+    await POST(request({ testType: "browser" }));
+    expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith("org-1");
+    expect(reserveAICredit).toHaveBeenCalledWith("org-1", "ai_fix");
+    expect(reserveAICredit).not.toHaveBeenCalledWith("org-other", expect.anything());
+  });
+
   it("generates a fix, charges one credit and reports metrics", async () => {
     const refund = jest.fn();
     reserveAICredit.mockResolvedValue({ allowed: true, refund });

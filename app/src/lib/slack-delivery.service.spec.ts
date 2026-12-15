@@ -2,7 +2,7 @@
 const fetchPublicEndpoint = jest.fn();
 jest.mock("@/lib/sre/connectors/pinned-fetch", () => ({ fetchPublicEndpoint: (...a: unknown[]) => fetchPublicEndpoint(...a) }));
 
-import { deliverSlackMessage, type SlackIncidentEvent } from "./slack-delivery.service";
+import { deliverSlackMessage, formatSlackMessage, type SlackIncidentEvent } from "./slack-delivery.service";
 
 const event = {
   type: "incident.created", timestamp: new Date().toISOString(), statusPageId: "p", statusPageName: "P", statusPageUrl: "https://s.example.com",
@@ -17,3 +17,17 @@ it.each(["https://evil.slack.com/services/T/B/x", "https://files.slack.com/x", "
     expect(fetchPublicEndpoint).not.toHaveBeenCalled();
   },
 );
+
+it("escapes Slack control syntax in status-page incident text", () => {
+  const payload = JSON.stringify(
+    formatSlackMessage({
+      ...event,
+      statusPageName: "<!here>",
+      incident: { ...event.incident, name: "<!channel> & co", body: "<https://evil.example|click>" },
+      affectedComponents: ["<!everyone>"],
+    }),
+  );
+  expect(payload).toContain("&lt;!channel&gt; &amp; co");
+  expect(payload).toContain("&lt;https://evil.example|click&gt;");
+  expect(payload).not.toMatch(/<[!h]/);
+});

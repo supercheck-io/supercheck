@@ -20,7 +20,6 @@ import {
   deleteScheduledMonitor,
 } from "@/lib/monitor-scheduler";
 import { InvalidNotificationProvidersError, MonitorScheduleError, assertAgentMonitorRunnable } from "@/lib/monitor-write";
-import { createMonitorHandler } from "./monitor-service";
 import { updateMonitorHandler, scheduleCreatedMonitor, insertMonitorRecord, MonitorTargetChangedError } from "./monitor-service";
 
 describe("updateMonitorHandler schedule synchronization", () => {
@@ -341,16 +340,6 @@ describe("agent monitor gate wiring", () => {
   it("insertMonitorRecord never gates (the route gates before its transaction opens)", async () => {
     const values = jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{}]) });
     await insertMonitorRecord(base as never, { insert: jest.fn().mockReturnValue({ values }) } as never);
-    expect(assertAgentMonitorRunnable).not.toHaveBeenCalled();
-  });
-
-  it("createMonitorHandler gates an enabled monitor before inserting, and skips a disabled one", async () => {
-    const refusal = new Error("pending");
-    (assertAgentMonitorRunnable as jest.Mock).mockRejectedValueOnce(refusal);
-    await expect(createMonitorHandler(base as never)).rejects.toBe(refusal);
-    expect(assertAgentMonitorRunnable).toHaveBeenCalledTimes(1);
-    (assertAgentMonitorRunnable as jest.Mock).mockClear();
-    await createMonitorHandler({ ...base, enabled: false } as never).catch(() => undefined);
     expect(assertAgentMonitorRunnable).not.toHaveBeenCalled();
   });
 

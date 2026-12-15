@@ -165,12 +165,6 @@ export async function scheduleCreatedMonitor(
   return newMonitor;
 }
 
-export async function createMonitorHandler(data: MonitorApiData) {
-  if (data.enabled !== false) await assertAgentMonitorRunnable(data);
-  const { newMonitor, enabled } = await insertMonitorRecord(data);
-  return scheduleCreatedMonitor(newMonitor, enabled);
-}
-
 /** Config that changes what a check does. Alert channels, regions and bookkeeping must not reset the schedule. */
 export function executionConfig(config: MonitorConfig | null | undefined) {
   return Object.fromEntries(Object.entries(config ?? {}).filter(([key]) =>
