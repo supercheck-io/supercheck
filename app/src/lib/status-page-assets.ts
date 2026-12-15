@@ -6,7 +6,8 @@ export async function deleteStatusPageAssetsQuietly(statusPageId: string): Promi
   try {
     await s3.deletePrefix(s3.bucket("statusBucketName"), `status-pages/${statusPageId}/`);
   } catch (error) {
-    console.error(`[STATUS_PAGE] Could not delete assets of status page ${statusPageId}:`, error instanceof Error ? error.message : error);
+    // The id goes in as an argument, not into the format string: it comes from the request.
+    console.error("[STATUS_PAGE] Could not delete assets of status page %s:", statusPageId, error instanceof Error ? error.message : error);
   } finally {
     s3.destroy();
   }
@@ -27,7 +28,7 @@ export async function deleteStatusPageImagesQuietly(statusPageId: string, refere
       .filter((key) => key.startsWith(`status-pages/${statusPageId}/`));
     if (keys.length) await s3.deleteObjectsBatch(bucket, keys);
   } catch (error) {
-    console.error(`[STATUS_PAGE] Could not delete images of status page ${statusPageId}:`, error instanceof Error ? error.message : error);
+    console.error("[STATUS_PAGE] Could not delete images of status page %s:", statusPageId, error instanceof Error ? error.message : error);
   } finally {
     s3.destroy();
   }
