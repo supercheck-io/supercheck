@@ -135,6 +135,15 @@ const NO_CONNECT_CODES = new Set([
   'EHOSTUNREACH',
   'ENETUNREACH',
 ]);
+// Failures where the target never answered, which a blip in the worker's own network can cause.
+const UNREACHABLE_CODES = new Set(['EHOSTUNREACH', 'ENETUNREACH']);
+const isWorkerNetworkFailure = (error: unknown): boolean => {
+  const codes = networkErrorCodes(error);
+  return (
+    isDnsError(error) ||
+    (codes.length > 0 && codes.every((code) => UNREACHABLE_CODES.has(code)))
+  );
+};
 // The completed marker only guards late sibling completions within a job's lifetime (attempts x 15-min lock + backoff + busy retries, under ~80 min); later duplicates are still guarded by the persisted group receipt (monitor_group_evaluations) in the DB.
 export const AGGREGATION_COMPLETED_TTL_SECONDS = 2 * 60 * 60;
 /** Same bound as the cycle path's MAX_NOTIFY_ATTEMPTS (not imported: monitor-control depends on this module). */
@@ -332,10 +341,12 @@ export class MonitorService {
           return null;
         case 'http_request':
           ({ status, details, responseTimeMs, isUp } =
-            await this.executeHttpRequest(
-              jobData.target,
-              jobData.config,
-              jobData.monitorId,
+            await this.retryOnNetworkError(() =>
+              this.executeHttpRequest(
+                jobData.target,
+                jobData.config,
+                jobData.monitorId,
+              ),
             ));
           break;
         case 'website': {
@@ -348,13 +359,17 @@ export class MonitorService {
             expectedStatusCodes:
               jobData.config?.expectedStatusCodes || '200-299',
           };
-          const websiteStartedAt = Date.now();
+          // Reset per attempt, so a retried check does not shrink the SSL probe's budget.
+          let websiteStartedAt = Date.now();
           ({ status, details, responseTimeMs, isUp } =
-            await this.executeHttpRequest(
-              jobData.target,
-              websiteConfig,
-              jobData.monitorId,
-            ));
+            await this.retryOnNetworkError(() => {
+              websiteStartedAt = Date.now();
+              return this.executeHttpRequest(
+                jobData.target,
+                websiteConfig,
+                jobData.monitorId,
+              );
+            }));
 
           // SSL checking - check independently of website success for better monitoring
           // SSL Check off or not HTTPS: drop a probe-failure marker left from an earlier run
@@ -488,7 +503,9 @@ export class MonitorService {
           break;
         case 'port_check':
           ({ status, details, responseTimeMs, isUp } =
-            await this.executePortCheck(jobData.target, jobData.config));
+            await this.retryOnNetworkError(() =>
+              this.executePortCheck(jobData.target, jobData.config),
+            ));
           break;
 
         case 'synthetic_test': {
@@ -1454,6 +1471,33 @@ export class MonitorService {
     );
   }
 
+  /** Delay before re-running a check that got no answer; an instance field so tests can zero it. */
+  private networkRetryDelayMs = 2000;
+
+  /**
+   * A check that got no answer (DNS, unreachable, no response) may have hit a blip in the worker's own network,
+   * so run it once more before recording the target down. Only fast failures (DNS, unreachable) are retried, so the
+   * pair stays well inside the cycle deadline. The retry wins only if it reached the target; otherwise the first
+   * result (and its error text) is kept.
+   */
+  private async retryOnNetworkError<
+    T extends {
+      status: MonitorResultStatus;
+      isUp: boolean;
+      networkError?: boolean;
+    },
+  >(check: () => Promise<T>): Promise<T> {
+    const first = await check();
+    if (!first.networkError) return first;
+    await new Promise((resolve) =>
+      setTimeout(resolve, this.networkRetryDelayMs),
+    );
+    const retry = await check();
+    return retry.isUp || (retry.status === 'down' && !retry.networkError)
+      ? retry
+      : first;
+  }
+
   private async executeHttpRequest(
     target: string,
     config?: MonitorConfig,
@@ -1463,6 +1507,8 @@ export class MonitorService {
     details: MonitorResultDetails;
     responseTimeMs?: number;
     isUp: boolean;
+    /** No answer from the target (DNS, unreachable, no response): may be the worker's own network. */
+    networkError?: boolean;
   }> {
     const operationId = `http_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     const errorContext: ErrorContext = {
@@ -1584,6 +1630,8 @@ export class MonitorService {
     details: MonitorResultDetails;
     responseTimeMs?: number;
     isUp: boolean;
+    /** No answer from the target (DNS, unreachable, no response): may be the worker's own network. */
+    networkError?: boolean;
   }> {
     // 🔴 CRITICAL: Secure logging - mask sensitive data
     const logConfig = this.credentialSecurityService.maskCredentials({
@@ -1601,6 +1649,7 @@ export class MonitorService {
     let isUp = false;
     // A target may echo the credential back; scrub the project secret from stored text.
     let resolvedSecretForms: string[] = [];
+    let networkError = false;
 
     const timeout = config?.timeoutSeconds
       ? checkTimeoutSeconds(
@@ -1940,7 +1989,9 @@ export class MonitorService {
             details.errorMessage += `Received status code: ${error.response.status}, expected: ${config?.expectedStatusCodes || '200-299'}`;
           } else if (!error.response) {
             // Network error, no response from server
-            status = 'down'; // Or 'error' as per preference
+            status = 'down';
+            // A refusal, reset or TLS error is the target answering; only DNS or an unreachable route may be the worker's.
+            networkError = isWorkerNetworkFailure(error);
           }
           isUp = false;
         }
@@ -1952,6 +2003,7 @@ export class MonitorService {
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         status = 'down';
         isUp = false;
+        networkError = true;
       } else if (error instanceof MonitorRedirectError) {
         details.errorMessage = error.message;
         status = 'down';
@@ -1978,7 +2030,7 @@ export class MonitorService {
     );
     if (resolvedSecretForms.length)
       details = scrubSecrets(details, resolvedSecretForms);
-    return { status, details, responseTimeMs, isUp };
+    return { status, details, responseTimeMs, isUp, networkError };
   }
 
   private async executePingHost(
@@ -2182,6 +2234,8 @@ export class MonitorService {
     details: MonitorResultDetails;
     responseTimeMs?: number;
     isUp: boolean;
+    /** No answer from the target (DNS, unreachable, no response): may be the worker's own network. */
+    networkError?: boolean;
   }> {
     const port = config?.port;
     const protocol = (config?.protocol || 'tcp').toLowerCase();
@@ -2222,6 +2276,7 @@ export class MonitorService {
     let details: MonitorResultDetails = {};
     let isUp = false;
     let responseTimeMs: number | undefined;
+    let networkError = false;
 
     // With expectClosed the liveness probe runs alongside the connect and shares its timeout.
     let aliveProbe: Promise<boolean> | undefined;
@@ -2442,14 +2497,21 @@ export class MonitorService {
         status = 'down';
         details.errorMessage = `DNS lookup failed: could not resolve the host (${networkErrorCodes(error)[0]})`;
         isUp = false;
-      } else if (errorCode === 'EHOSTUNREACH') {
+        networkError = true;
+      } else if (
+        errorCode === 'EHOSTUNREACH' ||
+        isWorkerNetworkFailure(error)
+      ) {
+        // Addresses that disagree only between host and network unreachable are reported as host unreachable.
         status = 'down';
         details.errorMessage = 'Host unreachable';
         isUp = false;
+        networkError = true;
       } else if (errorCode === 'ENETUNREACH') {
         status = 'down';
         details.errorMessage = 'Network unreachable';
         isUp = false;
+        networkError = true;
       } else {
         status = 'error';
         // Never leave the message empty: an error result with no text is undiagnosable.
@@ -2469,7 +2531,7 @@ export class MonitorService {
     this.logger.debug(
       `Port Check completed: ${target}:${port} (${protocol}), Status: ${status}, Response Time: ${responseTimeMs}ms`,
     );
-    return { status, details, responseTimeMs, isUp };
+    return { status, details, responseTimeMs, isUp, networkError };
   }
 
   private async executeSslCheck(
