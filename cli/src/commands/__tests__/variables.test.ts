@@ -287,6 +287,21 @@ describe('var command', () => {
       })
       expect(mockGet).not.toHaveBeenCalled()
     })
+
+    it('refuses a value longer than 10,000 characters before calling the API', async () => {
+      Object.defineProperty(process, 'stdin', {
+        value: Readable.from(['a'.repeat(10001)]),
+        configurable: true,
+      })
+
+      await expect(
+        varCommand.parseAsync(['node', 'var', 'set', 'NEW_KEY', '--value-stdin']),
+      ).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: 'Variable value must be at most 10,000 characters.',
+      })
+      expect(mockGet).not.toHaveBeenCalled()
+    })
   })
 
   it('deletes without prompting when --force is passed', async () => {

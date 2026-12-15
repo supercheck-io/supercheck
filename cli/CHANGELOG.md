@@ -6,6 +6,11 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Fixed
+
+- **Variable values.** `var set` rejects values over 10,000 characters before calling the API, whether passed as a value or with `--value-stdin`.
+- **Monitor frequency validation.** `validate` reports `frequencyMinutes` outside 1–1440 minutes (1–44640 for heartbeat monitors) and synthetic monitors under 5 minutes, as the API does.
+
 ## [0.8.0] - 2026-12-11
 
 This release adds deploy tracking, status page incident commands and monitor flags.
