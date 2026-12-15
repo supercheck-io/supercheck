@@ -1,10 +1,10 @@
 ---
 title: Database test
-description: Write database tests with Playwright-based scripts that run SQL queries and validate database state, then review an example and the reference.
+description: Write database tests with Playwright-based scripts that query SQL and NoSQL databases and validate database state, then review examples and the reference.
 icon: Database
 ---
 
-Run SQL queries and validate database state with Playwright-based tests.
+Query SQL and NoSQL databases and validate database state with Playwright-based tests.
 
 ## Create a database test
 
@@ -13,7 +13,7 @@ Run SQL queries and validate database state with Playwright-based tests.
 Go to **Create → Test → Database Test**.
 </Step>
 <Step>
-Write your SQL query and add assertions. Import the matching Node driver (`pg`, `mysql2` or `mssql`) at the top of the script.
+Write your query and add assertions. Import the matching Node driver (`pg`, `mysql2`, `mssql`, `mongodb` or `oracledb`) at the top of the script.
 </Step>
 <Step>
 Select **Run**, then **Save**.
@@ -22,7 +22,10 @@ Select **Run**, then **Save**.
 
 Connections are defined inline in the script. Use `getVariable()` for host, port, database and user, and `getSecret()` for the password. There is no connection picker in the UI.
 
-## Example
+## Examples
+
+<Tabs items={['PostgreSQL', 'MongoDB', 'Oracle']}>
+<Tab value="PostgreSQL">
 
 ```typescript
 import { expect, test } from '@playwright/test';
@@ -51,15 +54,85 @@ test.describe('database read health check', () => {
 });
 ```
 
+</Tab>
+<Tab value="MongoDB">
+
+```typescript
+import { expect, test } from '@playwright/test';
+import { MongoClient } from 'mongodb';
+
+const client = new MongoClient(
+  `mongodb://${getVariable('DB_HOST')}:${getVariable('DB_PORT')}`,
+  {
+    auth: {
+      username: getVariable('DB_USER'),
+      password: getSecret('DB_PASSWORD'),
+    },
+    tls: true, // verify the server certificate
+  },
+);
+
+test.afterAll(async () => {
+  await client.close();
+});
+
+test.describe('database read health check', () => {
+  test('users collection returns a document', async () => {
+    const user = await client
+      .db(getVariable('DB_NAME'))
+      .collection('users')
+      .findOne({}, { projection: { _id: 0, email: 1 } });
+
+    expect(user).not.toBeNull();
+    expect(user).toHaveProperty('email');
+  });
+});
+```
+
+</Tab>
+<Tab value="Oracle">
+
+```typescript
+import { expect, test } from '@playwright/test';
+import oracledb from 'oracledb';
+
+test.describe('database read health check', () => {
+  test('users table returns expected columns', async () => {
+    const connection = await oracledb.getConnection({
+      user: getVariable('DB_USER'),
+      password: getSecret('DB_PASSWORD'),
+      connectString: `${getVariable('DB_HOST')}:${getVariable('DB_PORT')}/${getVariable('DB_NAME')}`,
+    });
+
+    try {
+      const result = await connection.execute(
+        'SELECT id, email FROM users FETCH FIRST 1 ROWS ONLY',
+        [],
+        { outFormat: oracledb.OUT_FORMAT_OBJECT },
+      );
+
+      expect(result.rows?.length).toBeGreaterThan(0);
+      expect(result.rows?.[0]).toHaveProperty('EMAIL');
+    } finally {
+      await connection.close();
+    }
+  });
+});
+```
+
+</Tab>
+</Tabs>
+
 <Callout type="warn">
-For databases reachable over a public network, keep `ssl: true` so the connection is encrypted and the certificate is verified. For a private CA use `ssl: { ca: getSecret('DB_CA_CERT') }`. Never set `rejectUnauthorized: false`.
+For databases reachable over a public network, keep TLS on (`ssl: true` for `pg`, `tls: true` for `mongodb`) so the connection is encrypted and the certificate is verified. For a private CA use `ssl: { ca: getSecret('DB_CA_CERT') }` with `pg`. Never set `rejectUnauthorized: false`.
 </Callout>
 
 ## Reference
 
 | Type | Databases |
 |------|-----------|
-| **Relational** | PostgreSQL, MySQL, SQL Server, MariaDB |
-| **Cloud** | Amazon RDS, Azure SQL, Google Cloud SQL |
+| **Relational** | PostgreSQL, MySQL, SQL Server, MariaDB, Oracle Database |
+| **Document** | MongoDB |
+| **Cloud** | Amazon RDS, Azure SQL, Google Cloud SQL, MongoDB Atlas, Oracle Cloud |
 
 Connect directly to a publicly reachable database. Test runs cannot reach private-network addresses and there is no built-in SSH tunnel, so expose the database on a public address you restrict.
