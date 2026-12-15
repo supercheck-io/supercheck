@@ -10,6 +10,15 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
+- CLI tokens can upload status page logos, favicons and covers again.
+- Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
+- AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
+- Invitation resends are limited reliably, including when the rate limiter is unavailable.
+- Webhook test logs and audit entries no longer include the full webhook URL.
+- Re-subscribing a quarantined or unsubscribed webhook endpoint no longer changes it until the endpoint passes the verification challenge.
+- Status page viewers now see only the scheme and host of webhook subscriber URLs; editors and admins still see the full URL.
+- The k6 analytics API returns 400 instead of 500 for malformed ids.
 - **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
 - **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.

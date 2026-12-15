@@ -34,6 +34,12 @@ describe("streaming AI Fix artifact access", () => {
     jest.mocked(db.query.runs.findFirst).mockResolvedValue({ id: "latest-run-id" } as never);
     jest.mocked(AIStreamingService.generateStreamingResponse).mockResolvedValue({ stream: new ReadableStream({ start: (controller) => controller.close() }), model: "test" });
   });
+  it("charges the organization checked for report access even if the active org changes meanwhile", async () => {
+    jest.mocked(getActiveOrganization).mockResolvedValue({ id: "org-other" } as never);
+    await POST(request());
+    expect(usageTracker.consumeAICredit).toHaveBeenCalled();
+    expect(JSON.stringify(jest.mocked(usageTracker.consumeAICredit).mock.calls)).not.toContain("org-other");
+  });
   it("denies unauthorized reports before consuming credit or loading artifacts", async () => {
     jest.mocked(AuthService.canAccessTestReport).mockResolvedValue(false);
     expect((await POST(request())).status).toBe(404);

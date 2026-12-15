@@ -1,10 +1,11 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: { update: jest.fn(), query: { statusPages: { findFirst: jest.fn() } } } }));
+jest.mock("@/utils/db", () => ({ db: { update: jest.fn(), transaction: jest.fn(), query: { statusPages: { findFirst: jest.fn() } } } }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: jest.fn() }));
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
 
 import { db } from "@/utils/db";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { sendWebhookVerificationChallenge } from "@/lib/webhook-delivery.service";
 import { sendWebhookChallenge } from "./webhook-verification";
@@ -66,4 +67,84 @@ it.each([
   jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, error });
   await expect(sendWebhookChallenge({ ...params, revealReason: true })).resolves.toEqual({ verified: false, error: category });
+});
+it("resume mode keeps verification state until the proof, then clears quarantine and purge", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  await expect(sendWebhookChallenge({ ...params, resume: true })).resolves.toEqual({ verified: true });
+  expect(sets[0]).not.toHaveProperty("verifiedAt");
+  expect(sets[1]).toMatchObject({ purgeAt: null, quarantinedAt: null, webhookFailures: 0 });
+  expect(sets[1].verifiedAt).toBeInstanceOf(Date);
+});
+it("resume mode leaves the row alone when the endpoint does not echo the challenge", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
+  await sendWebhookChallenge({ ...params, resume: true });
+  for (const set of sets) {
+    expect(set).not.toHaveProperty("verifiedAt");
+    expect(set).not.toHaveProperty("quarantinedAt");
+    expect(set).not.toHaveProperty("purgeAt");
+  }
+});
+
+it("resume activation only matches the row as the challenge left it, so a concurrent unsubscribe wins", async () => {
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  await sendWebhookChallenge({ ...params, resume: true });
+  const { sql, params: bound } = new PgDialect().sqlToQuery(wheres[1] as never);
+  expect(sql).toContain('"updated_at" = $');
+  expect(sql).not.toContain("purge_at");
+  expect(bound.some((v) => v instanceof Date || typeof v === "string" && /^\d{4}-/.test(v))).toBe(true);
+  // the unsubscribe changed the row, so the activation matched nothing
+  returned.mockResolvedValueOnce([{ id: "subscriber" }]).mockResolvedValueOnce([]);
+  await expect(sendWebhookChallenge({ ...params, resume: true })).resolves.toMatchObject({ verified: false });
+});
+it("saves the new scope inside the activation, and not when the activation matched nothing", async () => {
+  jest.mocked(db.transaction).mockImplementation((async (fn: (tx: typeof db) => unknown) => fn(db)) as never);
+  const onActivate = jest.fn().mockResolvedValue(undefined);
+  await expect(sendWebhookChallenge({ ...params, resume: true, onActivate })).resolves.toEqual({ verified: true });
+  expect(onActivate).toHaveBeenCalledTimes(1);
+  onActivate.mockClear();
+  returned.mockResolvedValueOnce([{ id: "subscriber" }]).mockResolvedValueOnce([]);
+  await sendWebhookChallenge({ ...params, resume: true, onActivate });
+  expect(onActivate).not.toHaveBeenCalled();
+});
+it("a failing scope save fails the activation instead of activating with the wrong scope", async () => {
+  jest.mocked(db.transaction).mockImplementation((async (fn: (tx: typeof db) => unknown) => fn(db)) as never);
+  const onActivate = jest.fn().mockRejectedValue(new Error("sync failed"));
+  await expect(sendWebhookChallenge({ ...params, resume: true, onActivate })).rejects.toThrow("sync failed");
+});
+
+it("resume does not start a challenge when a removal changed the row after it was claimed", async () => {
+  const claimedAt = new Date();
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  await sendWebhookChallenge({ ...params, resume: true, expectedUpdatedAt: claimedAt });
+  const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
+  expect(sql).toContain('"updated_at" = $');
+  returned.mockResolvedValue([]); // removal bumped updatedAt, so the version no longer matches
+  await expect(sendWebhookChallenge({ ...params, resume: true, expectedUpdatedAt: claimedAt })).resolves.toMatchObject({ verified: false });
+  expect(sendWebhookVerificationChallenge).toHaveBeenCalledTimes(1);
+});
+
+it("a failed resume challenge removes the pending token it wrote, leaving the row's state as it was", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
+  await sendWebhookChallenge({ ...params, resume: true });
+  expect(sets).toHaveLength(2);
+  expect(sets[0]).toMatchObject({ webhookVerificationTokenHash: expect.any(String) });
+  expect(sets[1]).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
+});
+
+it.each([
+  ["activation throws", () => jest.mocked(insertWithinPlanLimit).mockRejectedValue(new Error("A selected component no longer exists"))],
+  ["the status page is gone", () => jest.mocked(db.query.statusPages.findFirst).mockResolvedValue(undefined as never)],
+])("a resume challenge is abandoned when %s", async (_n, arrange) => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  arrange();
+  await sendWebhookChallenge({ ...params, resume: true }).catch(() => undefined);
+  expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
 });
