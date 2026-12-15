@@ -696,11 +696,13 @@ export class MonitorService {
     let resultId = results.length === 1 ? options?.cycleKey : undefined;
     if (!options?.persisted) {
       const ids = results.map(() => randomUUID());
-      await Promise.all(
+      const stored = await Promise.all(
         results.map((result, i) =>
           this.saveMonitorResultToDb(result, options?.rethrow ?? false, ids[i]),
         ),
       );
+      // Every region's row lost to another worker's copy of this check: that worker evaluates it.
+      if (!stored.some(Boolean)) return;
       if (results.length === 1) resultId = ids[0];
     }
 
@@ -1102,10 +1104,30 @@ export class MonitorService {
         : result;
 
     // A monitor purged mid-check has nowhere to record the result: drop it without evaluating or alerting.
+    const outcome: { lost?: boolean } = {};
     const insertedId = options.persisted
       ? null
-      : await this.insertResultWithRetry(persistedResult);
-    if (!options.persisted && !insertedId) return;
+      : await this.insertResultWithRetry(persistedResult, false, outcome);
+    if (!options.persisted && !insertedId) {
+      // The winner may crash before it records its arrival; the hint is idempotent (a re-arm of the same
+      // row, a no-op once the cycle is closed), so the loser leaves it too instead of waiting for the deadline.
+      if (outcome.lost && executionGroupId) {
+        if (options.monitorCycle)
+          await this.recordCycleArrival(
+            executionGroupId,
+            result.monitorId,
+            result.location,
+          );
+        // Legacy group: if the winner died before evaluating and this was the last region, nobody else will.
+        else
+          await this.evaluateLegacyGroup(
+            result.monitorId,
+            executionGroupId,
+            expectedLocations,
+          );
+      }
+      return;
+    }
 
     if (!executionGroupId) {
       await this.saveMonitorResults([persistedResult], {
@@ -2135,15 +2157,23 @@ export class MonitorService {
       let lastError: Error | null = null;
       const portErrors: unknown[] = [];
 
-      for (const port of tcpPorts) {
+      // Resolved once, within the check timeout: a second lookup per port would stack that wait again.
+      // A lookup failure still reports the host as down.
+      let lookup: Awaited<ReturnType<typeof vettedLookup>> | undefined;
+      try {
+        lookup = await vettedLookup(
+          target,
+          allowInternalMonitorTargets(),
+          timeout,
+        );
+      } catch (lookupError) {
+        lastError = lookupError as Error;
+      }
+
+      for (const port of lookup ? tcpPorts : []) {
         // Timed per attempt: a 443 timeout must not inflate the latency of the 80 attempt that answers.
         const attemptStart = process.hrtime.bigint();
         try {
-          // Resolved per attempt so a lookup failure still reports the host as down.
-          const lookup = await vettedLookup(
-            target,
-            allowInternalMonitorTargets(),
-          );
           await new Promise<void>((resolve, reject) => {
             const socket = createConnection({
               host: target,
@@ -2207,9 +2237,10 @@ export class MonitorService {
         status = 'down';
         isUp = false;
         // Neither port answered and both failures are DNS or unreachable: may be the worker's own network.
-        networkError =
-          portErrors.length === tcpPorts.length &&
-          portErrors.every((e) => isWorkerNetworkFailure(e));
+        networkError = lookup
+          ? portErrors.length === tcpPorts.length &&
+            portErrors.every((e) => isWorkerNetworkFailure(e))
+          : isWorkerNetworkFailure(lastError);
         details = {
           errorMessage: lastError
             ? `Host unreachable: ${getErrorMessage(lastError)}`
@@ -2344,7 +2375,7 @@ export class MonitorService {
     try {
       const allowInternal = allowInternalMonitorTargets();
       if (protocol === 'tcp') {
-        const lookup = await vettedLookup(target, allowInternal);
+        const lookup = await vettedLookup(target, allowInternal, timeout);
         if (expectClosed) {
           aliveProbe = this.probeHostAlive(
             target,
@@ -2410,7 +2441,11 @@ export class MonitorService {
       } else if (protocol === 'udp') {
         const dgram = await import('dgram');
         // UDP has no handshake, so there is no fallback: probe the first vetted address.
-        const resolved = await resolvePublicAddress(target, allowInternal);
+        const resolved = await resolvePublicAddress(
+          target,
+          allowInternal,
+          timeout,
+        );
         const socketType = resolved.family === 6 ? 'udp6' : 'udp4';
         // The kernel reports an ICMP port-unreachable only on a connected socket, as ECONNREFUSED on
         // the next socket call. It arrives within a round trip, so silence is not worth the full timeout.
@@ -2652,6 +2687,7 @@ export class MonitorService {
       const lookup = await vettedLookup(
         hostname,
         allowInternalMonitorTargets(),
+        timeout,
       );
 
       const certificateInfo = await new Promise<{
@@ -3052,12 +3088,26 @@ export class MonitorService {
   private async insertResultWithRetry(
     result: MonitorExecutionResult,
     freshSequence = false,
+    /** Set when another worker's copy of this check won the insert (as opposed to a purged monitor). */
+    outcome: { lost?: boolean } = {},
   ): Promise<string | null> {
     const id = randomUUID();
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.saveMonitorResultToDb(result, true, id, freshSequence);
-        return id;
+        if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
+          return id;
+        // Skipped: either this very row is already there (a retry after a lost response), or another worker
+        // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
+        const mine = await this.dbService.db.query.monitorResults.findFirst({
+          where: eq(schema.monitorResults.id, id),
+          columns: { id: true },
+        });
+        if (mine) return id;
+        this.logger.warn(
+          `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
+        );
+        outcome.lost = true;
+        return null;
       } catch (error) {
         if (isForeignKeyViolation(error)) {
           this.logger.log(
@@ -3073,13 +3123,14 @@ export class MonitorService {
     }
   }
 
+  // Resolves false only when another copy of this check's result won the insert (see the one-result index).
   private async saveMonitorResultToDb(
     resultData: MonitorExecutionResult,
     rethrow = false,
     id?: string,
     /** Start a new sequence: ignore the previous row's counters and outage key. */
     freshSequence = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       // Get the last monitor result to track consecutive failures and successes
       // Counters are tracked per location: another region's latest result must
@@ -3229,7 +3280,14 @@ export class MonitorService {
             ?.executionGroupId || null,
         inMaintenance,
       });
-      await (id ? insertRow.onConflictDoNothing() : insertRow);
+      // No conflict target: the id (a retry after a lost response) and the one-result-per-region-per-cycle index both
+      // skip the row. Nothing returned means this save lost, and it must not count or evaluate the result.
+      const stored = id
+        ? await insertRow
+            .onConflictDoNothing()
+            .returning({ id: schema.monitorResults.id })
+        : await insertRow.returning({ id: schema.monitorResults.id });
+      if (stored.length === 0) return false;
       // Counted once per stored check (cycle and legacy paths), never on aggregation replays.
       // Enum attributes only: never the target, location name or error text.
       const cause = (resultData.details as { errorType?: unknown } | undefined)
@@ -3242,6 +3300,7 @@ export class MonitorService {
             ? cause
             : 'other',
       });
+      return true;
     } catch (error) {
       // An FK violation is the expected "monitor purged mid-check" outcome; its message carries the insert params, so skip it.
       if (!isForeignKeyViolation(error)) {
@@ -3251,6 +3310,8 @@ export class MonitorService {
       }
       // Distributed jobs must fail (and retry) rather than ack with no row, or the region is later closed as a false Down.
       if (rethrow) throw error;
+      // Swallowed (local path): the caller carries on as before. Only a conflict-skipped insert reports false.
+      return true;
     }
   }
 

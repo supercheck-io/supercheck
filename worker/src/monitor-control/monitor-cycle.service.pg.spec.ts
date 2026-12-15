@@ -57,7 +57,15 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     jest.clearAllMocks();
     isHeld.mockResolvedValue({ blocked: false });
     ({ monitorId } = await seedMonitor(db, client));
+    // Back to the migrated state: a test may have dropped it to stage rows written before it existed.
+    await client.unsafe(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "monitor_results_group_location_uidx" ON "monitor_results" ("monitor_id","execution_group_id","location") WHERE "execution_group_id" IS NOT NULL AND "details"->>'synthetic' IS DISTINCT FROM 'true' AND "details"->>'workerFailure' IS DISTINCT FROM 'true'`,
+    );
   });
+
+  // Rows from before the one-result-per-region index, which can hold a second real row for a region.
+  const withoutResultIndex = () =>
+    client.unsafe(`DROP INDEX IF EXISTS "monitor_results_group_location_uidx"`);
 
   const t0 = new Date('2026-10-21T10:00:00Z');
   const deadline = new Date('2026-10-21T10:05:00Z');
@@ -581,6 +589,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
   });
 
   it("notifies a delayed failure with the failing cycle's close-time observation, not a late result", async () => {
+    await withoutResultIndex();
     await openCycle('fail', { strategy: 'all', locations: ['eu', 'us'] });
     await report('fail', 'eu', false, new Date(t0.getTime() + 1000));
     await report('fail', 'us', false, new Date(t0.getTime() + 2000));
@@ -677,7 +686,6 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       await service.closeCycle('late-up', afterDeadline);
       // us missed the deadline (synthetic down); then its real result lands.
       await report('late-up', 'us', true, new Date(t0.getTime() + 400_000));
-      await report('late-up', 'eu', true, new Date(t0.getTime() + 410_000));
       expect(await service.notifyCycle('late-up')).toBe(true);
       const metadata = sendNotification.mock.calls[0][3] as {
         locationResults: Array<{ location: string; isUp: boolean }>;
@@ -689,6 +697,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('falls back to the latest row for a cycle closed before observed locations were stored', async () => {
+      await withoutResultIndex();
       await openCycle('old-row', { strategy: 'all', locations: ['eu', 'us'] });
       await report('old-row', 'eu', false, new Date(t0.getTime() + 1000));
       await report('old-row', 'us', false, new Date(t0.getTime() + 2000));
@@ -725,6 +734,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('ignores a late result for an observed region when building alert metadata', async () => {
+      await withoutResultIndex();
       await openCycle('late-pending', {
         strategy: 'any',
         locations: ['eu', 'us'],
@@ -934,6 +944,134 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       });
       expect(await service.notifyCycle('r7')).toBe(true);
       expect(sendNotification).toHaveBeenCalledTimes(1);
+    });
+
+    it('alerts on the deadline failure even when a late up result lands before the alert', async () => {
+      await openCycle('late-single', { locations: ['eu'], strategy: 'any' });
+      await service.closeCycle('late-single', afterDeadline);
+      await report('late-single', 'eu', true, new Date(t0.getTime() + 400_000));
+      expect(await service.notifyCycle('late-single')).toBe(true);
+      expect(sendNotification).toHaveBeenCalledWith(
+        monitorId,
+        'failure',
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('marks a deadline failure inside a maintenance window so its recovery sends no alert', async () => {
+      await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+        SELECT uuidv7(), organization_id, project_id, 'Deploy', 'project', 'once', 'UTC', '10:00', 60, '2026-10-21',
+          ${t0.toISOString()}::timestamptz, ${new Date(t0.getTime() + 3_600_000).toISOString()}::timestamptz
+        FROM monitors WHERE id = ${monitorId}`;
+      try {
+        await openCycle('mw-deadline', { locations: ['eu'], strategy: 'any' });
+        await service.closeCycle('mw-deadline', afterDeadline);
+        const [row] = await results('mw-deadline');
+        expect(row.details).toMatchObject({
+          synthetic: true,
+          maintenanceOnly: true,
+        });
+      } finally {
+        await client`DELETE FROM maintenance_windows`;
+      }
+    });
+
+    it('sends no alert for a monitor paused after the cycle closed', async () => {
+      await openCycle('paused-after', { locations: ['eu'], strategy: 'any' });
+      await service.closeCycle('paused-after', afterDeadline);
+      await db
+        .update(schema.monitors)
+        .set({ enabled: false, status: 'paused' })
+        .where(eq(schema.monitors.id, monitorId));
+      expect(await service.notifyCycle('paused-after')).toBe(false);
+      expect(sendNotification).not.toHaveBeenCalled();
+      expect((await cycleRow('paused-after')).notifiedAt).not.toBeNull();
+    });
+
+    it('stores one real result per region per cycle, and lets a late real one sit beside the synthetic row', async () => {
+      const insert = (location: string, details?: { synthetic: true }) =>
+        db
+          .insert(schema.monitorResults)
+          .values({
+            monitorId,
+            location,
+            checkedAt: t0,
+            status: 'up',
+            isUp: true,
+            executionGroupId: 'dup-cycle',
+            ...(details ? { details } : {}),
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.monitorResults.id });
+      expect(await insert('eu')).toHaveLength(1);
+      expect(await insert('eu')).toHaveLength(0);
+      expect(await insert('us')).toHaveLength(1);
+      expect(await insert('ap', { synthetic: true })).toHaveLength(1);
+      expect(await insert('ap')).toHaveLength(1);
+      expect(await results('dup-cycle')).toHaveLength(4);
+    });
+
+    it('lets a late real result land beside a worker-failure error row, and decides on it', async () => {
+      await openCycle('wf', { strategy: 'all', locations: ['eu'] });
+      const insert = (
+        isUp: boolean,
+        at: number,
+        details?: { workerFailure: true },
+      ) =>
+        db
+          .insert(schema.monitorResults)
+          .values({
+            monitorId,
+            location: 'eu',
+            checkedAt: new Date(t0.getTime() + at),
+            status: isUp ? 'up' : 'error',
+            isUp,
+            executionGroupId: 'wf',
+            ...(details ? { details } : {}),
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.monitorResults.id });
+      expect(await insert(false, 1000, { workerFailure: true })).toHaveLength(
+        1,
+      );
+      // A stalled worker finishes after the final-failure row was written.
+      expect(await insert(true, 2000)).toHaveLength(1);
+      expect(await results('wf')).toHaveLength(2);
+      expect(
+        await service.closeCycle('wf', new Date(t0.getTime() + 3000)),
+      ).toBe('closed');
+      expect(await cycleRow('wf')).toMatchObject({ resultStatus: 'up' });
+    });
+
+    it('a duplicate delivery loses the insert against the real index and still leaves the arrival hint', async () => {
+      await openCycle('dup', { strategy: 'all', locations: ['eu'] });
+      const worker = Object.assign(Object.create(MonitorService.prototype), {
+        dbService: { db },
+        logger: { warn: jest.fn(), log: jest.fn(), error: jest.fn() },
+      }) as MonitorService;
+      const result = () => ({
+        monitorId,
+        location: 'eu' as const,
+        checkedAt: new Date(t0.getTime() + 1000),
+        status: 'up' as const,
+        isUp: true,
+      });
+      const options = { executionGroupId: 'dup', monitorCycle: true };
+      await worker.saveDistributedMonitorResult(result(), options);
+      expect(await results('dup')).toHaveLength(1);
+      // The winner's hint is consumed (or never written); the loser must write its own.
+      await client.unsafe(
+        `DELETE FROM monitor_cycle_arrivals WHERE cycle_id = 'dup'`,
+      );
+      await worker.saveDistributedMonitorResult(result(), options);
+      expect(await results('dup')).toHaveLength(1);
+      expect(
+        await client.unsafe(
+          `SELECT 1 FROM monitor_cycle_arrivals WHERE cycle_id = 'dup' AND location = 'eu'`,
+        ),
+      ).toHaveLength(1);
     });
 
     it('describes regions that have not reported yet as awaiting, not failed, on an early closure', async () => {

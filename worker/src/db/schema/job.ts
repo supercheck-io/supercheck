@@ -162,6 +162,9 @@ export const runs = pgTable(
       .default('manual'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+    triggeredByUserId: uuid('triggered_by_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => ({
     // Composite index on job_id and status for filtered queries

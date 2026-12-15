@@ -243,6 +243,14 @@ export class MonitorCycleService {
             executionGroupId: cycle.id,
             recoverySequence: false,
             outageKey: nextOutageKey(previous, false, inMaintenance),
+            // Like a real failed check: an outage that began inside a window sends no recovery alert.
+            ...(inMaintenance &&
+            (!previous ||
+              previous.isUp ||
+              (previous.details as { maintenanceOnly?: boolean } | null)
+                ?.maintenanceOnly === true)
+              ? { maintenanceOnly: true }
+              : {}),
           },
           isStatusChange: counters.isStatusChange,
           consecutiveFailureCount: counters.consecutiveFailureCount,
@@ -380,7 +388,12 @@ export class MonitorCycleService {
       .where(eq(schema.monitors.id, cycle.monitorId))
       .limit(1);
     if (!monitor) return false;
-    if (monitor.deletingAt) {
+    // Paused after the closure: the user stopped the monitor, so its pending alert must not go out.
+    if (
+      monitor.deletingAt ||
+      monitor.enabled === false ||
+      monitor.status === 'paused'
+    ) {
       await this.dbService.db
         .update(schema.monitorCycles)
         .set({ notifiedAt: new Date() })
@@ -410,8 +423,11 @@ export class MonitorCycleService {
       observedAt: evaluation.observedAt
         ? new Date(evaluation.observedAt)
         : rows[0]?.checkedAt,
-      // This cycle's newest row, so a single-location evaluation never reads a later cycle's counters.
-      resultId: rows[0]?.id,
+      // The row the closure judged, so a late result cannot stand in for a deadline's synthetic failure row
+      // (only single-location evaluation reads it).
+      resultId:
+        this.frozenRow(cycle, cycle.expectedLocations[0], rows)?.id ??
+        rows[0]?.id,
       metadata: {
         responseTime: evaluation.avgResponseTimeMs,
         // One entry per expected region, like the legacy path: the evaluator derives its

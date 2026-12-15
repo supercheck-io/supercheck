@@ -1875,6 +1875,9 @@ describe('K6ExecutionService', () => {
         script: 'export default function() {}',
         location: 'local',
       });
+      expect(
+        mockVariableResolverService.resolveProjectVariables,
+      ).toHaveBeenCalledWith('project-1', ['export default function() {}']);
       expect(scrub).toHaveBeenCalledWith(expect.any(String), {
         TOKEN: 'super-secret-value',
       });

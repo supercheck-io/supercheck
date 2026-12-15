@@ -1,10 +1,16 @@
 module.exports = {
   moduleFileExtensions: ['js', 'json', 'ts', 'tsx'],
   rootDir: 'src',
+  // The schema parity spec loads the app's schema files; their packages resolve from the worker's install (CI installs only worker/).
+  modulePaths: ['<rootDir>/../node_modules'],
   setupFilesAfterEnv: ['<rootDir>/../jest.setup.ts'],
   testRegex: '.*\\.spec\\.ts$',
   transform: {
-    '^.+\\.(t|j)sx?$': 'ts-jest',
+    // The schema parity spec loads the app's schema, which type-checks against the app's own drizzle copy.
+    '^.+\\.(t|j)sx?$': [
+      'ts-jest',
+      { diagnostics: { exclude: ['**/app/src/db/schema/**'] } },
+    ],
   },
   collectCoverageFrom: ['**/*.(t|j)s', '!**/*.spec.ts', '!**/node_modules/**'],
   coverageDirectory: '../coverage',

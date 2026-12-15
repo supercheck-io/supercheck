@@ -45,6 +45,8 @@ export const user = pgTable(
     banned: boolean('banned'),
     banReason: text('ban_reason'),
     banExpires: timestamp('ban_expires', { withTimezone: true }),
+    trialGrantedAt: timestamp('trial_granted_at', { withTimezone: true }),
+    twoFactorEnabled: boolean('two_factor_enabled').default(false),
   },
   (table) => ({
     roleCanonicalCheck: check(

@@ -28,6 +28,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Dashboard uptime.** The dashboard's uptime and 30-day trend now count one check per cycle, judged by the monitor's region rule, so they match the monitor page and status pages. A maintenance-only day shows no data instead of 100%.
 - **Cancelled runs.** Runs you cancel no longer count as failures in the dashboard or the Playwright and k6 analytics, and they are left out of the pass rate. They still count in total runs.
 - **Status page images.** Images are now removed from storage when you replace them, reset a status page's branding, or delete the status page.
+- **Monitor alerts.** A late result from a region that missed the deadline no longer hides the failure alert of a single-location monitor, a missed check inside a maintenance window no longer sends a recovery alert, and pausing a monitor stops its pending alert.
+- **Duplicate monitor results.** A check delivered to two workers at once is now recorded and alerted on once.
+- **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
 
 ## [1.8.0] - 2026-12-11
 

@@ -14,6 +14,7 @@ import {
   uuid,
   boolean,
   index,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import {
@@ -78,6 +79,7 @@ export const monitors = pgTable(
     deletingAt: timestamp('deleting_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }),
+    rawPurgedBefore: timestamp('raw_purged_before', { withTimezone: true }),
   },
   (table) => ({
     projectOrgStatusIdx: index('monitors_project_org_status_idx').on(
@@ -159,6 +161,14 @@ export const monitorResults = pgTable(
       table.monitorId,
       table.executionGroupId,
     ),
+    // One real result per region per check cycle (synthetic deadline rows excluded); see app migration 0106.
+    executionGroupLocationUnique: uniqueIndex(
+      'monitor_results_group_location_uidx',
+    )
+      .on(table.monitorId, table.executionGroupId, table.location)
+      .where(
+        sql`${table.executionGroupId} IS NOT NULL AND ${table.details}->>'synthetic' IS DISTINCT FROM 'true' AND ${table.details}->>'workerFailure' IS DISTINCT FROM 'true'`,
+      ),
   }),
 );
 

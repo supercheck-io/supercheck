@@ -5,6 +5,7 @@ import { evaluateCycleWarnings } from './monitor-cycle-warnings';
 import { completeMcpTools } from './mcp-cycle-evaluation';
 import { completeAiModel } from './ai-endpoint-warnings';
 import { throwError } from 'rxjs';
+import { countMetric } from '../common/sentry-reporter';
 /**
  * Monitor Service Tests
  *
@@ -38,6 +39,10 @@ jest.mock('../execution/services/execution.service', () => ({
   })),
 }));
 
+jest.mock('../common/sentry-reporter', () => ({
+  ...jest.requireActual('../common/sentry-reporter'),
+  countMetric: jest.fn(),
+}));
 jest.mock('./monitor-cycle-warnings', () => ({
   evaluateCycleWarnings: jest.fn().mockResolvedValue(undefined),
 }));
@@ -344,6 +349,16 @@ jest.mock('./maintenance', () => ({
   isMonitorInMaintenance: jest.fn().mockResolvedValue(false),
 }));
 
+/** Like drizzle's insert builder: a stored row comes back from returning(), also through onConflictDoNothing(). */
+const insertBuilder = (rows: unknown[] = [{ id: 'row' }]) => {
+  const returning = () => Promise.resolve(rows);
+  return {
+    returning,
+    onConflictDoNothing: () => ({ returning }),
+    then: (resolve: (value: undefined) => unknown) => resolve(undefined),
+  };
+};
+
 describe('MonitorService', () => {
   /** The aggregatedAlertState JSON of the first monitors.config write (a jsonb_set statement). */
   const firstWrittenAlertState = (): unknown => {
@@ -381,7 +396,7 @@ describe('MonitorService', () => {
         },
       },
       insert: jest.fn().mockReturnValue({
-        values: jest.fn().mockResolvedValue(undefined),
+        values: jest.fn().mockImplementation(() => insertBuilder()),
       }),
       update: jest.fn().mockReturnValue({
         set: jest.fn().mockReturnThis(),
@@ -1202,6 +1217,29 @@ describe('MonitorService', () => {
       expect(result?.details?.errorMessage).toContain('Host unreachable');
     });
 
+    it('resolves a ping host once for both ports, and reports a failed lookup as down', async () => {
+      netState.behavior = 'error';
+      jest.mocked(vettedLookup).mockClear();
+      await runCheck({
+        ...mockJobData,
+        type: 'ping_host' as const,
+        target: 'google.com',
+      });
+      // One lookup per round: the unreachable result is retried once.
+      expect(vettedLookup).toHaveBeenCalledTimes(2);
+
+      jest
+        .mocked(vettedLookup)
+        .mockRejectedValueOnce(new Error('DNS lookup timeout after 10000ms'));
+      const result = await runCheck({
+        ...mockJobData,
+        type: 'ping_host' as const,
+        target: 'google.com',
+      });
+      expect(result).toMatchObject({ status: 'down', isUp: false });
+      expect(result?.details?.errorMessage).toContain('DNS lookup timeout');
+    });
+
     it('reports a host as up when a TCP port accepts the connection', async () => {
       netState.behavior = 'connect';
 
@@ -1297,7 +1335,7 @@ describe('MonitorService', () => {
         config: { ...mockJobData.config, port: 5432 },
       });
 
-      expect(vettedLookup).toHaveBeenCalledWith('db.example.com', false);
+      expect(vettedLookup).toHaveBeenCalledWith('db.example.com', false, 30000);
       expect(result).toMatchObject({ status: 'up', isUp: true });
     });
 
@@ -1378,7 +1416,11 @@ describe('MonitorService', () => {
         'https://rebind.example.com',
         {},
       );
-      expect(vettedLookup).toHaveBeenCalledWith('rebind.example.com', false);
+      expect(vettedLookup).toHaveBeenCalledWith(
+        'rebind.example.com',
+        false,
+        10000,
+      );
       expect(result.isUp).toBe(false);
       expect(tls.connect).not.toHaveBeenCalled();
     });
@@ -1402,7 +1444,7 @@ describe('MonitorService', () => {
       const lookup = jest.fn();
       jest.mocked(vettedLookup).mockResolvedValueOnce(lookup);
       await service['executeSslCheck']('https://[2001:db8::1]/', {});
-      expect(vettedLookup).toHaveBeenCalledWith('2001:db8::1', false);
+      expect(vettedLookup).toHaveBeenCalledWith('2001:db8::1', false, 10000);
       const options = tls.connect.mock.calls[0][0] as Record<string, unknown>;
       expect(options).toMatchObject({ host: '2001:db8::1', lookup });
       expect(options.servername).toBeUndefined();
@@ -2493,10 +2535,7 @@ describe('MonitorService', () => {
         });
 
         it('ping: both ports unreachable then success is up', async () => {
-          jest
-            .mocked(vettedLookup)
-            .mockRejectedValueOnce(code('ENOTFOUND'))
-            .mockRejectedValueOnce(code('ENOTFOUND'));
+          jest.mocked(vettedLookup).mockRejectedValueOnce(code('ENOTFOUND'));
           netState.behavior = 'connect';
           const result = await runCheck({
             ...mockJobData,
@@ -2504,11 +2543,11 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'up', isUp: true });
-          expect(vettedLookup).toHaveBeenCalledTimes(3);
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
         });
 
         it('ping: two failed rounds are down with the first error', async () => {
-          for (let i = 0; i < 4; i++)
+          for (let i = 0; i < 2; i++)
             jest.mocked(vettedLookup).mockRejectedValueOnce(code('ENOTFOUND'));
           const result = await runCheck({
             ...mockJobData,
@@ -2516,7 +2555,7 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'down', isUp: false });
-          expect(vettedLookup).toHaveBeenCalledTimes(4);
+          expect(vettedLookup).toHaveBeenCalledTimes(2);
         });
 
         it('ping: timed-out ports are not retried', async () => {
@@ -2530,7 +2569,7 @@ describe('MonitorService', () => {
             target: 'example.com',
           });
           expect(result).toMatchObject({ status: 'down', isUp: false });
-          expect(vettedLookup).toHaveBeenCalledTimes(2);
+          expect(vettedLookup).toHaveBeenCalledTimes(1);
         });
       });
 
@@ -3118,12 +3157,10 @@ describe('MonitorService', () => {
       mockDbService.db.query.monitorResults.findFirst.mockReset();
     });
     it('fails the distributed job when the result insert fails, but keeps the swallow on the local path', async () => {
-      // A thenable, like drizzle's insert builder: awaited directly or through onConflictDoNothing.
+      const fail = () => Promise.reject(new Error('statement timeout'));
       const failing = () => ({
-        then: (_resolve: unknown, reject: (e: Error) => void) =>
-          reject(new Error('statement timeout')),
-        onConflictDoNothing: () =>
-          Promise.reject(new Error('statement timeout')),
+        returning: fail,
+        onConflictDoNothing: () => ({ returning: fail }),
       });
       mockDbService.db.insert.mockReturnValue({ values: jest.fn(failing) });
       const row = {
@@ -3140,9 +3177,7 @@ describe('MonitorService', () => {
         service.saveDistributedMonitorResult(row, {}),
       ).rejects.toThrow('statement timeout');
       expect(aggregate).not.toHaveBeenCalled();
-      await expect(
-        service['saveMonitorResultToDb'](row),
-      ).resolves.toBeUndefined();
+      await expect(service['saveMonitorResultToDb'](row)).resolves.toBe(true);
     });
     it('drops the result of a monitor deleted mid-check (FK violation) without retrying, evaluating or throwing', async () => {
       const fkError = Object.assign(new Error('Failed query'), {
@@ -3171,11 +3206,10 @@ describe('MonitorService', () => {
       expect(aggregate).not.toHaveBeenCalled();
     });
     it('saveMonitorResults rethrows an insert failure only when asked, and swallows it by default', async () => {
+      const fail = () => Promise.reject(new Error('statement timeout'));
       const failing = () => ({
-        then: (_resolve: unknown, reject: (e: Error) => void) =>
-          reject(new Error('statement timeout')),
-        onConflictDoNothing: () =>
-          Promise.reject(new Error('statement timeout')),
+        returning: fail,
+        onConflictDoNothing: () => ({ returning: fail }),
       });
       mockDbService.db.insert.mockReturnValue({ values: jest.fn(failing) });
       jest
@@ -3196,11 +3230,19 @@ describe('MonitorService', () => {
     it('retries an insert whose response was lost under one row id, ignoring a conflict', async () => {
       const onConflictDoNothing = jest
         .fn()
-        .mockRejectedValueOnce(new Error('connection reset'))
-        .mockResolvedValue(undefined);
+        .mockReturnValueOnce({
+          returning: () => Promise.reject(new Error('connection reset')),
+        })
+        .mockReturnValue({ returning: () => Promise.resolve([]) });
       const values = jest.fn().mockReturnValue({ onConflictDoNothing });
       mockDbService.db.insert.mockReturnValue({ values });
-      jest.spyOn(service, 'saveMonitorResults').mockResolvedValue(undefined);
+      // Real Postgres returns no row when the conflict is this row's own committed id.
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue({
+        id: 'committed',
+      });
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
       await service.saveDistributedMonitorResult(
         {
           monitorId: mockMonitor.id,
@@ -3215,6 +3257,75 @@ describe('MonitorService', () => {
       const ids = values.mock.calls.map(([row]) => row.id);
       expect(ids[0]).toEqual(expect.any(String));
       expect(ids[1]).toBe(ids[0]);
+      // The row counts as stored: evaluation still runs, keyed by the id.
+      expect(aggregate).toHaveBeenCalledWith(
+        [expect.anything()],
+        expect.objectContaining({ cycleKey: ids[0] }),
+      );
+    });
+    it('drops the result, without evaluating or counting it, when another worker already stored this region for the cycle', async () => {
+      // The one-result-per-region-per-cycle index skips the row; no row with this id exists afterwards.
+      const lost = () => ({
+        onConflictDoNothing: () => ({ returning: () => Promise.resolve([]) }),
+      });
+      mockDbService.db.insert.mockReturnValue({ values: jest.fn(lost) });
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue(
+        undefined,
+      );
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
+      const arrival = jest
+        .spyOn(service as any, 'recordCycleArrival')
+        .mockResolvedValue(true);
+      await service.saveDistributedMonitorResult(
+        {
+          monitorId: mockMonitor.id,
+          location: 'eu',
+          checkedAt: new Date(),
+          status: 'up',
+          isUp: true,
+        },
+        { executionGroupId: 'g1', monitorCycle: true },
+      );
+      expect(aggregate).not.toHaveBeenCalled();
+      // Only the wake-up hint, in case the winner crashed before leaving its own.
+      expect(arrival).toHaveBeenCalledTimes(1);
+      expect(arrival).toHaveBeenCalledWith('g1', mockMonitor.id, 'eu');
+      expect(countMetric).not.toHaveBeenCalledWith(
+        'monitor.check',
+        expect.anything(),
+      );
+    });
+    it('a legacy-group loser still evaluates the group, in case the winner died before doing so', async () => {
+      mockDbService.db.insert.mockReturnValue({
+        values: jest.fn(() => ({
+          onConflictDoNothing: () => ({ returning: () => Promise.resolve([]) }),
+        })),
+      });
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue(
+        undefined,
+      );
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
+      const arrival = jest.spyOn(service as any, 'recordCycleArrival');
+      const evaluate = jest
+        .spyOn(service as any, 'evaluateLegacyGroup')
+        .mockResolvedValue(undefined);
+      await service.saveDistributedMonitorResult(
+        {
+          monitorId: mockMonitor.id,
+          location: 'eu',
+          checkedAt: new Date(),
+          status: 'up',
+          isUp: true,
+        },
+        { executionGroupId: 'g1', expectedLocations: ['eu', 'us'] },
+      );
+      expect(aggregate).not.toHaveBeenCalled();
+      expect(arrival).not.toHaveBeenCalled();
+      expect(evaluate).toHaveBeenCalledWith(mockMonitor.id, 'g1', ['eu', 'us']);
     });
     it('uses aggregate counters when default routing produced multiple actual results', async () => {
       const monitor = {
@@ -5376,7 +5487,9 @@ describe('MonitorService', () => {
 
       it('single-location path: the saved result id is the cycle key', async () => {
         const values = jest.fn().mockReturnValue({
-          onConflictDoNothing: jest.fn().mockResolvedValue(undefined),
+          onConflictDoNothing: jest.fn().mockReturnValue({
+            returning: () => Promise.resolve([{ id: 'r' }]),
+          }),
         });
         mockDbService.db.insert.mockReturnValue({ values });
         await service.saveDistributedMonitorResult(row, {});
