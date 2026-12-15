@@ -287,6 +287,18 @@ describe("public subscribe hardening", () => {
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
   });
 
+  it.each([
+    ["the snapshot hash", "old-hash", /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" = \$\d+/],
+    ["a null hash", null, /"purge_at" is not null and "status_page_subscribers"\."verification_token_hash" is null/],
+  ])("claims a reactivation only against %s of the row it read", async (_n, hash, pattern) => {
+    row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: hash });
+    await email();
+    const builder = set.mock.results[0].value;
+    const where = new PgDialect().sqlToQuery(builder.where.mock.calls[0][0] as SQL);
+    expect(where.sql).toMatch(pattern);
+    if (hash) expect(where.params).toContain(hash);
+  });
+
   it("does not send or rotate when another reactivation already claimed an unsubscribed row", async () => {
     row({ mode: "email", email: "a@example.com", purgeAt: new Date(Date.now() + 86_400_000), verificationTokenHash: "old-hash" });
     claimedRows = [];

@@ -17,6 +17,7 @@ import { getRedisConnection } from "@/lib/queue";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { emailAppUrl } from "@/emails/base-layout";
 // Rate limiting for resend operations (more restrictive than invite creation)
 const RESEND_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:resend:ratelimit";
@@ -249,6 +250,11 @@ export async function POST(
       );
     }
 
+    // Undeliverable address: nothing to resend, so do not revive the invite, reserve a seat or use a rate-limit slot.
+    if (isUndeliverableRecipient(invite.email)) {
+      return NextResponse.json({ error: "This address cannot receive email" }, { status: 400 });
+    }
+
     // Only count a resend against the limit once the invitation is valid.
     // Rate limit resend operations
     const rateLimitResult = await checkResendRateLimit(userId);
@@ -346,12 +352,6 @@ export async function POST(
       html: emailContent.html,
     });
 
-    if (emailResult.skipped) {
-      return NextResponse.json(
-        { error: "This address cannot receive email" },
-        { status: 400 }
-      );
-    }
     if (!emailResult.success) {
       console.error(
         `Failed to resend invitation email for organization ${organizationId}:`,

@@ -325,6 +325,20 @@ describe("window lifecycle (M10, AC12)", () => {
     expect((await first())[0]!.body).toBe("Owner wrote this");
   });
 
+  it("moves the post's schedule and bumps its updated_at on a reschedule", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S5d', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    const [before] = await client`SELECT scheduled_for, scheduled_until, updated_at FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    const moved = oneOff(240, 30);
+    expect(await updateMaintenanceWindow(admin, created.window.id, { localStartTime: moved.localStartTime, startsOn: moved.startsOn, durationMinutes: 30 }, "api")).toMatchObject({ ok: true });
+    const [after] = await client`SELECT scheduled_for, scheduled_until, updated_at FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    expect(new Date(after!.scheduled_for).getTime()).toBeGreaterThan(new Date(before!.scheduled_for).getTime());
+    expect(new Date(after!.scheduled_until).getTime() - new Date(after!.scheduled_for).getTime()).toBe(30 * MIN);
+    expect(new Date(after!.updated_at).getTime()).toBeGreaterThan(new Date(before!.updated_at).getTime());
+  });
+
   // SC-448: the notify choice made at creation could not be changed afterwards.
   it("changes the start and end notice choice of a window on a status page, only there and never through MCP", async () => {
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S448', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
