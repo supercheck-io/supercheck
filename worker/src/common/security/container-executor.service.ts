@@ -270,6 +270,15 @@ interface ExecSocket {
   on(event: 'error', listener: (error: Error) => void): unknown;
 }
 
+// Waiting reasons that will not clear on their own; a pod stuck on one is a fault, not a capacity wait.
+const PERMANENT_POD_START_FAILURES = new Set([
+  'ErrImagePull',
+  'ImagePullBackOff',
+  'InvalidImageName',
+  'CreateContainerConfigError',
+  'CreateContainerError',
+]);
+
 @Injectable()
 export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ContainerExecutorService.name);
@@ -2037,36 +2046,24 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   /**
    * True when the execution container of a timed-out pod never started, so a re-queued run cannot
    * execute twice. The pod is read before the Job is deleted and again after: a started container seen
-   * at either read keeps the plain timeout. A pod that is gone counts as unstarted only because the
-   * read just before the delete showed it unstarted. Any error answers false (plain timeout).
+   * at either read keeps the plain timeout. A pod that cannot be read (gone or an API error) proves
+   * nothing, so it also keeps the plain timeout, as does a container stuck on a broken image or config:
+   * that is a fault to surface, not a capacity wait.
    */
   private async confirmPodNeverStarted(
     jobName: string,
     podName: string,
   ): Promise<boolean> {
     const unstarted = async (): Promise<boolean> => {
-      let pod: k8s.V1Pod;
-      try {
-        pod = await this.coreApi!.readNamespacedPod({
-          name: podName,
-          namespace: this.executionNamespace,
-        });
-      } catch (podError) {
-        const msg =
-          podError instanceof Error ? podError.message : String(podError);
-        if (
-          (podError as { code?: unknown })?.code === 404 ||
-          msg.includes('404') ||
-          msg.includes('NotFound') ||
-          msg.includes('not found')
-        ) {
-          return true;
-        }
-        throw podError;
-      }
+      const pod = await this.coreApi!.readNamespacedPod({
+        name: podName,
+        namespace: this.executionNamespace,
+      });
       const state = pod.status?.containerStatuses?.find(
         (container) => container.name === 'execution',
       )?.state;
+      if (PERMANENT_POD_START_FAILURES.has(state?.waiting?.reason ?? ''))
+        return false;
       return !state?.running && !state?.terminated;
     };
     try {

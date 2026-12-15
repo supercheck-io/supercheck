@@ -647,14 +647,15 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       };
     } catch (caught) {
       // The container started but the result is not saved; a retry would run k6 against the target again.
-      const error: unknown =
+      const resultNotSaved =
         containerStarted &&
         !usagePersisted &&
-        !(caught instanceof UnrecoverableError)
-          ? new UnrecoverableError(
-              `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
-            )
-          : caught;
+        !(caught instanceof UnrecoverableError);
+      const error: unknown = resultNotSaved
+        ? new UnrecoverableError(
+            `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
+          )
+        : caught;
       if (error instanceof ExecutionCapacityError) {
         return deferForCapacity(
           job,
@@ -734,7 +735,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
           getBillableMs(error),
           observedBillableMs,
         );
-        if (failureBillableMs > 0 && !usagePersisted) {
+        // Not metered when the result could not be saved: the customer has nothing for this run.
+        if (failureBillableMs > 0 && !usagePersisted && !resultNotSaved) {
           await this.usageTrackerService.completeRunWithUsage(
             {
               organizationId: taskData.organizationId,

@@ -567,11 +567,8 @@ describe('k6 container-start metering', () => {
     await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
     await expect(failure).rejects.toThrow(/could not be saved.*db down/);
     expect(runK6Test).toHaveBeenCalledTimes(1);
-    // The failure is still recorded for the run, with the container time that ran.
-    expect(usage.completeRunWithUsage).toHaveBeenLastCalledWith(
-      expect.objectContaining({ durationMs: 4000, runId: 'run-id' }),
-      expect.any(Function),
-    );
+    // The unsaved result is not metered: only the failed save attempt reached the usage tracker.
+    expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(1);
   });
 
   it('records a restart-interrupted run as an error without alerting anyone', async () => {

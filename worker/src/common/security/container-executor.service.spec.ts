@@ -825,10 +825,7 @@ describe('ContainerExecutorService', () => {
         return { result, deleteNamespacedJob, readNamespacedPod };
       };
 
-      it.each([
-        ['is still Pending', { status: { phase: 'Pending' } }],
-        ['is already gone', new Error('HTTP-Code: 404 pods "pod" not found')],
-      ])(
+      it.each([['is still Pending', { status: { phase: 'Pending' } }]])(
         're-queues a timed-out run whose pod %s instead of reporting a timeout',
         async (_label, pod) => {
           const { result, deleteNamespacedJob } = await runWithPendingPod(pod);
@@ -856,6 +853,24 @@ describe('ContainerExecutorService', () => {
           },
         ],
         ['the pod cannot be read', new Error('connect ECONNREFUSED')],
+        // A gone pod may have run and been removed, so it proves nothing.
+        [
+          'the pod is already gone',
+          new Error('HTTP-Code: 404 pods "pod" not found'),
+        ],
+        [
+          'the image cannot be pulled',
+          {
+            status: {
+              containerStatuses: [
+                {
+                  name: 'execution',
+                  state: { waiting: { reason: 'ImagePullBackOff' } },
+                },
+              ],
+            },
+          },
+        ],
       ])('keeps the timeout result when %s', async (_label, pod) => {
         const { result } = await runWithPendingPod(pod);
         expect(result.capacityExhausted).toBeUndefined();
