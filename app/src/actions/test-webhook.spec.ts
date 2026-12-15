@@ -11,6 +11,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { deliverWebhook } from "@/lib/webhook-delivery.service";
 import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
 import { testWebhook } from "./test-webhook";
+import { logAuditEvent } from "@/lib/audit-logger";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
 
