@@ -55,8 +55,9 @@ async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean;
     return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true, reservation };
   } catch (error) {
     console.error('[RESEND_RATE_LIMIT] Error checking rate limit:', error);
-    // A timed-out eval may still run later; queued behind it on the same connection, this removes its slot.
-    await releaseResendReservation(reservation);
+    // A timed-out eval may still run later. Send the removal without the ready gate and without waiting: while
+    // ioredis reconnects it queues the zrem after the re-sent eval, so the late slot is removed.
+    void getRedisConnection().then((redis) => redis?.zrem(reservation.key, reservation.token)).catch(() => {});
     // Fail closed: without the limiter an admin could send unlimited invitation emails.
     return { allowed: false, unavailable: true, retryAfter: 30 };
   }
@@ -358,6 +359,7 @@ export async function POST(
       projectInfo: buildInvitationProjectInfo(invite.role ?? "project_viewer", assignedProjects.map((p) => p.name)),
     });
 
+    heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted
     const emailResult = await emailService.sendEmail({
       to: invite.email,
       subject: emailContent.subject,
@@ -366,7 +368,7 @@ export async function POST(
     });
 
     if (!emailResult.success) {
-      await releaseResendReservation(rateLimitResult.reservation);
+      await releaseResendReservation(rateLimitResult.reservation); // explicit failure: nothing was sent
       console.error(
         `Failed to resend invitation email for organization ${organizationId}:`,
         safeErrorFields(emailResult.error)
@@ -376,8 +378,6 @@ export async function POST(
         { status: 500 }
       );
     }
-
-    heldReservation = undefined; // the email went out: the slot stays counted
 
     // Log the audit event
     await logAuditEvent({

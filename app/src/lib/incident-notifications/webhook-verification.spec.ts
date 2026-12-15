@@ -137,3 +137,14 @@ it("a failed resume challenge removes the pending token it wrote, leaving the ro
   expect(sets[0]).toMatchObject({ webhookVerificationTokenHash: expect.any(String) });
   expect(sets[1]).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
 });
+
+it.each([
+  ["activation throws", () => jest.mocked(insertWithinPlanLimit).mockRejectedValue(new Error("A selected component no longer exists"))],
+  ["the status page is gone", () => jest.mocked(db.query.statusPages.findFirst).mockResolvedValue(undefined as never)],
+])("a resume challenge is abandoned when %s", async (_n, arrange) => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  arrange();
+  await sendWebhookChallenge({ ...params, resume: true }).catch(() => undefined);
+  expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
+});

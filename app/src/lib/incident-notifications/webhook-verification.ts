@@ -82,93 +82,98 @@ export async function sendWebhookChallenge(params: {
       ));
   };
 
-  const result = await sendWebhookVerificationChallenge(params.endpoint, {
-    type: "supercheck.webhook.verification",
-    token,
-    statusPageId: params.statusPageId,
-    createdAt: now.toISOString(),
-  });
-  if (!result.success) {
-    await abandon();
-    // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
-    if (result.statusCode === undefined) {
-      console.warn("Webhook verification challenge failed:", result.error);
-      return {
-        verified: false,
-        error: params.revealReason ? describeUnreachable(result.error ?? "") : "Could not reach the endpoint",
-      };
+  // Every exit but a successful activation (failed echo, throw, missing page) abandons the pending challenge.
+  let succeeded = false;
+  try {
+    const result = await sendWebhookVerificationChallenge(params.endpoint, {
+      type: "supercheck.webhook.verification",
+      token,
+      statusPageId: params.statusPageId,
+      createdAt: now.toISOString(),
+    });
+    if (!result.success) {
+      // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
+      if (result.statusCode === undefined) {
+        console.warn("Webhook verification challenge failed:", result.error);
+        return {
+          verified: false,
+          error: params.revealReason ? describeUnreachable(result.error ?? "") : "Could not reach the endpoint",
+        };
+      }
+      return { verified: false, error: result.error };
     }
-    return { verified: false, error: result.error };
+
+    const page = await db.query.statusPages.findFirst({
+      where: eq(statusPages.id, params.statusPageId),
+      columns: { organizationId: true },
+    });
+    if (!page) return { verified: false, error: "Status page no longer exists." };
+
+    const activateOn = async (executor: Pick<typeof db, "update">) => {
+      const rows = await executor
+        .update(statusPageSubscribers)
+        .set({
+          verifiedAt: new Date(),
+          webhookVerificationTokenHash: null,
+          webhookVerificationExpiresAt: null,
+          webhookFailures: 0,
+          ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(statusPageSubscribers.id, params.subscriberId),
+          eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
+          // Resume clears purge and quarantine, so any write since the challenge began (unsubscribe, removal,
+          // retirement) bumps updatedAt and must win over the echo.
+          ...(params.resume
+            ? [eq(statusPageSubscribers.updatedAt, now)]
+            : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
+        ))
+        .returning({ id: statusPageSubscribers.id });
+      if (rows.length && params.resume && params.onActivate) await params.onActivate(executor as PlanLimitTransaction);
+      return rows;
+    };
+    // With a scope callback the activation must be one transaction, also when no plan lock supplies one.
+    const activate = (executor: PlanLimitTransaction | typeof db) =>
+      params.onActivate && params.resume && executor === db
+        ? db.transaction((tx) => activateOn(tx))
+        : activateOn(executor);
+
+    // Ownership checks perform network I/O outside the plan lock. Only the
+    // current challenge may activate, and activation shares email/Slack limits.
+    const activated = page.organizationId
+      ? await insertWithinPlanLimit({
+          organizationId: page.organizationId,
+          resource: "subscribers",
+          lockKey: params.statusPageId,
+          check: checkSubscriberLimit,
+          countRows: async (tx) => {
+            const [row] = await tx.select({ value: count() })
+              .from(statusPageSubscribers)
+              .where(and(
+                eq(statusPageSubscribers.statusPageId, params.statusPageId),
+                ne(statusPageSubscribers.id, params.subscriberId),
+                isNull(statusPageSubscribers.purgeAt),
+                isNotNull(statusPageSubscribers.verifiedAt),
+              ));
+            return row?.value ?? 0;
+          },
+          insert: activate,
+        })
+      : { ok: true as const, row: await activate(db) };
+    if (!activated.ok) return {
+      verified: false,
+      error: activated.busy
+        ? "Too many concurrent requests. Please retry shortly."
+        : activated.check.error || "Subscriber limit reached for this status page.",
+    };
+    if (!activated.row.length) return {
+      verified: false,
+      error: "Verification was superseded or the subscriber is no longer active. Please retry.",
+    };
+    succeeded = true;
+    return { verified: true };
+  } finally {
+    if (!succeeded) await abandon().catch((error) => console.warn("Could not clear pending webhook challenge:", error));
   }
-
-  const page = await db.query.statusPages.findFirst({
-    where: eq(statusPages.id, params.statusPageId),
-    columns: { organizationId: true },
-  });
-  if (!page) return { verified: false, error: "Status page no longer exists." };
-
-  const activateOn = async (executor: Pick<typeof db, "update">) => {
-    const rows = await executor
-      .update(statusPageSubscribers)
-      .set({
-        verifiedAt: new Date(),
-        webhookVerificationTokenHash: null,
-        webhookVerificationExpiresAt: null,
-        webhookFailures: 0,
-        ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(
-        eq(statusPageSubscribers.id, params.subscriberId),
-        eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
-        // Resume clears purge and quarantine, so any write since the challenge began (unsubscribe, removal,
-        // retirement) bumps updatedAt and must win over the echo.
-        ...(params.resume
-          ? [eq(statusPageSubscribers.updatedAt, now)]
-          : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
-      ))
-      .returning({ id: statusPageSubscribers.id });
-    if (rows.length && params.resume && params.onActivate) await params.onActivate(executor as PlanLimitTransaction);
-    return rows;
-  };
-  // With a scope callback the activation must be one transaction, also when no plan lock supplies one.
-  const activate = (executor: PlanLimitTransaction | typeof db) =>
-    params.onActivate && params.resume && executor === db
-      ? db.transaction((tx) => activateOn(tx))
-      : activateOn(executor);
-
-  // Ownership checks perform network I/O outside the plan lock. Only the
-  // current challenge may activate, and activation shares email/Slack limits.
-  const activated = page.organizationId
-    ? await insertWithinPlanLimit({
-        organizationId: page.organizationId,
-        resource: "subscribers",
-        lockKey: params.statusPageId,
-        check: checkSubscriberLimit,
-        countRows: async (tx) => {
-          const [row] = await tx.select({ value: count() })
-            .from(statusPageSubscribers)
-            .where(and(
-              eq(statusPageSubscribers.statusPageId, params.statusPageId),
-              ne(statusPageSubscribers.id, params.subscriberId),
-              isNull(statusPageSubscribers.purgeAt),
-              isNotNull(statusPageSubscribers.verifiedAt),
-            ));
-          return row?.value ?? 0;
-        },
-        insert: activate,
-      })
-    : { ok: true as const, row: await activate(db) };
-  if (!activated.ok || !activated.row.length) await abandon();
-  if (!activated.ok) return {
-    verified: false,
-    error: activated.busy
-      ? "Too many concurrent requests. Please retry shortly."
-      : activated.check.error || "Subscriber limit reached for this status page.",
-  };
-  if (!activated.row.length) return {
-    verified: false,
-    error: "Verification was superseded or the subscriber is no longer active. Please retry.",
-  };
-  return { verified: true };
 }

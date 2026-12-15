@@ -88,8 +88,16 @@ it("releases the reservation when the limiter times out, so a late eval cannot l
   const sendEmail = jest.fn();
   (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
   expect((await POST(req("POST"), ctx)).status).toBe(503);
+  await new Promise((r) => setImmediate(r));
   expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), evalMock.mock.calls[0][6]);
   expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("queues the timeout release even when the redis client is not ready, so it runs after the re-sent eval", async () => {
+  (getRedisConnection as jest.Mock).mockResolvedValue({ status: "reconnecting", eval: evalMock, zrem: zremMock });
+  expect((await POST(req("POST"), ctx)).status).toBe(503);
+  await new Promise((r) => setImmediate(r));
+  expect(zremMock).toHaveBeenCalledTimes(1);
 });
 
 it("answers 429 with Retry-After once the resend limit is reached, using a unique member per resend", async () => {
@@ -130,6 +138,11 @@ describe("resend slot is released when no email goes out", () => {
     expect((await POST(req("POST"), ctx)).status).toBe(500);
     expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+  it("not when sendEmail throws, since the provider may have accepted the message", async () => {
+    (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => { throw new Error("socket hang up"); } });
+    expect((await POST(req("POST"), ctx)).status).toBe(500);
+    expect(zremMock).not.toHaveBeenCalled();
   });
   it("but keeps the slot after a successful send", async () => {
     (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
