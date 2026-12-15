@@ -251,7 +251,9 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     const result = await resendWebhookVerification(subscriberId);
 
     if (result.success) {
-      toast.success("Webhook endpoint verified");
+      // Verifying replaces the pending signing secret; show the new one once.
+      toast.success(result.message);
+      if ("webhookSecret" in result && result.webhookSecret) setRotatedSecret(result.webhookSecret);
       await loadSubscribers();
     } else {
       toast.error("Webhook verification failed", {
