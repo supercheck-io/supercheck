@@ -121,7 +121,10 @@ export class JobNotificationService {
     const queued = await this.sreAlertTriageQueueService.enqueueSourceRecovery({
       sourceType: 'job',
       sourceId: jobId,
-      recoveredAt: new Date().toISOString(),
+      // The passing run's completion: a run that failed after it is newer and keeps the incident open.
+      recoveredAt: (
+        recentRuns.find((run) => run.id === runId)?.completedAt ?? new Date()
+      ).toISOString(),
     });
     // Job runs have no retry loop (the streak check only matches this one run), so a dropped signal can
     // only be surfaced here. The recovery alert below is independent and still goes out.

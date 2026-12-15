@@ -24,6 +24,7 @@ import {
   mcpEndpointUrl,
   queueMcpPrivateAgentJob,
 } from "@/lib/sre/mcp-private-agent-job";
+import { releasePrivateAgentJobWaiter } from "@/lib/sre/private-agent-job-cancel";
 import { waitForPrivateAgentConnectorJob } from "@/lib/sre/private-agent-job-waiter";
 import { checkSreConnectorValidationRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { db } from "@/utils/db";
@@ -180,6 +181,8 @@ export async function discoverSreMcpTools(
       };
     }
     if (result.state === "pending") {
+      // Give up our wait: the last waiter out cancels the job, so an abandoned discovery never runs later.
+      await releasePrivateAgentJobWaiter({ jobId: queued.jobId, organizationId, projectId: project.id });
       return {
         success: false,
         error: "The Private Agent has not picked up the discovery job yet. Try again shortly.",

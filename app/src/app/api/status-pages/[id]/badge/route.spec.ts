@@ -58,6 +58,18 @@ describe("status badge", () => {
     expect(await call()).toContain(message);
   });
 
+  it("shows maintenance while a window is in progress, before its components change", async () => {
+    const past = new Date(Date.now() - 60_000), later = new Date(Date.now() + 3_600_000);
+    mockSelects.push([{ status: "operational" }], [{ impact: "none", status: "scheduled", scheduledFor: past, scheduledUntil: later }]);
+    expect(await call()).toContain("maintenance");
+  });
+
+  it("ignores a maintenance window that has not started", async () => {
+    const soon = new Date(Date.now() + 60_000), later = new Date(Date.now() + 3_600_000);
+    mockSelects.push([{ status: "operational" }], [{ impact: "critical", status: "scheduled", scheduledFor: soon, scheduledUntil: later }]);
+    expect(await call()).toContain("operational");
+  });
+
   it("takes the worst impact across open incidents", async () => {
     mockSelects.push([{ status: "operational" }], [{ impact: "minor" }, { impact: "critical" }, { impact: "none" }]);
     expect(await call()).toContain("major outage");
@@ -100,14 +112,14 @@ describe("status badge", () => {
     expect(await call()).toContain("major outage");
   });
 
-  it("filters incidents to this page, open statuses and non-maintenance", async () => {
+  it("filters incidents to this page and unresolved statuses", async () => {
     mockSelects.push([{ status: "operational" }], []);
     await call();
     const { sql, params } = new PgDialect().sqlToQuery(mockWheres[mockWheres.length - 1] as never);
     expect(sql).toBe(
-      '("incidents"."status_page_id" = $1 and "incidents"."status" in ($2, $3, $4) and ("incidents"."scheduled_for" is null or "incidents"."scheduled_until" is null))'
+      '("incidents"."status_page_id" = $1 and "incidents"."status" in ($2, $3, $4, $5))'
     );
-    expect(params).toEqual([ID, "investigating", "identified", "monitoring"]);
+    expect(params).toEqual([ID, "scheduled", "investigating", "identified", "monitoring"]);
     expect(sql).not.toMatch(/\bnot\b/);
   });
 });
