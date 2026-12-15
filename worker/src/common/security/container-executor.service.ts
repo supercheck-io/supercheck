@@ -270,8 +270,8 @@ interface ExecSocket {
   on(event: 'error', listener: (error: Error) => void): unknown;
 }
 
-// Waiting reasons that will not clear on their own; a pod stuck on one is a fault, not a capacity wait.
-const PERMANENT_POD_START_FAILURES = new Set([
+// Waiting reasons that point at the image or pod config, not capacity; report them as a timeout so they show.
+const POD_START_FAILURES = new Set([
   'ErrImagePull',
   'ImagePullBackOff',
   'InvalidImageName',
@@ -2046,28 +2046,34 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   /**
    * True when the execution container of a timed-out pod never started, so a re-queued run cannot
    * execute twice. The pod is read before the Job is deleted and again after: a started container seen
-   * at either read keeps the plain timeout. A pod that cannot be read (gone or an API error) proves
-   * nothing, so it also keeps the plain timeout, as does a container stuck on a broken image or config:
-   * that is a fault to surface, not a capacity wait.
+   * at either read keeps the plain timeout. A pod missing at the first read proves nothing (it may have
+   * run and been removed). Missing at the second read it never started: a pod bound to a node stays
+   * readable until its kubelet confirms termination, so only an unbound pod vanishes at once. A container
+   * waiting on a broken image or config keeps the plain timeout so the fault shows. Errors answer false.
    */
   private async confirmPodNeverStarted(
     jobName: string,
     podName: string,
   ): Promise<boolean> {
-    const unstarted = async (): Promise<boolean> => {
-      const pod = await this.coreApi!.readNamespacedPod({
-        name: podName,
-        namespace: this.executionNamespace,
-      });
+    const unstarted = async (goneMeans: boolean): Promise<boolean> => {
+      let pod: k8s.V1Pod;
+      try {
+        pod = await this.coreApi!.readNamespacedPod({
+          name: podName,
+          namespace: this.executionNamespace,
+        });
+      } catch (podError) {
+        if ((podError as { code?: unknown })?.code === 404) return goneMeans;
+        throw podError;
+      }
       const state = pod.status?.containerStatuses?.find(
         (container) => container.name === 'execution',
       )?.state;
-      if (PERMANENT_POD_START_FAILURES.has(state?.waiting?.reason ?? ''))
-        return false;
+      if (POD_START_FAILURES.has(state?.waiting?.reason ?? '')) return false;
       return !state?.running && !state?.terminated;
     };
     try {
-      if (!(await unstarted())) return false;
+      if (!(await unstarted(false))) return false;
       await this.batchApi!.deleteNamespacedJob({
         name: jobName,
         namespace: this.executionNamespace,
@@ -2076,7 +2082,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       }).catch((error: unknown) => {
         if ((error as { code?: unknown })?.code !== 404) throw error;
       });
-      return await unstarted();
+      return await unstarted(true);
     } catch {
       return false;
     }

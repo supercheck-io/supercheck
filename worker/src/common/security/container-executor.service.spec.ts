@@ -798,7 +798,11 @@ describe('ContainerExecutorService', () => {
           podAfterDelete instanceof Error
             ? jest.fn().mockRejectedValue(podAfterDelete)
             : jest.fn().mockResolvedValue(podAfterDelete);
-        if (podAfterJobDelete) {
+        if (podAfterJobDelete instanceof Error) {
+          readNamespacedPod
+            .mockResolvedValueOnce(podAfterDelete)
+            .mockRejectedValueOnce(podAfterJobDelete);
+        } else if (podAfterJobDelete) {
           readNamespacedPod
             .mockResolvedValueOnce(podAfterDelete)
             .mockResolvedValueOnce(podAfterJobDelete);
@@ -855,8 +859,13 @@ describe('ContainerExecutorService', () => {
         ['the pod cannot be read', new Error('connect ECONNREFUSED')],
         // A gone pod may have run and been removed, so it proves nothing.
         [
-          'the pod is already gone',
-          new Error('HTTP-Code: 404 pods "pod" not found'),
+          'the pod is already gone before the Job is deleted',
+          Object.assign(new Error('pods "pod" not found'), { code: 404 }),
+        ],
+        // Only a structured 404 counts; a 500 whose text contains "404" is an error.
+        [
+          'a read fails with "404" in its text',
+          new Error('HTTP 500 req 9f404a'),
         ],
         [
           'the image cannot be pulled',
@@ -876,6 +885,16 @@ describe('ContainerExecutorService', () => {
         expect(result.capacityExhausted).toBeUndefined();
         expect(result).toMatchObject({ success: false, timedOut: true });
         expect(result.error).toContain('timed out');
+      });
+
+      it('re-queues when the pod is gone right after the Job delete, since an unbound pod vanishes at once', async () => {
+        const { result, readNamespacedPod } = await runWithPendingPod(
+          { status: { phase: 'Pending' } },
+          undefined,
+          Object.assign(new Error('pods "pod" not found'), { code: 404 }),
+        );
+        expect(readNamespacedPod).toHaveBeenCalledTimes(2);
+        expect(result.capacityExhausted).toBe(true);
       });
 
       it('keeps the timeout result when the container starts between the read and the delete', async () => {
