@@ -1069,12 +1069,21 @@ export class MonitorService {
     if (!options.persisted && !insertedId) {
       // The winner may crash before it records its arrival; the hint is idempotent (a re-arm of the same
       // row, a no-op once the cycle is closed), so the loser leaves it too instead of waiting for the deadline.
-      if (outcome.lost && executionGroupId && options.monitorCycle)
-        await this.recordCycleArrival(
-          executionGroupId,
-          result.monitorId,
-          result.location,
-        );
+      if (outcome.lost && executionGroupId) {
+        if (options.monitorCycle)
+          await this.recordCycleArrival(
+            executionGroupId,
+            result.monitorId,
+            result.location,
+          );
+        // Legacy group: if the winner died before evaluating and this was the last region, nobody else will.
+        else
+          await this.evaluateLegacyGroup(
+            result.monitorId,
+            executionGroupId,
+            expectedLocations,
+          );
+      }
       return;
     }
 

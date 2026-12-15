@@ -1,5 +1,5 @@
 {
-  "id": "d7f5b7fd-6ec6-4c89-96d2-22118a48659a",
+  "id": "cb56dcc1-26e7-41bc-947f-bc899e56d2a0",
   "prevId": "cbf4a1a1-e721-479a-b3d8-84178b7c60df",
   "version": "7",
   "dialect": "postgresql",
@@ -7417,7 +7417,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"monitor_results\".\"execution_group_id\" IS NOT NULL AND \"monitor_results\".\"details\"->>'synthetic' IS DISTINCT FROM 'true'",
+          "where": "\"monitor_results\".\"execution_group_id\" IS NOT NULL AND \"monitor_results\".\"details\"->>'synthetic' IS DISTINCT FROM 'true' AND \"monitor_results\".\"details\"->>'workerFailure' IS DISTINCT FROM 'true'",
           "concurrently": false,
           "method": "btree",
           "with": {}

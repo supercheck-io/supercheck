@@ -1225,7 +1225,12 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
     } as unknown as Job<MonitorJobDataDto>;
     await service['handleFinalJobFailure'](job, new Error('probe crashed'));
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ monitorId: 'monitor-1', isUp: false }),
+      expect.objectContaining({
+        monitorId: 'monitor-1',
+        isUp: false,
+        // Marked so the unique index leaves room for a late real result.
+        details: expect.objectContaining({ workerFailure: true }),
+      }),
       {
         executionGroupId: 'cycle-1',
         expectedLocations: ['eu'],

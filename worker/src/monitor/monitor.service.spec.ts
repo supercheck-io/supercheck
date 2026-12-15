@@ -2989,6 +2989,36 @@ describe('MonitorService', () => {
         expect.anything(),
       );
     });
+    it('a legacy-group loser still evaluates the group, in case the winner died before doing so', async () => {
+      mockDbService.db.insert.mockReturnValue({
+        values: jest.fn(() => ({
+          onConflictDoNothing: () => ({ returning: () => Promise.resolve([]) }),
+        })),
+      });
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue(
+        undefined,
+      );
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
+      const arrival = jest.spyOn(service as any, 'recordCycleArrival');
+      const evaluate = jest
+        .spyOn(service as any, 'evaluateLegacyGroup')
+        .mockResolvedValue(undefined);
+      await service.saveDistributedMonitorResult(
+        {
+          monitorId: mockMonitor.id,
+          location: 'eu',
+          checkedAt: new Date(),
+          status: 'up',
+          isUp: true,
+        },
+        { executionGroupId: 'g1', expectedLocations: ['eu', 'us'] },
+      );
+      expect(aggregate).not.toHaveBeenCalled();
+      expect(arrival).not.toHaveBeenCalled();
+      expect(evaluate).toHaveBeenCalledWith(mockMonitor.id, 'g1', ['eu', 'us']);
+    });
     it('uses aggregate counters when default routing produced multiple actual results', async () => {
       const monitor = {
         ...mockMonitor,

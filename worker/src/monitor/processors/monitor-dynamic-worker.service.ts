@@ -964,6 +964,8 @@ export class MonitorDynamicWorkerService
           isUp: false,
           details: {
             errorMessage: `Worker execution failed after ${job.attemptsMade} attempt(s): ${error.message}`,
+            // Outside the one-real-row-per-region index, so a late real result from a stalled worker still lands.
+            workerFailure: true,
           },
         };
 

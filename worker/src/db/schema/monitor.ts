@@ -167,7 +167,7 @@ export const monitorResults = pgTable(
     )
       .on(table.monitorId, table.executionGroupId, table.location)
       .where(
-        sql`${table.executionGroupId} IS NOT NULL AND ${table.details}->>'synthetic' IS DISTINCT FROM 'true'`,
+        sql`${table.executionGroupId} IS NOT NULL AND ${table.details}->>'synthetic' IS DISTINCT FROM 'true' AND ${table.details}->>'workerFailure' IS DISTINCT FROM 'true'`,
       ),
   }),
 );
