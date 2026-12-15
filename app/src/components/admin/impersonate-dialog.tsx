@@ -56,21 +56,22 @@ export function ImpersonateDialog({
   const [impersonating, setImpersonating] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
 
-  // The user whose organizations were last requested: a late response for another user is dropped.
-  const requestedUserId = useRef<string | null>(null);
+  // Id of the latest lookup: any earlier lookup's response, error or finish is dropped.
+  const latestRequest = useRef(0);
 
   const fetchUserOrganizations = useCallback(async () => {
-    requestedUserId.current = userId;
+    const request = ++latestRequest.current;
+    const isLatest = () => latestRequest.current === request;
     setLoading(true);
     setLoadFailed(false);
     setOrganizations([]);
     setSelectedOrgId(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/organizations`);
-      if (requestedUserId.current !== userId) return;
+      if (!isLatest()) return;
       if (response.ok) {
         const data = await response.json();
-        if (requestedUserId.current !== userId) return;
+        if (!isLatest()) return;
         setOrganizations(data.organizations || []);
         // Auto-select first org if only one
         if (data.organizations?.length === 1) {
@@ -82,11 +83,12 @@ export function ImpersonateDialog({
         toast.error("Failed to load user organizations");
       }
     } catch (error) {
+      if (!isLatest()) return;
       console.error("Error fetching organizations:", error);
-      if (requestedUserId.current === userId) setLoadFailed(true);
+      setLoadFailed(true);
       toast.error("Failed to load user organizations");
     } finally {
-      if (requestedUserId.current === userId) setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [userId]);
 

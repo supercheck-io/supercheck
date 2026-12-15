@@ -104,3 +104,27 @@ it("ignores a late response for the previous user", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(screen.queryByText("Ada's Org")).toBeNull();
 });
+
+it("ignores a late failure from an earlier lookup for the same user", async () => {
+  const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
+  let rejectFirst: (error: Error) => void = () => {};
+  fetchMock.mockReturnValueOnce(new Promise((_, reject) => { rejectFirst = reject; }));
+  const view = renderDialog("u1", "Ada");
+
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ organizations: [] }) });
+  view.rerender(
+    <ImpersonateDialog open={false} onOpenChange={jest.fn()} userId="u1" userName="Ada" userEmail="u1@example.test" />,
+  );
+  view.rerender(
+    <ImpersonateDialog open onOpenChange={jest.fn()} userId="u1" userName="Ada" userEmail="u1@example.test" />,
+  );
+  expect(await screen.findByText(/no organization memberships/i)).toBeInTheDocument();
+
+  const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+  rejectFirst(new Error("network"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(toast.error).not.toHaveBeenCalled();
+  expect(screen.queryByText(/could not load this user/i)).toBeNull();
+  expect(screen.getByRole("button", { name: /impersonate anyway/i })).toBeEnabled();
+  errorLog.mockRestore();
+});

@@ -151,6 +151,11 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
         }
       }
 
+      // A newer response already landed: hand callers that, never this stale one.
+      const latest = executionsCache[cacheKey];
+      if ((writtenGenerations.get(cacheKey) ?? 0) > generation && latest) {
+        return { running: latest.running, queued: latest.queued, runningCapacity: latest.runningCapacity, queuedCapacity: latest.queuedCapacity };
+      }
       return { running, queued, runningCapacity, queuedCapacity };
     } catch (error) {
       console.error("Error fetching executions:", error);
