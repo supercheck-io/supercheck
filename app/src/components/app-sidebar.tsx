@@ -237,7 +237,7 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
   );
 }
 
-/** Opens the command palette (the header's search button does the same below md). */
+/** Opens the command palette (the header's command button does the same below md). */
 function SearchEntry() {
   // The shortcut differs by platform; it is read after hydration so the server HTML matches.
   const hydrated = useHydrated();

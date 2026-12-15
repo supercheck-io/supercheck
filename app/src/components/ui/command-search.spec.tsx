@@ -59,11 +59,11 @@ describe("command palette", () => {
     expect(sidebar).toEqual(["Check", "Respond", "Communicate", "More", "Settings"]);
   });
 
-  it("opens from the sidebar Search entry", () => {
+  it("opens from the sidebar Search entry with a navigation-only placeholder", () => {
     render(<CommandSearch />);
     expect(document.querySelector("[cmdk-input]")).toBeNull();
     act(() => openCommandMenu());
-    expect(document.querySelector("[cmdk-input]")).not.toBeNull();
+    expect(screen.getByPlaceholderText("Jump to a page or action...")).toBeInTheDocument();
   });
 
   it("closes the mobile sidebar sheet when a selection navigates", () => {

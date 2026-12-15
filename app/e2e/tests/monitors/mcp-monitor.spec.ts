@@ -67,7 +67,7 @@ test.describe('MCP monitor @monitors', { annotation: { type: ENV_GATED, descript
     await page.goto('/');
     await waitForHydration(page);
     await page.keyboard.press('ControlOrMeta+k');
-    await page.getByPlaceholder('Type a command or search...').fill('MCP Monitor');
+    await page.getByPlaceholder('Jump to a page or action...').fill('MCP Monitor');
     await page.getByRole('option', { name: /MCP Monitor/ }).first().click();
     await expect(page).toHaveURL(/\/monitors\/create\?type=mcp_server/);
     await waitForHydration(page);

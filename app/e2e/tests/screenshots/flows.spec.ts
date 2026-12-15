@@ -33,7 +33,7 @@ test('command menu', async ({ page }, testInfo) => {
   const menu = page.getByRole('dialog', { name: 'Command Menu' });
   await expect(menu).toBeVisible();
   await frame('open');
-  await menu.getByPlaceholder('Type a command or search...').fill('monitor');
+  await menu.getByPlaceholder('Jump to a page or action...').fill('monitor');
   await frame('search');
 });
 
