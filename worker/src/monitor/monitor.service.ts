@@ -1508,7 +1508,8 @@ export class MonitorService {
    * Both attempts share one absolute deadline of `budgetSeconds` (the check's timeout, which the app's cycle
    * deadline is sized from, so the check never outlasts it). The retry runs with only what is left after the
    * pause, and is skipped when that is under MIN_RETRY_MS: a connect cannot finish in less, so it would only delay
-   * the result.
+   * the result. Ping tries two ports, each with that timeout, so a ping can still take up to about twice the budget;
+   * the cycle deadline (grace + 2 × timeout) covers that.
    */
   private async retryOnNetworkError<
     T extends { isUp: boolean; networkError?: boolean },
