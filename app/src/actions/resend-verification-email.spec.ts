@@ -53,7 +53,9 @@ describe("when the verification email cannot be delivered", () => {
     ["a skipped recipient", () => mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true })],
   ])("restores the old link and reports failure on %s", async (_n, arrange) => {
     arrange();
-    expect((await resendVerificationEmail(id)).success).toBe(false);
+    const result = await resendVerificationEmail(id);
+    expect(result.success).toBe(false);
+    expect(result.message).toBe(_n === "a skipped recipient" ? "This address cannot receive email." : "Failed to send verification email. Please try again later.");
     expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: old }));
   });
 

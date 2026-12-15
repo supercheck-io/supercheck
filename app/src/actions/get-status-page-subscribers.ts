@@ -383,6 +383,7 @@ export async function resendVerificationEmail(subscriberId: string) {
     // Send verification email; on failure put the old link back so it keeps working and the cooldown is not consumed.
     const rotatedHash = hashVerificationToken(newVerificationToken);
     let sent = false;
+    let skipped = false;
     try {
       const emailService = EmailService.getInstance();
       const baseUrl = emailAppUrl();
@@ -404,7 +405,8 @@ export async function resendVerificationEmail(subscriberId: string) {
         html: emailContent.html,
       });
 
-      sent = result.success && !result.skipped;
+      skipped = Boolean(result.skipped);
+      sent = result.success && !skipped;
       if (!sent) {
         console.error("Failed to send verification email:", safeErrorFields(result.error));
       }
@@ -428,7 +430,9 @@ export async function resendVerificationEmail(subscriberId: string) {
         );
       return {
         success: false,
-        message: "Failed to send verification email. Please try again later.",
+        message: skipped
+          ? "This address cannot receive email."
+          : "Failed to send verification email. Please try again later.",
       };
     }
 

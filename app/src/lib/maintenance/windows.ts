@@ -8,6 +8,7 @@ import {
   maintenanceWindowStatusPages,
   maintenanceWindowTargets,
   statusPageNotificationEvents,
+  statusPages,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
@@ -16,6 +17,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
+import { formatSystemMessage, getSystemMessages } from "@/lib/status-page-system-messages";
 import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
@@ -594,6 +596,21 @@ export async function updateMaintenanceWindow(
         ...(data.description !== undefined ? { body: data.description || null } : {}),
         updatedAt: now,
       }).where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
+      // The public page renders the first update's body, not the post's, so rewrite that too.
+      const title = (data.title ?? row.title).slice(0, 255);
+      const description = data.description !== undefined ? data.description : row.description;
+      const posts = await tx.select({ id: statusPageIncidents.id, language: statusPages.language }).from(statusPageIncidents)
+        .innerJoin(statusPages, eq(statusPages.id, statusPageIncidents.statusPageId))
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
+      for (const post of posts) {
+        const [first] = await tx.select({ id: incidentUpdates.id }).from(incidentUpdates)
+          .where(eq(incidentUpdates.incidentId, post.id)).orderBy(incidentUpdates.createdAt, incidentUpdates.id).limit(1);
+        if (!first) continue;
+        await tx.update(incidentUpdates).set({
+          body: description || formatSystemMessage(getSystemMessages(post.language).incidentCreatedBody, { name: title }),
+          updatedAt: now,
+        }).where(eq(incidentUpdates.id, first.id));
+      }
     }
     if (data.notifySubscribers !== undefined) {
       const saved = await tx.update(maintenanceWindowStatusPages).set({ notifySubscribers: data.notifySubscribers }).where(eq(maintenanceWindowStatusPages.windowId, row.id)).returning({ id: maintenanceWindowStatusPages.id });

@@ -273,6 +273,20 @@ describe("public subscribe hardening", () => {
     expectRollbackScopedToSentToken("update");
   });
 
+  it("rolls a skipped (undeliverable) recipient back on the reactivate and pending-resend paths", async () => {
+    const purgeAt = new Date(Date.now() + 86_400_000);
+    row({ mode: "email", email: "a@example.com", purgeAt, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", purgeAt }));
+
+    const before = new Date(Date.now() - 10 * 60_000);
+    row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+    expect((await email()).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: before }));
+  });
+
   it("puts a pending row back when the resent verification email fails, so the cooldown does not block a retry", async () => {
     const before = new Date(Date.now() - 10 * 60_000);
     row({ mode: "email", email: "a@example.com", updatedAt: before, verificationTokenHash: "old-hash" });

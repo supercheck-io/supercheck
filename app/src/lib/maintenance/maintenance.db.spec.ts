@@ -297,6 +297,12 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Renamed", description: "New details" }, "api")).toMatchObject({ ok: true });
     const [post] = await client`SELECT name, body FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
     expect(post).toMatchObject({ name: "Renamed", body: "New details" });
+    const [first] = await client`SELECT u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
+    expect(first!.body).toBe("New details");
+    // Clearing the description falls back to the system message built from the current title.
+    expect(await updateMaintenanceWindow(admin, created.window.id, { description: "" }, "api")).toMatchObject({ ok: true });
+    const [cleared] = await client`SELECT u.body FROM incident_updates u JOIN incidents i ON i.id = u.incident_id WHERE i.maintenance_window_id = ${created.window.id} ORDER BY u.created_at, u.id LIMIT 1`;
+    expect(cleared!.body).toBe("Incident created: Renamed");
   });
 
   // SC-448: the notify choice made at creation could not be changed afterwards.
