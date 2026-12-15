@@ -62,7 +62,7 @@ import { expect, test } from '@playwright/test';
 import { MongoClient } from 'mongodb';
 
 const client = new MongoClient(
-  `mongodb://${getVariable('DB_HOST')}:${getVariable('DB_PORT')}`,
+  `mongodb://${getVariable('DB_HOST')}:${getVariable('DB_PORT')}/${getVariable('DB_NAME')}`, // authenticates against DB_NAME
   {
     auth: {
       username: getVariable('DB_USER'),
