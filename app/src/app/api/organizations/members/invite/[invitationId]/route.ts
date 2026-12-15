@@ -14,6 +14,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 import { getRedisConnection } from "@/lib/queue";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
+import { randomUUID } from "node:crypto";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -23,38 +25,37 @@ const RESEND_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:resend:ratelimit";
 const RESEND_RATE_LIMIT_MAX = 5; // Max 5 resends per hour per user
 const RESEND_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
-async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number }> {
+async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number; unavailable?: boolean }> {
   try {
     const redis = await getRedisConnection();
-    if (!redis) {
-      console.warn('[RESEND_RATE_LIMIT] Redis unavailable, allowing request');
-      return { allowed: true };
-    }
-
-    const key = `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`;
-    const now = Date.now();
-    const windowStart = now - RESEND_RATE_LIMIT_WINDOW_MS;
-
-    await redis.zremrangebyscore(key, 0, windowStart);
-    const count = await redis.zcard(key);
-
-    if (count >= RESEND_RATE_LIMIT_MAX) {
-      const oldest = await redis.zrange(key, 0, 0, 'WITHSCORES');
-      if (oldest.length >= 2) {
-        const oldestScore = Number(oldest[1]);
-        const retryAfter = Math.ceil((oldestScore + RESEND_RATE_LIMIT_WINDOW_MS - now) / 1000);
-        return { allowed: false, retryAfter };
-      }
-      return { allowed: false, retryAfter: 3600 };
-    }
-
-    await redis.zadd(key, now, `${now}`);
-    await redis.expire(key, Math.ceil(RESEND_RATE_LIMIT_WINDOW_MS / 1000));
-
-    return { allowed: true };
+    // One atomic script; a unique member per resend so same-millisecond requests are all counted.
+    const retryMs = Number(
+      await withRedisDeadline(redis, () => redis!.eval(
+        `
+      local now = tonumber(ARGV[1])
+      local window = tonumber(ARGV[2])
+      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+      if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+        local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+        return math.max(1, tonumber(oldest[2]) + window - now)
+      end
+      redis.call('ZADD', KEYS[1], now, ARGV[4])
+      redis.call('PEXPIRE', KEYS[1], window)
+      return 0
+    `,
+        1,
+        `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`,
+        Date.now(),
+        RESEND_RATE_LIMIT_WINDOW_MS,
+        RESEND_RATE_LIMIT_MAX,
+        randomUUID(),
+      )),
+    );
+    return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true };
   } catch (error) {
     console.error('[RESEND_RATE_LIMIT] Error checking rate limit:', error);
-    return { allowed: true };
+    // Fail closed: without the limiter an admin could send unlimited invitation emails.
+    return { allowed: false, unavailable: true, retryAfter: 30 };
   }
 }
 
@@ -254,9 +255,9 @@ export async function POST(
     const rateLimitResult = await checkResendRateLimit(userId);
     if (!rateLimitResult.allowed) {
       return NextResponse.json(
-        { error: "Too many resend requests. Please try again later." },
+        { error: rateLimitResult.unavailable ? "Invitations are temporarily unavailable. Please try again shortly." : "Too many resend requests. Please try again later." },
         { 
-          status: 429,
+          status: rateLimitResult.unavailable ? 503 : 429,
           headers: rateLimitResult.retryAfter 
             ? { 'Retry-After': String(rateLimitResult.retryAfter) }
             : undefined

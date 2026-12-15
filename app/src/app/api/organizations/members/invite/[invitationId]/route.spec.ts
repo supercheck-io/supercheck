@@ -5,7 +5,7 @@ jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), update: jest.fn() } })
 jest.mock("@/lib/rbac/middleware", () => ({ getUserOrgRole: jest.fn(async () => "org_owner") }));
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => null) }));
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn() }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkTeamMemberLimit: jest.fn() }));
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn() } }));
@@ -22,8 +22,11 @@ const ctx = { params: Promise.resolve({ invitationId: ID }) };
 const req = (method: string) => new NextRequest(`http://localhost/api/organizations/members/invite/${ID}`, { method });
 const invite = { id: ID, email: "i@example.com", role: "project_editor", status: "pending", expiresAt: new Date(Date.now() + 86400000), organizationId: "org-1", orgName: "Org", selectedProjects: ["11111111-1111-4111-8111-111111111111"] };
 
+const evalMock = jest.fn();
 beforeEach(() => {
   jest.clearAllMocks();
+  evalMock.mockReset().mockResolvedValue(0);
+  (getRedisConnection as jest.Mock).mockReset().mockResolvedValue({ eval: evalMock });
   (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "u1", organizationId: "org-1", isCliAuth: false });
   (db.select as jest.Mock)
     .mockReset()
@@ -62,9 +65,32 @@ it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never
 });
 
 it("does not consume the resend rate limit for an invitation that cannot be resent", async () => {
-  const zadd = jest.fn();
-  (getRedisConnection as jest.Mock).mockResolvedValueOnce({ zremrangebyscore: jest.fn(), zcard: async () => 0, zadd, expire: jest.fn() });
   (db.select as jest.Mock).mockReset().mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, status: "accepted" }] }) }) }) });
   expect((await POST(req("POST"), ctx)).status).toBe(400);
-  expect(zadd).not.toHaveBeenCalled();
+  expect(evalMock).not.toHaveBeenCalled();
+});
+
+it("fails closed with 503 and sends no email when the limiter is unavailable", async () => {
+  (getRedisConnection as jest.Mock).mockResolvedValue(null);
+  const sendEmail = jest.fn();
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+  const res = await POST(req("POST"), ctx);
+  expect(res.status).toBe(503);
+  expect(res.headers.get("Retry-After")).toBe("30");
+  expect(sendEmail).not.toHaveBeenCalled();
+});
+
+it("answers 429 with Retry-After once the resend limit is reached, using a unique member per resend", async () => {
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
+  await POST(req("POST"), ctx);
+  (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [invite] }) }), where: () => ({ limit: async () => [invite] }) }) });
+  evalMock.mockResolvedValue(90_000);
+  const sendEmail = jest.fn();
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+  const res = await POST(req("POST"), ctx);
+  expect(res.status).toBe(429);
+  expect(res.headers.get("Retry-After")).toBe("90");
+  expect(sendEmail).not.toHaveBeenCalled();
+  const tokens = evalMock.mock.calls.map((c) => c[6]);
+  expect(new Set(tokens).size).toBe(tokens.length);
 });
