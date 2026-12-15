@@ -148,6 +148,12 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
         ),
       ),
     );
+    // Columns the worker schema now carries (trial and usage emails, migrations 0088 and 0105).
+    await pg.exec(
+      `ALTER TABLE "execution_entitlements"
+        ADD COLUMN "welcome_notified_at" timestamptz, ADD COLUMN "day3_tip_notified_at" timestamptz,
+        ADD COLUMN "browser_half_notified_at" timestamptz, ADD COLUMN "browser_full_notified_at" timestamptz`,
+    );
     // The migrations above predate 0053 (timestamptz); apply its conversion so the tables match the schema.
     await pg.exec(`DO $$ DECLARE r record; BEGIN
       FOR r IN SELECT table_name, column_name FROM information_schema.columns

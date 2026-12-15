@@ -5,6 +5,7 @@ import { evaluateCycleWarnings } from './monitor-cycle-warnings';
 import { completeMcpTools } from './mcp-cycle-evaluation';
 import { completeAiModel } from './ai-endpoint-warnings';
 import { throwError } from 'rxjs';
+import { countMetric } from '../common/sentry-reporter';
 /**
  * Monitor Service Tests
  *
@@ -38,6 +39,10 @@ jest.mock('../execution/services/execution.service', () => ({
   })),
 }));
 
+jest.mock('../common/sentry-reporter', () => ({
+  ...jest.requireActual('../common/sentry-reporter'),
+  countMetric: jest.fn(),
+}));
 jest.mock('./monitor-cycle-warnings', () => ({
   evaluateCycleWarnings: jest.fn().mockResolvedValue(undefined),
 }));
@@ -344,6 +349,16 @@ jest.mock('./maintenance', () => ({
   isMonitorInMaintenance: jest.fn().mockResolvedValue(false),
 }));
 
+/** Like drizzle's insert builder: a stored row comes back from returning(), also through onConflictDoNothing(). */
+const insertBuilder = (rows: unknown[] = [{ id: 'row' }]) => {
+  const returning = () => Promise.resolve(rows);
+  return {
+    returning,
+    onConflictDoNothing: () => ({ returning }),
+    then: (resolve: (value: undefined) => unknown) => resolve(undefined),
+  };
+};
+
 describe('MonitorService', () => {
   /** The aggregatedAlertState JSON of the first monitors.config write (a jsonb_set statement). */
   const firstWrittenAlertState = (): unknown => {
@@ -381,7 +396,7 @@ describe('MonitorService', () => {
         },
       },
       insert: jest.fn().mockReturnValue({
-        values: jest.fn().mockResolvedValue(undefined),
+        values: jest.fn().mockImplementation(() => insertBuilder()),
       }),
       update: jest.fn().mockReturnValue({
         set: jest.fn().mockReturnThis(),
@@ -2812,12 +2827,10 @@ describe('MonitorService', () => {
       mockDbService.db.query.monitorResults.findFirst.mockReset();
     });
     it('fails the distributed job when the result insert fails, but keeps the swallow on the local path', async () => {
-      // A thenable, like drizzle's insert builder: awaited directly or through onConflictDoNothing.
+      const fail = () => Promise.reject(new Error('statement timeout'));
       const failing = () => ({
-        then: (_resolve: unknown, reject: (e: Error) => void) =>
-          reject(new Error('statement timeout')),
-        onConflictDoNothing: () =>
-          Promise.reject(new Error('statement timeout')),
+        returning: fail,
+        onConflictDoNothing: () => ({ returning: fail }),
       });
       mockDbService.db.insert.mockReturnValue({ values: jest.fn(failing) });
       const row = {
@@ -2834,9 +2847,7 @@ describe('MonitorService', () => {
         service.saveDistributedMonitorResult(row, {}),
       ).rejects.toThrow('statement timeout');
       expect(aggregate).not.toHaveBeenCalled();
-      await expect(
-        service['saveMonitorResultToDb'](row),
-      ).resolves.toBeUndefined();
+      await expect(service['saveMonitorResultToDb'](row)).resolves.toBe(true);
     });
     it('drops the result of a monitor deleted mid-check (FK violation) without retrying, evaluating or throwing', async () => {
       const fkError = Object.assign(new Error('Failed query'), {
@@ -2865,11 +2876,10 @@ describe('MonitorService', () => {
       expect(aggregate).not.toHaveBeenCalled();
     });
     it('saveMonitorResults rethrows an insert failure only when asked, and swallows it by default', async () => {
+      const fail = () => Promise.reject(new Error('statement timeout'));
       const failing = () => ({
-        then: (_resolve: unknown, reject: (e: Error) => void) =>
-          reject(new Error('statement timeout')),
-        onConflictDoNothing: () =>
-          Promise.reject(new Error('statement timeout')),
+        returning: fail,
+        onConflictDoNothing: () => ({ returning: fail }),
       });
       mockDbService.db.insert.mockReturnValue({ values: jest.fn(failing) });
       jest
@@ -2890,8 +2900,10 @@ describe('MonitorService', () => {
     it('retries an insert whose response was lost under one row id, ignoring a conflict', async () => {
       const onConflictDoNothing = jest
         .fn()
-        .mockRejectedValueOnce(new Error('connection reset'))
-        .mockResolvedValue(undefined);
+        .mockReturnValueOnce({
+          returning: () => Promise.reject(new Error('connection reset')),
+        })
+        .mockReturnValue({ returning: () => Promise.resolve([{ id: 'row' }]) });
       const values = jest.fn().mockReturnValue({ onConflictDoNothing });
       mockDbService.db.insert.mockReturnValue({ values });
       jest.spyOn(service, 'saveMonitorResults').mockResolvedValue(undefined);
@@ -2909,6 +2921,36 @@ describe('MonitorService', () => {
       const ids = values.mock.calls.map(([row]) => row.id);
       expect(ids[0]).toEqual(expect.any(String));
       expect(ids[1]).toBe(ids[0]);
+    });
+    it('drops the result, without evaluating or counting it, when another worker already stored this region for the cycle', async () => {
+      // The one-result-per-region-per-cycle index skips the row; no row with this id exists afterwards.
+      const lost = () => ({
+        onConflictDoNothing: () => ({ returning: () => Promise.resolve([]) }),
+      });
+      mockDbService.db.insert.mockReturnValue({ values: jest.fn(lost) });
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValue(
+        undefined,
+      );
+      const aggregate = jest
+        .spyOn(service, 'saveMonitorResults')
+        .mockResolvedValue(undefined);
+      const arrival = jest.spyOn(service as any, 'recordCycleArrival');
+      await service.saveDistributedMonitorResult(
+        {
+          monitorId: mockMonitor.id,
+          location: 'eu',
+          checkedAt: new Date(),
+          status: 'up',
+          isUp: true,
+        },
+        { executionGroupId: 'g1', monitorCycle: true },
+      );
+      expect(aggregate).not.toHaveBeenCalled();
+      expect(arrival).not.toHaveBeenCalled();
+      expect(countMetric).not.toHaveBeenCalledWith(
+        'monitor.check',
+        expect.anything(),
+      );
     });
     it('uses aggregate counters when default routing produced multiple actual results', async () => {
       const monitor = {
@@ -5070,7 +5112,9 @@ describe('MonitorService', () => {
 
       it('single-location path: the saved result id is the cycle key', async () => {
         const values = jest.fn().mockReturnValue({
-          onConflictDoNothing: jest.fn().mockResolvedValue(undefined),
+          onConflictDoNothing: jest.fn().mockReturnValue({
+            returning: () => Promise.resolve([{ id: 'r' }]),
+          }),
         });
         mockDbService.db.insert.mockReturnValue({ values });
         await service.saveDistributedMonitorResult(row, {});

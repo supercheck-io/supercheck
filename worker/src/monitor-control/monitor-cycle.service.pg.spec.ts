@@ -57,7 +57,15 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     jest.clearAllMocks();
     isHeld.mockResolvedValue({ blocked: false });
     ({ monitorId } = await seedMonitor(db, client));
+    // Back to the migrated state: a test may have dropped it to stage rows written before it existed.
+    await client.unsafe(
+      `CREATE UNIQUE INDEX IF NOT EXISTS "monitor_results_group_location_uidx" ON "monitor_results" ("monitor_id","execution_group_id","location") WHERE "execution_group_id" IS NOT NULL AND "details"->>'synthetic' IS DISTINCT FROM 'true'`,
+    );
   });
+
+  // Rows from before the one-result-per-region index, which can hold a second real row for a region.
+  const withoutResultIndex = () =>
+    client.unsafe(`DROP INDEX IF EXISTS "monitor_results_group_location_uidx"`);
 
   const t0 = new Date('2026-10-21T10:00:00Z');
   const deadline = new Date('2026-10-21T10:05:00Z');
@@ -581,6 +589,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
   });
 
   it("notifies a delayed failure with the failing cycle's close-time observation, not a late result", async () => {
+    await withoutResultIndex();
     await openCycle('fail', { strategy: 'all', locations: ['eu', 'us'] });
     await report('fail', 'eu', false, new Date(t0.getTime() + 1000));
     await report('fail', 'us', false, new Date(t0.getTime() + 2000));
@@ -672,6 +681,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('reports the synthetic missing row, not a late real up result, in the alert metadata', async () => {
+      await withoutResultIndex();
       await openCycle('late-up', { strategy: 'all', locations: ['eu', 'us'] });
       await report('late-up', 'eu', false, new Date(t0.getTime() + 1000));
       await service.closeCycle('late-up', afterDeadline);
@@ -689,6 +699,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('falls back to the latest row for a cycle closed before observed locations were stored', async () => {
+      await withoutResultIndex();
       await openCycle('old-row', { strategy: 'all', locations: ['eu', 'us'] });
       await report('old-row', 'eu', false, new Date(t0.getTime() + 1000));
       await report('old-row', 'us', false, new Date(t0.getTime() + 2000));
@@ -725,6 +736,7 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     });
 
     it('ignores a late result for an observed region when building alert metadata', async () => {
+      await withoutResultIndex();
       await openCycle('late-pending', {
         strategy: 'any',
         locations: ['eu', 'us'],
@@ -978,6 +990,29 @@ suite('MonitorCycleService (PostgreSQL)', () => {
       expect(await service.notifyCycle('paused-after')).toBe(false);
       expect(sendNotification).not.toHaveBeenCalled();
       expect((await cycleRow('paused-after')).notifiedAt).not.toBeNull();
+    });
+
+    it('stores one real result per region per cycle, and lets a late real one sit beside the synthetic row', async () => {
+      const insert = (location: string, details?: { synthetic: true }) =>
+        db
+          .insert(schema.monitorResults)
+          .values({
+            monitorId,
+            location,
+            checkedAt: t0,
+            status: 'up',
+            isUp: true,
+            executionGroupId: 'dup-cycle',
+            ...(details ? { details } : {}),
+          })
+          .onConflictDoNothing()
+          .returning({ id: schema.monitorResults.id });
+      expect(await insert('eu')).toHaveLength(1);
+      expect(await insert('eu')).toHaveLength(0);
+      expect(await insert('us')).toHaveLength(1);
+      expect(await insert('ap', { synthetic: true })).toHaveLength(1);
+      expect(await insert('ap')).toHaveLength(1);
+      expect(await results('dup-cycle')).toHaveLength(4);
     });
 
     it('describes regions that have not reported yet as awaiting, not failed, on an early closure', async () => {

@@ -654,11 +654,13 @@ export class MonitorService {
     let resultId = results.length === 1 ? options?.cycleKey : undefined;
     if (!options?.persisted) {
       const ids = results.map(() => randomUUID());
-      await Promise.all(
+      const stored = await Promise.all(
         results.map((result, i) =>
           this.saveMonitorResultToDb(result, options?.rethrow ?? false, ids[i]),
         ),
       );
+      // Every region's row lost to another worker's copy of this check: that worker evaluates it.
+      if (!stored.some(Boolean)) return;
       if (results.length === 1) resultId = ids[0];
     }
 
@@ -2940,8 +2942,19 @@ export class MonitorService {
     const id = randomUUID();
     for (let attempt = 1; ; attempt++) {
       try {
-        await this.saveMonitorResultToDb(result, true, id, freshSequence);
-        return id;
+        if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
+          return id;
+        // Skipped: either this very row is already there (a retry after a lost response), or another worker
+        // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
+        const mine = await this.dbService.db.query.monitorResults.findFirst({
+          where: eq(schema.monitorResults.id, id),
+          columns: { id: true },
+        });
+        if (mine) return id;
+        this.logger.warn(
+          `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
+        );
+        return null;
       } catch (error) {
         if (isForeignKeyViolation(error)) {
           this.logger.log(
@@ -2957,13 +2970,14 @@ export class MonitorService {
     }
   }
 
+  // Resolves false only when another copy of this check's result won the insert (see the one-result index).
   private async saveMonitorResultToDb(
     resultData: MonitorExecutionResult,
     rethrow = false,
     id?: string,
     /** Start a new sequence: ignore the previous row's counters and outage key. */
     freshSequence = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       // Get the last monitor result to track consecutive failures and successes
       // Counters are tracked per location: another region's latest result must
@@ -3113,7 +3127,14 @@ export class MonitorService {
             ?.executionGroupId || null,
         inMaintenance,
       });
-      await (id ? insertRow.onConflictDoNothing() : insertRow);
+      // No conflict target: the id (a retry after a lost response) and the one-result-per-region-per-cycle index both
+      // skip the row. Nothing returned means this save lost, and it must not count or evaluate the result.
+      const stored = id
+        ? await insertRow
+            .onConflictDoNothing()
+            .returning({ id: schema.monitorResults.id })
+        : await insertRow.returning({ id: schema.monitorResults.id });
+      if (stored.length === 0) return false;
       // Counted once per stored check (cycle and legacy paths), never on aggregation replays.
       // Enum attributes only: never the target, location name or error text.
       const cause = (resultData.details as { errorType?: unknown } | undefined)
@@ -3126,6 +3147,7 @@ export class MonitorService {
             ? cause
             : 'other',
       });
+      return true;
     } catch (error) {
       // An FK violation is the expected "monitor purged mid-check" outcome; its message carries the insert params, so skip it.
       if (!isForeignKeyViolation(error)) {
@@ -3135,6 +3157,8 @@ export class MonitorService {
       }
       // Distributed jobs must fail (and retry) rather than ack with no row, or the region is later closed as a false Down.
       if (rethrow) throw error;
+      // Swallowed (local path): the caller carries on as before. Only a conflict-skipped insert reports false.
+      return true;
     }
   }
 

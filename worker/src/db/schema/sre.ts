@@ -13,6 +13,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -26,6 +27,18 @@ import { notificationProviders } from './notification';
 import { organization, projects } from './organization';
 import { incidents as statusPageIncidents } from './statusPage';
 
+export type SrePostmortemSection =
+  | 'summary'
+  | 'impact'
+  | 'timeline'
+  | 'root_cause'
+  | 'contributing_factors'
+  | 'follow_ups';
+export type SrePostmortem = {
+  sections: Partial<Record<SrePostmortemSection, string>>;
+  generatedAt?: string;
+  updatedAt?: string;
+};
 type SreTier = '1' | '2' | '3' | '4';
 type SreServiceStatus = 'active' | 'deprecated' | 'merged';
 type SreOwnerType = 'team' | 'user' | 'slack';
@@ -679,6 +692,32 @@ export const sreIncidents = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
+    assigneeUserId: uuid('assignee_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    acknowledgedByUserId: uuid('acknowledged_by_user_id').references(
+      () => user.id,
+      { onDelete: 'set null' },
+    ),
+    commanderUserId: uuid('commander_user_id').references(() => user.id, {
+      onDelete: 'set null',
+    }),
+    mitigatedAt: timestamp('mitigated_at', { withTimezone: true }),
+    resolutionSummary: text('resolution_summary'),
+    postmortem: jsonb('postmortem').$type<SrePostmortem>(),
+    renotifiedAt: timestamp('renotified_at', { withTimezone: true }),
+    renotifyCount: smallint('renotify_count').notNull().default(0),
+    renotifyStoppedAt: timestamp('renotify_stopped_at', { withTimezone: true }),
+    escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+    renotifyFailures: smallint('renotify_failures').notNull().default(0),
+    renotifyRetryAt: timestamp('renotify_retry_at', { withTimezone: true }),
+    escalateFailures: smallint('escalate_failures').notNull().default(0),
+    escalateRetryAt: timestamp('escalate_retry_at', { withTimezone: true }),
+    openSourceKey: varchar('open_source_key', { length: 80 }),
+    alertCount: integer('alert_count').notNull().default(1),
+    lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
+    reopenedAt: timestamp('reopened_at', { withTimezone: true }),
   },
   (table) => ({
     orgIncidentNumberUniqueIdx: uniqueIndex(
@@ -724,6 +763,12 @@ export const sreIncidentAlerts = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
+    alertTitle: text('alert_title'),
+    alertDescription: text('alert_description'),
+    alertSeverity: varchar('alert_severity', {
+      length: 10,
+    }).$type<SreSeverity>(),
+    alertFiredAt: timestamp('alert_fired_at', { withTimezone: true }),
   },
   (table) => ({
     alertEventIdIdx: index('sre_incident_alerts_alert_event_id_idx').on(
@@ -1312,6 +1357,7 @@ export const privateAgentJobs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
+    waiters: integer('waiters').notNull().default(0),
   },
   (table) => ({
     privateAgentStatusIdx: index('private_agent_jobs_agent_status_idx').on(
@@ -1497,6 +1543,12 @@ export const sreInvestigationRuns = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()
       .notNull(),
+    steps: jsonb('steps').$type<Array<Record<string, unknown>>>(),
+    hypotheses: jsonb('hypotheses').$type<Array<Record<string, unknown>>>(),
+    origin: varchar('origin', { length: 8 })
+      .$type<'auto' | 'manual'>()
+      .notNull()
+      .default('manual'),
   },
   (table) => ({
     incidentIdIdx: index('sre_investigation_runs_incident_id_idx').on(

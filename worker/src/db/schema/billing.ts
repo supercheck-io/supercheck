@@ -148,6 +148,10 @@ export const billingSettings = pgTable('billing_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
     .notNull(),
+  spendingLimitSource: text('spending_limit_source')
+    .$type<'plan_default' | 'custom'>()
+    .default('plan_default')
+    .notNull(),
 });
 
 /**
