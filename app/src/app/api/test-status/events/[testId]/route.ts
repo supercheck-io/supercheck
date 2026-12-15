@@ -8,6 +8,7 @@ import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { runHasReport } from "@/lib/run-report";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
 import { AuthError, requireAuthContext } from "@/lib/auth-context";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import {
   fetchEventStatusReport,
   fetchInitialStatusReport,
@@ -82,6 +83,10 @@ export async function GET(request: Request) {
       { error: forbidden ? "Forbidden" : "Unauthorized" },
       { status: forbidden ? 403 : 401 }
     );
+  }
+  // Same check as the sibling stream routes (runs/[runId]/stream, job-status/events).
+  if (!checkPermissionWithContext("job", "view", projectContext)) {
+    return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
   }
 
   // Check if this is a saved test OR a playground run

@@ -781,6 +781,263 @@ describe('ContainerExecutorService', () => {
       });
     });
 
+    describe('pod that never starts', () => {
+      const runWithPendingPod = async (
+        podAfterDelete: unknown,
+        outcome = { exitCode: 124, timedOut: true, cancelled: false },
+        podAfterJobDelete?: unknown,
+      ) => {
+        const deleteNamespacedJob = jest.fn().mockResolvedValue({});
+        service['batchApi'] = {
+          createNamespacedJob: jest
+            .fn()
+            .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
+          deleteNamespacedJob,
+        } as unknown as NonNullable<(typeof service)['batchApi']>;
+        const readNamespacedPod =
+          podAfterDelete instanceof Error
+            ? jest.fn().mockRejectedValue(podAfterDelete)
+            : jest.fn().mockResolvedValue(podAfterDelete);
+        if (podAfterJobDelete instanceof Error) {
+          readNamespacedPod
+            .mockResolvedValueOnce(podAfterDelete)
+            .mockRejectedValueOnce(podAfterJobDelete);
+        } else if (podAfterJobDelete) {
+          readNamespacedPod
+            .mockResolvedValueOnce(podAfterDelete)
+            .mockResolvedValueOnce(podAfterJobDelete);
+        }
+        service['coreApi'] = {
+          readNamespacedPod,
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['podTerminatingPollMs'] = 0;
+        service['createExecutionSecret'] = jest
+          .fn()
+          .mockResolvedValue(undefined);
+        service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
+        service['startLogStreamWithReconnect'] = jest
+          .fn()
+          .mockReturnValue(new AbortController());
+        service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+        service['waitForExecutionOutcome'] = jest
+          .fn()
+          .mockResolvedValue(outcome);
+        service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
+        const result = await service.executeInContainer(null, ['node'], {
+          ...defaultOptions,
+          runId: 'run-pending',
+        });
+        return { result, deleteNamespacedJob, readNamespacedPod };
+      };
+
+      const pending = { status: { phase: 'Pending' } };
+      const terminating = {
+        metadata: { deletionTimestamp: new Date() },
+        status: { phase: 'Pending' },
+      };
+      const gone = Object.assign(new Error('pods "pod" not found'), {
+        code: 404,
+      });
+
+      it.each([
+        ['is terminating after the Job delete', terminating],
+        ['is gone after the Job delete', gone],
+      ])(
+        're-queues a timed-out Pending run whose pod %s',
+        async (_label, after) => {
+          const { result, deleteNamespacedJob } = await runWithPendingPod(
+            pending,
+            undefined,
+            after,
+          );
+          expect(deleteNamespacedJob).toHaveBeenCalledWith(
+            expect.objectContaining({ propagationPolicy: 'Foreground' }),
+          );
+          expect(result).toMatchObject({
+            success: false,
+            capacityExhausted: true,
+            started: false,
+            timedOut: false,
+            billableMs: 0,
+            error: EXECUTION_QUOTA_ERROR,
+          });
+        },
+      );
+
+      it('keeps the timeout result when the pod never starts terminating', async () => {
+        const { result, readNamespacedPod } = await runWithPendingPod(pending);
+        expect(readNamespacedPod).toHaveBeenCalledTimes(6);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('keeps the timeout result when the egress-wait init container cannot pull its image', async () => {
+        const { result } = await runWithPendingPod({
+          status: {
+            phase: 'Pending',
+            initContainerStatuses: [
+              {
+                name: 'egress-wait',
+                state: { waiting: { reason: 'ImagePullBackOff' } },
+              },
+            ],
+          },
+        });
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it.each([
+        [
+          'the execution container started after the last poll',
+          {
+            status: {
+              containerStatuses: [
+                { name: 'execution', state: { running: { startedAt: 'x' } } },
+              ],
+            },
+          },
+        ],
+        ['the pod cannot be read', new Error('connect ECONNREFUSED')],
+        // A gone pod may have run and been removed, so it proves nothing.
+        [
+          'the pod is already gone before the Job is deleted',
+          Object.assign(new Error('pods "pod" not found'), { code: 404 }),
+        ],
+        // Only a structured 404 counts; a 500 whose text contains "404" is an error.
+        [
+          'a read fails with "404" in its text',
+          new Error('HTTP 500 req 9f404a'),
+        ],
+        [
+          'the image cannot be pulled',
+          {
+            status: {
+              containerStatuses: [
+                {
+                  name: 'execution',
+                  state: { waiting: { reason: 'ImagePullBackOff' } },
+                },
+              ],
+            },
+          },
+        ],
+      ])('keeps the timeout result when %s', async (_label, pod) => {
+        const { result } = await runWithPendingPod(pod);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+        expect(result.error).toContain('timed out');
+      });
+
+      it('keeps the timeout result when the container starts between the read and the delete', async () => {
+        const started = {
+          status: {
+            containerStatuses: [
+              { name: 'execution', state: { terminated: { exitCode: 0 } } },
+            ],
+          },
+        };
+        const second = await runWithPendingPod(
+          { status: { phase: 'Pending' } },
+          undefined,
+          started,
+        );
+        expect(second.deleteNamespacedJob).toHaveBeenCalledTimes(1);
+        expect(second.result.capacityExhausted).toBeUndefined();
+        expect(second.result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('keeps the timeout result for a Pending pod already bound to a node', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          spec: { nodeName: 'node-1' },
+          status: { phase: 'Pending' },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it.each([
+        [
+          'a terminating pod that was bound after the first read',
+          {
+            metadata: { deletionTimestamp: new Date() },
+            spec: { nodeName: 'node-1' },
+            status: { phase: 'Pending' },
+          },
+        ],
+        ['a Failed pod', { status: { phase: 'Failed' } }],
+      ])('keeps the timeout result for %s', async (_label, after) => {
+        const { result } = await runWithPendingPod(pending, undefined, after);
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('keeps the timeout result for a Failed pod before the Job delete', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          status: { phase: 'Failed' },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+      });
+
+      it.each([
+        'ErrImageNeverPull',
+        'RunContainerError',
+        'ContainerStatusUnknown',
+      ])(
+        'keeps the timeout result when the container reports %s',
+        async (reason) => {
+          const { result } = await runWithPendingPod({
+            status: {
+              phase: 'Pending',
+              containerStatuses: [
+                { name: 'execution', state: { waiting: { reason } } },
+              ],
+            },
+          });
+          expect(result.capacityExhausted).toBeUndefined();
+          expect(result).toMatchObject({ success: false, timedOut: true });
+        },
+      );
+
+      it('bills a container seen running while the pod was being confirmed', async () => {
+        const startedAt = new Date(Date.now() - 5_000).toISOString();
+        const { result } = await runWithPendingPod(pending, undefined, {
+          status: {
+            phase: 'Running',
+            containerStatuses: [
+              { name: 'execution', state: { running: { startedAt } } },
+            ],
+          },
+        });
+        expect(result.capacityExhausted).toBeUndefined();
+        expect(result.started).toBe(true);
+        expect(result.billableMs).toBeGreaterThanOrEqual(4_000);
+      });
+
+      it('does not delete the Job to find out when the container had already started', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod({
+          status: {
+            containerStatuses: [
+              { name: 'execution', state: { running: { startedAt: 'x' } } },
+            ],
+          },
+        });
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ success: false, timedOut: true });
+      });
+
+      it('does not re-queue a run that finished or was not timed out', async () => {
+        const { result, deleteNamespacedJob } = await runWithPendingPod(
+          { status: { phase: 'Pending' } },
+          { exitCode: 1, timedOut: false, cancelled: false },
+        );
+        expect(deleteNamespacedJob).not.toHaveBeenCalled();
+        expect(result.capacityExhausted).toBeUndefined();
+      });
+    });
+
     it('logs artifact extraction failure text only on a [run-output] line', async () => {
       const errorSpy = jest
         .spyOn(Logger.prototype, 'error')

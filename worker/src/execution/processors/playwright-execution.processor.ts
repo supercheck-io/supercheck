@@ -226,32 +226,6 @@ export class PlaywrightExecutionProcessor
     }
   }
 
-  /** Meters observed run time when the result could not be saved; never writes status or masks the original error. */
-  private async meterUnsavedResult(
-    organizationId: string | undefined,
-    runId: string | null | undefined,
-    durationMs: number,
-    metadata: Record<string, unknown>,
-  ): Promise<void> {
-    if (!organizationId || !runId || durationMs <= 0) return;
-    await this.usageTrackerService
-      .completeRunWithUsage(
-        {
-          organizationId,
-          runId,
-          eventType: 'playwright_execution',
-          durationMs,
-          metadata,
-        },
-        async () => {},
-      )
-      .catch((err: Error) =>
-        this.logger.error(
-          `[${runId}] Failed to meter usage before rethrow: ${err.message}`,
-        ),
-      );
-  }
-
   /** Retries only the save of an already-produced result; gives up with a non-retryable error. */
   private async persistWithRetry(
     runId: string,
@@ -419,12 +393,7 @@ export class PlaywrightExecutionProcessor
       }
       if (error instanceof ResultNotPersistedError) {
         this.logger.error(error.message);
-        await this.meterUnsavedResult(
-          job.data.organizationId,
-          runId,
-          Math.max(getBillableMs(error), observedBillableMs),
-          { testId, type: 'single_test', executionError: true },
-        );
+        // Not metered: the result could not be saved, so the customer has nothing for this run.
         throw error;
       }
       const errorMessage = (error as Error).message;
@@ -436,26 +405,8 @@ export class PlaywrightExecutionProcessor
         !(error instanceof UnrecoverableError) &&
         (job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)
       ) {
-        if (
-          Math.max(getBillableMs(error), observedBillableMs) > 0 &&
-          !usagePersisted &&
-          job.data.organizationId &&
-          runId
-        ) {
-          await this.usageTrackerService.completeRunWithUsage(
-            {
-              organizationId: job.data.organizationId,
-              runId: `${runId}:attempt:${job.attemptsMade ?? 0}`,
-              eventType: 'playwright_execution',
-              durationMs: Math.max(getBillableMs(error), observedBillableMs),
-              metadata: {
-                executionRunId: runId,
-                retryAttempt: job.attemptsMade ?? 0,
-              },
-            },
-            async () => {},
-          );
-        }
+        // A failed attempt that will be retried is not metered: the retry runs the work again and is
+        // metered on its own, so metering both would charge the customer for a platform fault.
         throw error;
       }
 
@@ -792,12 +743,7 @@ export class PlaywrightExecutionProcessor
       }
       if (error instanceof ResultNotPersistedError) {
         this.logger.error(error.message);
-        await this.meterUnsavedResult(
-          jobData.organizationId,
-          runId,
-          Math.max(getBillableMs(error), observedBillableMs),
-          { jobId: originalJobId, executionError: true },
-        );
+        // Not metered: the result could not be saved, so the customer has nothing for this run.
         // The stalled-run sweep sends no alert, so tell the owners now; never mask the original error.
         await this.jobNotificationService
           .handleJobNotifications({
@@ -841,26 +787,8 @@ export class PlaywrightExecutionProcessor
         !(error instanceof UnrecoverableError) &&
         (job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)
       ) {
-        if (
-          Math.max(getBillableMs(error), observedBillableMs) > 0 &&
-          !usagePersisted &&
-          job.data.organizationId &&
-          runId
-        ) {
-          await this.usageTrackerService.completeRunWithUsage(
-            {
-              organizationId: job.data.organizationId,
-              runId: `${runId}:attempt:${job.attemptsMade ?? 0}`,
-              eventType: 'playwright_execution',
-              durationMs: Math.max(getBillableMs(error), observedBillableMs),
-              metadata: {
-                executionRunId: runId,
-                retryAttempt: job.attemptsMade ?? 0,
-              },
-            },
-            async () => {},
-          );
-        }
+        // A failed attempt that will be retried is not metered: the retry runs the work again and is
+        // metered on its own, so metering both would charge the customer for a platform fault.
         throw error;
       }
 

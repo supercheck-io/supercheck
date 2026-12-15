@@ -2064,7 +2064,8 @@ export class MonitorService {
           error instanceof Error ? error.stack : undefined,
         );
         details.errorMessage =
-          getErrorMessage(error) || 'An unexpected error occurred';
+          redactUrlsInText(getErrorMessage(error)) ||
+          'An unexpected error occurred';
         status = 'error';
         isUp = false;
         // Keep the actual measured time for unexpected errors
