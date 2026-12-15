@@ -67,3 +67,20 @@ it.each([
   jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, error });
   await expect(sendWebhookChallenge({ ...params, revealReason: true })).resolves.toEqual({ verified: false, error: category });
 });
+it("resume mode keeps verification state until the proof, then clears quarantine and purge", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  await expect(sendWebhookChallenge({ ...params, resume: true })).resolves.toEqual({ verified: true });
+  expect(sets[0]).not.toHaveProperty("verifiedAt");
+  expect(sets[1]).toMatchObject({ purgeAt: null, quarantinedAt: null, webhookFailures: 0 });
+  expect(sets[1].verifiedAt).toBeInstanceOf(Date);
+});
+it("resume mode leaves the row alone when the endpoint does not echo the challenge", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
+  await sendWebhookChallenge({ ...params, resume: true });
+  expect(sets).toHaveLength(1);
+  expect(sets[0]).not.toHaveProperty("verifiedAt");
+  expect(sets[0]).not.toHaveProperty("quarantinedAt");
+});

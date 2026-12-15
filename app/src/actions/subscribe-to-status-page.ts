@@ -815,15 +815,13 @@ async function handleWebhookSubscription(
       const neverVerified =
         !existingSubscriber.verifiedAt && !existingSubscriber.purgeAt && !existingSubscriber.quarantinedAt;
       const rotatedSecret = neverVerified ? generateWebhookSecret() : null;
-      // Anyone can submit this URL, so the cooldown check and the update are one atomic statement.
+      // Anyone can submit this URL, so the cooldown check and the update are one atomic statement. A row that
+      // was verified before keeps its verification, quarantine and unsubscribe state until the challenge passes.
       const claimed = await db
         .update(statusPageSubscribers)
         .set({
           ...(rotatedSecret ? { webhookSecretEncrypted: encryptWebhookSecret(rotatedSecret) } : {}),
-          verifiedAt: null, // always re-prove endpoint ownership via the challenge
-          purgeAt: null,
-          quarantinedAt: null,
-          webhookFailures: 0,
+          ...(neverVerified ? { verifiedAt: null, webhookFailures: 0 } : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -840,31 +838,38 @@ async function handleWebhookSubscription(
         return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
       }
 
-      await syncComponentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllComponents: data.subscribeToAllComponents,
-        selectedComponentIds: data.selectedComponentIds,
-      });
-
-      await syncIncidentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllIncidents: data.subscribeToAllIncidents,
-        selectedIncidentIds: data.selectedIncidentIds,
-      });
+      const syncSelections = async () => {
+        await syncComponentSubscriptions({
+          subscriberId: existingSubscriber.id,
+          statusPageId: statusPage.id as string,
+          subscribeToAllComponents: data.subscribeToAllComponents,
+          selectedComponentIds: data.selectedComponentIds,
+        });
+        await syncIncidentSubscriptions({
+          subscriberId: existingSubscriber.id,
+          statusPageId: statusPage.id as string,
+          subscribeToAllIncidents: data.subscribeToAllIncidents,
+          selectedIncidentIds: data.selectedIncidentIds,
+        });
+      };
+      // A never-verified row delivers nothing yet; for any other row the saved selection changes only after the proof.
+      if (neverVerified) await syncSelections();
 
       const challenge = await sendWebhookChallenge({
         subscriberId: existingSubscriber.id,
         endpoint: endpoint,
         statusPageId: statusPage.id as string,
+        resume: !neverVerified,
       });
+      if (!neverVerified && challenge.verified) await syncSelections();
       return {
         success: true,
         requiresVerification: !challenge.verified,
         message: challenge.verified
           ? "Webhook subscription verified and updated successfully"
-          : `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`,
+          : neverVerified
+            ? `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`
+            : `Endpoint verification failed: ${challenge.error}. The existing subscription was left unchanged.`,
         subscriberId: existingSubscriber.id,
         ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
       };

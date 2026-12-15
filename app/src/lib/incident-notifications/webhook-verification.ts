@@ -33,6 +33,11 @@ export async function sendWebhookChallenge(params: {
   statusPageId: string;
   /** Only for authenticated owners: report a failure category instead of the generic message. */
   revealReason?: boolean;
+  /**
+   * Re-subscribing a quarantined or unsubscribed row: leave its verification, quarantine and purge state
+   * untouched until the endpoint proves ownership, then clear them in the activation step.
+   */
+  resume?: boolean;
 }): Promise<{ verified: boolean; error?: string }> {
   const token = generateWebhookVerificationToken();
   const now = new Date();
@@ -44,7 +49,7 @@ export async function sendWebhookChallenge(params: {
       webhookVerificationExpiresAt: new Date(
         now.getTime() + WEBHOOK_VERIFICATION_TTL_MS,
       ),
-      verifiedAt: null,
+      ...(params.resume ? {} : { verifiedAt: null }),
       updatedAt: now,
     })
     .where(and(
@@ -52,8 +57,7 @@ export async function sendWebhookChallenge(params: {
       eq(statusPageSubscribers.statusPageId, params.statusPageId),
       eq(statusPageSubscribers.endpoint, params.endpoint),
       eq(statusPageSubscribers.mode, "webhook"),
-      isNull(statusPageSubscribers.purgeAt),
-      isNull(statusPageSubscribers.verifiedAt),
+      ...(params.resume ? [] : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
     ))
     .returning({ id: statusPageSubscribers.id });
   if (!pending) return { verified: false, error: "Subscriber is no longer pending verification." };
@@ -89,13 +93,13 @@ export async function sendWebhookChallenge(params: {
       webhookVerificationTokenHash: null,
       webhookVerificationExpiresAt: null,
       webhookFailures: 0,
+      ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
       updatedAt: new Date(),
     })
     .where(and(
       eq(statusPageSubscribers.id, params.subscriberId),
       eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
-      isNull(statusPageSubscribers.purgeAt),
-      isNull(statusPageSubscribers.verifiedAt),
+      ...(params.resume ? [] : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
     ))
     .returning({ id: statusPageSubscribers.id });
 
