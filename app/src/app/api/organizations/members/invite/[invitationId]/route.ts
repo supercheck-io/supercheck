@@ -14,6 +14,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { EmailService } from "@/lib/email-service";
 import { renderOrganizationInvitationEmail } from "@/lib/email-renderer";
 import { getRedisConnection } from "@/lib/queue";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
+import { randomUUID } from "node:crypto";
 
 import { isOrgPendingDeletion, pendingDeletionResponse, permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -23,38 +25,52 @@ const RESEND_RATE_LIMIT_KEY_PREFIX = "supercheck:invite:resend:ratelimit";
 const RESEND_RATE_LIMIT_MAX = 5; // Max 5 resends per hour per user
 const RESEND_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 
-async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number }> {
+async function checkResendRateLimit(userId: string): Promise<{ allowed: boolean; retryAfter?: number; unavailable?: boolean; reservation?: { key: string; token: string } }> {
+  // One atomic script; a unique member per resend so same-millisecond requests are all counted.
+  const reservation = { key: `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`, token: randomUUID() };
   try {
     const redis = await getRedisConnection();
-    if (!redis) {
-      console.warn('[RESEND_RATE_LIMIT] Redis unavailable, allowing request');
-      return { allowed: true };
-    }
-
-    const key = `${RESEND_RATE_LIMIT_KEY_PREFIX}:${userId}`;
-    const now = Date.now();
-    const windowStart = now - RESEND_RATE_LIMIT_WINDOW_MS;
-
-    await redis.zremrangebyscore(key, 0, windowStart);
-    const count = await redis.zcard(key);
-
-    if (count >= RESEND_RATE_LIMIT_MAX) {
-      const oldest = await redis.zrange(key, 0, 0, 'WITHSCORES');
-      if (oldest.length >= 2) {
-        const oldestScore = Number(oldest[1]);
-        const retryAfter = Math.ceil((oldestScore + RESEND_RATE_LIMIT_WINDOW_MS - now) / 1000);
-        return { allowed: false, retryAfter };
-      }
-      return { allowed: false, retryAfter: 3600 };
-    }
-
-    await redis.zadd(key, now, `${now}`);
-    await redis.expire(key, Math.ceil(RESEND_RATE_LIMIT_WINDOW_MS / 1000));
-
-    return { allowed: true };
+    const retryMs = Number(
+      await withRedisDeadline(redis, () => redis!.eval(
+        `
+      local now = tonumber(ARGV[1])
+      local window = tonumber(ARGV[2])
+      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+      if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
+        local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+        return math.max(1, tonumber(oldest[2]) + window - now)
+      end
+      redis.call('ZADD', KEYS[1], now, ARGV[4])
+      redis.call('PEXPIRE', KEYS[1], window)
+      return 0
+    `,
+        1,
+        reservation.key,
+        Date.now(),
+        RESEND_RATE_LIMIT_WINDOW_MS,
+        RESEND_RATE_LIMIT_MAX,
+        reservation.token,
+      )),
+    );
+    return retryMs > 0 ? { allowed: false, retryAfter: Math.ceil(retryMs / 1000) } : { allowed: true, reservation };
   } catch (error) {
     console.error('[RESEND_RATE_LIMIT] Error checking rate limit:', error);
-    return { allowed: true };
+    // A timed-out eval may still run later. Send the removal without the ready gate and without waiting: while
+    // ioredis reconnects it queues the zrem after the re-sent eval, so the late slot is removed.
+    void getRedisConnection().then((redis) => redis?.zrem(reservation.key, reservation.token)).catch(() => {});
+    // Fail closed: without the limiter an admin could send unlimited invitation emails.
+    return { allowed: false, unavailable: true, retryAfter: 30 };
+  }
+}
+
+/** Gives the slot back when no email went out, so a refused or failed resend does not count against the hourly limit. */
+async function releaseResendReservation(reservation?: { key: string; token: string }) {
+  if (!reservation) return;
+  try {
+    const redis = await getRedisConnection();
+    await withRedisDeadline(redis, () => redis!.zrem(reservation.key, reservation.token));
+  } catch (error) {
+    console.error('[RESEND_RATE_LIMIT] Error releasing resend quota:', error);
   }
 }
 
@@ -186,6 +202,8 @@ export async function POST(
   { params }: { params: Promise<{ invitationId: string }> }
 ) {
   const resolvedParams = await params;
+  // Held from the limiter until the email is sent; any other exit gives the slot back.
+  let heldReservation: { key: string; token: string } | undefined;
   try {
     const { userId, organizationId, isCliAuth } = await requireUserAuthContext();
     const originError = requireSessionSameOrigin(request, isCliAuth);
@@ -252,11 +270,12 @@ export async function POST(
     // Only count a resend against the limit once the invitation is valid.
     // Rate limit resend operations
     const rateLimitResult = await checkResendRateLimit(userId);
+    heldReservation = rateLimitResult.reservation;
     if (!rateLimitResult.allowed) {
       return NextResponse.json(
-        { error: "Too many resend requests. Please try again later." },
+        { error: rateLimitResult.unavailable ? "Invitations are temporarily unavailable. Please try again shortly." : "Too many resend requests. Please try again later." },
         { 
-          status: 429,
+          status: rateLimitResult.unavailable ? 503 : 429,
           headers: rateLimitResult.retryAfter 
             ? { 'Retry-After': String(rateLimitResult.retryAfter) }
             : undefined
@@ -303,6 +322,7 @@ export async function POST(
           return true;
         },
       });
+      if (!revived.ok) await releaseResendReservation(rateLimitResult.reservation);
       if (!revived.ok && revived.busy) {
         return NextResponse.json(
           { error: "Too many concurrent requests. Please retry shortly." },
@@ -339,6 +359,7 @@ export async function POST(
       projectInfo: buildInvitationProjectInfo(invite.role ?? "project_viewer", assignedProjects.map((p) => p.name)),
     });
 
+    heldReservation = undefined; // from here the provider may have accepted the message: the slot stays counted
     const emailResult = await emailService.sendEmail({
       to: invite.email,
       subject: emailContent.subject,
@@ -347,6 +368,7 @@ export async function POST(
     });
 
     if (!emailResult.success) {
+      await releaseResendReservation(rateLimitResult.reservation); // explicit failure: nothing was sent
       console.error(
         `Failed to resend invitation email for organization ${organizationId}:`,
         safeErrorFields(emailResult.error)
@@ -394,6 +416,7 @@ export async function POST(
         { status: authErrorStatus(error) }
       );
     }
+    await releaseResendReservation(heldReservation);
     console.error("Error resending invitation:", error);
     return NextResponse.json(
       { error: "Failed to resend invitation" },

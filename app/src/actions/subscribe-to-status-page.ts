@@ -219,13 +219,16 @@ function subscriberLimitFailure(
 }
 
 async function syncComponentSubscriptions(params: {
+  executor?: Pick<typeof db, "delete" | "select" | "insert">;
+  /** Abort when a requested id no longer exists: saving fewer rows than asked would widen the scope to "all". */
+  strict?: boolean;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllComponents?: unknown;
   selectedComponentIds?: unknown;
 }) {
   // Reset existing component-level subscriptions for idempotent updates
-  await db
+  await (params.executor ?? db)
     .delete(statusPageComponentSubscriptions)
     .where(eq(statusPageComponentSubscriptions.subscriberId, params.subscriberId));
 
@@ -245,7 +248,7 @@ async function syncComponentSubscriptions(params: {
   }
 
   // Only persist component subscriptions that belong to this status page
-  const validComponents = await db
+  const validComponents = await (params.executor ?? db)
     .select({ id: statusPageComponents.id })
     .from(statusPageComponents)
     .where(
@@ -255,11 +258,15 @@ async function syncComponentSubscriptions(params: {
       )
     );
 
+  if (params.strict && validComponents.length !== new Set(selectedComponentIds).size) {
+    throw new Error("A selected component no longer exists");
+  }
+
   if (validComponents.length === 0) {
     return;
   }
 
-  await db
+  await (params.executor ?? db)
     .insert(statusPageComponentSubscriptions)
     .values(
       validComponents.map((component) => ({
@@ -272,13 +279,16 @@ async function syncComponentSubscriptions(params: {
 }
 
 async function syncIncidentSubscriptions(params: {
+  executor?: Pick<typeof db, "delete" | "select" | "insert">;
+  /** Abort when a requested id no longer exists: saving fewer rows than asked would widen the scope to "all". */
+  strict?: boolean;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllIncidents?: unknown;
   selectedIncidentIds?: unknown;
 }) {
   // Reset existing incident-level subscriptions for idempotent updates
-  await db
+  await (params.executor ?? db)
     .delete(statusPageIncidentSubscriptions)
     .where(eq(statusPageIncidentSubscriptions.subscriberId, params.subscriberId));
 
@@ -298,7 +308,7 @@ async function syncIncidentSubscriptions(params: {
   }
 
   // Only persist incident subscriptions that belong to this status page
-  const validIncidents = await db
+  const validIncidents = await (params.executor ?? db)
     .select({ id: incidents.id })
     .from(incidents)
     .where(
@@ -308,11 +318,15 @@ async function syncIncidentSubscriptions(params: {
       )
     );
 
+  if (params.strict && validIncidents.length !== new Set(selectedIncidentIds).size) {
+    throw new Error("A selected incident no longer exists");
+  }
+
   if (validIncidents.length === 0) {
     return;
   }
 
-  await db
+  await (params.executor ?? db)
     .insert(statusPageIncidentSubscriptions)
     .values(
       validIncidents.map((incident) => ({
@@ -815,20 +829,23 @@ async function handleWebhookSubscription(
       const neverVerified =
         !existingSubscriber.verifiedAt && !existingSubscriber.purgeAt && !existingSubscriber.quarantinedAt;
       const rotatedSecret = neverVerified ? generateWebhookSecret() : null;
-      // Anyone can submit this URL, so the cooldown check and the update are one atomic statement.
+      const claimedAt = new Date();
+      // Anyone can submit this URL, so the cooldown check and the update are one atomic statement. A row that
+      // was verified before keeps its verification, quarantine and unsubscribe state until the challenge passes.
       const claimed = await db
         .update(statusPageSubscribers)
         .set({
           ...(rotatedSecret ? { webhookSecretEncrypted: encryptWebhookSecret(rotatedSecret) } : {}),
-          verifiedAt: null, // always re-prove endpoint ownership via the challenge
-          purgeAt: null,
-          quarantinedAt: null,
-          webhookFailures: 0,
-          updatedAt: new Date(),
+          ...(neverVerified ? { verifiedAt: null, webhookFailures: 0 } : {}),
+          updatedAt: claimedAt,
         })
         .where(
           and(
             eq(statusPageSubscribers.id, existingSubscriber.id),
+            // Never-verified rows only: a row that gained verification, purge or quarantine meanwhile is not rewritten.
+            ...(neverVerified
+              ? [isNull(statusPageSubscribers.verifiedAt), isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.quarantinedAt)]
+              : []),
             or(
               isNull(statusPageSubscribers.updatedAt),
               lt(statusPageSubscribers.updatedAt, new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)),
@@ -840,31 +857,44 @@ async function handleWebhookSubscription(
         return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
       }
 
-      await syncComponentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllComponents: data.subscribeToAllComponents,
-        selectedComponentIds: data.selectedComponentIds,
-      });
-
-      await syncIncidentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllIncidents: data.subscribeToAllIncidents,
-        selectedIncidentIds: data.selectedIncidentIds,
-      });
+      const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
+        await syncComponentSubscriptions({
+          executor,
+          strict: Boolean(executor),
+          subscriberId: existingSubscriber.id,
+          statusPageId: statusPage.id as string,
+          subscribeToAllComponents: data.subscribeToAllComponents,
+          selectedComponentIds: data.selectedComponentIds,
+        });
+        await syncIncidentSubscriptions({
+          executor,
+          strict: Boolean(executor),
+          subscriberId: existingSubscriber.id,
+          statusPageId: statusPage.id as string,
+          subscribeToAllIncidents: data.subscribeToAllIncidents,
+          selectedIncidentIds: data.selectedIncidentIds,
+        });
+      };
+      // A never-verified row delivers nothing yet; for any other row the saved selection changes only after the proof.
+      if (neverVerified) await syncSelections();
 
       const challenge = await sendWebhookChallenge({
         subscriberId: existingSubscriber.id,
         endpoint: endpoint,
         statusPageId: statusPage.id as string,
+        resume: !neverVerified,
+        expectedUpdatedAt: claimedAt,
+        // Activation and the new scope commit together: a retired row has no scope rows, which means "all events".
+        onActivate: neverVerified ? undefined : (executor) => syncSelections(executor),
       });
       return {
         success: true,
         requiresVerification: !challenge.verified,
         message: challenge.verified
           ? "Webhook subscription verified and updated successfully"
-          : `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`,
+          : neverVerified
+            ? `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`
+            : `The endpoint did not confirm the verification (${challenge.error}). Try again in a few minutes.`,
         subscriberId: existingSubscriber.id,
         ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
       };
