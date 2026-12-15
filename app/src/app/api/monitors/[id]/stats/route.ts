@@ -87,10 +87,17 @@ export async function GET(
     const last30Days = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const locationParam = locationFilter as MonitoringLocation | null;
 
-    const [window24h, window30d, p95Raw24h] = await Promise.all([
-      monitorAggregationService.getWindowMetrics(id, "hourly", last24Hours, now, locationParam),
-      monitorAggregationService.getWindowMetrics(id, "daily", last30Days, now, locationParam, now.getTime() - RAW_GAP_LOOKBACK_MS),
-      monitorAggregationService.getRawP95(id, last24Hours, locationParam),
+    // Same sources as /history, so the two always agree on a window they share: counts from hourly aggregates plus
+    // raw gaps (capped at RAW_GAP_LOOKBACK_MS beyond 24h), 24h cut where retention purged raw rows, p95 from raw rows
+    // on 24h and from the daily histograms otherwise.
+    const purgedBefore = monitor.rawPurgedBefore;
+    const start24h = purgedBefore && purgedBefore > last24Hours ? purgedBefore : last24Hours;
+    const rawSince = now.getTime() - RAW_GAP_LOOKBACK_MS;
+    const [window24h, window30d, p95Raw24h, p95Daily30d] = await Promise.all([
+      monitorAggregationService.getWindowMetrics(id, "hourly", start24h, now, locationParam),
+      monitorAggregationService.getWindowMetrics(id, "hourly", last30Days, now, locationParam, rawSince),
+      monitorAggregationService.getRawP95(id, start24h, locationParam),
+      monitorAggregationService.getWindowMetrics(id, "daily", last30Days, now, locationParam, rawSince).then((w) => w.p95ResponseMs),
     ]);
 
     const period = (w: typeof window24h, p95: number | null) => ({
@@ -105,7 +112,7 @@ export async function GET(
       success: true,
       data: {
         period24h: period(window24h, p95Raw24h),
-        period30d: period(window30d, window30d.p95ResponseMs),
+        period30d: period(window30d, p95Daily30d),
       },
       meta: {
         monitorId: id,
