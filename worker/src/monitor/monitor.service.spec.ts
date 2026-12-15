@@ -2348,6 +2348,10 @@ describe('MonitorService', () => {
 
       it('HTTP: an AI endpoint check is held to the per-check timeout cap', async () => {
         const retry = jest.spyOn(service as never, 'retryOnNetworkError');
+        const limits = jest.spyOn(
+          service['resourceManager'],
+          'executeWithResourceLimits',
+        );
         await runCheck({
           ...httpJob,
           config: {
@@ -2357,6 +2361,8 @@ describe('MonitorService', () => {
           },
         });
         expect(retry.mock.calls[0][1]).toBe(300);
+        // The first attempt too, not just the retry budget: 300 s plus the 5 s grace.
+        expect(limits.mock.calls[0][2]).toMatchObject({ timeoutMs: 305_000 });
       });
 
       it('website: one DNS failure then success is up', async () => {

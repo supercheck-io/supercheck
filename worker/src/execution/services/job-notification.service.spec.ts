@@ -840,6 +840,37 @@ describe('JobNotificationService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('a passed run pushed out of the recent window by newer failures signals no recovery', async () => {
+      const { service, dbService, sreAlertTriageQueueService } =
+        createService();
+      dbService.getJobById.mockResolvedValue({
+        id: 'job-1',
+        name: 'J',
+        alertConfig: { enabled: false, recoveryThreshold: 1 },
+      });
+      dbService.getRecentRunsForJob.mockResolvedValueOnce([
+        {
+          id: 'run-c',
+          status: 'failed',
+          createdAt: new Date('2026-12-15T10:03:00Z'),
+        },
+        {
+          id: 'run-b',
+          status: 'failed',
+          createdAt: new Date('2026-12-15T10:02:00Z'),
+        },
+      ]);
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        runId: 'run-a',
+        finalStatus: 'passed',
+        durationSeconds: 1,
+      });
+      expect(
+        sreAlertTriageQueueService.enqueueSourceRecovery,
+      ).not.toHaveBeenCalled();
+    });
+
     it('logs and carries on when the recovery signal could not be queued', async () => {
       const errorSpy = jest
         .spyOn(Logger.prototype, 'error')

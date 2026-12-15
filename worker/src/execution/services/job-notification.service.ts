@@ -45,8 +45,12 @@ function hasNewerFailure(
     errorDetails?: string | null;
   }[],
   runId: string,
+  limit: number,
 ): boolean {
-  const startedAt = runs.find((run) => run.id === runId)?.createdAt;
+  const current = runs.find((run) => run.id === runId);
+  // Pushed out of a full window of newest runs: newer runs finished after it, so it cannot speak for the job.
+  if (!current) return runs.length >= limit;
+  const startedAt = current.createdAt;
   if (!startedAt) return false;
   return runs.some(
     (run) =>
@@ -128,7 +132,7 @@ export class JobNotificationService {
       jobId,
       recoveryThreshold + 1,
     );
-    if (hasNewerFailure(recentRuns, runId)) return;
+    if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
     let passes = 1;
     let afterFailure = false;
     for (const run of recentRuns) {
@@ -246,13 +250,14 @@ export class JobNotificationService {
         effectiveJobType = (job as { jobType?: string })?.jobType ?? undefined;
       }
 
+      const recentRunsLimit = Math.max(
+        alertConfig.recoveryThreshold,
+        // +1 so the count can pass the last alert point (otherwise it saturates there).
+        maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
+      );
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
-        Math.max(
-          alertConfig.recoveryThreshold,
-          // +1 so the count can pass the last alert point (otherwise it saturates there).
-          maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
-        ),
+        recentRunsLimit,
       );
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.
@@ -328,7 +333,7 @@ export class JobNotificationService {
         alertConfig.alertOnSuccess &&
         normalizedStatus === 'passed' &&
         consecutiveSuccesses >= alertConfig.recoveryThreshold &&
-        !hasNewerFailure(recentRuns, runId);
+        !hasNewerFailure(recentRuns, runId, recentRunsLimit);
 
       // Same threshold, cadence and cap as failures; only the alert type differs.
       const shouldNotifyTimeout =
