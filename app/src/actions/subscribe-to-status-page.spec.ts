@@ -132,6 +132,7 @@ describe("subscribeToStatusPage", () => {
       (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
       (sendWebhookChallenge as jest.Mock).mockReset();
     });
+    afterEach(() => (sendWebhookChallenge as jest.Mock).mockReset().mockImplementation(async () => ({ verified: true })));
     const existing = (o: Record<string, unknown>) =>
       (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue({
         id: rowId, mode: "webhook", endpoint, verifiedAt: new Date(), purgeAt: null, quarantinedAt: null, ...o,
@@ -163,11 +164,22 @@ describe("subscribeToStatusPage", () => {
 
     it("applies the new selection only after a successful challenge, which clears the old state itself", async () => {
       existing({ quarantinedAt: new Date() });
-      (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: true });
+      // the real challenge runs the callback inside its activation transaction
+      (sendWebhookChallenge as jest.Mock).mockImplementation(async (p: { onActivate?: (e: unknown) => Promise<void> }) => {
+        await p.onActivate?.(mockDb);
+        return { verified: true };
+      });
       const result = await subscribe();
       expect(result).toMatchObject({ success: true, requiresVerification: false });
       expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ resume: true }));
       expect(mockDb.delete).toHaveBeenCalled();
+    });
+
+    it("does not report success when saving the scope fails inside the activation", async () => {
+      existing({ quarantinedAt: new Date() });
+      (sendWebhookChallenge as jest.Mock).mockRejectedValue(new Error("sync failed"));
+      const result = await subscribe();
+      expect(result.success).toBe(false);
     });
   });
 

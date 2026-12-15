@@ -1,10 +1,11 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: { update: jest.fn(), query: { statusPages: { findFirst: jest.fn() } } } }));
+jest.mock("@/utils/db", () => ({ db: { update: jest.fn(), transaction: jest.fn(), query: { statusPages: { findFirst: jest.fn() } } } }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: jest.fn() }));
 jest.mock("@/lib/middleware/plan-limit-lock", () => ({ insertWithinPlanLimit: jest.fn() }));
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
 
 import { db } from "@/utils/db";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { sendWebhookVerificationChallenge } from "@/lib/webhook-delivery.service";
 import { sendWebhookChallenge } from "./webhook-verification";
@@ -83,4 +84,32 @@ it("resume mode leaves the row alone when the endpoint does not echo the challen
   expect(sets).toHaveLength(1);
   expect(sets[0]).not.toHaveProperty("verifiedAt");
   expect(sets[0]).not.toHaveProperty("quarantinedAt");
+});
+
+it("resume activation only matches the row as the challenge left it, so a concurrent unsubscribe wins", async () => {
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  await sendWebhookChallenge({ ...params, resume: true });
+  const { sql, params: bound } = new PgDialect().sqlToQuery(wheres[1] as never);
+  expect(sql).toContain('"updated_at" = $');
+  expect(sql).not.toContain("purge_at");
+  expect(bound.some((v) => v instanceof Date || typeof v === "string" && /^\d{4}-/.test(v))).toBe(true);
+  // the unsubscribe changed the row, so the activation matched nothing
+  returned.mockResolvedValueOnce([{ id: "subscriber" }]).mockResolvedValueOnce([]);
+  await expect(sendWebhookChallenge({ ...params, resume: true })).resolves.toMatchObject({ verified: false });
+});
+it("saves the new scope inside the activation, and not when the activation matched nothing", async () => {
+  jest.mocked(db.transaction).mockImplementation((async (fn: (tx: typeof db) => unknown) => fn(db)) as never);
+  const onActivate = jest.fn().mockResolvedValue(undefined);
+  await expect(sendWebhookChallenge({ ...params, resume: true, onActivate })).resolves.toEqual({ verified: true });
+  expect(onActivate).toHaveBeenCalledTimes(1);
+  onActivate.mockClear();
+  returned.mockResolvedValueOnce([{ id: "subscriber" }]).mockResolvedValueOnce([]);
+  await sendWebhookChallenge({ ...params, resume: true, onActivate });
+  expect(onActivate).not.toHaveBeenCalled();
+});
+it("a failing scope save fails the activation instead of activating with the wrong scope", async () => {
+  jest.mocked(db.transaction).mockImplementation((async (fn: (tx: typeof db) => unknown) => fn(db)) as never);
+  const onActivate = jest.fn().mockRejectedValue(new Error("sync failed"));
+  await expect(sendWebhookChallenge({ ...params, resume: true, onActivate })).rejects.toThrow("sync failed");
 });

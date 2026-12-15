@@ -219,13 +219,14 @@ function subscriberLimitFailure(
 }
 
 async function syncComponentSubscriptions(params: {
+  executor?: Pick<typeof db, "delete" | "select" | "insert">;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllComponents?: unknown;
   selectedComponentIds?: unknown;
 }) {
   // Reset existing component-level subscriptions for idempotent updates
-  await db
+  await (params.executor ?? db)
     .delete(statusPageComponentSubscriptions)
     .where(eq(statusPageComponentSubscriptions.subscriberId, params.subscriberId));
 
@@ -245,7 +246,7 @@ async function syncComponentSubscriptions(params: {
   }
 
   // Only persist component subscriptions that belong to this status page
-  const validComponents = await db
+  const validComponents = await (params.executor ?? db)
     .select({ id: statusPageComponents.id })
     .from(statusPageComponents)
     .where(
@@ -259,7 +260,7 @@ async function syncComponentSubscriptions(params: {
     return;
   }
 
-  await db
+  await (params.executor ?? db)
     .insert(statusPageComponentSubscriptions)
     .values(
       validComponents.map((component) => ({
@@ -272,13 +273,14 @@ async function syncComponentSubscriptions(params: {
 }
 
 async function syncIncidentSubscriptions(params: {
+  executor?: Pick<typeof db, "delete" | "select" | "insert">;
   subscriberId: string;
   statusPageId: string;
   subscribeToAllIncidents?: unknown;
   selectedIncidentIds?: unknown;
 }) {
   // Reset existing incident-level subscriptions for idempotent updates
-  await db
+  await (params.executor ?? db)
     .delete(statusPageIncidentSubscriptions)
     .where(eq(statusPageIncidentSubscriptions.subscriberId, params.subscriberId));
 
@@ -298,7 +300,7 @@ async function syncIncidentSubscriptions(params: {
   }
 
   // Only persist incident subscriptions that belong to this status page
-  const validIncidents = await db
+  const validIncidents = await (params.executor ?? db)
     .select({ id: incidents.id })
     .from(incidents)
     .where(
@@ -312,7 +314,7 @@ async function syncIncidentSubscriptions(params: {
     return;
   }
 
-  await db
+  await (params.executor ?? db)
     .insert(statusPageIncidentSubscriptions)
     .values(
       validIncidents.map((incident) => ({
@@ -827,6 +829,10 @@ async function handleWebhookSubscription(
         .where(
           and(
             eq(statusPageSubscribers.id, existingSubscriber.id),
+            // Never-verified rows only: a row that gained verification, purge or quarantine meanwhile is not rewritten.
+            ...(neverVerified
+              ? [isNull(statusPageSubscribers.verifiedAt), isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.quarantinedAt)]
+              : []),
             or(
               isNull(statusPageSubscribers.updatedAt),
               lt(statusPageSubscribers.updatedAt, new Date(Date.now() - VERIFICATION_RESEND_COOLDOWN_MS)),
@@ -838,14 +844,16 @@ async function handleWebhookSubscription(
         return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
       }
 
-      const syncSelections = async () => {
+      const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
         await syncComponentSubscriptions({
+          executor,
           subscriberId: existingSubscriber.id,
           statusPageId: statusPage.id as string,
           subscribeToAllComponents: data.subscribeToAllComponents,
           selectedComponentIds: data.selectedComponentIds,
         });
         await syncIncidentSubscriptions({
+          executor,
           subscriberId: existingSubscriber.id,
           statusPageId: statusPage.id as string,
           subscribeToAllIncidents: data.subscribeToAllIncidents,
@@ -860,8 +868,9 @@ async function handleWebhookSubscription(
         endpoint: endpoint,
         statusPageId: statusPage.id as string,
         resume: !neverVerified,
+        // Activation and the new scope commit together: a retired row has no scope rows, which means "all events".
+        onActivate: neverVerified ? undefined : (executor) => syncSelections(executor),
       });
-      if (!neverVerified && challenge.verified) await syncSelections();
       return {
         success: true,
         requiresVerification: !challenge.verified,

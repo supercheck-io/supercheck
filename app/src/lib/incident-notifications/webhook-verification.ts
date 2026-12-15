@@ -2,7 +2,7 @@ import { and, count, eq, isNotNull, isNull, ne } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
-import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
+import { insertWithinPlanLimit, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
 import {
   generateWebhookVerificationToken,
   hashWebhookVerificationToken,
@@ -38,6 +38,11 @@ export async function sendWebhookChallenge(params: {
    * untouched until the endpoint proves ownership, then clear them in the activation step.
    */
   resume?: boolean;
+  /**
+   * Resume mode only: runs in the same transaction as the activation update, so a failure leaves the row
+   * exactly as it was. Used to save the new subscription scope together with the activation.
+   */
+  onActivate?: (executor: PlanLimitTransaction) => Promise<void>;
 }): Promise<{ verified: boolean; error?: string }> {
   const token = generateWebhookVerificationToken();
   const now = new Date();
@@ -86,22 +91,35 @@ export async function sendWebhookChallenge(params: {
   });
   if (!page) return { verified: false, error: "Status page no longer exists." };
 
-  const activate = (executor: Pick<typeof db, "update">) => executor
-    .update(statusPageSubscribers)
-    .set({
-      verifiedAt: new Date(),
-      webhookVerificationTokenHash: null,
-      webhookVerificationExpiresAt: null,
-      webhookFailures: 0,
-      ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
-      updatedAt: new Date(),
-    })
-    .where(and(
-      eq(statusPageSubscribers.id, params.subscriberId),
-      eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
-      ...(params.resume ? [] : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
-    ))
-    .returning({ id: statusPageSubscribers.id });
+  const activateOn = async (executor: Pick<typeof db, "update">) => {
+    const rows = await executor
+      .update(statusPageSubscribers)
+      .set({
+        verifiedAt: new Date(),
+        webhookVerificationTokenHash: null,
+        webhookVerificationExpiresAt: null,
+        webhookFailures: 0,
+        ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(
+        eq(statusPageSubscribers.id, params.subscriberId),
+        eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
+        // Resume clears purge and quarantine, so any write since the challenge began (unsubscribe, removal,
+        // retirement) bumps updatedAt and must win over the echo.
+        ...(params.resume
+          ? [eq(statusPageSubscribers.updatedAt, now)]
+          : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
+      ))
+      .returning({ id: statusPageSubscribers.id });
+    if (rows.length && params.resume && params.onActivate) await params.onActivate(executor as PlanLimitTransaction);
+    return rows;
+  };
+  // With a scope callback the activation must be one transaction, also when no plan lock supplies one.
+  const activate = (executor: PlanLimitTransaction | typeof db) =>
+    params.onActivate && params.resume && executor === db
+      ? db.transaction((tx) => activateOn(tx))
+      : activateOn(executor);
 
   // Ownership checks perform network I/O outside the plan lock. Only the
   // current challenge may activate, and activation shares email/Slack limits.
