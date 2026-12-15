@@ -1296,7 +1296,7 @@ describe('MonitorService', () => {
         config: { ...mockJobData.config, port: 5432 },
       });
 
-      expect(vettedLookup).toHaveBeenCalledWith('db.example.com', false);
+      expect(vettedLookup).toHaveBeenCalledWith('db.example.com', false, 30000);
       expect(result).toMatchObject({ status: 'up', isUp: true });
     });
 
@@ -1377,7 +1377,11 @@ describe('MonitorService', () => {
         'https://rebind.example.com',
         {},
       );
-      expect(vettedLookup).toHaveBeenCalledWith('rebind.example.com', false);
+      expect(vettedLookup).toHaveBeenCalledWith(
+        'rebind.example.com',
+        false,
+        10000,
+      );
       expect(result.isUp).toBe(false);
       expect(tls.connect).not.toHaveBeenCalled();
     });
@@ -1401,7 +1405,7 @@ describe('MonitorService', () => {
       const lookup = jest.fn();
       jest.mocked(vettedLookup).mockResolvedValueOnce(lookup);
       await service['executeSslCheck']('https://[2001:db8::1]/', {});
-      expect(vettedLookup).toHaveBeenCalledWith('2001:db8::1', false);
+      expect(vettedLookup).toHaveBeenCalledWith('2001:db8::1', false, 10000);
       const options = tls.connect.mock.calls[0][0] as Record<string, unknown>;
       expect(options).toMatchObject({ host: '2001:db8::1', lookup });
       expect(options.servername).toBeUndefined();
