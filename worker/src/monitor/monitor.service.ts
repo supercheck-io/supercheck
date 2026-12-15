@@ -2296,7 +2296,11 @@ export class MonitorService {
       } else if (protocol === 'udp') {
         const dgram = await import('dgram');
         // UDP has no handshake, so there is no fallback: probe the first vetted address.
-        const resolved = await resolvePublicAddress(target, allowInternal);
+        const resolved = await resolvePublicAddress(
+          target,
+          allowInternal,
+          timeout,
+        );
         const socketType = resolved.family === 6 ? 'udp6' : 'udp4';
         // The kernel reports an ICMP port-unreachable only on a connected socket, as ECONNREFUSED on
         // the next socket call. It arrives within a round trip, so silence is not worth the full timeout.

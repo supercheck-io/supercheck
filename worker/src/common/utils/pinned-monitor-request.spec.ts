@@ -598,4 +598,11 @@ describe('vettedLookup', () => {
       vettedLookup('hung.example.com', false, 20),
     ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
   });
+
+  it('gives up on a hung resolver for a UDP probe address too', async () => {
+    mockLookup.mockReturnValue(new Promise(() => undefined) as never);
+    await expect(
+      resolvePublicAddress('hung.example.com', false, 20),
+    ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+  });
 });

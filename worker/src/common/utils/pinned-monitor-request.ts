@@ -77,12 +77,43 @@ export async function resolvePublicAddresses(
   ];
 }
 
+/** Resolve and vet, giving up after `timeoutMs`: dns.lookup cannot take a signal, so race it. */
+async function resolveWithin(
+  hostname: string,
+  allowInternalTargets: boolean,
+  timeoutMs?: number,
+): Promise<LookupAddress[]> {
+  const resolving = resolvePublicAddresses(hostname, allowInternalTargets);
+  if (!timeoutMs) return resolving;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      resolving,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              Object.assign(
+                new Error(`DNS lookup timeout after ${timeoutMs}ms`),
+                { code: 'ETIMEDOUT' },
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** First vetted address, for connectionless probes (UDP) that cannot fall back. */
 export async function resolvePublicAddress(
   hostname: string,
   allowInternalTargets: boolean,
+  timeoutMs?: number,
 ): Promise<LookupAddress> {
-  return (await resolvePublicAddresses(hostname, allowInternalTargets))[0];
+  return (await resolveWithin(hostname, allowInternalTargets, timeoutMs))[0];
 }
 
 /** A lookup for net/tls.connect that only ever yields the vetted addresses for `hostname`. */
@@ -91,31 +122,9 @@ export async function vettedLookup(
   allowInternalTargets: boolean,
   timeoutMs?: number,
 ): Promise<LookupFunction> {
-  const resolving = resolvePublicAddresses(hostname, allowInternalTargets);
-  if (!timeoutMs) return createPinnedLookup(await resolving);
-  // dns.lookup cannot take a signal, so race it: a hung resolver must not outlive the check timeout.
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return createPinnedLookup(
-      await Promise.race([
-        resolving,
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(
-            () =>
-              reject(
-                Object.assign(
-                  new Error(`DNS lookup timeout after ${timeoutMs}ms`),
-                  { code: 'ETIMEDOUT' },
-                ),
-              ),
-            timeoutMs,
-          );
-        }),
-      ]),
-    );
-  } finally {
-    clearTimeout(timer);
-  }
+  return createPinnedLookup(
+    await resolveWithin(hostname, allowInternalTargets, timeoutMs),
+  );
 }
 
 async function pinRequestConfig(

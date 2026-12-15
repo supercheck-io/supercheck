@@ -196,9 +196,16 @@ export class MonitorCycleProcessor implements OnModuleInit, OnModuleDestroy {
       if (this.stopping) break;
       if (await this.close(id, now)) continue;
       // The closure failed: re-arm the hints, or the cycle would wait for its deadline.
-      await this.dbService.db.execute(sql`
-        UPDATE monitor_cycle_arrivals SET processed_at = NULL
-        WHERE cycle_id = ${id} AND processed_at = ${now.toISOString()}::timestamptz`);
+      try {
+        await this.dbService.db.execute(sql`
+          UPDATE monitor_cycle_arrivals SET processed_at = NULL
+          WHERE cycle_id = ${id} AND processed_at = ${now.toISOString()}::timestamptz`);
+      } catch (error) {
+        // The deadline still closes it; one failed re-arm must not strand the rest of the batch.
+        this.logger.error(
+          `Re-arming arrivals of cycle ${id} failed: ${describeError(error)}`,
+        );
+      }
     }
     return claimed.length;
   }
