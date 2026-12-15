@@ -14,6 +14,21 @@ describe('run status updates', () => {
   });
 });
 
+describe('blocked runs', () => {
+  it('stamp completedAt like every other terminal status', async () => {
+    const set = jest.fn(() => ({ where: async () => undefined }));
+    const database = { update: () => ({ set }) };
+    const service = new DbService(database as never, {} as never);
+    await service.updateRunStatus('run-id', 'blocked', '0', 'Spending cap');
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'blocked',
+        completedAt: expect.any(Date),
+      }),
+    );
+  });
+});
+
 describe('getJobAlertStreakState', () => {
   it('flags unknown history when the alert history cannot be read', async () => {
     const database = {

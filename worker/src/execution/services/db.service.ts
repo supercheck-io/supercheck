@@ -212,7 +212,7 @@ export class DbService implements OnModuleInit {
       }
 
       // Add completedAt timestamp for terminal statuses
-      if (['failed', 'passed', 'error'].includes(status)) {
+      if (['failed', 'passed', 'error', 'blocked'].includes(status)) {
         updateData.completedAt = now;
 
         // If no duration provided, calculate from startedAt

@@ -36,6 +36,28 @@ function isCancelledRun(run: { errorDetails?: string | null }) {
   return run.errorDetails === RUN_CANCELLATION_MARKER;
 }
 
+/** A run that started after this one has failed: that failure is the job's state now, so this pass recovers nothing. */
+function hasNewerFailure(
+  runs: {
+    id: string;
+    status: string;
+    createdAt?: Date | null;
+    errorDetails?: string | null;
+  }[],
+  runId: string,
+): boolean {
+  const startedAt = runs.find((run) => run.id === runId)?.createdAt;
+  if (!startedAt) return false;
+  return runs.some(
+    (run) =>
+      run.id !== runId &&
+      !isCancelledRun(run) &&
+      (run.status === 'failed' || run.status === 'error') &&
+      !!run.createdAt &&
+      run.createdAt > startedAt,
+  );
+}
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
@@ -106,6 +128,7 @@ export class JobNotificationService {
       jobId,
       recoveryThreshold + 1,
     );
+    if (hasNewerFailure(recentRuns, runId)) return;
     let passes = 1;
     let afterFailure = false;
     for (const run of recentRuns) {
@@ -304,7 +327,8 @@ export class JobNotificationService {
       const shouldNotifySuccess =
         alertConfig.alertOnSuccess &&
         normalizedStatus === 'passed' &&
-        consecutiveSuccesses >= alertConfig.recoveryThreshold;
+        consecutiveSuccesses >= alertConfig.recoveryThreshold &&
+        !hasNewerFailure(recentRuns, runId);
 
       // Same threshold, cadence and cap as failures; only the alert type differs.
       const shouldNotifyTimeout =

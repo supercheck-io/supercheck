@@ -2346,6 +2346,19 @@ describe('MonitorService', () => {
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
+      it('HTTP: an AI endpoint check is held to the per-check timeout cap', async () => {
+        const retry = jest.spyOn(service as never, 'retryOnNetworkError');
+        await runCheck({
+          ...httpJob,
+          config: {
+            ...httpJob.config,
+            timeoutSeconds: 3600,
+            aiEndpoint: { model: 'gpt-x' },
+          },
+        });
+        expect(retry.mock.calls[0][1]).toBe(300);
+      });
+
       it('website: one DNS failure then success is up', async () => {
         jest
           .mocked(requestPinnedMonitorTarget)

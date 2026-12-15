@@ -793,6 +793,53 @@ describe('JobNotificationService', () => {
       );
     });
 
+    it('an older run passing after a newer one failed neither recovers nor sends a success alert', async () => {
+      const {
+        service,
+        dbService,
+        sreAlertTriageQueueService,
+        notificationService,
+      } = createService();
+      dbService.getJobById.mockResolvedValue({
+        id: 'job-1',
+        name: 'J',
+        alertConfig: {
+          enabled: true,
+          alertOnSuccess: true,
+          recoveryThreshold: 1,
+          failureThreshold: 1,
+          notificationProviders: ['p1'],
+        },
+      });
+      dbService.getNotificationProviders.mockResolvedValue([
+        { id: 'p1', type: 'email', config: {} },
+      ]);
+      dbService.getRecentRunsForJob.mockResolvedValue([
+        {
+          id: 'run-b',
+          status: 'failed',
+          createdAt: new Date('2026-12-15T10:02:00Z'),
+        },
+        {
+          id: 'run-a',
+          status: 'passed',
+          createdAt: new Date('2026-12-15T10:00:00Z'),
+        },
+      ]);
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        runId: 'run-a',
+        finalStatus: 'passed',
+        durationSeconds: 1,
+      });
+      expect(
+        sreAlertTriageQueueService.enqueueSourceRecovery,
+      ).not.toHaveBeenCalled();
+      expect(
+        notificationService.sendNotificationToMultipleProviders,
+      ).not.toHaveBeenCalled();
+    });
+
     it('logs and carries on when the recovery signal could not be queued', async () => {
       const errorSpy = jest
         .spyOn(Logger.prototype, 'error')
