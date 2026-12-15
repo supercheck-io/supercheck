@@ -148,6 +148,11 @@ describe("MCP connector actions", () => {
     expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
     // An abandoned discovery gives up its wait, so the job is cancelled instead of running later.
     expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
+    // A polling error gives up the wait too.
+    mockRelease.mockClear();
+    mockWait.mockRejectedValueOnce(new Error("db down"));
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
+    expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
   });
 
   it("saves only discovered, supported tools", async () => {
