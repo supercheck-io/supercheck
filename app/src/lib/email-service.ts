@@ -127,10 +127,11 @@ export class EmailService {
    */
   async sendEmail(
     options: EmailOptions
-  ): Promise<{ success: boolean; message: string; error?: string }> {
+  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean }> {
     // Reserved/blocked domains only bounce (and bounces get the SMTP account blocked); treat as done.
+    // `skipped` lets flows that need real delivery (verification links) tell it from a send.
     if (isUndeliverableRecipient(options.to)) {
-      return { success: true, message: "Skipped: recipient domain does not accept email" };
+      return { success: true, skipped: true, message: "Skipped: recipient domain does not accept email" };
     }
     const transporter = this.getTransporter();
     if ("error" in transporter) {

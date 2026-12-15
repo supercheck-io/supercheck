@@ -146,9 +146,11 @@ export function formatSlackMessage(event: SlackIncidentEvent): unknown {
   const eventLabel = eventTypeLabels[event.type] || "Incident";
 
   // Build main message text
+  const incidentName = escapeSlackText(incident.name);
+  const pageName = escapeSlackText(statusPageName);
   const mainMessage = incident.body
-    ? `${incident.body}`
-    : `Incident "${incident.name}" status: ${formattedStatus}`;
+    ? escapeSlackText(incident.body)
+    : `Incident "${incidentName}" status: ${formattedStatus}`;
 
   // Build fields array like monitor notifications
   const fields: Array<{ title: string; value: string; short?: boolean }> = [];
@@ -156,14 +158,14 @@ export function formatSlackMessage(event: SlackIncidentEvent): unknown {
   // Status Page info
   fields.push({
     title: "Status Page",
-    value: statusPageName,
+    value: pageName,
     short: true,
   });
 
   // Incident name
   fields.push({
     title: "Incident",
-    value: incident.name,
+    value: incidentName,
     short: true,
   });
 
@@ -192,7 +194,7 @@ export function formatSlackMessage(event: SlackIncidentEvent): unknown {
   if (affectedComponents && affectedComponents.length > 0) {
     fields.push({
       title: "Affected Services",
-      value: affectedComponents.join(", "),
+      value: escapeSlackText(affectedComponents.join(", ")),
       short: false,
     });
   }
@@ -211,13 +213,13 @@ export function formatSlackMessage(event: SlackIncidentEvent): unknown {
   // Return Slack message payload using attachment format with fields
   // This matches the format used by monitor notifications
   return {
-    text: `${statusEmoji} ${eventLabel} - ${incident.name}`,
+    text: `${statusEmoji} ${eventLabel} - ${incidentName}`,
     attachments: [
       {
         color,
         text: mainMessage,
         fields,
-        footer: statusPageName,
+        footer: pageName,
         ts: Math.floor(new Date(event.timestamp).getTime() / 1000),
       },
     ],

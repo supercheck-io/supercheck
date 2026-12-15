@@ -380,7 +380,9 @@ export async function resendVerificationEmail(subscriberId: string) {
       })
       .where(eq(statusPageSubscribers.id, subscriberId));
 
-    // Send verification email
+    // Send verification email; on failure put the old link back so it keeps working and the cooldown is not consumed.
+    const rotatedHash = hashVerificationToken(newVerificationToken);
+    let sent = false;
     try {
       const emailService = EmailService.getInstance();
       const baseUrl = emailAppUrl();
@@ -402,11 +404,32 @@ export async function resendVerificationEmail(subscriberId: string) {
         html: emailContent.html,
       });
 
-      if (!result.success) {
+      sent = result.success && !result.skipped;
+      if (!sent) {
         console.error("Failed to send verification email:", safeErrorFields(result.error));
       }
     } catch (emailError) {
       console.error("Error sending verification email:", emailError);
+    }
+
+    if (!sent) {
+      await db
+        .update(statusPageSubscribers)
+        .set({
+          verificationTokenHash: subscriber.verificationTokenHash,
+          verificationToken: subscriber.verificationToken,
+          updatedAt: subscriber.updatedAt,
+        })
+        .where(
+          and(
+            eq(statusPageSubscribers.id, subscriberId),
+            eq(statusPageSubscribers.verificationTokenHash, rotatedHash),
+          ),
+        );
+      return {
+        success: false,
+        message: "Failed to send verification email. Please try again later.",
+      };
     }
 
     return {

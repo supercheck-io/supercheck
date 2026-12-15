@@ -114,9 +114,9 @@ async function sendVerificationEmail(params: {
       html: emailContent.html,
     });
 
-    if (!result.success) {
+    if (!result.success || result.skipped) {
       console.error("Failed to send verification email");
-      return { success: false, error: result.error };
+      return { success: false, error: result.error ?? result.message };
     }
 
     return { success: true };

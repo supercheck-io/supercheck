@@ -289,6 +289,16 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await cancelMaintenanceWindow(admin, created.window.id, "mcp")).toMatchObject({ ok: false, code: "conflict" });
   });
 
+  it("carries a title and description edit onto the window's status-page post", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S5b', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    expect(await updateMaintenanceWindow(admin, created.window.id, { title: "Renamed", description: "New details" }, "api")).toMatchObject({ ok: true });
+    const [post] = await client`SELECT name, body FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    expect(post).toMatchObject({ name: "Renamed", body: "New details" });
+  });
+
   // SC-448: the notify choice made at creation could not be changed afterwards.
   it("changes the start and end notice choice of a window on a status page, only there and never through MCP", async () => {
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S448', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;

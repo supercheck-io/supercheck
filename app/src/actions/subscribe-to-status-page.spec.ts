@@ -1,4 +1,4 @@
-const mockSendEmail = jest.fn(async () => ({ success: true }));
+const mockSendEmail = jest.fn(async (_o?: unknown): Promise<{ success: boolean; skipped?: boolean }> => ({ success: true }));
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
 jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
 jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: (ref?: string | null) => (ref ? `https://app.test/api/assets/${ref}` : undefined) }));
@@ -248,6 +248,18 @@ describe("public subscribe hardening", () => {
     const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
     expect(deleted).toBe(statusPageSubscribers);
     expectRollbackScopedToSentToken("delete");
+  });
+
+  it("removes the new row when the recipient is skipped as undeliverable instead of reporting a sent email", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true });
+
+    expect((await email()).success).toBe(false);
+    expect(mockDb.delete).toHaveBeenCalledWith(statusPageSubscribers);
   });
 
   it("keeps an unsubscribed row's purge date when reactivating fails to send the email", async () => {

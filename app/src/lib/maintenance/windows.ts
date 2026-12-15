@@ -587,6 +587,14 @@ export async function updateMaintenanceWindow(
       await tx.update(statusPageIncidents).set({ scheduledFor: occurrence.startsAt, scheduledUntil: occurrence.endsAt, updatedAt: now })
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
     }
+    if (data.title !== undefined || data.description !== undefined) {
+      // The public post copies the window's text at creation; keep an unresolved one in step with edits.
+      await tx.update(statusPageIncidents).set({
+        ...(data.title !== undefined ? { name: data.title.slice(0, 255) } : {}),
+        ...(data.description !== undefined ? { body: data.description || null } : {}),
+        updatedAt: now,
+      }).where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`));
+    }
     if (data.notifySubscribers !== undefined) {
       const saved = await tx.update(maintenanceWindowStatusPages).set({ notifySubscribers: data.notifySubscribers }).where(eq(maintenanceWindowStatusPages.windowId, row.id)).returning({ id: maintenanceWindowStatusPages.id });
       const notified = await tx.update(statusPageIncidents).set({ ...maintenanceNotificationFields(data.notifySubscribers), updatedAt: now })

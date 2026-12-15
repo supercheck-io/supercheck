@@ -4,8 +4,11 @@ jest.mock("@/utils/db", () => ({ db: {
 } }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
-jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: jest.fn(() => ({ sendEmail: jest.fn(async () => ({ success: true })) })) } }));
-jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn() }));
+const mockSendEmail = jest.fn(async (_o?: unknown): Promise<{ success: boolean; skipped?: boolean }> => ({ success: true }));
+jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) } }));
+jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })) }));
+jest.mock("@/emails/base-layout", () => ({ emailAppUrl: () => "https://app.test" }));
+jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: () => undefined }));
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
 import { resendVerificationEmail } from "./get-status-page-subscribers";
@@ -29,4 +32,33 @@ it.each([
   const result = await resendVerificationEmail(id);
   expect(result.success).toBe(false);
   expect(db.update).not.toHaveBeenCalled();
+});
+
+describe("when the verification email cannot be delivered", () => {
+  let set: jest.Mock;
+  beforeEach(() => {
+    (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({
+      id, statusPageId: "page", mode: "email", email: "a@example.com", verifiedAt: null, purgeAt: null,
+      verificationTokenHash: "old-hash", verificationToken: null, createdAt: old, updatedAt: old,
+    });
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page", name: "P", language: "en", transactionalLogo: null });
+    set = jest.fn().mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    (db.update as jest.Mock).mockReturnValue({ set });
+    jest.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it.each([
+    ["a failed send", () => mockSendEmail.mockResolvedValueOnce({ success: false })],
+    ["a thrown send", () => mockSendEmail.mockRejectedValueOnce(new Error("smtp down"))],
+    ["a skipped recipient", () => mockSendEmail.mockResolvedValueOnce({ success: true, skipped: true })],
+  ])("restores the old link and reports failure on %s", async (_n, arrange) => {
+    arrange();
+    expect((await resendVerificationEmail(id)).success).toBe(false);
+    expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ verificationTokenHash: "old-hash", updatedAt: old }));
+  });
+
+  it("keeps the new link when the email is sent", async () => {
+    expect((await resendVerificationEmail(id)).success).toBe(true);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
 });

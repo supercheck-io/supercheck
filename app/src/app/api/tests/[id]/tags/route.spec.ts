@@ -148,6 +148,16 @@ describe("PATCH /api/tests/[id]/tags", () => {
 });
 
 describe("POST /api/tests/[id]/tags", () => {
+  it("400 for a malformed tag id instead of reaching the uuid comparison", async () => {
+    mockSelectQueue.push([{ id: TEST }], [{ id: "not-a-uuid" }]); // a db that tolerated it would go on to write
+    const res = await POST(
+      new NextRequest(`http://localhost/api/tests/${TEST}/tags`, { method: "POST", body: JSON.stringify({ tagIds: ["not-a-uuid"] }) }),
+      params(),
+    );
+    expect(res.status).toBe(400);
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["on the error", () => Object.assign(new Error("fk"), { code: "23503", constraint_name: "test_tags_tag_id_tags_id_fk" })],
     ["on the error cause", () => Object.assign(new Error("Failed query"), { cause: { code: "23503", constraint_name: "test_tags_tag_id_tags_id_fk" } })],
