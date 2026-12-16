@@ -135,6 +135,8 @@ export async function getRun(
     }
 
     const computeDuration = () => {
+      // A blocked run never executed: its timestamps measure queue time, not a duration.
+      if (run.status === "blocked") return null;
       // Use durationMs if available
       if (run.durationMs !== null && run.durationMs !== undefined && run.durationMs > 0) {
         const seconds = Math.round(run.durationMs / 1000);

@@ -190,8 +190,9 @@ export class DbService implements OnModuleInit {
         status,
       };
 
-      // Add duration if provided - convert string duration to milliseconds
-      if (duration) {
+      // Add duration if provided - convert string duration to milliseconds. A blocked run never executed, so it
+      // keeps no duration even when the caller passes '0': a stored 0 would pull the average run time down.
+      if (duration && status !== 'blocked') {
         let durationSeconds = 0;
 
         if (duration.includes('m')) {
@@ -212,11 +213,12 @@ export class DbService implements OnModuleInit {
       }
 
       // Add completedAt timestamp for terminal statuses
-      if (['failed', 'passed', 'error'].includes(status)) {
+      if (['failed', 'passed', 'error', 'blocked'].includes(status)) {
         updateData.completedAt = now;
 
-        // If no duration provided, calculate from startedAt
-        if (!duration) {
+        // If no duration provided, calculate from startedAt. A blocked run never executed: its
+        // startedAt is the queue time, so it gets no duration.
+        if (!duration && status !== 'blocked') {
           try {
             const existingRun = await database
               .select({ startedAt: runs.startedAt })

@@ -36,6 +36,40 @@ function isCancelledRun(run: { errorDetails?: string | null }) {
   return run.errorDetails === RUN_CANCELLATION_MARKER;
 }
 
+/** A run that started after this one has failed: that failure is the job's state now, so this pass recovers nothing. */
+function hasNewerFailure(
+  runs: {
+    id: string;
+    status: string;
+    createdAt?: Date | null;
+    errorDetails?: string | null;
+  }[],
+  runId: string,
+  limit: number,
+): boolean {
+  const current = runs.find((run) => run.id === runId);
+  // Pushed out of a full window of newest runs: it speaks for the job only if none of them failed.
+  if (!current)
+    return (
+      runs.length >= limit &&
+      runs.some(
+        (run) =>
+          !isCancelledRun(run) &&
+          (run.status === 'failed' || run.status === 'error'),
+      )
+    );
+  const startedAt = current.createdAt;
+  if (!startedAt) return false;
+  return runs.some(
+    (run) =>
+      run.id !== runId &&
+      !isCancelledRun(run) &&
+      (run.status === 'failed' || run.status === 'error') &&
+      !!run.createdAt &&
+      run.createdAt > startedAt,
+  );
+}
+
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
@@ -106,6 +140,7 @@ export class JobNotificationService {
       jobId,
       recoveryThreshold + 1,
     );
+    if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
     let passes = 1;
     let afterFailure = false;
     for (const run of recentRuns) {
@@ -223,13 +258,14 @@ export class JobNotificationService {
         effectiveJobType = (job as { jobType?: string })?.jobType ?? undefined;
       }
 
+      const recentRunsLimit = Math.max(
+        alertConfig.recoveryThreshold,
+        // +1 so the count can pass the last alert point (otherwise it saturates there).
+        maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
+      );
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
-        Math.max(
-          alertConfig.recoveryThreshold,
-          // +1 so the count can pass the last alert point (otherwise it saturates there).
-          maxFailureAlertStreak(alertConfig.failureThreshold) + 1,
-        ),
+        recentRunsLimit,
       );
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.
@@ -301,10 +337,15 @@ export class JobNotificationService {
         normalizedStatus === 'failed' &&
         shouldAlertOnStreak(alertState);
 
+      // A pass finishing after a newer failure must neither alert success nor resolve that failure's page.
+      const supersededPass =
+        normalizedStatus === 'passed' &&
+        hasNewerFailure(recentRuns, runId, recentRunsLimit);
       const shouldNotifySuccess =
         alertConfig.alertOnSuccess &&
         normalizedStatus === 'passed' &&
-        consecutiveSuccesses >= alertConfig.recoveryThreshold;
+        consecutiveSuccesses >= alertConfig.recoveryThreshold &&
+        !supersededPass;
 
       // Same threshold, cadence and cap as failures; only the alert type differs.
       const shouldNotifyTimeout =
@@ -321,6 +362,7 @@ export class JobNotificationService {
         normalizedStatus === 'passed' &&
         !shouldNotifyFailure &&
         !shouldNotifyTimeout &&
+        !supersededPass &&
         consecutiveSuccesses >= alertConfig.recoveryThreshold;
       const openPages =
         recovered && pagingProviders.length > 0

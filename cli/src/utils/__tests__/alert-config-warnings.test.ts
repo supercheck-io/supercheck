@@ -15,3 +15,11 @@ describe('warning toggles round-trip relative to each kind default', () => {
     expect(normalizeAlertConfig({ enabled: true, warnings: { mcp_tools_changed: true, heartbeat_late: false } })).toEqual({ enabled: true })
   })
 })
+
+describe('alert flags keep values that differ from the server default', () => {
+  it('keeps failure and recovery alerts turned off and strips them when on', () => {
+    expect(normalizeAlertConfig({ enabled: true, alertOnFailure: false, alertOnRecovery: false })).toEqual({ enabled: true, alertOnFailure: false, alertOnRecovery: false })
+    expect(normalizeAlertConfig({ enabled: true, alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false })).toEqual({ enabled: true })
+    expect(normalizeAlertConfig({ enabled: true, alertOnSslExpiration: true, alertOnSuccess: true })).toEqual({ enabled: true, alertOnSslExpiration: true, alertOnSuccess: true })
+  })
+})
