@@ -161,6 +161,21 @@ describe("PATCH /api/admin/locations/[id] default eligibility", () => {
       { params: Promise.resolve({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" }) },
     );
     expect(response.status).toBe(200);
+    expect(logAdminEvent).toHaveBeenCalledWith("admin-1", "location_updated", undefined, "location", "18f23521-eddb-59a6-84a0-fb4eb98cecd7", expect.objectContaining({ code: "us-east", changed: ["isEnabled", "isDefault"] }));
+  });
+
+  it("still answers 200 when the audit actor lookup fails", async () => {
+    limit.mockResolvedValueOnce([
+      { id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7", code: "us-east", isEnabled: false, isDefault: false },
+    ]);
+    jest.requireMock("@/utils/db").db.transaction.mockResolvedValueOnce({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" });
+    (jest.requireMock("@/lib/session").getCurrentUser as jest.Mock).mockRejectedValueOnce(new Error("session store down"));
+    const response = await PATCH(
+      new NextRequest("http://localhost/api/admin/locations/region-1", { method: "PATCH", body: JSON.stringify({ isEnabled: true }) }),
+      { params: Promise.resolve({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(logAdminEvent).not.toHaveBeenCalled();
   });
 
   it.each([
