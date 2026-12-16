@@ -138,7 +138,7 @@ sudo bash setup-k3s.sh
 
 ### Start the worker
 
-Create `.env` in the same directory with the main server's **private** address and the credentials from its `.env` (`DB_PASSWORD`, `REDIS_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`):
+Create `.env` in the same directory with the main server's **private** address and the credentials from its `.env` (`DB_PASSWORD`, `REDIS_PASSWORD`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `SECRET_ENCRYPTION_KEY`):
 
 ```dotenv
 WORKER_LOCATION=worker-extra
@@ -152,6 +152,10 @@ S3_ENDPOINT=http://10.0.0.10:9000
 # If the main server moved DB_HOST_PORT, REDIS_HOST_PORT or RUSTFS_HOST_PORT, use those ports above.
 AWS_ACCESS_KEY_ID=YOUR_S3_ACCESS_KEY
 AWS_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
+SECRET_ENCRYPTION_KEY=SAME_VALUE_AS_MAIN_SERVER
+APP_URL=https://supercheck.example.com
+# Optional: copy SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_SECURE and SMTP_FROM_EMAIL
+# from the main server so this worker can send alert email.
 ```
 
 ```bash
