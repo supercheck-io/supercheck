@@ -21,7 +21,7 @@ it("shows a retryable message, not an invalid link, when the lookup is rate limi
   expect(await screen.findByText(t.unsubscribeError)).toBeInTheDocument();
   expect(screen.queryByText(t.invalidUnsubscribeLink)).not.toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: t.unsubscribe }));
+  fireEvent.click(screen.getByRole("button", { name: t.tryAgain }));
 
   await waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
   expect(await screen.findByText(t.invalidUnsubscribeLink)).toBeInTheDocument();
@@ -32,5 +32,12 @@ it("offers a retry instead of a spinner or an invalid link when the lookup fails
   render(<UnsubscribeContent token="tok" />);
   expect(await screen.findByText(t.unsubscribeError)).toBeInTheDocument();
   expect(screen.queryByText(t.invalidUnsubscribeLink)).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: t.unsubscribe })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: t.tryAgain })).toBeInTheDocument();
+});
+
+it("does not link a public visitor to the authenticated status pages list on an invalid link", async () => {
+  lookup.mockResolvedValueOnce({ success: false, subscriber: null });
+  render(<UnsubscribeContent token="tok" />);
+  expect(await screen.findByText(t.invalidUnsubscribeLink)).toBeInTheDocument();
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });

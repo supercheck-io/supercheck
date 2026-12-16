@@ -217,6 +217,18 @@ it("puts an incident on the bar of the day the page's zone names", () => {
 });
 
 
+it("opens the uptime bar details on keyboard focus and tap, not only on hover", () => {
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z") }} components={[component]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bar = container.querySelector('[data-date="2026-11-06"]') as HTMLElement;
+  expect(bar).toHaveAttribute("tabindex", "0");
+  fireEvent.focus(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  fireEvent.blur(bar);
+  expect(screen.queryByText("Nov 6, 2026")).not.toBeInTheDocument();
+  fireEvent.click(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+});
+
 it("keeps a monitored component's bars on UTC days, so today's live checks are on the last bar", () => {
   // 20:00 UTC on 22 Nov is the 23rd in Tokyo, but check aggregates are UTC days: the last monitored bar is the 22nd.
   const readAt = "2026-11-22T20:00:00Z";

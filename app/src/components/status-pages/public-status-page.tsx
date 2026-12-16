@@ -453,12 +453,18 @@ export function PublicStatusPage({
             <div
               key={index}
               data-date={day.date.toISOString().slice(0, 10)}
-              className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px]"
+              tabIndex={0}
+              aria-label={uptimeDateFormatter.format(day.date)}
+              className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
               style={{
                 backgroundColor: levelColor[day.level],
               }}
               onMouseEnter={() => setHoveredDay(index)}
               onMouseLeave={() => setHoveredDay(null)}
+              // Keyboard focus and touch taps open the same details as hover.
+              onFocus={() => setHoveredDay(index)}
+              onBlur={() => setHoveredDay(null)}
+              onClick={() => setHoveredDay(index)}
             />
           ))}
         </div>

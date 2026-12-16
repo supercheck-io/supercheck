@@ -751,11 +751,12 @@ export function SubscribeDialog({
 
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium">
+                    <Label htmlFor="rss-feed-url" className="text-sm font-medium">
                       {t.rssFeedUrl}
                     </Label>
                     <div className="flex gap-2">
                       <Input
+                        id="rss-feed-url"
                         value={rssUrl}
                         readOnly
                         className="h-10 font-mono text-sm bg-muted/50"
@@ -777,16 +778,12 @@ export function SubscribeDialog({
                     </div>
                   </div>
 
-                  <Link href={rssUrl} target="_blank" className="block">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full h-10"
-                    >
+                  <Button type="button" variant="outline" className="w-full h-10" asChild>
+                    <Link href={rssUrl} target="_blank">
                       <Rss className="h-4 w-4 mr-2" />
                       {t.previewRssFeed}
-                    </Button>
-                  </Link>
+                    </Link>
+                  </Button>
                 </div>
               </TabsContent>
 
@@ -798,11 +795,12 @@ export function SubscribeDialog({
 
                 <div className="space-y-4">
                   <div className="space-y-2">
-                    <Label className="text-sm font-medium">
+                    <Label htmlFor="ical-feed-url" className="text-sm font-medium">
                       {t.calendarFeedUrl}
                     </Label>
                     <div className="flex gap-2">
                       <Input
+                        id="ical-feed-url"
                         value={icalUrl}
                         readOnly
                         className="h-10 font-mono text-sm bg-muted/50"
@@ -830,16 +828,12 @@ export function SubscribeDialog({
                     </div>
                   </div>
 
-                  <Link href={icalUrl} target="_blank" className="block">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full h-10"
-                    >
+                  <Button type="button" variant="outline" className="w-full h-10" asChild>
+                    <Link href={icalUrl} target="_blank">
                       <CalendarDays className="h-4 w-4 mr-2" />
                       {t.previewCalendarFeed}
-                    </Button>
-                  </Link>
+                    </Link>
+                  </Button>
                 </div>
               </TabsContent>
             </Tabs>

@@ -95,7 +95,7 @@ export function UnsubscribeContent({ token }: { token: string }) {
             setLoadAttempt((n) => n + 1);
           }}
         >
-          {t.unsubscribe}
+          {t.tryAgain}
         </Button>
       </div>
     );
@@ -106,12 +106,9 @@ export function UnsubscribeContent({ token }: { token: string }) {
       <div className="text-center py-12">
         <XCircle className="h-16 w-16 text-red-600 mx-auto mb-4" />
         <h2 className="text-2xl font-semibold mb-2">{t.invalidUnsubscribeLink}</h2>
-        <p className="text-muted-foreground mb-6">
+        <p className="text-muted-foreground">
           {t.invalidUnsubscribeLinkDescription}
         </p>
-        <Button asChild variant="outline">
-          <Link href="/status-pages">{t.returnToStatusPage}</Link>
-        </Button>
       </div>
     );
   }
