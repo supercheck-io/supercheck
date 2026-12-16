@@ -5,6 +5,8 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   alertHistory,
   jobNotificationSettings,
+  jobs,
+  monitors,
   sreIncidentTimelineEvents,
   monitorNotificationSettings,
   notificationProviders,
@@ -508,6 +510,16 @@ async function triggerAlertDelivered(
   return rows.some((row) => row.status === "sent");
 }
 
+/** True when the worker sends its own recovery alert for this monitor or job (it mirrors the worker's gates). */
+async function recoveryAlertEnabled(sourceType: "monitor" | "job", sourceId: string) {
+  const [row] =
+    sourceType === "monitor"
+      ? await db.select({ config: monitors.alertConfig }).from(monitors).where(eq(monitors.id, sourceId)).limit(1)
+      : await db.select({ config: jobs.alertConfig }).from(jobs).where(eq(jobs.id, sourceId)).limit(1);
+  const config = row?.config;
+  return Boolean(config?.enabled && (sourceType === "monitor" ? config.alertOnRecovery : config.alertOnSuccess));
+}
+
 /** Owner user and primary user owners of the service, for the policy's SEV1-2 email. */
 async function serviceOwnerIds(serviceId: string | null) {
   if (!serviceId) return [];
@@ -738,16 +750,26 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // delivery failed, the channels have not heard about it yet.
     // An automatic reopen from a new failure whose page reached nobody falls through to the fallback below.
     const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId);
-    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (input.event === "resolved" && input.automatic)) {
+    // With recovery alerts off the worker posts nothing when the check recovers, so an automatic resolve tells the
+    // channels that heard the page itself.
+    const autoResolved = input.event === "resolved" && input.automatic === true;
+    const resolveNotRecovered = autoResolved && fromMonitorOrJob && !(await recoveryAlertEnabled(source.sourceType as "monitor" | "job", source.sourceId as string));
+    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (autoResolved && !resolveNotRecovered)) {
       return attempted === 0 || sent > 0;
     }
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
+    // The resolve of such a page goes to the same fallback channels.
     let addPolicyFallback = false;
-    if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert)) {
-      if (await triggerAlertDelivered(source.sourceType as "monitor" | "job", source.sourceId as string, source.dedupKey, input.triggerAlertHistoryId, reopenedByAlert ? incident.lastAlertAt : source.firedAt)) {
-        return attempted === 0 || sent > 0;
-      }
-      addPolicyFallback = true;
+    if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert || resolveNotRecovered)) {
+      const delivered = await triggerAlertDelivered(
+        source.sourceType as "monitor" | "job",
+        source.sourceId as string,
+        source.dedupKey,
+        input.triggerAlertHistoryId,
+        reopenedByAlert || resolveNotRecovered ? (incident.lastAlertAt ?? source.firedAt) : source.firedAt,
+      );
+      if (delivered && !resolveNotRecovered) return attempted === 0 || sent > 0;
+      addPolicyFallback = !delivered;
     }
 
     const providerColumns = {

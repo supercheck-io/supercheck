@@ -443,6 +443,7 @@ describe("one message per event for alert-triggered incidents", () => {
   const source = [{ sourceType: "monitor", sourceId: "mon-1" }];
   const run = (input: Record<string, unknown>, delivered: Array<{ status: string }> = [{ status: "sent" }]) => {
     selectQueue.push([incident], people, source);
+    if (input.event === "resolved" && input.automatic) selectQueue.push([{ config: { enabled: true, alertOnRecovery: true } }]);
     if (input.event === "created") selectQueue.push(delivered);
     selectQueue.push([provider]);
     return notifyIncidentEvent({ ...base, assigneeUserId: null, ...input } as never);
@@ -455,6 +456,34 @@ describe("one message per event for alert-triggered incidents", () => {
   ])("skips channel posts for %s %j", async (event, extra) => {
     await run({ event, ...extra });
     expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["recovery alerts off", { enabled: true, alertOnRecovery: false }],
+    ["alerts off", { enabled: false, alertOnRecovery: true }],
+  ])("an automatic resolve posts to the monitor's channels when %s", async (_label, config) => {
+    selectQueue.push([incident], people, source, [{ config }], [{ status: "sent" }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("hooks.slack.com")]);
+  });
+
+  it("an automatic resolve of a job posts when alert on success is off, and not when it is on", async () => {
+    const jobSource = [{ sourceType: "job", sourceId: "job-1" }];
+    selectQueue.push([incident], people, jobSource, [{ config: { enabled: true, alertOnRecovery: true, alertOnSuccess: false } }], [{ status: "sent" }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
+    fetchPublicEndpoint.mockClear();
+    selectQueue.push([incident], people, jobSource, [{ config: { enabled: true, alertOnSuccess: true } }], [provider]);
+    await notifyIncidentEvent({ ...base, incidentId: "inc-2", assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  });
+
+  it("an automatic resolve of a page that reached nobody also tells the policy channels", async () => {
+    mockPolicy.mockResolvedValue({ channelIds: ["p1"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: 15, autoInvestigateOnOpen: false });
+    mockPolicyProviders.mockResolvedValue([provider]);
+    selectQueue.push([incident], people, source, [{ config: { enabled: true, alertOnRecovery: false } }], [{ status: "failed" }], []);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("hooks.slack.com")]);
   });
 
   it("skips channel posts for created when the alert was delivered", async () => {
