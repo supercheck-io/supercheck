@@ -482,7 +482,7 @@ supercheck heartbeat ping "$PING_URL"
 |---|---|---|
 | `var list` | List | — |
 | `var get <key>` | Get | — |
-| `var set <key> [value]` | Create or update | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB, instead of `<value>`), `--description` |
+| `var set <key> [value]` | Create or update | `--secret`, `--value-stdin` (read the value from stdin, max 1 MB, instead of `<value>`; values are limited to 10,000 characters), `--description` |
 | `var upload <key> <file>` | Create a file variable (`.csv`, `.json`, `.txt`, `.tsv`, `.xml`, `.yaml`, `.yml`; max 5 MB) | `--description` |
 | `var download <key>` | Print a file variable, or save it to a new file (owner-only permissions on macOS and Linux) | `--out <path>`, `--force` (overwrite) |
 | `var delete <key>` | Delete | `--force` |
