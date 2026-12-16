@@ -217,6 +217,7 @@ export class MonitorAlertService {
     claim: AlertClaim;
     providerIds: string[];
     message: string;
+    observedAt?: Date;
   }): Promise<{
     claimed: Map<string, { id: string; attempts: number }>;
     alreadySent: number;
@@ -240,6 +241,8 @@ export class MonitorAlertService {
           status: 'pending' as const,
           // The claim time, not the alert time: staleness is judged from it. Finishing the row restores sentAt.
           sentAt: sql`now()`,
+          // The check's time: incident recovery compares it, never the claim time above.
+          observedAt: input.observedAt,
           outageKey: claim.outageKey,
           alertOrdinal: claim.ordinal,
           claimAttempts: 1,
@@ -257,6 +260,7 @@ export class MonitorAlertService {
         set: {
           status: 'pending',
           sentAt: sql`now()`,
+          observedAt: input.observedAt,
           claimAttempts: sql`coalesce(${schema.alertHistory.claimAttempts}, 0) + 1`,
           message,
           errorMessage: null,
@@ -321,6 +325,8 @@ export class MonitorAlertService {
     payload: NotificationPayload;
     providers: NotificationProvider[];
     sentAt: Date;
+    /** When the check behind this alert ran; stored as observed_at for incident recovery ordering. */
+    observedAt?: Date;
     claim?: AlertClaim;
     logTag: string;
   }): Promise<{
@@ -350,6 +356,7 @@ export class MonitorAlertService {
           claim: input.claim,
           providerIds: input.providers.map((provider) => provider.id),
           message: payload.message,
+          observedAt: input.observedAt,
         }));
         sendTo = input.providers.filter((provider) => claimed.has(provider.id));
       } catch (error) {
@@ -449,6 +456,7 @@ export class MonitorAlertService {
               errorMessage: redactAlertText(result.error),
               deliveryMetadata: result.deliveryMetadata,
               sentAt: input.sentAt,
+              observedAt: input.observedAt,
             })),
           )
           .returning({
@@ -766,6 +774,7 @@ export class MonitorAlertService {
       payload: notificationPayload,
       providers: decryptedProviders,
       sentAt,
+      observedAt,
       claim,
       logTag: '[NOTIFY]',
     });

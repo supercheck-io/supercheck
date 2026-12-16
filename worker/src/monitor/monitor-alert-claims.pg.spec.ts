@@ -221,6 +221,11 @@ suite('monitor alert claims (PostgreSQL)', () => {
         ['sent', 0, outageKey],
       ],
     );
+    // The check's time is kept apart from sent_at (the claim and delivery clock) for incident recovery.
+    expect(history.map((r) => r.observedAt?.toISOString())).toEqual([
+      '2026-10-21T10:00:00.000Z',
+      '2026-10-21T10:00:00.000Z',
+    ]);
     // Only sent/failed rows reach incident triage, once each.
     expect(
       triage.enqueueAlertHistoryRows.mock.calls.flatMap(([r]) => r),
@@ -300,6 +305,11 @@ suite('monitor alert claims (PostgreSQL)', () => {
       ['pending', 1],
       ['sent', 2],
     ]);
+    // The taken-over row gets this check's time; the live claim is untouched.
+    expect(history.map((r) => r.observedAt?.toISOString() ?? null)).toEqual([
+      null,
+      '2026-10-21T10:00:00.000Z',
+    ]);
     expect(await storedState()).toMatchObject({ alertsSentForFailure: 0 });
   });
 
@@ -367,9 +377,15 @@ suite('monitor alert claims (PostgreSQL)', () => {
       providerIds.map((id) => `monitor_recovery:${id}`).sort(),
     );
     const history = await rows('monitor_recovery');
-    expect(history.map((r) => [r.alertOrdinal, r.outageKey])).toEqual([
-      [0, outageKey],
-      [0, outageKey],
+    expect(
+      history.map((r) => [
+        r.alertOrdinal,
+        r.outageKey,
+        r.observedAt?.toISOString(),
+      ]),
+    ).toEqual([
+      [0, outageKey, '2026-10-21T10:00:00.000Z'],
+      [0, outageKey, '2026-10-21T10:00:00.000Z'],
     ]);
   });
 

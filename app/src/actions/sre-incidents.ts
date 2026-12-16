@@ -1350,6 +1350,7 @@ export async function createSreIncidentFromAlert(
         status: alertHistory.status,
         provider: alertHistory.provider,
         sentAt: alertHistory.sentAt,
+        observedAt: alertHistory.observedAt,
         monitorName: monitors.name,
         jobName: jobs.name,
         monitorAlertConfig: monitors.alertConfig,
@@ -1399,7 +1400,7 @@ export async function createSreIncidentFromAlert(
         ? configuredSeverity
         : alertSeverity(alert.type);
     const alertStatus = deriveAlertStatus(alert.type);
-    const firedAt = alert.sentAt ?? new Date();
+    const firedAt = alert.observedAt ?? alert.sentAt ?? new Date();
     // Same identity as automatic incidents: source plus alert type (not the per-channel key).
     const dedupKey = [project.id, sourceType, sourceId ?? targetName, alert.type].join(":");
     const fingerprintHash = sha256(`${organizationId}:${dedupKey}`);

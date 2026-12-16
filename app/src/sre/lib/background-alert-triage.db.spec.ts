@@ -95,7 +95,7 @@ const minutes = (n: number) => new Date(base + n * 60_000);
 async function alert(
   type: string,
   at: Date,
-  opts: { status?: "sent" | "failed" | "pending"; job?: boolean; provider?: string; dedupKey?: string; message?: string } = {},
+  opts: { status?: "sent" | "failed" | "pending"; job?: boolean; provider?: string; dedupKey?: string; message?: string; observedAt?: Date } = {},
 ) {
   const [row] = await mockDatabase
     .insert(schema.alertHistory)
@@ -111,6 +111,7 @@ async function alert(
       status: opts.status ?? "sent",
       deliveryMetadata: opts.dedupKey ? ({ version: 1, correlation: { dedupKey: opts.dedupKey } } as never) : null,
       sentAt: at,
+      observedAt: opts.observedAt ?? null,
     })
     .returning();
   return processSreBackgroundAlertTriageJob({ alertHistoryId: row.id });
@@ -283,6 +284,79 @@ it("ignores a worker recovery signal older than the latest failure", async () =>
   expect(row.status).toBe("triggered");
 });
 
+// sent_at is the claim time on a pending row; observed_at is when the check or run happened.
+describe("recovery and failure compare on the check's own time", () => {
+  it("a pending failure observed before the recovery does not block it, though claimed after it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(20), { status: "pending", observedAt: minutes(5) });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("a pending failure observed after the recovery still blocks it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(13), { status: "pending", observedAt: minutes(12) });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("a delivered row from an older worker (no observed_at) keeps comparing on sent_at", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(12));
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  // Older workers' pending rows have no observed_at: sent_at is the claim time. base is 20 minutes ago.
+  it("an older worker's abandoned pending claim (older than the stale-claim age) does not block", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(15), { status: "pending" }); // 5 minutes ago: abandoned
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("an older worker's live pending claim made after the recovery blocks it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(19.5), { status: "pending" }); // 30 seconds ago: still being sent
+    await sourceRecovery(minutes(19));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("an older worker's live pending claim made before the recovery does not block it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(19.5), { status: "pending" });
+    await sourceRecovery(minutes(19.8));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("a job recovery row is dated by its run, not by when it was sent", async () => {
+    await alert("job_failed", minutes(0), { job: true });
+    await alert("job_failed", minutes(13), { job: true, observedAt: minutes(12) });
+    // The passing run finished at 10, before the failed run at 12; its alert went out at 15.
+    await alert("job_success", minutes(15), { job: true, observedAt: minutes(10) });
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("a job failure observed before the recovery resolves, though its alert was sent after it", async () => {
+    await alert("job_failed", minutes(0), { job: true });
+    await alert("job_failed", minutes(20), { job: true, observedAt: minutes(5) });
+    await sourceRecovery(minutes(10), true);
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("an auto-resolve dated in the past still moves updatedAt forward", async () => {
+    await alert("monitor_failure", minutes(0));
+    const before = Date.now();
+    await sourceRecovery(minutes(5));
+    const [row] = await mockDatabase
+      .select({ resolvedAt: schema.sreIncidents.resolvedAt, updatedAt: schema.sreIncidents.updatedAt })
+      .from(schema.sreIncidents)
+      .where(eq(schema.sreIncidents.organizationId, orgId));
+    expect(row.resolvedAt!.getTime()).toBe(minutes(5).getTime());
+    expect(row.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
+});
+
 const sourceFailure = (at: Date) =>
   processSreBackgroundAlertTriageJob({
     sourceFailure: { sourceType: "monitor", sourceId: monitorId, type: "monitor_failure", message: "down", firedAt: at.toISOString() },
@@ -355,6 +429,17 @@ it("alert history links each alert to the incident it belonged to", async () => 
     ["monitor_recovery", first.number],
     ["monitor_failure", second.number],
   ]);
+});
+
+it("alert history links a recovery sent late to the incident it resolved", async () => {
+  await alert("monitor_failure", minutes(0));
+  // The check passed at 10; the recovery alert went out at 15. The incident resolved at 10.
+  await alert("monitor_recovery", minutes(15), { observedAt: minutes(10) });
+  expect((await incidents())[0].resolvedAt?.getTime()).toBe(minutes(10).getTime());
+  jest.mocked(requireAuthContext).mockResolvedValue({ organizationId: orgId, project: { id: projectId } } as never);
+  const rows = (await (await getAlertHistory(new Request("http://localhost/api/alerts/history") as never)).json()) as Array<{ type: string; incident: { number: number } | null }>;
+  const [incident] = await incidents();
+  expect(rows.find((row) => row.type === "monitor_recovery")?.incident?.number).toBe(incident.number);
 });
 
 it("alert history does not link alerts to unrelated or later incidents", async () => {

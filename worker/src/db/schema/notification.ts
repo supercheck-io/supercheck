@@ -92,6 +92,7 @@ export const alertHistory = pgTable(
       .notNull()
       .default('pending'),
     sentAt: timestamp('sent_at', { withTimezone: true }).defaultNow(),
+    observedAt: timestamp('observed_at', { withTimezone: true }),
     errorMessage: text('error_message'),
     deliveryMetadata: jsonb('delivery_metadata').$type<AlertDeliveryMetadata>(),
   },
