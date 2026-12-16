@@ -26,15 +26,15 @@ describe("handleHeartbeatPing body cap", () => {
   it("rejects an oversized body that has no Content-Length", async () => {
     const req = chunked(HEARTBEAT_MAX_BODY_BYTES + 1);
     expect(req.headers.get("content-length")).toBeNull();
-    expect((await handleHeartbeatPing(req, "t", "success")).status).toBe(413);
+    expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(413);
   });
 
   it("accepts a small chunked body", async () => {
-    expect((await handleHeartbeatPing(chunked(100), "t", "success")).status).toBe(200);
+    expect((await handleHeartbeatPing(chunked(100), "t", "ping")).status).toBe(200);
   });
 
   it("still rejects by declared Content-Length", async () => {
     const req = new Request("http://localhost/x", { method: "POST", headers: { "content-length": "20000" } });
-    expect((await handleHeartbeatPing(req, "t", "success")).status).toBe(413);
+    expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(413);
   });
 });
