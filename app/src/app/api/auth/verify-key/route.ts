@@ -70,11 +70,17 @@ async function checkRateLimit(
     multi.zadd(key, now, member);
     multi.expire(key, RATE_LIMIT_WINDOW_SECONDS + 10);
     
-    const results = await withRedisDeadline(redis, () => multi.exec());
+    // The ZADD may have run even when EXEC fails or times out; drop it so a refused request never counts.
+    const dropAttempt = () => withRedisDeadline(redis, () => redis.zrem(key, member)).catch(() => undefined);
+    const results = await withRedisDeadline(redis, () => multi.exec()).catch(async (error) => {
+      await dropAttempt();
+      throw error;
+    });
     
     // A failed command inside the MULTI leaves the counts meaningless: fail closed.
     if (!results || results.some(([err]) => err)) {
       logger.error({ ip }, "Redis transaction failed, refusing request");
+      await dropAttempt();
       return unavailable(maxRequests);
     }
 
@@ -82,7 +88,7 @@ async function checkRateLimit(
     const oldestEntry = results[2]?.[1] as string[] | undefined;
     
     if (currentCount >= maxRequests) {
-      await withRedisDeadline(redis, () => redis.zrem(key, member)).catch(() => undefined);
+      await dropAttempt();
       // Calculate retryAfter based on oldest entry
       let retryAfter = RATE_LIMIT_WINDOW_SECONDS;
       if (oldestEntry && oldestEntry.length >= 2) {

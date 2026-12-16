@@ -12,7 +12,7 @@ import { createLogger } from "@/lib/logger/pino-config";
 import { db } from "@/utils/db";
 import { apikey } from "@/db/schema";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
-import { requireAuthContext } from "@/lib/auth-context";
+import { authErrorStatus, isAuthError, requireAuthContext } from "@/lib/auth-context";
 import { apiKeyRateLimiter, createRateLimitHeaders } from "@/lib/api-key-rate-limiter";
 import { checkPermissionWithContext, isImpersonatedSession } from "@/lib/rbac/middleware";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -183,7 +183,17 @@ export async function POST(request: NextRequest) {
     const originError = requireSessionSameOrigin(request);
     if (originError) return originError;
 
-    const authContext = await requireAuthContext();
+    let authContext: Awaited<ReturnType<typeof requireAuthContext>>;
+    try {
+      authContext = await requireAuthContext();
+    } catch (error) {
+      // A bad bearer token next to a valid session is the caller's fault, not a 500.
+      if (!isAuthError(error)) throw error;
+      return NextResponse.json(
+        { success: false, error: "Authentication required" },
+        { status: authErrorStatus(error) }
+      );
+    }
     // Session cookie only: a CLI bearer token alongside it would make the permission check run for a
     // different identity than the one the key is minted for.
     if (authContext.isCliAuth || authContext.userId !== session.user.id) {

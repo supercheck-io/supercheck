@@ -255,6 +255,12 @@ describe("verify-key route", () => {
       redis.multi().exec.mockResolvedValue([[null, 0], [new Error("OOM"), null], [null, []]]);
       mockGetRedisConnection.mockResolvedValue(redis);
       expect((await call()).status).toBe(503);
+      // The ZADD ran even though another command failed: a refused request must not count.
+      expect(redis.zrem).toHaveBeenCalledTimes(1);
+      redis.zrem.mockClear();
+      redis.multi().exec.mockRejectedValue(new Error("connection reset"));
+      expect((await call()).status).toBe(503);
+      expect(redis.zrem).toHaveBeenCalledTimes(1);
     });
 
     it("limits and allows normally while Redis is up", async () => {
