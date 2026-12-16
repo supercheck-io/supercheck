@@ -45,6 +45,8 @@ export async function sendWebhookChallenge(params: {
    * exactly as it was. Used to save the new subscription scope together with the activation.
    */
   onActivate?: (executor: PlanLimitTransaction) => Promise<void>;
+  /** Stored with the activation in one write, so the row never becomes verified with the secret it had while pending. */
+  webhookSecretEncrypted?: string;
 }): Promise<{ verified: boolean; error?: string }> {
   const token = generateWebhookVerificationToken();
   const now = new Date();
@@ -118,6 +120,7 @@ export async function sendWebhookChallenge(params: {
           webhookVerificationExpiresAt: null,
           webhookFailures: 0,
           ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
+          ...(params.webhookSecretEncrypted ? { webhookSecretEncrypted: params.webhookSecretEncrypted } : {}),
           updatedAt: new Date(),
         })
         .where(and(

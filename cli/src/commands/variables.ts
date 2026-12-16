@@ -3,7 +3,7 @@ import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
-import { output, outputDetail, outputMutation } from '../output/formatter.js'
+import { getOutputFormat, output, outputDetail, outputMutation } from '../output/formatter.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { readValueFromStdin } from '../utils/stdin.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -247,6 +247,9 @@ varCommand
       }
       logger.success(`Saved ${stripControl(variable.fileName ?? key)} to ${options.out}`)
       outputMutation({ id: variable.id, key, path: options.out })
+    } else if (getOutputFormat() === 'json') {
+      // Raw bytes would break the JSON stream: return the content base64-encoded instead.
+      outputDetail({ id: variable.id, key, fileName: variable.fileName ?? null, encoding: 'base64', content: Buffer.from(content).toString('base64') })
     } else {
       process.stdout.write(content)
     }

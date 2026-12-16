@@ -17,8 +17,11 @@ export function normalizeAlertConfig(alert: Record<string, unknown>): Record<str
   if (normalized.failureThreshold === 1) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold
 
-  // Remove false boolean flags (they're defaults)
-  for (const key of ['alertOnFailure', 'alertOnRecovery', 'alertOnSslExpiration', 'alertOnSuccess', 'alertOnTimeout']) {
+  // Remove flags at their server default: failure and recovery alerts are on unless turned off, the rest are off.
+  for (const key of ['alertOnFailure', 'alertOnRecovery']) {
+    if (normalized[key] === true) delete normalized[key]
+  }
+  for (const key of ['alertOnSslExpiration', 'alertOnSuccess', 'alertOnTimeout']) {
     if (normalized[key] === false) delete normalized[key]
   }
 
@@ -39,10 +42,14 @@ export function normalizeAlertConfig(alert: Record<string, unknown>): Record<str
 
 /**
  * A local alertConfig as the server would store it after an update, then stripped like the remote copy, for diffing only.
- * Jobs keep a stored field the config omits; monitors reset omitted fields to the server defaults.
+ * Jobs keep a stored field the config omits. Monitor configs are declarative: an omitted flag or warning means its
+ * default, and deploy sends those defaults on update (the server would otherwise keep the stored value).
  * The deploy payload keeps the user's original values so an explicit `false` is still sent.
  */
 export function normalizeLocalAlertConfig(alert: Record<string, unknown>, remote: unknown, resourceType?: string): Record<string, unknown> | undefined {
   if (resourceType === 'job' && remote && typeof remote === 'object') return normalizeAlertConfig({ ...(remote as Record<string, unknown>), ...alert })
-  return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled), alertOnFailure: alert.alertOnFailure ?? true })
+  return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled) })
 }
+
+/** Monitor alert flags at their server create default; deploy sends these for flags a config omits. */
+export const MONITOR_ALERT_FLAG_DEFAULTS: Record<string, boolean> = { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false }
