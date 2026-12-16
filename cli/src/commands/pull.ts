@@ -535,8 +535,9 @@ export function buildJobDefinitions(
       if (alert.failureThreshold === 1) delete alert.failureThreshold
       if (alert.recoveryThreshold === 1) delete alert.recoveryThreshold
 
-      // Remove false boolean flags (they're defaults)
-      for (const key of ['alertOnFailure', 'alertOnRecovery', 'alertOnSslExpiration', 'alertOnSuccess', 'alertOnTimeout']) {
+      // Remove flags at their server default: failure alerts are on unless turned off, the rest are off.
+      if (alert.alertOnFailure === true) delete alert.alertOnFailure
+      for (const key of ['alertOnSslExpiration', 'alertOnSuccess', 'alertOnTimeout']) {
         if (alert[key] === false) delete alert[key]
       }
 

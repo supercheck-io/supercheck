@@ -56,7 +56,7 @@ import { Test } from "@/components/jobs/schema";
 import React from "react";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { canCreateTags, canDeleteTags } from "@/lib/rbac/client-permissions";
+import { canCreateTags, canDeleteTags, canDeleteRequirements } from "@/lib/rbac/client-permissions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
@@ -120,6 +120,7 @@ export function RequirementForm({
     const role = userRole ? normalizeRole(userRole) : null;
     const canUserCreateTags = role ? canCreateTags(role) : false;
     const canUserDeleteTags = role ? canDeleteTags(role) : false;
+    const canUserDeleteRequirements = role ? canDeleteRequirements(role) : false;
 
     // Function to check if specific tag can be deleted by current user
     const canDeleteSpecificTag = (tag: Tag): boolean => {
@@ -204,15 +205,18 @@ export function RequirementForm({
     }, [router]);
 
     // Save tags after requirement is created/updated
-    async function saveRequirementTags(targetId: string): Promise<void> {
-        if (!targetId) return;
+    // Returns false when the tags could not be saved (the requirement itself is already saved).
+    async function saveRequirementTags(targetId: string): Promise<boolean> {
+        if (!targetId) return true;
         try {
             await saveRequirementTagsMutation.mutateAsync({
                 requirementId: targetId,
                 tagIds: selectedTags.map((tag) => tag.id),
             });
+            return true;
         } catch (error) {
             console.error("Error saving requirement tags:", error);
+            return false;
         }
     }
 
@@ -309,7 +313,6 @@ export function RequirementForm({
                     throw new Error(result.error || "Failed to create requirement");
                 }
                 targetId = result.id;
-                toast.success("Requirement created");
             } else {
                 if (!targetId) throw new Error("Missing requirement ID");
                 const result = await updateRequirement({
@@ -319,10 +322,11 @@ export function RequirementForm({
                 if (!result.success) {
                     throw new Error(result.error || "Failed to update requirement");
                 }
-                toast.success("Requirement updated");
             }
 
             // Handle Test Linking/Unlinking
+            let tagsSaved = true;
+            let testsLinked = true;
             if (targetId) {
                 const currentIds = Array.from(new Set(selectedTests.map(t => t.id)));
                 const originalIds = mode === "edit" ? Array.from(new Set(linkedTests.map(t => t.id))) : [];
@@ -334,17 +338,43 @@ export function RequirementForm({
                 if (testsChanged) {
                     const syncResult = await syncRequirementTests(targetId, currentIds);
                     if (!syncResult.success) {
-                        throw new Error(syncResult.error || "Failed to sync requirement tests");
+                        // The requirement exists: still save its tags, then report below.
+                        if (mode !== "create") {
+                            throw new Error(syncResult.error || "Failed to sync requirement tests");
+                        }
+                        testsLinked = false;
                     }
                 }
 
                 // Save tags only when changed to avoid unnecessary API/DB work
                 if (tagsChanged) {
-                    await saveRequirementTags(targetId);
+                    tagsSaved = await saveRequirementTags(targetId);
                 }
             }
 
             invalidatePostSaveQueries(targetId ?? null);
+
+            if (!tagsSaved || !testsLinked) {
+                const failed = [!testsLinked && "tests could not be linked", !tagsSaved && "tags could not be saved"]
+                    .filter(Boolean)
+                    .join(" and its ");
+                toast.error(
+                    mode === "create"
+                        ? `Requirement created, but its ${failed}`
+                        : `Requirement saved, but its ${failed}`,
+                    {
+                        description:
+                            mode === "create"
+                                ? "Open it, fix what failed, and save again."
+                                : "Click Save Changes again to retry the tags.",
+                    }
+                );
+                // Open the saved requirement so a retry does not create a duplicate.
+                if (mode === "create" && targetId) router.push(`/requirements/edit/${targetId}`);
+                return;
+            }
+
+            toast.success(mode === "create" ? "Requirement created" : "Requirement updated");
 
             if (onSuccess && targetId) {
                 onSuccess(targetId);
@@ -407,7 +437,7 @@ export function RequirementForm({
                                 : "Update requirement details"}
                         </CardDescription>
                     </div>
-                    {mode === "edit" && (
+                    {mode === "edit" && canUserDeleteRequirements && (
                         <div className="flex space-x-2">
                             <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
                                 <AlertDialogTrigger asChild>

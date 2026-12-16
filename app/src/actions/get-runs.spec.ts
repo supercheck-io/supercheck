@@ -56,6 +56,11 @@ describe("run history authorization", () => {
     expect(text).toContain("~*");
     expect(text).toContain("project_id");
   });
+  it("shows no duration for a blocked run, whose timestamps are only queue time", async () => {
+    const queued = new Date("2026-01-01T10:00:00Z");
+    jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, status: "blocked", durationMs: 0, startedAt: queued, completedAt: new Date("2026-01-01T10:04:00Z") }]) } as never);
+    expect((await getRun("run"))?.duration).toBeNull();
+  });
   it("counts no tests for a run with neither job nor test", async () => {
     expect(await getRun("run")).toMatchObject({ jobName: undefined, testCount: 0 });
   });

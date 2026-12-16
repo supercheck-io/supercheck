@@ -16,6 +16,7 @@ import {
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import { readSse } from '../common/utils/sse';
 import { scrubSecrets, secretEchoForms } from '../common/utils/scrub-secrets';
+import { TIMEOUTS_SECONDS } from '../common/constants/timeouts.constants';
 import {
   SECRET_OVER_HTTP_MESSAGE,
   secretTransportAllowed,
@@ -316,8 +317,12 @@ export async function executeAiEndpointCheck(
   // Start of the current attempt: the first token is timed per attempt; the total limit spans both.
   let startedAt = checkStartedAt;
   let budgetMs = 0;
+  // Capped like every other check (and the app's cycle deadline): older configs may store more.
   const totalLimitMs =
-    (config.timeoutSeconds ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) * 1000;
+    Math.min(
+      config.timeoutSeconds ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
+      TIMEOUTS_SECONDS.MONITOR_CHECK_MAX,
+    ) * 1000;
   const firstTokenLimitMs = ai.firstTokenTimeoutMs ?? 15000;
   const secrets: string[] = [];
   const totalMs = () =>

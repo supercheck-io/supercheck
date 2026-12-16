@@ -3,8 +3,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals'
 const get = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const remove = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const getClient = jest.fn<(...args: unknown[]) => { get: typeof get; delete: typeof remove }>(() => ({ get, delete: remove }))
-const setToken = jest.fn()
-const setBaseUrl = jest.fn()
+const setCredentials = jest.fn()
 const output = jest.fn()
 let storedUrl: string | null = null
 let storedToken: string | null = null
@@ -15,7 +14,7 @@ const info = jest.fn()
 jest.unstable_mockModule('../../auth/store.js', () => ({
   // A usable environment token wins; otherwise the default fixture login exists until clearAuth removes it.
   getToken: () => (process.env.SUPERCHECK_TOKEN?.startsWith('sck_live_') ? process.env.SUPERCHECK_TOKEN : defaultLoggedIn ? 'sck_live_fixture' : null), getStoredBaseUrl: () => process.env.SUPERCHECK_URL ?? storedUrl, getPersistedBaseUrl: () => storedUrl,
-  validateTokenFormat: () => true, setToken, setBaseUrl, clearAuth, getStoredToken: () => storedToken,
+  validateTokenFormat: () => true, setCredentials, clearAuth, getStoredToken: () => storedToken,
 }))
 jest.unstable_mockModule('../../api/client.js', () => ({ getApiClient: getClient }))
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ getResolvedConfigBaseUrl: () => 'https://config.example.com' }))
@@ -47,29 +46,27 @@ describe('CLI authentication', () => {
     await loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture'])
     expect(getClient).toHaveBeenCalledWith({ token: 'sck_live_fixture', baseUrl: storedUrl })
     expect(get).toHaveBeenCalledWith('/api/context')
-    expect(setBaseUrl).toHaveBeenCalledWith(storedUrl)
-    expect(setToken).toHaveBeenCalledWith('sck_live_fixture')
+    expect(setCredentials).toHaveBeenCalledWith('sck_live_fixture', storedUrl)
   })
 
   it('uses explicit --url ahead of the stored target', async () => {
     get.mockResolvedValue({ data: { success: true } })
     await loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture', '--url', 'https://explicit.example.com'])
     expect(getClient).toHaveBeenCalledWith({ token: 'sck_live_fixture', baseUrl: 'https://explicit.example.com' })
-    expect(setBaseUrl).toHaveBeenCalledWith('https://explicit.example.com')
+    expect(setCredentials).toHaveBeenCalledWith('sck_live_fixture', 'https://explicit.example.com')
   })
 
   it('uses config URL when no stored target exists', async () => {
     storedUrl = null
     get.mockResolvedValue({ data: { success: true } })
     await loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture'])
-    expect(setBaseUrl).toHaveBeenCalledWith('https://config.example.com')
+    expect(setCredentials).toHaveBeenCalledWith('sck_live_fixture', 'https://config.example.com')
   })
 
   it('preserves stored credentials when verification fails', async () => {
     get.mockRejectedValue(new ApiRequestError('Invalid token', 401))
     await expect(loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture'])).rejects.toThrow('Token verification failed')
-    expect(setToken).not.toHaveBeenCalled()
-    expect(setBaseUrl).not.toHaveBeenCalled()
+    expect(setCredentials).not.toHaveBeenCalled()
   })
 
   it('whoami works for viewers without token-management permission', async () => {
@@ -115,13 +112,13 @@ describe('CLI authentication', () => {
   it('rejects invalid URLs before fetching or persisting credentials', async () => {
     await expect(loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture', '--url', 'not-a-url'])).rejects.toMatchObject({ exitCode: 3 })
     expect(get).not.toHaveBeenCalled()
-    expect(setToken).not.toHaveBeenCalled()
+    expect(setCredentials).not.toHaveBeenCalled()
   })
 
   it('preserves connection diagnostics instead of blaming the token', async () => {
     get.mockRejectedValue(new ApiRequestError('fetch failed (ETIMEDOUT)'))
     await expect(loginCommand.parseAsync(['node', 'login', '--token', 'sck_live_fixture'])).rejects.toMatchObject({ exitCode: 4, message: 'fetch failed (ETIMEDOUT)' })
-    expect(setToken).not.toHaveBeenCalled()
+    expect(setCredentials).not.toHaveBeenCalled()
   })
 
   it('emits structured login/logout results without copying the token', async () => {

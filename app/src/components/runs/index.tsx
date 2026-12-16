@@ -117,11 +117,15 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
       // Use jobType from API directly (not derived from nested job.test.type)
       jobType: (run.jobType as TestRun["jobType"]) ?? "playwright",
       location: run.location ?? null,
-      duration: formatDuration(
-        run.durationMs ? `${Math.round(run.durationMs / 1000)}s` : null,
-        run.startedAt,
-        run.completedAt
-      ),
+      // A blocked run never executed, so its timestamps measure queue time, not a duration.
+      duration:
+        run.status === "blocked"
+          ? null
+          : formatDuration(
+              run.durationMs ? `${Math.round(run.durationMs / 1000)}s` : null,
+              run.startedAt,
+              run.completedAt
+            ),
     })) as TestRun[];
   }, [rawRuns]);
 
