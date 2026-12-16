@@ -53,9 +53,9 @@ addSettingsChangedListener(newSettings => {
 });
 
 let allowsIncognitoAccess = false;
-chrome.extension.isAllowedIncognitoAccess().then(allowed => {
+const incognitoInitializing = chrome.extension.isAllowedIncognitoAccess().then(allowed => {
   allowsIncognitoAccess = allowed;
-});
+}).catch(() => {});
 
 async function changeAction(tabId: number, mode?: CrxMode | 'detached') {
   if (!mode)
@@ -155,6 +155,9 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
   if (!tab?.id)
     return;
 
+  // After an MV3 cold start these resolve asynchronously; the checks below must not read the defaults.
+  await Promise.all([settingsInitializing, incognitoInitializing]);
+
   const underTest = isUnderTest();
   if (underTest && attachedTabIds.has(tab.id) && !mode)
     return;
@@ -196,6 +199,20 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
       if (recordingContext.targetUrl && recordingContext.targetUrl !== 'about:blank')
         targetUrl = recordingContext.targetUrl;
 
+    }
+
+    // A recording is already attached: bring it forward instead of opening another blank tab.
+    const activeTabId = underTest ? undefined : [...attachedTabIds][0];
+    if (activeTabId !== undefined) {
+      const activeTab = await chrome.tabs.get(activeTabId).catch(() => undefined);
+      if (activeTab) {
+        await chrome.tabs.update(activeTabId, { active: true });
+        await chrome.windows.update(activeTab.windowId, { focused: true }).catch(() => {});
+        if (mode)
+          await (await getCrxApp(activeTab.incognito)).recorder.setMode(mode);
+        return;
+      }
+      attachedTabIds.delete(activeTabId);
     }
 
     // Tests explicitly attach the supplied page. Interactive recordings use a
