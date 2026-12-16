@@ -241,6 +241,18 @@ it("opens the uptime bar details on keyboard focus and tap, not only on hover", 
   expect(screen.queryByText("Nov 6, 2026")).not.toBeInTheDocument();
   fireEvent.click(bar);
   expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  // Moving the pointer over and off a focused bar keeps its details open.
+  fireEvent.focus(bar);
+  fireEvent.mouseEnter(bar);
+  fireEvent.mouseLeave(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+});
+
+it("says UTC in a monitored bar's spoken label on a page in another zone", () => {
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  expect(bars.at(-1)!.getAttribute("aria-label")).toMatch(/^Nov 22, 2026 \(UTC\), /);
 });
 
 it("keeps a monitored component's bars on UTC days, so today's live checks are on the last bar", () => {

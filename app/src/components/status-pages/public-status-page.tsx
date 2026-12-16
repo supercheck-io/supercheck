@@ -195,7 +195,7 @@ function DayDetails({ day, t, levelColor }: { day: UptimeDay; t: TranslationKeys
   );
 }
 
-function dayLabel(day: UptimeDay, t: TranslationKeys, dateFormatter: Intl.DateTimeFormat) {
+function dayLabel(day: UptimeDay, t: TranslationKeys, dateFormatter: Intl.DateTimeFormat, utcSuffix: boolean) {
   const detail =
     day.level === "nodata"
       ? t.noDataAvailable
@@ -205,7 +205,7 @@ function dayLabel(day: UptimeDay, t: TranslationKeys, dateFormatter: Intl.DateTi
           ? t.noDowntimeRecorded
           : "";
   const incidents = day.incidents.map((incident) => incident.name).join(", ");
-  return [dateFormatter.format(day.date), detail, incidents].filter(Boolean).join(", ");
+  return [`${dateFormatter.format(day.date)}${utcSuffix ? " (UTC)" : ""}`, detail, incidents].filter(Boolean).join(", ");
 }
 
 // Defined at module level so a parent re-render does not remount the bars and drop keyboard focus.
@@ -228,6 +228,9 @@ function UptimeBar({
   pageIsUtc: boolean;
 }) {
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
+  // Hover and focus are tracked apart, so moving the pointer away keeps a focused bar's details open.
+  const [focusedDay, setFocusedDay] = useState<number | null>(null);
+  const shownDay = hoveredDay ?? focusedDay;
   // Roving tabindex: one tab stop per row, arrow keys move between days.
   const [tabStop, setTabStop] = useState(data.length - 1);
   const rowRef = React.useRef<HTMLDivElement>(null);
@@ -235,7 +238,7 @@ function UptimeBar({
   const rtl = documentLanguage === "ar";
 
   const onKeyDown = (event: React.KeyboardEvent, index: number) => {
-    let next = index;
+    let next: number;
     if (event.key === "ArrowLeft") next = index + (rtl ? 1 : -1);
     else if (event.key === "ArrowRight") next = index + (rtl ? -1 : 1);
     else if (event.key === "Home") next = 0;
@@ -256,7 +259,7 @@ function UptimeBar({
             data-date={day.date.toISOString().slice(0, 10)}
             role="img"
             tabIndex={index === stop ? 0 : -1}
-            aria-label={dayLabel(day, t, dateFormatter)}
+            aria-label={dayLabel(day, t, dateFormatter, utcDays && !pageIsUtc)}
             className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
             style={{
               backgroundColor: levelColor[day.level],
@@ -266,23 +269,23 @@ function UptimeBar({
             // Keyboard focus and touch taps open the same details as hover.
             onFocus={() => {
               setTabStop(index);
-              setHoveredDay(index);
+              setFocusedDay(index);
             }}
-            onBlur={() => setHoveredDay(null)}
-            onClick={() => setHoveredDay(index)}
+            onBlur={() => setFocusedDay(null)}
+            onClick={() => setFocusedDay(index)}
             onKeyDown={(event) => onKeyDown(event, index)}
           />
         ))}
       </div>
 
       {/* Tooltip positioned below the bar */}
-      {hoveredDay !== null && (
+      {shownDay !== null && (
         <div
           className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
           style={{
             top: "100%",
             // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
-            [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
+            [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((shownDay / data.length) * 100, 15), 85)}%`,
             transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
             minWidth: "180px",
             maxWidth: "280px",
@@ -296,11 +299,11 @@ function UptimeBar({
             className="font-semibold mb-2 text-white"
             suppressHydrationWarning
           >
-            {dateFormatter.format(data[hoveredDay].date)}
+            {dateFormatter.format(data[shownDay].date)}
             {utcDays && !pageIsUtc ? " (UTC)" : ""}
           </div>
 
-          <DayDetails day={data[hoveredDay]} t={t} levelColor={levelColor} />
+          <DayDetails day={data[shownDay]} t={t} levelColor={levelColor} />
 
           {/* Tooltip arrow */}
           <div className="absolute -top-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 bg-gray-900 dark:bg-gray-800"></div>
