@@ -169,6 +169,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         let success = true;
         try {
           assertCanView(ctx, resource);
+          assertNoNul(args);
           return ok(await run(args));
         } catch (error) {
           success = false;

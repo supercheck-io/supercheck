@@ -113,7 +113,8 @@ export function clearAuth(): void {
  * Get the stored base URL override.
  */
 export function getStoredBaseUrl(): string | null {
-  return process.env.SUPERCHECK_URL || store.get('baseUrl') || null
+  // A blank value (unset CI variable) counts as unset.
+  return process.env.SUPERCHECK_URL?.trim() || store.get('baseUrl') || null
 }
 
 /**
