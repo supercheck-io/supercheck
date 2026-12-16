@@ -255,14 +255,16 @@ export const CrxRecorder: React.FC = ({
 
   const SaveButton = (
     <>
-      <div
+      <button
+        type='button'
         className={`supercheck-save-link ${!isEnabled ? 'disabled' : ''}`}
         onClick={() => isEnabled && saveToPlayground()}
+        disabled={!isEnabled}
         title={recordingContext ? 'Save to Supercheck Playground' : 'Open from Supercheck to enable saving'}
       >
         <span className='codicon codicon-save' />
         <span>{savingToPlayground ? 'Saving...' : 'Save'}</span>
-      </div>
+      </button>
       <div className='toolbar-separator'></div>
     </>
   );

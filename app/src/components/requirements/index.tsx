@@ -29,7 +29,6 @@ import {
     AlertDialogFooter,
     AlertDialogHeader,
     AlertDialogTitle,
-    AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
     CalendarIcon,
@@ -342,31 +341,14 @@ export default function RequirementsPage() {
                                             </Button>
                                         )}
                                         {canDeleteRequirement && (
-                                            <AlertDialog>
-                                                <AlertDialogTrigger asChild>
-                                                    <Button variant="destructive" size="sm">
-                                                        <Trash2 className="h-4 w-4 mr-1" />
-                                                        Delete
-                                                    </Button>
-                                                </AlertDialogTrigger>
-                                                <AlertDialogContent>
-                                                    <AlertDialogHeader>
-                                                        <AlertDialogTitle>Delete Requirement?</AlertDialogTitle>
-                                                        <AlertDialogDescription>
-                                                            This will permanently delete this requirement and unlink all tests.
-                                                        </AlertDialogDescription>
-                                                    </AlertDialogHeader>
-                                                    <AlertDialogFooter>
-                                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                                        <AlertDialogAction
-                                                            onClick={() => handleDeleteClick(selectedRequirement.id)}
-                                                            className={buttonVariants({ variant: "destructive" })}
-                                                        >
-                                                            Delete
-                                                        </AlertDialogAction>
-                                                    </AlertDialogFooter>
-                                                </AlertDialogContent>
-                                            </AlertDialog>
+                                            <Button
+                                                variant="destructive"
+                                                size="sm"
+                                                onClick={() => handleDeleteClick(selectedRequirement.id)}
+                                            >
+                                                <Trash2 className="h-4 w-4 mr-1" />
+                                                Delete
+                                            </Button>
                                         )}
                                     </div>
                                 </div>
@@ -666,7 +648,7 @@ export default function RequirementsPage() {
                     <AlertDialogHeader>
                         <AlertDialogTitle>Delete Requirement?</AlertDialogTitle>
                         <AlertDialogDescription>
-                            This will permanently delete this requirement and unlink all associated tests
+                            This will permanently delete this requirement and unlink all associated tests.
                             This action cannot be undone.
                         </AlertDialogDescription>
                     </AlertDialogHeader>

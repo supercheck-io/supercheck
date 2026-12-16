@@ -7671,6 +7671,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "Organization slug is already taken"
+          },
           "500": {
             "description": "Internal server error"
           },
@@ -8021,6 +8024,9 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed organizationId"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -8106,7 +8112,7 @@
             }
           },
           "400": {
-            "description": "Missing or invalid name, slug or description"
+            "description": "Missing or invalid name, slug, description or organizationId"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"

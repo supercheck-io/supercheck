@@ -211,6 +211,7 @@ export async function collectNativeEvidence(input: {
           message: alertHistory.message,
           status: alertHistory.status,
           sentAt: alertHistory.sentAt,
+          observedAt: alertHistory.observedAt,
           monitorName: monitors.name,
           jobName: jobs.name,
         })
@@ -224,7 +225,7 @@ export async function collectNativeEvidence(input: {
         const sourceType = alert.targetType === "job" ? ("job" as const) : ("monitor" as const);
         const sourceId = alert.monitorId ?? alert.jobId;
         const title = `${alert.monitorName ?? alert.jobName ?? alert.target}: ${alert.type.replace(/_/g, " ")}`;
-        const firedAt = alert.sentAt ?? incident.createdAt;
+        const firedAt = alert.observedAt ?? alert.sentAt ?? incident.createdAt;
         const dedupKey = [
           input.projectId,
           sourceType,

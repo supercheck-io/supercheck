@@ -1,0 +1,1 @@
+ALTER TABLE "alert_history" ADD COLUMN "observed_at" timestamp with time zone;

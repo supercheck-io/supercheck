@@ -196,6 +196,7 @@ export function useNotificationProviderMutations() {
     mutationFn: async (id: string) => {
       const response = await fetch(`/api/notification-providers/${id}`, {
         method: "DELETE",
+        headers: openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : undefined,
       });
       if (!response.ok) {
         const errorData = await response.json();

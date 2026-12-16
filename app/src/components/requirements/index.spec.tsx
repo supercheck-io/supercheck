@@ -68,13 +68,9 @@ it("gives the delete confirm action a legible destructive variant, not red text 
   });
   render(<Requirements />);
 
-  // Sheet header Delete opens the first confirmation, whose Delete opens the real one.
+  // Sheet header Delete opens the single confirmation.
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-  fireEvent.click(
-    within(await screen.findByRole("alertdialog")).getByRole("button", {
-      name: "Delete",
-    }),
-  );
+  expect(await screen.findAllByRole("alertdialog")).toHaveLength(1);
 
   const confirmDialog = (
     await screen.findByText(/unlink all associated tests/)

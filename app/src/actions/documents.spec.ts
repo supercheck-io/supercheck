@@ -84,7 +84,7 @@ describe("Documents Server Actions", () => {
   const testUserId = "user-test-123";
   const testOrgId = "org-test-456";
   const testProjectId = "project-test-789";
-  const testDocumentId = "doc-test-111";
+  const testDocumentId = "11111111-1111-4111-8111-111111111111";
 
   const mockProjectContext = {
     userId: testUserId,
@@ -228,6 +228,31 @@ describe("Documents Server Actions", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toBe("Document not found");
+    });
+  });
+
+  describe("Document id validation and delete scope", () => {
+    it("answers not found for a malformed id without querying", async () => {
+      for (const call of [getDocument, getDocumentRequirements, getDocumentDownloadUrl, deleteDocument]) {
+        const result = await call("not-a-uuid");
+        expect(result.success).toBe(false);
+        expect(result.error).toBe("Document not found");
+      }
+      expect(mockDb.select).not.toHaveBeenCalled();
+      expect(mockDb.delete).not.toHaveBeenCalled();
+    });
+
+    it("scopes the row delete to the active project", async () => {
+      (mockDb.select as jest.Mock).mockReturnValue({
+        from: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockResolvedValue([{ id: testDocumentId, name: "d", storagePath: "p" }]),
+      });
+      const where = jest.fn().mockResolvedValue(undefined);
+      (mockDb.delete as jest.Mock).mockReturnValue({ where });
+      await deleteDocument(testDocumentId);
+      const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+      expect(new PgDialect().sqlToQuery(where.mock.calls[0][0]).params).toEqual([testDocumentId, testProjectId]);
     });
   });
 

@@ -141,6 +141,9 @@ export class JobNotificationService {
       recoveryThreshold + 1,
     );
     if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
+    // The passing run's finish time: failures are compared on run time, not on when this code ran.
+    const recoveredAt =
+      recentRuns.find((run) => run.id === runId)?.completedAt ?? new Date();
     let passes = 1;
     let afterFailure = false;
     for (const run of recentRuns) {
@@ -156,7 +159,7 @@ export class JobNotificationService {
     const queued = await this.sreAlertTriageQueueService.enqueueSourceRecovery({
       sourceType: 'job',
       sourceId: jobId,
-      recoveredAt: new Date().toISOString(),
+      recoveredAt: recoveredAt.toISOString(),
     });
     // Job runs have no retry loop (the streak check only matches this one run), so a dropped signal can
     // only be surfaced here. The recovery alert below is independent and still goes out.
@@ -504,6 +507,7 @@ export class JobNotificationService {
             providerIds: providers.map((provider) => provider.id),
             message: payload.message,
             jobName: job.name,
+            observedAt: currentAt,
             shouldAlert: (state) => shouldAlertOnStreak(state),
           });
           if (claimed.size === 0) {
@@ -564,6 +568,7 @@ export class JobNotificationService {
                       result.deliveryMetadata,
                       alertRowId,
                       runId,
+                      currentAt,
                     ),
                   );
                 }

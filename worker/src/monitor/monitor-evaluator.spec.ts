@@ -857,11 +857,16 @@ describe('incident-only monitors (alerts off or no channel)', () => {
       currentStatus: 'up',
       reason: 'up',
       metadata: {},
+      observedAt: new Date('2026-06-22T00:00:00Z'),
     });
     expect(res).toEqual({ alertSent: false });
     expect(alertService.signalFailure).not.toHaveBeenCalled();
     expect(alertService.sendNotification).not.toHaveBeenCalled();
-    expect(alertService.signalRecovery).toHaveBeenCalled();
+    // Dated by the passing check, the clock failures are compared on, not by this evaluation.
+    expect(alertService.signalRecovery).toHaveBeenCalledWith(
+      'm1',
+      new Date('2026-06-22T00:00:00Z'),
+    );
   });
 
   it('does not hold back the recovery alert when the recovery signal could not be queued', async () => {

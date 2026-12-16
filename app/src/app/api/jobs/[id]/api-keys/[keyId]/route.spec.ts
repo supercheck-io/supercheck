@@ -2,20 +2,25 @@
 import { NextRequest } from "next/server";
 
 let keyRows: unknown[] = [];
+let clashRows: unknown[] = [];
+const executed: unknown[] = [];
 const updates: Record<string, unknown>[] = [];
 const mockPermission = jest.fn();
 
-jest.mock("@/utils/db", () => ({
-  db: {
-    select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => keyRows }) }) }) }),
+jest.mock("@/utils/db", () => {
+  const db = {
+    select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => keyRows }) }), where: () => ({ limit: async () => clashRows }) }) }),
+    execute: async (q: unknown) => { executed.push(q); },
     update: () => ({
       set: (v: Record<string, unknown>) => {
         updates.push(v);
         return { where: () => ({ returning: async () => [{ id: "k1" }] }) };
       },
     }),
-  },
-}));
+    transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+  };
+  return { db };
+});
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: async () => ({ userId: "u1", organizationId: "o1", project: { id: "p1" } }),
   isAuthError: () => false,
@@ -25,18 +30,20 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: u
 import { PATCH } from "./route";
 
 const ids = { id: "11111111-1111-4111-8111-111111111111", keyId: "22222222-2222-4222-8222-222222222222" };
-const patch = (body: unknown) =>
+const patch = (body: unknown, params: { id: string; keyId: string } = ids) =>
   PATCH(
     new NextRequest("https://app.example.com/api/jobs/x/api-keys/y", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
-    { params: Promise.resolve(ids) },
+    { params: Promise.resolve(params) },
   );
 
 beforeEach(() => {
   updates.length = 0;
+  clashRows = [];
+  executed.length = 0;
   keyRows = [{ id: ids.keyId, jobId: ids.id, ownerId: "u2", enabled: false }];
   mockPermission.mockImplementation((_r: string, action: string) => action === "update");
 });
@@ -63,5 +70,20 @@ describe("PATCH /api/jobs/[id]/api-keys/[keyId]", () => {
   it("still lets an apiKey:update holder disable or rename", async () => {
     expect((await patch({ enabled: false, name: "ci" })).status).toBe(200);
     expect(updates[0]).toMatchObject({ enabled: false, name: "ci" });
+  });
+
+  it("answers 409 when renaming onto another key's name for the same job", async () => {
+    clashRows = [{ id: "other" }];
+    expect((await patch({ name: "ci" })).status).toBe(409);
+    expect(updates).toHaveLength(0);
+  });
+
+  it("locks on the stored job id even when the URL id is upper case", async () => {
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    const lower = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    keyRows = [{ id: ids.keyId, jobId: lower, ownerId: "u1", enabled: true }];
+    const res = await patch({ name: "ci" }, { ...ids, id: lower.toUpperCase() });
+    expect(res.status).toBe(200);
+    expect(new PgDialect().sqlToQuery(executed[0]).params).toEqual([lower]);
   });
 });

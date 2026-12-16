@@ -40,6 +40,13 @@ it("rejects an exhausted shared limit before invoking the provider", async () =>
   expect(prepared.headers.get("retry-after")).toBe("27");
 });
 
+it("answers 503, not 429, when the limiter store is unavailable", async () => {
+  mockLimit.mockResolvedValue({ allowed: false, unavailable: true, retryAfter: 60 });
+  const prepared = await prepareMcpOAuthRequest(request());
+  expect((prepared as Response).status).toBe(503);
+  expect(prepared.headers.get("retry-after")).toBe("60");
+});
+
 it("uses separate address and endpoint buckets with bounded token traffic", async () => {
   await prepareMcpOAuthRequest(request("token"));
   const first = mockLimit.mock.calls[0][0];

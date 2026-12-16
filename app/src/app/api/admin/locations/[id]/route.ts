@@ -10,6 +10,8 @@ import { invalidateLocationCache, LOCAL_LOCATION_CODE, shouldExcludeLocal } from
 import { updateLocationSchema } from "@/lib/validations/location";
 import { getRedisConnection, invalidateQueueMaps, k6QueueName, monitorQueueName, queueLogger } from "@/lib/queue";
 import { invalidateQueueEventHub } from "@/lib/queue-event-hub";
+import { getCurrentUser } from "@/lib/session";
+import { logAdminEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
@@ -39,6 +41,16 @@ async function removeDeletedLocationQueues(code: string): Promise<void> {
     } finally {
       await queue.close();
     }
+  }
+}
+
+/** Audit trail for a committed location change; never fails the request. */
+async function auditLocationChange(action: string, locationId: string, metadata: Record<string, unknown>) {
+  try {
+    const actor = await getCurrentUser();
+    if (actor) await logAdminEvent(actor.id, action, undefined, "location", locationId, metadata);
+  } catch (err) {
+    queueLogger.warn({ err }, "Location audit logging failed (non-fatal)");
   }
 }
 
@@ -223,6 +235,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       // Best-effort
     }
 
+    await auditLocationChange("location_updated", id, { code: existing.code, changed: Object.keys(parsed.data) });
+
     return NextResponse.json({ success: true, data: updated });
   } catch (error: unknown) {
     const denied = adminDeniedResponse(error);
@@ -374,6 +388,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     } catch (err) {
       queueLogger.warn({ err }, "Redis key cleanup after location delete failed (non-fatal)");
     }
+
+    await auditLocationChange("location_deleted", id, { code: existing.code });
 
     return NextResponse.json({ success: true });
   } catch (error) {

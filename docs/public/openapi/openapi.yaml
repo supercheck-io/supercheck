@@ -5423,6 +5423,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: Organization slug is already taken
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
@@ -5679,6 +5681,8 @@ paths:
                     type:
                       - object
                       - "null"
+        "400":
+          description: Malformed organizationId
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5740,7 +5744,7 @@ paths:
                   data:
                     $ref: "#/components/schemas/Project"
         "400":
-          description: Missing or invalid name, slug or description
+          description: Missing or invalid name, slug, description or organizationId
         "401":
           $ref: "#/components/responses/Unauthorized"
         "402":

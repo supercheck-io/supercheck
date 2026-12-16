@@ -104,15 +104,15 @@ import { POST as result } from "./result/route";
 const post = (url: string, body: unknown) =>
   new NextRequest(`http://localhost${url}`, { method: "POST", body: JSON.stringify(body) });
 
-const evidence = [{
-  id: "ev-1",
+const evidenceFields = {
   sourceUri: "https://metrics.example/graph?q=1",
   title: "Checkout error rate",
   summary: "5xx rate rose to 4%",
   evidenceType: "metric",
   observedAt: "2026-09-08T09:00:00.000Z",
-  resultHash: "c".repeat(64),
-}];
+};
+// Hashed the way the agent does it (sanitized fields only); the server derives the same value.
+const evidence = [{ id: "ev-1", ...evidenceFields, resultHash: hashConnectorPayload(evidenceFields) }];
 
 describe("Private Agent job round trip", () => {
   beforeEach(() => { state.job = newJob(); });
