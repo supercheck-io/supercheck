@@ -155,9 +155,6 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
   if (!tab?.id)
     return;
 
-  // After an MV3 cold start these resolve asynchronously; the checks below must not read the defaults.
-  await Promise.all([settingsInitializing, incognitoInitializing]);
-
   const underTest = isUnderTest();
   if (underTest && attachedTabIds.has(tab.id) && !mode)
     return;
@@ -168,22 +165,30 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
 
   isAttaching = true;
 
-  // if the tab is incognito, check if can be started in incognito mode.
-  if (tab.incognito && !allowsIncognitoAccess) {
-    isAttaching = false;
-    throw new Error('Not authorized to launch in Incognito mode.');
-  }
-
-  const sidepanel = !underTest && settings.sidepanel;
-
-  // Open sidepanel IMMEDIATELY with user gesture
-  if (sidepanel) {
+  // Open sidepanel IMMEDIATELY with user gesture: nothing may be awaited before this call,
+  // so it uses the current setting (the default until the stored one has loaded).
+  let panelOpened = false;
+  if (!underTest && settings.sidepanel) {
     try {
       await chrome.sidePanel.open({ windowId: tab.windowId });
+      panelOpened = true;
     } catch {
       // May already be open
     }
   }
+
+  // After an MV3 cold start these resolve asynchronously; the checks below must not read the defaults.
+  await Promise.all([settingsInitializing, incognitoInitializing]);
+
+  // if the tab is incognito, check if can be started in incognito mode.
+  if (tab.incognito && !allowsIncognitoAccess) {
+    isAttaching = false;
+    if (panelOpened)
+      await chrome.sidePanel.setOptions({ path: 'empty.html' }).catch(() => {});
+    throw new Error('Not authorized to launch in Incognito mode.');
+  }
+
+  const sidepanel = !underTest && settings.sidepanel;
 
   // ensure one attachment at a time
   chrome.action.disable();
@@ -202,7 +207,8 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
     }
 
     // A recording is already attached: bring it forward instead of opening another blank tab.
-    const activeTabId = underTest ? undefined : [...attachedTabIds][0];
+    // A pending start from Supercheck still opens its target URL, so only reuse without one.
+    const activeTabId = underTest || pendingStart ? undefined : [...attachedTabIds][0];
     if (activeTabId !== undefined) {
       const activeTab = await chrome.tabs.get(activeTabId).catch(() => undefined);
       if (activeTab) {
