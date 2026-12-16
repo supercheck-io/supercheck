@@ -21,7 +21,7 @@ function run(command, args, { blocking = true } = {}) {
 
   if (result.status !== 0) {
     if (!blocking) {
-      console.warn(`Advisory SRE eval gate failed (exit ${result.status ?? 1}); not blocking release.`);
+      console.warn(`Advisory SRE eval gate failed (${result.status === null ? `signal ${result.signal}` : `exit ${result.status}`}); not blocking release.`);
       return;
     }
     process.exit(result.status ?? 1);

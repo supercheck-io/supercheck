@@ -55,7 +55,9 @@ function respond(request: Request, status: number, body: string, extra: Record<s
 /**
  * Public heartbeat ping (spec 4.3). Every outcome that is not a rate limit or an oversized body
  * answers the same `200 OK`, so a caller cannot tell a valid token from an invalid one (D16).
- * The body is never stored; without a Content-Length it is only counted up to the cap. The token itself is never logged.
+ * The body is never stored or parsed. The framework has already buffered it before this runs, so the cap only decides
+ * the 413 answer: a declared Content-Length is checked first, otherwise the bytes actually received are counted.
+ * The token itself is never logged.
  */
 export async function handleHeartbeatPing(
   request: Request,

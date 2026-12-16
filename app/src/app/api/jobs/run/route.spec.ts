@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 import { jobs, jobTests, tests } from "@/db/schema";
 
+const mockSet = jest.fn();
 const tables: Record<string, unknown[]> = {};
 const rowsFor = (t: unknown) =>
   t === jobs ? tables.jobs : t === jobTests ? tables.jobTests : t === tests ? tables.tests : [];
@@ -22,7 +23,7 @@ jest.mock("@/utils/db", () => {
     db: {
       select: jest.fn(() => ({ from: (t: unknown) => chain(rowsFor(t)) })),
       insert: jest.fn(() => ({ values: jest.fn().mockResolvedValue(undefined) })),
-      update: jest.fn(() => ({ set: () => ({ where: jest.fn().mockResolvedValue(undefined) }) })),
+      update: jest.fn(() => ({ set: (v: unknown) => (mockSet(v), { where: jest.fn().mockResolvedValue(undefined) }) })),
     },
   };
 });
@@ -117,5 +118,8 @@ describe("POST /api/jobs/run", () => {
     expect(res.status).toBe(400);
     expect((await res.json()).error).toBe("k6 jobs support exactly one performance test");
     expect(addK6JobToQueue).not.toHaveBeenCalled();
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", errorDetails: "k6 jobs support exactly one performance test" }),
+    );
   });
 });

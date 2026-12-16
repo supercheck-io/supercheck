@@ -29,6 +29,15 @@ describe("handleHeartbeatPing body cap", () => {
     expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(413);
   });
 
+  it("accepts a chunked body of exactly the cap", async () => {
+    expect((await handleHeartbeatPing(chunked(HEARTBEAT_MAX_BODY_BYTES), "t", "ping")).status).toBe(200);
+  });
+
+  it("answers 200 for a GET with no body", async () => {
+    const req = new Request("http://localhost/api/heartbeat/x");
+    expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(200);
+  });
+
   it("accepts a small chunked body", async () => {
     expect((await handleHeartbeatPing(chunked(100), "t", "ping")).status).toBe(200);
   });
