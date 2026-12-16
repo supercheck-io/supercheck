@@ -217,7 +217,7 @@ export class MonitorAlertService {
     claim: AlertClaim;
     providerIds: string[];
     message: string;
-    observedAt: Date | null;
+    observedAt?: Date;
   }): Promise<{
     claimed: Map<string, { id: string; attempts: number }>;
     alreadySent: number;
@@ -356,7 +356,7 @@ export class MonitorAlertService {
           claim: input.claim,
           providerIds: input.providers.map((provider) => provider.id),
           message: payload.message,
-          observedAt: input.observedAt ?? null,
+          observedAt: input.observedAt,
         }));
         sendTo = input.providers.filter((provider) => claimed.has(provider.id));
       } catch (error) {
@@ -456,7 +456,7 @@ export class MonitorAlertService {
               errorMessage: redactAlertText(result.error),
               deliveryMetadata: result.deliveryMetadata,
               sentAt: input.sentAt,
-              observedAt: input.observedAt ?? null,
+              observedAt: input.observedAt,
             })),
           )
           .returning({

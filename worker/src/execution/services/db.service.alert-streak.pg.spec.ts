@@ -249,6 +249,27 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
       );
     });
 
+    it("saveAlertHistory stores the run's time as observed_at on an unreserved success row", async () => {
+      const { id } = await service.saveAlertHistory(
+        jobId,
+        'job_success',
+        'p1',
+        'sent',
+        'm',
+        undefined,
+        'J',
+        undefined,
+        undefined,
+        undefined,
+        new Date('2026-01-01T00:03:00Z'),
+      );
+      const [row] = await testDb.client<{ observed_at: string }[]>`
+        SELECT observed_at::text FROM alert_history WHERE id = ${id}`;
+      expect(new Date(row.observed_at).toISOString()).toBe(
+        '2026-01-01T00:03:00.000Z',
+      );
+    });
+
     it('never reclaims a terminal (401/403) failure', async () => {
       const runId = randomUUID();
       const first = await claim(runId);

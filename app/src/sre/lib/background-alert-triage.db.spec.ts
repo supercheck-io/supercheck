@@ -315,6 +315,13 @@ describe("recovery and failure compare on the check's own time", () => {
     expect((await incidents())[0].status).toBe("triggered");
   });
 
+  it("a job failure observed before the recovery resolves, though its alert was sent after it", async () => {
+    await alert("job_failed", minutes(0), { job: true });
+    await alert("job_failed", minutes(20), { job: true, observedAt: minutes(5) });
+    await sourceRecovery(minutes(10), true);
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
   it("an auto-resolve dated in the past still moves updatedAt forward", async () => {
     await alert("monitor_failure", minutes(0));
     const before = Date.now();
