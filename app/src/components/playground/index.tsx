@@ -1450,7 +1450,12 @@ const Playground: React.FC<PlaygroundProps> = ({
   return (
     <div className="h-full">
       <div className="h-full">
-        <div className="md:hidden">{/* Mobile view */}</div>
+        <div className="flex h-[calc(100svh-5rem)] flex-col items-center justify-center gap-2 p-6 text-center md:hidden">
+          <p className="text-base font-medium">The Playground needs a wider screen</p>
+          <p className="text-sm text-muted-foreground">
+            Open it on a tablet or desktop to write and run tests.
+          </p>
+        </div>
         <div className="hidden flex-col flex-1 md:flex p-4  h-[calc(100svh-5rem)] lg:h-full">
           <ResizablePanelGroup direction="horizontal">
             <ResizablePanel defaultSize={70} minSize={30}>
