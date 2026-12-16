@@ -2,20 +2,24 @@
 import { NextRequest } from "next/server";
 
 let keyRows: unknown[] = [];
+let clashRows: unknown[] = [];
 const updates: Record<string, unknown>[] = [];
 const mockPermission = jest.fn();
 
-jest.mock("@/utils/db", () => ({
-  db: {
-    select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => keyRows }) }) }) }),
+jest.mock("@/utils/db", () => {
+  const db = {
+    select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => keyRows }) }), where: () => ({ limit: async () => clashRows }) }) }),
+    execute: async () => undefined,
     update: () => ({
       set: (v: Record<string, unknown>) => {
         updates.push(v);
         return { where: () => ({ returning: async () => [{ id: "k1" }] }) };
       },
     }),
-  },
-}));
+    transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+  };
+  return { db };
+});
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: async () => ({ userId: "u1", organizationId: "o1", project: { id: "p1" } }),
   isAuthError: () => false,
@@ -37,6 +41,7 @@ const patch = (body: unknown) =>
 
 beforeEach(() => {
   updates.length = 0;
+  clashRows = [];
   keyRows = [{ id: ids.keyId, jobId: ids.id, ownerId: "u2", enabled: false }];
   mockPermission.mockImplementation((_r: string, action: string) => action === "update");
 });
@@ -63,5 +68,11 @@ describe("PATCH /api/jobs/[id]/api-keys/[keyId]", () => {
   it("still lets an apiKey:update holder disable or rename", async () => {
     expect((await patch({ enabled: false, name: "ci" })).status).toBe(200);
     expect(updates[0]).toMatchObject({ enabled: false, name: "ci" });
+  });
+
+  it("answers 409 when renaming onto another key's name for the same job", async () => {
+    clashRows = [{ id: "other" }];
+    expect((await patch({ name: "ci" })).status).toBe(409);
+    expect(updates).toHaveLength(0);
   });
 });

@@ -54,17 +54,17 @@ export async function POST(request: NextRequest) {
     const originError = requireSessionSameOrigin(request, context.isCliAuth);
     if (originError) return originError;
 
-    const read = await readJsonBody(request);
-    if (read instanceof NextResponse) return read;
-    const rawBody: unknown = read.body;
-    const { name, color } = rawBody as Record<string, any>;
-    
     // PERFORMANCE: Use checkPermissionWithContext to avoid 5-8 duplicate DB queries
     const canCreate = checkPermissionWithContext('tag', 'create', context);
     
     if (!canCreate) {
       return await permissionDeniedResponse(context.organizationId, 'Insufficient permissions to create tags');
     }
+
+    const read = await readJsonBody(request);
+    if (read instanceof NextResponse) return read;
+    const rawBody: unknown = read.body;
+    const { name, color } = (rawBody ?? {}) as Record<string, any>;
 
     if (!name || typeof name !== 'string') {
       return NextResponse.json({ error: 'Tag name is required' }, { status: 400 });
