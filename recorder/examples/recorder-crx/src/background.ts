@@ -208,7 +208,8 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
 
     // A recording is already attached: bring it forward instead of opening another blank tab.
     // A pending start from Supercheck still opens its target URL, so only reuse without one.
-    const activeTabId = underTest || pendingStart ? undefined : [...attachedTabIds][0];
+    // Prefer the tab the user clicked when it is part of the recording (e.g. a popup), else the newest.
+    const activeTabId = underTest || pendingStart ? undefined : attachedTabIds.has(tab.id) ? tab.id : [...attachedTabIds].pop();
     if (activeTabId !== undefined) {
       const activeTab = await chrome.tabs.get(activeTabId).catch(() => undefined);
       if (activeTab) {

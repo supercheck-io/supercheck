@@ -270,6 +270,8 @@ function UptimeBar({
             onFocus={() => {
               setTabStop(index);
               setFocusedDay(index);
+              // A resting pointer must not keep showing another day once focus moves.
+              setHoveredDay(null);
             }}
             onBlur={() => setFocusedDay(null)}
             onClick={() => setFocusedDay(index)}

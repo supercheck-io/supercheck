@@ -246,6 +246,12 @@ it("opens the uptime bar details on keyboard focus and tap, not only on hover", 
   fireEvent.mouseEnter(bar);
   fireEvent.mouseLeave(bar);
   expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  // Focus moving to another bar while the pointer rests on this one shows the focused day.
+  const prev = container.querySelector('[data-date="2026-11-05"]') as HTMLElement;
+  fireEvent.mouseEnter(bar);
+  fireEvent.focus(prev);
+  expect(screen.getByText("Nov 5, 2026")).toBeInTheDocument();
+  expect(screen.queryByText("Nov 6, 2026")).not.toBeInTheDocument();
 });
 
 it("says UTC in a monitored bar's spoken label on a page in another zone", () => {
