@@ -45,7 +45,7 @@ Some add context:
 
 By default the CLI retries `429`, waiting for `Retry-After` up to 60 seconds; a longer wait fails at once with the time to retry. It also retries connect-phase failures (connect timeout, refused, DNS) before any request is sent. It never replays `POST` or `PATCH` after a server error or a failure that may have reached the server.
 
-Some requests are sent once and never retried, not even on `429` or a connect failure: the `POST`s of `incident create`, `resolve`, `assign`, `unassign`, `ack` and `note`, `status-incident create` and `update`, `maintenance create`, `end` and `extend`, `deployments record`, `sre triage` and `investigate`, `test execute`, and the connection checks in `doctor` and `init`. Run them again after `Retry-After`. Other writes, such as `incident status` and `maintenance update`, retry `429`.
+Some requests are sent once and never retried, not even on `429` or a connect failure: the `POST`s of `incident create`, `resolve`, `assign`, `unassign`, `ack` and `note`, `status-incident create`, `update` and `resolve`, `maintenance create`, `end`, `extend` and `cancel`, `deployments record`, `sre triage`, `investigate`, `ask` and `brief`, `test execute`, `notification test` on a saved channel, `monitor heartbeat-url --rotate`, and the connection checks in `doctor` and `init`. Run them again after `Retry-After`. Other writes, such as `incident status` and `maintenance update`, retry `429`.
 
 | Error | What to do |
 |---|---|

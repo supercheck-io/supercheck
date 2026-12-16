@@ -130,9 +130,13 @@ Without a body template, Supercheck sends JSON like this. `fields` and `original
   "title": "Monitor Down - API Health",
   "message": "Monitor \"API Health\" is down. Connection timeout",
   "fields": [
+    { "title": "Project", "value": "My Project", "short": true },
     { "title": "Monitor", "value": "API Health", "short": true },
-    { "title": "Type", "value": "http_request", "short": true },
-    { "title": "Status", "value": "down", "short": true }
+    { "title": "Type", "value": "HTTP request", "short": true },
+    { "title": "Status", "value": "DOWN", "short": true },
+    { "title": "Time", "value": "Wed, 01 Jan 2025 00:00:00 GMT", "short": true },
+    { "title": "Target URL", "value": "https://api.example.com/health", "short": false, "raw": true },
+    { "title": "Monitor Details", "value": "https://app.supercheck.io/notification-monitor/...", "short": false, "raw": true }
   ],
   "color": "#ef4444",
   "footer": "",
@@ -145,12 +149,18 @@ Without a body template, Supercheck sends JSON like this. `fields` and `original
     "targetId": "...",
     "severity": "error",
     "timestamp": "2025-01-01T00:00:00.000Z",
+    "projectId": "...",
+    "projectName": "My Project",
     "metadata": {
-      "responseTime": 5200,
+      "target": "https://api.example.com/health",
+      "type": "http_request",
       "status": "down",
+      "dashboardUrl": "https://app.supercheck.io/notification-monitor/...",
       "targetUrl": "https://api.example.com/health",
+      "trigger": "runner",
+      "reason": "Connection timeout",
       "monitorType": "http_request",
-      "dashboardUrl": "https://app.supercheck.io/notification-monitor/..."
+      "timestamp": "2025-01-01T00:00:00.000Z"
     }
   },
   "provider": "webhook",
@@ -292,7 +302,7 @@ A down MCP monitor, including a rejected login, is a normal **Failure** and open
 
 ### Thresholds
 
-**Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. No failure alert means no recovery alert.
+**Failure Threshold** is the consecutive failures before the first failure alert. **Recovery Threshold** is the consecutive healthy checks before the recovery alert. Both accept 1–5 in the app and 1–100 in the API. A recovery alert is sent only when the outage reached the Failure Threshold, including when failure alerts are off; an outage that stayed below it gets none.
 
 Example with Failure Threshold 3 and Recovery Threshold 2:
 
@@ -309,7 +319,7 @@ Check 4 sends nothing: the next reminder waits for the [alert limiting](#alert-l
 
 ### SSL alerts
 
-Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certificate expiration** (always on while SSL Check is on). SSL notices are separate from the up/down result and use the monitor's **Alert in _N_ days** window.
+Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certificate expiration** in the app, which keeps it on while SSL Check is on. The API, CLI and config-as-code set it independently. SSL notices are separate from the up/down result and use the monitor's **Alert in _N_ days** window.
 
 | Notice | Sent when | How often |
 |---|---|---|

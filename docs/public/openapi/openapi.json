@@ -5111,7 +5111,7 @@
       "get": {
         "operationId": "getMonitorStats",
         "summary": "Get monitor statistics",
-        "description": "Returns 24-hour and 30-day performance statistics. `meta.source` identifies the data source: aggregates, aggregates+raw_p95, aggregates+raw, or raw.",
+        "description": "Returns 24-hour and 30-day performance statistics. `meta.source` is always `aggregates+raw`.",
         "tags": [
           "Monitors"
         ],
@@ -5498,7 +5498,7 @@
       "delete": {
         "operationId": "deleteTag",
         "summary": "Delete a tag",
-        "description": "Delete a tag. Fails with 409 while tests or requirements still use it.",
+        "description": "Delete a tag. Fails with 409 while tests, requirements or live monitors still use it.",
         "tags": [
           "Tags"
         ],
@@ -5531,7 +5531,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Tag is still used by tests or requirements"
+            "description": "Tag is still used by tests, requirements or live monitors"
           }
         }
       },
@@ -7432,7 +7432,7 @@
       "get": {
         "operationId": "listOrganizations",
         "summary": "Get assigned organization",
-        "description": "Returns the selected project's host organization, or the default account organization when no project is selected. Users cannot create or switch organizations directly; they can select projects from their account and invited teams. `data` contains zero or one organization and activeOrganizationId identifies that organization; it is not a directory of all team memberships.",
+        "description": "Returns the selectable organizations for the current user: the account organization and teams joined by invitation, with `activeOrganizationId` identifying the active one and `isActive` on that row. With a CLI token, returns only the token's organization. Users cannot create or switch organizations directly; they select projects instead.",
         "tags": [
           "Organizations"
         ],
@@ -8059,8 +8059,9 @@
                 "properties": {
                   "name": {
                     "type": "string",
-                    "maxLength": 255,
-                    "minLength": 1
+                    "minLength": 1,
+                    "maxLength": 20,
+                    "pattern": "^(?=.*[\\p{L}\\p{N}])(?!.*\\p{Default_Ignorable_Code_Point})[\\p{L}\\p{Mn}\\p{Mc}\\p{N} _-]+$"
                   },
                   "slug": {
                     "type": [
@@ -8232,7 +8233,8 @@
                   "name": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 255
+                    "maxLength": 20,
+                    "pattern": "^(?=.*[\\p{L}\\p{N}])(?!.*\\p{Default_Ignorable_Code_Point})[\\p{L}\\p{Mn}\\p{Mc}\\p{N} _-]+$"
                   },
                   "slug": {
                     "type": [

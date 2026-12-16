@@ -12,9 +12,9 @@ Read-only by default. You approve each connection, and you choose the one projec
 |---|---|
 | Approval | You approve each connection and pick one project |
 | Read-only default | New connections get `mcp:read` only. Nothing creates, edits or deletes tests, monitors, jobs or variables, and nothing triggers runs |
-| Optional scopes | `mcp:incidents:write` (incident and maintenance tools) and `mcp:sre` (AI SRE tools) work only if you ticked them. Their tools are listed on every connection, but without the scope a call returns `scope_required` before anything runs |
+| Optional scopes | `mcp:incidents:write` (incident and maintenance tools) and `mcp:sre` (AI SRE tools) work only if you ticked them. Their tools are listed on every connection. Without the scope a call returns `scope_required` if your role allows the action, otherwise `forbidden`, before anything runs |
 | Notifications | Declaring, assigning, acknowledging, noting, re-rating and resolving an incident send your project's incident notifications. AI SRE findings also notify. No MCP tool posts to a public status page |
-| Disconnect | Remove an app under **Connected apps** in the user menu. It takes effect at once: every call re-checks your approval. `/oauth2/revoke` revokes refresh tokens only; an access token stays valid up to 15 minutes but is refused |
+| Disconnect | Remove an app under **Connected apps** in the user menu. It takes effect at once: every call re-checks your approval. `/api/auth/oauth2/revoke` revokes refresh tokens only; an access token stays valid up to 15 minutes but is refused |
 | Role | Checked on every call (see below) |
 
 The approval screen decides what an app can do, not the app's configuration:
