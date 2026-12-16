@@ -343,9 +343,12 @@ export class MonitorService {
                   this.withTimeout(jobData.config, timeoutSeconds),
                   jobData.monitorId,
                 ),
+              // Capped like every other check (and like the app's cycle deadline); older configs may store more.
               jobData.config?.aiEndpoint
-                ? (jobData.config.timeoutSeconds ??
-                    AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS)
+                ? checkTimeoutSeconds(
+                    jobData.config.timeoutSeconds,
+                    AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
+                  )
                 : checkTimeoutSeconds(
                     jobData.config?.timeoutSeconds,
                     TIMEOUTS_SECONDS.HTTP_REQUEST_DEFAULT,
@@ -1660,7 +1663,10 @@ export class MonitorService {
         {
           // The AI check enforces its own limits; the grace lets it report "timeout", not a system error.
           timeoutMs: config?.aiEndpoint
-            ? (config.timeoutSeconds ?? AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS) *
+            ? checkTimeoutSeconds(
+                config.timeoutSeconds,
+                AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
+              ) *
                 1000 +
               5000
             : checkTimeoutSeconds(

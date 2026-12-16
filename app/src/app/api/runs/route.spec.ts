@@ -19,12 +19,14 @@ describe("GET /api/runs lists job runs only", () => {
   const wheres: SQL[] = [];
   const orderBys: unknown[][] = [];
   const selections: Record<string, unknown>[] = [];
+  let rows: unknown[] = [{ count: 0 }];
 
   beforeEach(() => {
     jest.clearAllMocks();
     wheres.length = 0;
     orderBys.length = 0;
     selections.length = 0;
+    rows = [{ count: 0 }];
     jest.mocked(requireAuthContext).mockResolvedValue({
       organizationId: "org-1",
       project: { id: "project-1" },
@@ -47,7 +49,7 @@ describe("GET /api/runs lists job runs only", () => {
       });
       query.limit = jest.fn(() => query);
       query.then = (resolve: (rows: unknown[]) => unknown) =>
-        Promise.resolve([{ count: 0 }]).then(resolve);
+        Promise.resolve(rows).then(resolve);
       return query;
     }) as never);
   });
@@ -64,6 +66,14 @@ describe("GET /api/runs lists job runs only", () => {
       expect(sql).toContain('"runs"."project_id" = $');
       expect(params).toEqual(expect.arrayContaining(["org-1", "project-1"]));
     }
+  });
+
+  it("shows no duration for a blocked run, whose timestamps are only queue time", async () => {
+    rows = [{ count: 1, id: "run-1", status: "blocked", durationMs: 0, startedAt: new Date("2026-01-01T10:00:00Z"), completedAt: new Date("2026-01-01T10:04:00Z") }];
+    const body = await (await GET(new NextRequest("http://localhost/api/runs"))).json();
+    const listed = (body.data ?? body.runs ?? body).find?.((run: { id: string }) => run.id === "run-1");
+    expect(listed).toBeDefined();
+    expect(listed.duration).toBeNull();
   });
 
   it("rejects callers without permission before querying", async () => {

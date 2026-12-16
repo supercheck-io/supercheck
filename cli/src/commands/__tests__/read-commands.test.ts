@@ -587,6 +587,67 @@ describe('read-only and operational commands', () => {
       expect(mockInfo).toHaveBeenCalledWith('  Project:      checkout')
     })
 
+    it('rejects a published status page with no components', async () => {
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: { project: { organization: 'acme', project: 'checkout' }, statusPages: [{ name: 'Acme', status: 'published' }] },
+      })
+
+      await expect(configCommand.parseAsync(['node', 'config', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: 'Status page "Acme" is published but defines no components. Add at least one component before publishing.',
+      })
+    })
+
+    it('rejects duplicate status page component names', async () => {
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: { project: { organization: 'acme', project: 'checkout' }, statusPages: [{ name: 'Acme', components: [{ name: 'API' }, { name: 'API' }] }] },
+      })
+
+      await expect(configCommand.parseAsync(['node', 'config', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: expect.stringContaining('two components named "API"'),
+      })
+    })
+
+    it('rejects an unknown monitor config key', async () => {
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: {
+          project: { organization: 'acme', project: 'checkout' },
+          monitors: [{ name: 'M', type: 'http_request', target: 'https://example.com', config: { bogusKey: true } }],
+        },
+      })
+
+      await expect(configCommand.parseAsync(['node', 'config', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: expect.stringContaining('1 monitor problem(s)'),
+      })
+      expect(mockError).toHaveBeenCalledWith('monitor/M: Unknown monitor config key: bogusKey')
+    })
+
+    it('accepts a monitor config containing every known config key', async () => {
+      const config = {
+        method: 'GET', headers: { 'X-Test': '1' }, body: '{}', expectedStatusCodes: '200', keywordInBody: 'ok', keywordInBodyShouldBePresent: true,
+        auth: { type: 'none' }, aiEndpoint: { model: 'm' }, heartbeat: { graceMinutes: 5 }, mcp: { auth: { type: 'none' } }, port: 443,
+        protocol: 'tcp', expectClosed: false, enableSslCheck: true, sslDaysUntilExpirationWarning: 30, sslCheckFrequencyHours: 24,
+        timeoutSeconds: 30, regions: ['us-east-1'], locationConfig: { locations: ['us-east-1'], strategy: 'all', threshold: 50 },
+        retryStrategy: { maxRetries: 1, backoffFactor: 1 }, alertChannels: [], testId: '019a0000-0000-7000-8000-000000000001', testTitle: 'T',
+        playwrightOptions: { headless: true },
+      }
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: {
+          project: { organization: 'acme', project: 'checkout' },
+          monitors: [{ name: 'All keys', type: 'http_request', target: 'https://example.com', config }],
+        },
+      })
+
+      await configCommand.parseAsync(['node', 'config', 'validate'])
+      expect(mockSuccess).toHaveBeenCalledWith('Valid configuration loaded from /repo/supercheck.config.ts')
+    })
+
     it('prints a redacted configuration so credentials never reach stdout', async () => {
       mockLoadConfig.mockResolvedValueOnce({
         configPath: '/repo/supercheck.config.ts',
@@ -852,6 +913,33 @@ describe('read-only and operational commands', () => {
         exitCode: ExitCode.ConfigError,
         message: expect.stringContaining('two components named "API"'),
       })
+      expect(mockValidateScripts).not.toHaveBeenCalled()
+    })
+
+    it('rejects a published status page with no components before any network call', async () => {
+      mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'statusPage', name: 'Acme', definition: { status: 'published' } },
+      ])
+
+      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: 'Status page "Acme" is published but defines no components. Add at least one component before publishing.',
+      })
+      expect(mockValidateScripts).not.toHaveBeenCalled()
+    })
+
+    it('rejects an unknown monitor config key offline', async () => {
+      mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'monitor', name: 'M', definition: { type: 'http_request', target: 'https://example.com', config: { bogusKey: true } } },
+      ])
+
+      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: expect.stringContaining('1 monitor problem(s)'),
+      })
+      expect(mockError).toHaveBeenCalledWith('monitor/M: Unknown monitor config key: bogusKey')
       expect(mockValidateScripts).not.toHaveBeenCalled()
     })
   })

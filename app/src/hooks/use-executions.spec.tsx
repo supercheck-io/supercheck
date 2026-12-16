@@ -112,3 +112,95 @@ describe("useExecutions", () => {
     await Promise.all([first, second]);
   });
 });
+
+it("keeps the newest forced refresh when an older request resolves later", async () => {
+  jest.useFakeTimers();
+  mockProjectId = "p-race";
+  try {
+    let resolveOld: (value: unknown) => void = () => {};
+    let resolveNew: (value: unknown) => void = () => {};
+    fetchMock.mockReset();
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveNew = resolve; }));
+    const oldRunning = [{ runId: "old", jobId: "j1", jobName: "Old", jobType: "playwright", status: "running", startedAt: null }];
+    const newRunning = [{ runId: "new", jobId: "j1", jobName: "New", jobType: "playwright", status: "running", startedAt: null }];
+    function RaceProbe() {
+      const { running } = useExecutions();
+      return <span data-testid="race">{running.map((item) => item.runId).join(",")}</span>;
+    }
+    const view = render(<RaceProbe />);
+    await act(async () => { await Promise.resolve(); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => notifyExecutionsChanged());
+    await act(async () => { jest.advanceTimersByTime(300); await Promise.resolve(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveNew({ ok: true, json: async () => ({ running: newRunning, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(view.getByTestId("race")).toHaveTextContent("new");
+    resolveOld({ ok: true, json: async () => ({ running: oldRunning, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(view.getByTestId("race")).toHaveTextContent("new");
+    view.unmount();
+  } finally {
+    jest.useRealTimers();
+    mockProjectId = "p1";
+  }
+});
+
+it("shows a slow response while a newer refresh is still in flight", async () => {
+  jest.useFakeTimers();
+  mockProjectId = "p-slow";
+  try {
+    let resolveOld: (value: unknown) => void = () => {};
+    fetchMock.mockReset();
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    const slowRunning = [{ runId: "slow", jobId: "j1", jobName: "Slow", jobType: "playwright", status: "running", startedAt: null }];
+    function SlowProbe() {
+      const { running, loading } = useExecutions();
+      return <span data-testid="slow">{loading ? "loading" : running.map((item) => item.runId).join(",")}</span>;
+    }
+    const view = render(<SlowProbe />);
+    await act(async () => { await Promise.resolve(); });
+    act(() => notifyExecutionsChanged());
+    await act(async () => { jest.advanceTimersByTime(300); await Promise.resolve(); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    resolveOld({ ok: true, json: async () => ({ running: slowRunning, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(view.getByTestId("slow")).toHaveTextContent("slow");
+    view.unmount();
+  } finally {
+    jest.useRealTimers();
+    mockProjectId = "p1";
+  }
+});
+
+it("gives a direct caller of a superseded request the newest data", async () => {
+  jest.useFakeTimers();
+  mockProjectId = "p-direct";
+  try {
+    let resolveOld: (value: unknown) => void = () => {};
+    const newRunning = [{ runId: "new", jobId: "j1", jobName: "New", jobType: "playwright", status: "running", startedAt: null }];
+    fetchMock.mockReset();
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }));
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ running: newRunning, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    function DirectProbe() {
+      const { running } = useExecutions();
+      return <span data-testid="direct">{running.map((item) => item.runId).join(",")}</span>;
+    }
+    const oldCall = getExecutionsData("p-direct");
+    const view = render(<DirectProbe />);
+    act(() => notifyExecutionsChanged());
+    await act(async () => { jest.advanceTimersByTime(300); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(view.getByTestId("direct")).toHaveTextContent("new");
+
+    resolveOld({ ok: true, json: async () => ({ running: [{ ...newRunning[0], runId: "old" }], queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    expect((await oldCall)?.running.map((item) => item.runId)).toEqual(["new"]);
+    view.unmount();
+  } finally {
+    jest.useRealTimers();
+    mockProjectId = "p1";
+  }
+});

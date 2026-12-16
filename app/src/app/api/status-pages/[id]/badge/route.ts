@@ -17,7 +17,7 @@ import {
   statusPageComponents,
   incidents,
 } from "@/db/schema";
-import { eq, and, inArray, isNull, or } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizeHexColor } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
@@ -215,20 +215,31 @@ export async function GET(
 
     const stale = await loadStaleComponentIds(pageComponents.map((c) => c.id));
 
-    // Open incidents (not scheduled maintenance) count with the banner's impact mapping, worst wins.
+    // Same rules as the public page: open incidents count with the banner's impact mapping (worst wins),
+    // and a maintenance window (both times set) in progress shows as maintenance.
     const openIncidents = await db
-      .select({ impact: incidents.impact })
+      .select({
+        impact: incidents.impact,
+        status: incidents.status,
+        scheduledFor: incidents.scheduledFor,
+        scheduledUntil: incidents.scheduledUntil,
+      })
       .from(incidents)
       .where(
         and(
           eq(incidents.statusPageId, statusPageId),
-          inArray(incidents.status, ["investigating", "identified", "monitoring"]),
-          // A maintenance window (both times set) is not an incident, as on the public page.
-          or(isNull(incidents.scheduledFor), isNull(incidents.scheduledUntil))
+          inArray(incidents.status, ["scheduled", "investigating", "identified", "monitoring"])
         )
       );
 
-    const incidentStatuses = openIncidents.flatMap((i) => IMPACT_BANNER_STATUS[i.impact] ?? []);
+    const now = new Date();
+    const incidentStatuses = openIncidents.flatMap((i) => {
+      if (i.scheduledFor && i.scheduledUntil) {
+        const upcoming = i.status === "scheduled" && new Date(i.scheduledFor) > now;
+        return upcoming ? [] : ["under_maintenance"];
+      }
+      return i.status === "scheduled" ? [] : (IMPACT_BANNER_STATUS[i.impact] ?? []);
+    });
     const liveComponents = pageComponents.filter((c) => !stale.has(c.id));
     // Stale components do not count, as on the public page; if every component is stale and no
     // incident is open, say so instead of showing a healthy badge.

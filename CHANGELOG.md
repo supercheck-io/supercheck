@@ -10,8 +10,15 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Heartbeat monitors.** After a missed heartbeat and a recovery, the next missed ping now alerts on time, including for cron schedules with uneven gaps.
+- **Job alerts.** When an older run passes after a newer run has failed, the job's incident stays open and no success alert is sent.
+- **AI endpoint monitors.** A timeout above 300 seconds saved by an older version is now capped, so slow checks no longer show up as missing results.
+- Blocked runs now show when they were blocked.
+- **Requirements.** Users who can't upload or delete requirement documents, or delete requirements, no longer see those buttons. If tags fail to save, the form now says so instead of reporting success.
+- The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
+- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret and shows the new one once, so a secret handed out before verification stops working.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
 - AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
 - Invitation resends are limited reliably, including when the rate limiter is unavailable.
@@ -22,6 +29,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
 - **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
+- **Status badge.** The badge shows maintenance as soon as a maintenance window starts, like the status page.
+- **MCP connectors.** A tool discovery that no Private Agent picks up in time is cancelled instead of running later.
 - **Maintenance windows.** Editing a window's title or description now updates its status page post.
 - **Test tags.** Adding a tag with an invalid ID returns a clear error.
 - **Status page uptime.** A day when a component's monitors were only in maintenance now shows as no data instead of 100% when the component uses the weighted average method.
@@ -31,6 +40,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Monitor alerts.** A late result from a region that missed the deadline no longer hides the failure alert of a single-location monitor, a missed check inside a maintenance window no longer sends a recovery alert, and pausing a monitor stops its pending alert.
 - **Duplicate monitor results.** A check delivered to two workers at once is now recorded and alerted on once.
 - **Incident resolution with recovery alerts off.** When a monitor or job has recovery alerts off and its incident resolves itself, the channels that got the failure alert are now told it resolved.
+- **Reopening a public incident.** Posting an update that moves a resolved status page incident back to an open status now says it reopened the incident (API, CLI and audit log).
 - **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
 
 ## [1.8.0] - 2026-12-11

@@ -23,7 +23,7 @@ import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
 import { applyStatusPage, OLD_SERVER_STATUS_PAGE_MESSAGE, validateStatusPageDefinition } from '../utils/status-pages.js'
 import { findTag } from '../utils/tag-assignment.js'
-import { warningDefault } from '../utils/alert-config.js'
+import { MONITOR_ALERT_FLAG_DEFAULTS, warningDefault } from '../utils/alert-config.js'
 import { PAGERDUTY_URL, pagerDutyBodyTemplate, routingKeyFromEnv } from '../utils/pagerduty.js'
 
 /**
@@ -134,13 +134,7 @@ export function assertReferencesResolvable(
       for (const ref of definition.tests) check(`${change.type}/${change.name}`, 'test', String(ref))
     }
     if (change.type === 'statusPage') {
-      validateStatusPageDefinition(definition, change.name)
-      // Publishing needs a component; a new page has none unless declared, an existing one only those it already has.
-      const remoteComponents = change.remote?.raw.components
-      const hasRemoteComponents = Array.isArray(remoteComponents) && remoteComponents.length > 0
-      if (definition.status === 'published' && definition.components === undefined && change.remote?.raw.status !== 'published' && !hasRemoteComponents) {
-        throw new CLIError(`Status page "${change.name}" is published but defines no components. Add at least one component before publishing.`, ExitCode.ConfigError)
-      }
+      validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
       if (Array.isArray(definition.components)) {
         for (const component of definition.components as Array<{ monitors?: unknown[] }>) {
           for (const ref of component.monitors ?? []) check(`statusPage/${change.name}`, 'monitor', String(ref))
@@ -345,6 +339,12 @@ async function applyChange(
         const config = { ...rawBody.config as Record<string, unknown> }
         if (typeof config.testId === 'string') config.testId = opts.state.resolve('test', config.testId)
         rawBody.config = config
+      }
+      // Diff treats an omitted alert flag as its default, but the server keeps a stored flag it is not sent; send the default.
+      if (change.type === 'monitor' && change.action === 'update' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {
+        // An undefined flag counts as omitted (it is dropped when sent), so it gets the default too.
+        const set = Object.entries(rawBody.alertConfig as Record<string, unknown>).filter(([, value]) => value !== undefined)
+        rawBody.alertConfig = { ...MONITOR_ALERT_FLAG_DEFAULTS, ...Object.fromEntries(set) }
       }
       // Diff treats an omitted warning as its default, but the server keeps a stored toggle it is not sent; send the default for each one.
       const remoteWarnings = (change.remote?.raw.alertConfig as Record<string, unknown> | undefined)?.warnings

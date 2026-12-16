@@ -7,3 +7,12 @@ export const MONITOR_CONFIG_KEYS: ReadonlySet<string> = new Set([
   'port', 'protocol', 'expectClosed', 'enableSslCheck', 'sslDaysUntilExpirationWarning', 'sslCheckFrequencyHours', 'timeoutSeconds', 'regions',
   'locationConfig', 'retryStrategy', 'alertChannels', 'testId', 'testTitle', 'playwrightOptions',
 ])
+
+/** Top-level monitor `config` keys outside the known set. Nested maps stay extensible and are not checked. */
+export function unknownMonitorConfigKeys(config: Record<string, unknown>): string[] {
+  return Object.keys(config).filter((key) => !MONITOR_CONFIG_KEYS.has(key))
+}
+
+export function unknownMonitorConfigKeyMessage(keys: string[]): string {
+  return `Unknown monitor config key${keys.length > 1 ? 's' : ''}: ${keys.join(', ')}`
+}

@@ -72,10 +72,11 @@ interface Document {
 
 interface DocumentsListProps {
     canUpload?: boolean;
+    canDelete?: boolean;
 }
 
 // First-run empty state, shared look with the other list pages
-function EmptyDocumentsState({ onUpload }: { onUpload: () => void }) {
+function EmptyDocumentsState({ onUpload }: { onUpload?: () => void }) {
     return (
         <DashboardEmptyState
             className="min-h-[420px]"
@@ -83,10 +84,12 @@ function EmptyDocumentsState({ onUpload }: { onUpload: () => void }) {
             description="Upload your PRD, specs, or requirements documents. Our AI will extract testable requirements automatically."
             icon={<FileUp className="h-10 w-10" />}
             action={
-                <Button onClick={onUpload}>
-                    <Upload className="mr-2 h-4 w-4" />
-                    Upload document
-                </Button>
+                onUpload ? (
+                    <Button onClick={onUpload}>
+                        <Upload className="mr-2 h-4 w-4" />
+                        Upload document
+                    </Button>
+                ) : undefined
             }
         />
     );
@@ -281,11 +284,13 @@ function DocumentCard({
     onView,
     onDelete,
     onDownload,
+    canDelete,
 }: {
     document: Document;
     onView: () => void;
     onDelete: () => void;
     onDownload: () => void;
+    canDelete: boolean;
 }) {
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
@@ -371,14 +376,18 @@ function DocumentCard({
                                     <Download className={cn("h-4 w-4 mr-2", ACTION_ICON.download)} />
                                     Download
                                 </DropdownMenuItem>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                    variant="destructive"
-                                    onClick={() => setDeleteDialogOpen(true)}
-                                >
-                                    <Trash2 className="h-4 w-4 mr-2" />
-                                    Delete Document
-                                </DropdownMenuItem>
+                                {canDelete && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                            variant="destructive"
+                                            onClick={() => setDeleteDialogOpen(true)}
+                                        >
+                                            <Trash2 className="h-4 w-4 mr-2" />
+                                            Delete Document
+                                        </DropdownMenuItem>
+                                    </>
+                                )}
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
@@ -422,7 +431,7 @@ function DocumentCard({
     );
 }
 
-export function DocumentsList({ canUpload = false }: DocumentsListProps) {
+export function DocumentsList({ canUpload = false, canDelete = false }: DocumentsListProps) {
     const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
     const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
     const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
@@ -489,6 +498,7 @@ export function DocumentsList({ canUpload = false }: DocumentsListProps) {
             const result = await deleteDocumentAction(docId);
             if (result.success) {
                 toast.success("Document deleted");
+                queryClient.invalidateQueries({ queryKey: ["requirements"], refetchType: "all" });
                 loadDocuments();
             } else {
                 toast.error(result.error || "Failed to delete document");
@@ -515,7 +525,7 @@ export function DocumentsList({ canUpload = false }: DocumentsListProps) {
                     <SupercheckLoading className="h-[200px]" />
                 </div>
             ) : documents.length === 0 ? (
-                <EmptyDocumentsState onUpload={() => setUploadDialogOpen(true)} />
+                <EmptyDocumentsState onUpload={canUpload ? () => setUploadDialogOpen(true) : undefined} />
             ) : (
                 <div>
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 pb-4">
@@ -526,6 +536,7 @@ export function DocumentsList({ canUpload = false }: DocumentsListProps) {
                                 onView={() => handleView(doc.id)}
                                 onDelete={() => handleDelete(doc.id)}
                                 onDownload={() => handleDownload(doc.id)}
+                                canDelete={canDelete}
                             />
                         ))}
                     </div>

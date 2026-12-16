@@ -55,7 +55,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
     const { incident } = result;
     return NextResponse.json(
-      { incident: { id: incident.id, statusPageId: incident.statusPageId, name: incident.name, status: incident.status, resolvedAt: incident.resolvedAt } },
+      { incident: { id: incident.id, statusPageId: incident.statusPageId, name: incident.name, status: incident.status, resolvedAt: incident.resolvedAt }, ...(result.reopened ? { reopened: true } : {}) },
       { status: 201 },
     );
   } catch (error) {

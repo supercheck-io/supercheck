@@ -64,8 +64,8 @@ statusIncidentCommand.command('create')
 async function postUpdate(id: string, options: { statusPage: string; message: string; notify?: boolean }, status: string, done: string) {
   requireUuids([['--status-page', options.statusPage], ['incident id', id]])
   const body = { status, message: options.message, notifySubscribers: options.notify === true }
-  const { data } = await withSpinner('Posting update', () => withRouteCheck(() => createAuthenticatedClient().post<IncidentResponse>(`/api/status-pages/${options.statusPage}/incidents/${id}/updates`, body, { retries: 0 })))
-  logger.success(done)
+  const { data } = await withSpinner('Posting update', () => withRouteCheck(() => createAuthenticatedClient().post<IncidentResponse & { reopened?: boolean }>(`/api/status-pages/${options.statusPage}/incidents/${id}/updates`, body, { retries: 0 })))
+  logger.success(data.reopened ? 'Incident reopened' : done)
   outputDetail(data.incident)
 }
 

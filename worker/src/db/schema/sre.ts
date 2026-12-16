@@ -566,9 +566,9 @@ export const sreServiceDeployments = pgTable(
       table.deployedAt,
     ),
     serviceSourceRefUniqueIdx: uniqueIndex(
-      'sre_service_deployments_service_source_ref_unique_idx',
+      'sre_service_deployments_service_source_ref_env_unique_idx',
     )
-      .on(table.serviceId, table.sourceRef)
+      .on(table.serviceId, table.sourceRef, table.environment)
       .where(sql`source_ref IS NOT NULL`),
     statusCheck: check(
       'sre_service_deployments_status_check',
