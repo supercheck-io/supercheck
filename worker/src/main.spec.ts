@@ -73,3 +73,19 @@ it('logs the error name when the message is empty', async () => {
   await loadMain();
   expect(error).toHaveBeenCalledWith('Worker failed to start: AggregateError');
 });
+
+it('warns at startup when the secret key or app URL is missing', async () => {
+  delete process.env.SUPERCHECK_RUNTIME_MODE;
+  process.env.SECRET_ENCRYPTION_KEY = '';
+  process.env.APP_URL = 'https://app.example.com';
+  const warn = jest.fn();
+  mockCreate.mockResolvedValue({
+    useLogger: jest.fn(),
+    enableShutdownHooks: jest.fn(),
+    listen: jest.fn(),
+    get: () => ({ log: jest.fn(), warn }),
+  });
+  await loadMain();
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(warn.mock.calls[0][0]).toContain('SECRET_ENCRYPTION_KEY is not set');
+});
