@@ -21,6 +21,12 @@ jest.mock("@/utils/db", () => ({
 const redisSet = jest.fn();
 const redisEval = jest.fn();
 const redisDel = jest.fn();
+// Pass-through, so a test can see the bound of a time-scoped query.
+const mockGte = jest.fn();
+jest.mock("drizzle-orm", () => {
+  const actual = jest.requireActual("drizzle-orm");
+  return { ...actual, gte: (...args: unknown[]) => (mockGte(...args), actual.gte(...args)) };
+});
 const mockInMaintenance = jest.fn(async () => false);
 jest.mock("@/lib/maintenance/predicate", () => ({ isMonitorInMaintenance: () => mockInMaintenance() }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ set: redisSet, del: redisDel, eval: redisEval })) }));
@@ -498,6 +504,16 @@ describe("one message per event for alert-triggered incidents", () => {
     await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
     // The worker's recovery covers the monitor's own channel.
     expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("/policy")]);
+  });
+
+  it("reads only fallback rows since the last reopen", async () => {
+    mockGte.mockClear();
+    const reopenedAt = new Date("2026-12-16T10:00:00Z");
+    selectQueue.push([{ ...incident, reopenedAt }], people, source, [{ config: { enabled: true, alertOnRecovery: true } }], [], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(mockGte).toHaveBeenCalledWith(expect.anything(), reopenedAt);
+    // Nothing recorded for this cycle and the worker covers the monitor's own channels: no post.
+    expect(fetchPublicEndpoint).not.toHaveBeenCalled();
   });
 
   it("an automatic resolve during maintenance posts nothing, like the worker's muted recovery", async () => {

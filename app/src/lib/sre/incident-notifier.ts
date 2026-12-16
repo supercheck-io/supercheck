@@ -566,6 +566,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         acknowledgedAt: sreIncidents.acknowledgedAt,
         renotifyStoppedAt: sreIncidents.renotifyStoppedAt,
         lastAlertAt: sreIncidents.lastAlertAt,
+        reopenedAt: sreIncidents.reopenedAt,
         assigneeUserId: sreIncidents.assigneeUserId,
         commanderUserId: sreIncidents.commanderUserId,
         serviceId: sreIncidents.primaryServiceId,
@@ -766,7 +767,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         return attempted === 0 || sent > 0;
       }
       workerSendsRecovery = await recoveryAlertEnabled(source.sourceType as "monitor" | "job", source.sourceId as string);
-      resolveFallbackIds = await fallbackChannelIds(incident.id);
+      resolveFallbackIds = await fallbackChannelIds(incident.id, incident.reopenedAt ?? null);
       if (workerSendsRecovery && resolveFallbackIds.length === 0) return attempted === 0 || sent > 0;
     }
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
@@ -918,8 +919,11 @@ async function ownerCanAct(input: IncidentNotifyInput, ids: Array<string | null 
   return false;
 }
 
-/** Channels that got an opening page of this incident as a fallback, so its automatic resolve reaches them too. */
-async function fallbackChannelIds(incidentId: string): Promise<string[]> {
+/**
+ * Channels that got the page opening this cycle of the incident as a fallback, so its automatic resolve reaches them
+ * too. Only rows since the last reopen: a channel told about an earlier cycle has already heard that one resolve.
+ */
+async function fallbackChannelIds(incidentId: string, since: Date | null): Promise<string[]> {
   const rows = await db
     .select({ data: sreIncidentTimelineEvents.eventData })
     .from(sreIncidentTimelineEvents)
@@ -928,6 +932,7 @@ async function fallbackChannelIds(incidentId: string): Promise<string[]> {
         eq(sreIncidentTimelineEvents.incidentId, incidentId),
         eq(sreIncidentTimelineEvents.eventType, "notification"),
         sql`${sreIncidentTimelineEvents.eventData}->>'kind' = 'fallback'`,
+        since ? gte(sreIncidentTimelineEvents.createdAt, since) : undefined,
       ),
     )
     .limit(20);
