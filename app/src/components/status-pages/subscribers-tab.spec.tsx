@@ -67,8 +67,10 @@ it("keeps every replacement secret when two resends finish back to back", async 
   fireEvent.click(a);
   fireEvent.click(b);
   expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("first");
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("For https://example.test/hook.");
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(await screen.findByLabelText("New webhook signing secret")).toHaveValue("second");
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("For https://example.test/hook2.");
 });
 
 it("hides mutating actions from viewers", async () => {
