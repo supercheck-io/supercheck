@@ -56,6 +56,11 @@ describe("describeNotificationEvent", () => {
     );
     expect(describeNotificationEvent({ kind: "page_failed", preset: "unknown", fallback: "none" })).toEqual({ title: "Paging service page failed", body: null, warning: true });
     expect(describeNotificationEvent({ kind: "other" })).toEqual({ title: "Notification", body: null, warning: false });
+    expect(describeNotificationEvent({ kind: "fallback", channels: [{ providerId: "p1", ok: true }] }, { providers: { p1: "#ops" } })).toEqual({
+      title: "Sent to incident channels",
+      body: "The alert reached none of the check's own channels, so the incident went to #ops.",
+      warning: false,
+    });
   });
 });
 

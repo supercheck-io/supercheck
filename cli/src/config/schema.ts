@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MONITOR_CONFIG_KEYS } from '../utils/monitor-config-keys.js'
+import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from '../utils/monitor-config-keys.js'
 
 // --- Leaf schemas ---
 
@@ -81,8 +81,8 @@ export const monitorDefinitionSchema = z.object({
   frequencyMinutes: z.number().int().positive().optional(),
   enabled: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).superRefine((config, ctx) => {
-    const unknown = Object.keys(config).filter((key) => !MONITOR_CONFIG_KEYS.has(key))
-    if (unknown.length > 0) ctx.addIssue({ code: 'custom', message: `Unknown monitor config key${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}` })
+    const unknown = unknownMonitorConfigKeys(config)
+    if (unknown.length > 0) ctx.addIssue({ code: 'custom', message: unknownMonitorConfigKeyMessage(unknown) })
   }).optional(),
   alertConfig: alertConfigSchema.optional(),
   tags: z.array(z.string()).max(10).optional(),

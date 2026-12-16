@@ -61,6 +61,7 @@ export function describeNotificationEvent(value: unknown): string {
   switch (data.kind) {
     case 'reminder': return `Reminder ${data.n ?? '?'} of ${data.of ?? '?'} sent to ${where}`
     case 'escalation': return data.reached === 0 ? 'Escalation target was removed; nobody was escalated to' : `Escalated to ${where}`
+    case 'fallback': return `Sent to incident channels: ${where}`
     case 'page_failed': return `${data.preset ?? 'Paging'} page failed${data.status ? ` (HTTP ${data.status})` : ''}; fallback: ${data.fallback ?? 'none'}`
     default: return JSON.stringify(value)
   }

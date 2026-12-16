@@ -8,6 +8,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- `validate` and `config validate` now report a published status page without components, duplicate component names and unknown monitor config keys, as deploy does.
+- `status-incident update` prints "Incident reopened" when the update reopens a resolved incident.
 - **Variable values.** `var set` rejects values over 10,000 characters before calling the API, whether passed as a value or with `--value-stdin`.
 - **Monitor frequency validation.** `validate` reports `frequencyMinutes` outside 1–1440 minutes (1–44640 for heartbeat monitors) and synthetic monitors under 5 minutes, as the API does.
 - **Alert flags round-trip.** `pull` keeps `alertOnFailure: false` (monitors and jobs) and `alertOnRecovery: false` (monitors); before, they were dropped, so deploying the pulled config turned those alerts back on. A monitor update whose config has an `alertConfig` now sends the default for each alert flag it leaves out, so `plan` and the deployed monitor agree.
