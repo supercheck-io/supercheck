@@ -79,5 +79,9 @@ export function describeNotificationEvent(
     const key = data.terminal === true ? "Check the integration key." : null;
     return { title: `${vendor} page failed${status}`, body: [key, fallback].filter(Boolean).join(" ") || null, warning: true };
   }
+  if (data.kind === "fallback") {
+    const reached = reachedText(data, refs);
+    return { title: "Sent to incident channels", body: `The alert reached none of the check's own channels, so the incident went to ${reached ?? "the project's incident channels"}.`, warning: false };
+  }
   return { title: "Notification", body: null, warning: false };
 }

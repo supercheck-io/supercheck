@@ -5,6 +5,8 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   alertHistory,
   jobNotificationSettings,
+  jobs,
+  monitors,
   sreIncidentTimelineEvents,
   monitorNotificationSettings,
   notificationProviders,
@@ -40,6 +42,7 @@ import { fetchChannelWebhookEndpoint, fetchPublicEndpoint } from "@/lib/sre/conn
 import { listProjectAdmins, listWatchers } from "@/lib/sre/incident-watchers";
 import { getNotificationPolicy, isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
 import { isUuid } from "@/lib/uuid";
+import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { teamsRejection } from "@/lib/notification-providers/teams-delivery";
 import { db } from "@/utils/db";
 
@@ -508,6 +511,16 @@ async function triggerAlertDelivered(
   return rows.some((row) => row.status === "sent");
 }
 
+/** True when the worker sends its own recovery alert for this monitor or job (it mirrors the worker's gates). */
+async function recoveryAlertEnabled(sourceType: "monitor" | "job", sourceId: string) {
+  const [row] =
+    sourceType === "monitor"
+      ? await db.select({ config: monitors.alertConfig }).from(monitors).where(eq(monitors.id, sourceId)).limit(1)
+      : await db.select({ config: jobs.alertConfig }).from(jobs).where(eq(jobs.id, sourceId)).limit(1);
+  const config = row?.config;
+  return Boolean(config?.enabled && (sourceType === "monitor" ? config.alertOnRecovery : config.alertOnSuccess));
+}
+
 /** Owner user and primary user owners of the service, for the policy's SEV1-2 email. */
 async function serviceOwnerIds(serviceId: string | null) {
   if (!serviceId) return [];
@@ -553,6 +566,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         acknowledgedAt: sreIncidents.acknowledgedAt,
         renotifyStoppedAt: sreIncidents.renotifyStoppedAt,
         lastAlertAt: sreIncidents.lastAlertAt,
+        reopenedAt: sreIncidents.reopenedAt,
         assigneeUserId: sreIncidents.assigneeUserId,
         commanderUserId: sreIncidents.commanderUserId,
         serviceId: sreIncidents.primaryServiceId,
@@ -738,8 +752,23 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // delivery failed, the channels have not heard about it yet.
     // An automatic reopen from a new failure whose page reached nobody falls through to the fallback below.
     const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId);
-    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (input.event === "resolved" && input.automatic)) {
+    // An automatic resolve of a monitor or job: the worker posts the recovery itself only when recovery alerts are on,
+    // so with them off the resolve goes to the source's channels. Channels that got the opening page as a fallback
+    // (recorded on the timeline when it was sent) hear the resolve either way. Maintenance mutes it, like the worker's.
+    const autoResolved = input.event === "resolved" && input.automatic === true;
+    const resolveFromSource = autoResolved && fromMonitorOrJob;
+    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (autoResolved && !fromMonitorOrJob)) {
       return attempted === 0 || sent > 0;
+    }
+    let workerSendsRecovery = false;
+    let resolveFallbackIds: string[] = [];
+    if (resolveFromSource) {
+      if (source.sourceType === "monitor" && (await isMonitorInMaintenance(source.sourceId as string, new Date()))) {
+        return attempted === 0 || sent > 0;
+      }
+      workerSendsRecovery = await recoveryAlertEnabled(source.sourceType as "monitor" | "job", source.sourceId as string);
+      resolveFallbackIds = await fallbackChannelIds(incident.id, incident.reopenedAt ?? null);
+      if (workerSendsRecovery && resolveFallbackIds.length === 0) return attempted === 0 || sent > 0;
     }
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
     let addPolicyFallback = false;
@@ -781,8 +810,14 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
               .innerJoin(notificationProviders, eq(notificationProviders.id, jobNotificationSettings.notificationProviderId))
               .where(and(eq(jobNotificationSettings.jobId, source.sourceId as string), providerScope))
               .limit(10);
-    const fallbackProviders = addPolicyFallback ? await listPolicyProviders(input.organizationId, input.projectId, policy?.channelIds ?? []) : [];
-    const candidates = [...sourceProviders, ...fallbackProviders.filter((p) => !sourceProviders.some((s) => s.id === p.id))];
+    const fallbackProviders = addPolicyFallback
+      ? await listPolicyProviders(input.organizationId, input.projectId, policy?.channelIds ?? [])
+      : resolveFallbackIds.length > 0
+        ? await listPolicyProviders(input.organizationId, input.projectId, resolveFallbackIds)
+        : [];
+    // The worker's recovery covers the source's own channels; only the fallback channels still need the resolve.
+    const ownProviders = workerSendsRecovery ? [] : sourceProviders;
+    const candidates = [...ownProviders, ...fallbackProviders.filter((p) => !sourceProviders.some((s) => s.id === p.id))];
 
     // Provider configs are stored as encrypted envelopes bound to their project. Paging presets and templated
     // webhooks are dropped here: they are shaped for one receiver, and the worker already paged them.
@@ -811,6 +846,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     sent += delivered.filter((result) => result === true).length;
     const channelResults = providers.map((provider, index) => ({ providerId: provider.id, type: provider.type, ok: delivered[index] === true }));
     if (addPolicyFallback && input.report) input.report.fallback = fallbackProviders.length > 0 && channelResults.some((c) => c.ok && fallbackProviders.some((f) => f.id === c.providerId)) ? "policy_channels" : "none";
+    if (addPolicyFallback) await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok && fallbackProviders.some((f) => f.id === c.providerId)));
     // Keep the claim once anything went out (participant emails): a retry would email those people again.
     if (sent === 0 && delivered.length > 0 && !delivered.some((result) => result !== null)) await releaseEvent(input, claim);
 
@@ -881,6 +917,39 @@ async function ownerCanAct(input: IncidentNotifyInput, ids: Array<string | null 
     return true;
   }
   return false;
+}
+
+/**
+ * Channels that got the page opening this cycle of the incident as a fallback, so its automatic resolve reaches them
+ * too. Only rows since the last reopen: a channel told about an earlier cycle has already heard that one resolve.
+ */
+async function fallbackChannelIds(incidentId: string, since: Date | null): Promise<string[]> {
+  const rows = await db
+    .select({ data: sreIncidentTimelineEvents.eventData })
+    .from(sreIncidentTimelineEvents)
+    .where(
+      and(
+        eq(sreIncidentTimelineEvents.incidentId, incidentId),
+        eq(sreIncidentTimelineEvents.eventType, "notification"),
+        sql`${sreIncidentTimelineEvents.eventData}->>'kind' = 'fallback'`,
+        since ? gte(sreIncidentTimelineEvents.createdAt, since) : undefined,
+      ),
+    )
+    .limit(20);
+  const ids = rows.flatMap((row) => {
+    const channels = (row.data as { channels?: Array<{ providerId?: unknown }> } | null)?.channels;
+    return Array.isArray(channels) ? channels.map((c) => c?.providerId).filter((id): id is string => typeof id === "string" && isUuid(id)) : [];
+  });
+  return [...new Set(ids)];
+}
+
+/** Notes which policy channels got an opening page as a fallback: provider ids and types only. */
+async function recordFallbackTimeline(incidentId: string, channels: Array<{ providerId: string; type: string; ok: boolean }>) {
+  if (channels.length === 0) return;
+  await db
+    .insert(sreIncidentTimelineEvents)
+    .values({ incidentId, eventType: "notification", actorType: "system", eventData: { kind: "fallback", channels } })
+    .catch((error: unknown) => logger.warn({ incidentId, error: error instanceof Error ? error.message : "insert failed" }, "Incident fallback timeline write failed"));
 }
 
 /** One timeline row per reminder or escalation sent: provider ids, types and outcomes only, never addresses or bodies. */
