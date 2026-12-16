@@ -28,7 +28,10 @@ function runCheck(env) {
   }
 }
 
-describe("sre-eval-release-check", () => {
+// The fake npm is a POSIX shell script; on Windows the script spawns npm.cmd through cmd.exe instead.
+const describePosix = process.platform === "win32" ? describe.skip : describe;
+
+describePosix("sre-eval-release-check", () => {
   it("does not fail the release when an advisory live gate fails", () => {
     const result = runCheck({ SRE_EVAL_RELEASE_CHANNEL: "canary" });
     expect(result.status).toBe(0);

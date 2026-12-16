@@ -29,7 +29,7 @@ describe('ExecutionService timeout env parsing', () => {
     expect(timeouts({})).toEqual([5 * 60 * 1000, 60 * 60 * 1000]);
   });
 
-  it.each(['abc', '-5', '0', ''])('falls back to defaults for %p', (bad) => {
+  it.each(['abc', '-5', '0', '', '5m', '1.5', '300000ms'])('falls back to defaults for %p', (bad) => {
     expect(
       timeouts({
         TEST_EXECUTION_TIMEOUT_MS: bad,

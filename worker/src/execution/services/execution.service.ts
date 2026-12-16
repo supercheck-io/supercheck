@@ -148,8 +148,10 @@ interface PlaywrightExecutionResult {
 
 /** Blank, non-numeric, zero or negative env values fall back to the default. */
 function parsePositiveTimeoutMs(raw: string | undefined, fallback: number) {
-  const parsed = parseInt(raw ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  // Whole-string check: parseInt would read "5m" as 5 ms.
+  const value = raw?.trim() ?? '';
+  const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 @Injectable()
