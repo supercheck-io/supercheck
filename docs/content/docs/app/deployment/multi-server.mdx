@@ -154,8 +154,8 @@ AWS_ACCESS_KEY_ID=YOUR_S3_ACCESS_KEY
 AWS_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
 SECRET_ENCRYPTION_KEY=SAME_VALUE_AS_MAIN_SERVER
 APP_URL=https://supercheck.example.com
-# Optional: copy SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_SECURE and SMTP_FROM_EMAIL
-# from the main server so this worker can send alert email.
+# Optional: copy every SMTP_* setting from the main server (including SMTP_BLOCKED_RECIPIENT_DOMAINS)
+# so this worker can send alert email under the same rules.
 ```
 
 ```bash
