@@ -444,7 +444,7 @@ describe("one message per event for alert-triggered incidents", () => {
   const run = (input: Record<string, unknown>, delivered: Array<{ status: string }> = [{ status: "sent" }]) => {
     selectQueue.push([incident], people, source);
     if (input.event === "resolved" && input.automatic) selectQueue.push([{ config: { enabled: true, alertOnRecovery: true } }]);
-    if (input.event === "created") selectQueue.push(delivered);
+    if (input.event === "created" || (input.event === "resolved" && input.automatic)) selectQueue.push(delivered);
     selectQueue.push([provider]);
     return notifyIncidentEvent({ ...base, assigneeUserId: null, ...input } as never);
   };
@@ -473,7 +473,7 @@ describe("one message per event for alert-triggered incidents", () => {
     await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
     expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
     fetchPublicEndpoint.mockClear();
-    selectQueue.push([incident], people, jobSource, [{ config: { enabled: true, alertOnSuccess: true } }], [provider]);
+    selectQueue.push([incident], people, jobSource, [{ config: { enabled: true, alertOnSuccess: true } }], [{ status: "sent" }], [provider]);
     await notifyIncidentEvent({ ...base, incidentId: "inc-2", assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
     expect(fetchPublicEndpoint).not.toHaveBeenCalled();
   });
@@ -484,6 +484,16 @@ describe("one message per event for alert-triggered incidents", () => {
     selectQueue.push([incident], people, source, [{ config: { enabled: true, alertOnRecovery: false } }], [{ status: "failed" }], []);
     await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
     expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("hooks.slack.com")]);
+  });
+
+  it("with recovery alerts on, the resolve of a page that reached nobody goes to the policy channels only", async () => {
+    const policyChannel = { id: "p2", type: "slack", projectId: "project-1", config: { envelope: { webhookUrl: "https://hooks.slack.com/services/T/B/policy" } } };
+    mockPolicy.mockResolvedValue({ channelIds: ["p1", "p2"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: 15, autoInvestigateOnOpen: false });
+    mockPolicyProviders.mockResolvedValue([provider, policyChannel]);
+    selectQueue.push([incident], people, source, [{ config: { enabled: true, alertOnRecovery: true } }], [{ status: "failed" }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    // The worker's recovery covers the monitor's own channel (p1).
+    expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("/policy")]);
   });
 
   it("skips channel posts for created when the alert was delivered", async () => {

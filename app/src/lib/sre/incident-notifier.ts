@@ -750,25 +750,26 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     // delivery failed, the channels have not heard about it yet.
     // An automatic reopen from a new failure whose page reached nobody falls through to the fallback below.
     const reopenedByAlert = input.event === "reopened" && input.automatic === true && Boolean(input.triggerAlertHistoryId);
-    // With recovery alerts off the worker posts nothing when the check recovers, so an automatic resolve tells the
-    // channels that heard the page itself.
+    // An automatic resolve of a monitor or job: the worker posts the recovery itself only when recovery alerts are on.
+    // Otherwise the resolve goes to the channels that heard the page; a page that reached nobody also went to the policy
+    // channels (see `created` below), so they hear the resolve too, even when the worker covers the monitor's own.
     const autoResolved = input.event === "resolved" && input.automatic === true;
-    const resolveNotRecovered = autoResolved && fromMonitorOrJob && !(await recoveryAlertEnabled(source.sourceType as "monitor" | "job", source.sourceId as string));
-    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (autoResolved && !resolveNotRecovered)) {
+    const resolveFromSource = autoResolved && fromMonitorOrJob;
+    const workerSendsRecovery = resolveFromSource && (await recoveryAlertEnabled(source.sourceType as "monitor" | "job", source.sourceId as string));
+    if (input.event === "recovered" || (input.event === "reopened" && input.automatic && !reopenedByAlert) || (autoResolved && !fromMonitorOrJob)) {
       return attempted === 0 || sent > 0;
     }
     // `created` for a monitor or job whose own alert reached nobody: add the policy channels as a fallback.
-    // The resolve of such a page goes to the same fallback channels.
     let addPolicyFallback = false;
-    if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert || resolveNotRecovered)) {
+    if (fromMonitorOrJob && (input.event === "created" || reopenedByAlert || resolveFromSource)) {
       const delivered = await triggerAlertDelivered(
         source.sourceType as "monitor" | "job",
         source.sourceId as string,
         source.dedupKey,
         input.triggerAlertHistoryId,
-        reopenedByAlert || resolveNotRecovered ? (incident.lastAlertAt ?? source.firedAt) : source.firedAt,
+        reopenedByAlert ? incident.lastAlertAt : source.firedAt,
       );
-      if (delivered && !resolveNotRecovered) return attempted === 0 || sent > 0;
+      if (delivered && (!resolveFromSource || workerSendsRecovery)) return attempted === 0 || sent > 0;
       addPolicyFallback = !delivered;
     }
 
@@ -804,7 +805,9 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
               .where(and(eq(jobNotificationSettings.jobId, source.sourceId as string), providerScope))
               .limit(10);
     const fallbackProviders = addPolicyFallback ? await listPolicyProviders(input.organizationId, input.projectId, policy?.channelIds ?? []) : [];
-    const candidates = [...sourceProviders, ...fallbackProviders.filter((p) => !sourceProviders.some((s) => s.id === p.id))];
+    // The worker's recovery covers the source's own channels; only the fallback channels still need the resolve.
+    const ownProviders = workerSendsRecovery ? [] : sourceProviders;
+    const candidates = [...ownProviders, ...fallbackProviders.filter((p) => !sourceProviders.some((s) => s.id === p.id))];
 
     // Provider configs are stored as encrypted envelopes bound to their project. Paging presets and templated
     // webhooks are dropped here: they are shaped for one receiver, and the worker already paged them.
