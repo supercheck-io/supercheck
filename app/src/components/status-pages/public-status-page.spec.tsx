@@ -217,6 +217,50 @@ it("puts an incident on the bar of the day the page's zone names", () => {
 });
 
 
+it("makes the uptime bars one tab stop with arrow-key navigation and descriptive labels", () => {
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z") }} components={[component]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bars = [...container.querySelectorAll<HTMLElement>("[data-date]")];
+  expect(bars.filter((bar) => bar.tabIndex === 0)).toHaveLength(1);
+  expect(bars.at(-1)).toHaveAttribute("tabindex", "0");
+  expect(bars.at(-1)).toHaveAttribute("role", "img");
+  expect(bars[bars.length - 12].getAttribute("aria-label")).toMatch(/Nov \d+, 2026, .+/);
+  const last = bars.at(-1)!;
+  last.focus();
+  fireEvent.keyDown(last, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(bars.at(-2));
+  expect(bars.at(-2)).toHaveAttribute("tabindex", "0");
+  expect(last).toHaveAttribute("tabindex", "-1");
+});
+
+it("opens the uptime bar details on keyboard focus and tap, not only on hover", () => {
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z") }} components={[component]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bar = container.querySelector('[data-date="2026-11-06"]') as HTMLElement;
+  fireEvent.focus(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  fireEvent.blur(bar);
+  expect(screen.queryByText("Nov 6, 2026")).not.toBeInTheDocument();
+  fireEvent.click(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  // Moving the pointer over and off a focused bar keeps its details open.
+  fireEvent.focus(bar);
+  fireEvent.mouseEnter(bar);
+  fireEvent.mouseLeave(bar);
+  expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
+  // Focus moving to another bar while the pointer rests on this one shows the focused day.
+  const prev = container.querySelector('[data-date="2026-11-05"]') as HTMLElement;
+  fireEvent.mouseEnter(bar);
+  fireEvent.focus(prev);
+  expect(screen.getByText("Nov 5, 2026")).toBeInTheDocument();
+  expect(screen.queryByText("Nov 6, 2026")).not.toBeInTheDocument();
+});
+
+it("says UTC in a monitored bar's spoken label on a page in another zone", () => {
+  const monitored = { ...component, monitored: true, dailyMetrics: [{ date: "2026-11-22", totalChecks: 10, successfulChecks: 10 }] };
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z"), timezone: "Asia/Tokyo" }} components={[monitored]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bars = [...container.querySelectorAll("[data-date]")];
+  expect(bars.at(-1)!.getAttribute("aria-label")).toMatch(/^Nov 22, 2026 \(UTC\), /);
+});
+
 it("keeps a monitored component's bars on UTC days, so today's live checks are on the last bar", () => {
   // 20:00 UTC on 22 Nov is the 23rd in Tokyo, but check aggregates are UTC days: the last monitored bar is the 22nd.
   const readAt = "2026-11-22T20:00:00Z";

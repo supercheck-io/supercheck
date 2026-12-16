@@ -342,6 +342,14 @@ function OptionsPage() {
             </div>
           ) : (
             <>
+              {/* A stored key that fails verification must stay removable. */}
+              {hasStoredKey && connectionState.status === 'error' && (
+                <div className='actions'>
+                  <button className='btn btn-secondary' onClick={handleDisconnect} disabled={saving}>
+                    Disconnect
+                  </button>
+                </div>
+              )}
               <p className='lead'>
                 Open Supercheck in this browser and the recorder connects automatically. No setup needed.
               </p>
