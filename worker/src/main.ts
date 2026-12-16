@@ -36,6 +36,16 @@ async function bootstrap() {
   // Log startup message using Pino
   const logger = app.get(Logger);
   logger.log(`Worker service running on port ${port}`, 'Bootstrap');
+  // Optional so an upgraded remote worker still boots, but without them encrypted alert channels and
+  // secret variables cannot be used, and alert links point at localhost.
+  for (const name of ['SECRET_ENCRYPTION_KEY', 'APP_URL']) {
+    if (!process.env[name]?.trim()) {
+      logger.warn(
+        `${name} is not set; copy it from the main server's .env`,
+        'Bootstrap',
+      );
+    }
+  }
 }
 // Message only, scrubbed: a startup error can quote a connection string and its password.
 function exitOnStartupFailure(error: unknown): void {
