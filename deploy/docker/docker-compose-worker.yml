@@ -94,8 +94,8 @@ services:
       # Secrets and alert delivery. These must match the main server: the worker decrypts stored
       # secrets (SECRET_ENCRYPTION_KEY, same value, including any ",previous" key) and sends alert
       # email and links itself.
-      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:?SECRET_ENCRYPTION_KEY is required - copy it from the main server .env}
-      APP_URL: ${APP_URL:?APP_URL is required - public URL of the main Supercheck app, used in alert links}
+      SECRET_ENCRYPTION_KEY: ${SECRET_ENCRYPTION_KEY:-}
+      APP_URL: ${APP_URL:-}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-${APP_URL}}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
