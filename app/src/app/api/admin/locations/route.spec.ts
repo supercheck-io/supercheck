@@ -32,10 +32,13 @@ jest.mock("@/lib/worker-registry", () => ({
   getUnregisteredWorkerLocations: jest.fn(),
 }));
 jest.mock("@/lib/bull-board/state", () => ({ invalidateBullBoard: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => ({ id: "admin-1" })) }));
+jest.mock("@/lib/audit-logger", () => ({ logAdminEvent: jest.fn(async () => undefined) }));
 
 import { NextRequest } from "next/server";
 import { POST } from "./route";
 import { PATCH } from "./[id]/route";
+import { logAdminEvent } from "@/lib/audit-logger";
 
 const post = (body: object) =>
   POST(
@@ -54,6 +57,7 @@ describe("POST /api/admin/locations", () => {
   it("creates an enabled location with both capabilities on by default (unchanged API behaviour)", async () => {
     const response = await post({ code: "eu-central", name: "EU" });
     expect(response.status).toBe(201);
+    expect(logAdminEvent).toHaveBeenCalledWith("admin-1", "location_created", undefined, "location", "1", expect.objectContaining({ code: "eu-central" }));
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({
         isEnabled: true,
