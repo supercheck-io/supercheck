@@ -109,7 +109,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 </Accordion>
 <Accordion title="Paging and filters" id="paging">
 
-List tools take `limit` (1 to 50, default 20) and `cursor`. When more results exist the response has `nextCursor`; pass it back as `cursor`. `id` values are UUIDs. A `cursor` is the last item's UUID, except `list_incidents`, whose cursor is opaque (see below).
+List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deployments`, which takes `limit` only and returns `truncated` instead of a cursor. When more results exist the response has `nextCursor`; pass it back as `cursor`. `id` values are UUIDs. A `cursor` is the last item's UUID, except `list_incidents`, whose cursor is opaque (see below).
 
 `list_incidents` lists the most recently updated incidents first, like the dashboard and the REST API. Its `nextCursor` is opaque: pass it back unchanged. Editing the incident a cursor points at does not repeat earlier incidents on the next page. An incident you have not reached yet that is edited meanwhile moves to the top, so a paging run can miss it; read the first page again to pick it up. A malformed cursor is refused.
 
@@ -145,11 +145,11 @@ Invalid arguments (an `id` that is not a UUID, a `limit` outside 1 to 50) return
 | `400` | `parse_error` (body not JSON), `invalid_request` (empty batch, or `initialize` inside a batch), `batch_too_large` (over 20 calls), `invalid_params` (bad `initialize`) |
 | `401` | `invalid_token` (expired or invalid; `WWW-Authenticate` has `error="invalid_token"`: sign in again), `unauthorized` (no credentials) |
 | `403` | `access_denied` (access removed or request refused), `invalid_request_origin` |
-| `404` | MCP is off |
-| `405` | Only POST is accepted (`Allow: POST`) |
+| `404` | `not_found`: MCP is off |
+| `405` | `method_not_allowed`: only POST is accepted (`Allow: POST`) |
 | `406` | `not_acceptable`: `Accept` lacks `application/json` and `text/event-stream` |
 | `408` | `request_timeout`: body not received in time |
-| `413` | Request over 1 MB |
+| `413` | `payload_too_large`: request over 1 MB |
 | `429` | `rate_limited` or `too_many_concurrent_requests`, with `Retry-After` |
 | `500` | `server_error` |
 | `503` | `rate_limiter_unavailable` or `server_unavailable`, with `Retry-After` when known |

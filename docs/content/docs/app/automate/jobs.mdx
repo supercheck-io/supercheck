@@ -223,7 +223,7 @@ Select a job to open its page. A row's **...** menu has **Open**, **Summary**, *
 
 | Job type | Limit |
 |---|---|
-| **Playwright job** | 60 minutes for the whole job. Each test also has a 5-minute timeout |
+| **Playwright job** | 5 minutes for the whole job. Each test has 2 minutes by default |
 | **k6 performance job** | Exactly one test, 60 minutes per execution |
 
 k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `startVUs` or VU stage target (top-level `stages` or `ramping-vus` scenarios) is above **1000**, or a literal duration is above 60 minutes.

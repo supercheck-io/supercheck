@@ -101,9 +101,7 @@ Connectors belong to one project. Use **Switch project** in the toolbar to chang
 
 To check what AI SRE can see, choose **Preview data** in the row menu. **Preview connector data** fills in the query for the selected service with a 1-hour window. Results list time, type and message. Select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it.
 
-<Callout type="warn">
 **Delete connector** (row menu) removes the connector for good after you confirm. Its credential, saved queries and alert links go with it, and searches already queued or running through it fail. Evidence already collected stays.
-</Callout>
 
 Use the smallest service scope and time window that answer your question. If a search returns nothing, check the service scope, provider permissions and time range.
 
@@ -191,7 +189,7 @@ Log searches fetch more lines than they keep and group repeats, so one repeated 
 - **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated.
 - **JSON lines** may differ in other fields such as the request path. The group then shows the oldest line and adds `other fields may differ`.
 - **Retry:** a response over the size limit is retried once at the row limit.
-- Private Agent searches aren't grouped yet.
+- Private Agent searches are grouped too, without over-fetching: the agent returns only the row limit.
 
 </Accordion>
 <Accordion title="Credential best practices" id="credentials">

@@ -186,9 +186,9 @@ Off by default. Set `MCP_SERVER_ENABLED=true` and recreate the app to let [MCP c
 </Accordion>
 <Accordion title="Changing the encryption key" id="encryption-key">
 
-Set `OLD_KEY,NEW_KEY` in `SECRET_ENCRYPTION_KEY` on the app and every worker and restart them, then set `NEW_KEY,OLD_KEY` everywhere and restart again. The first key encrypts; any listed key decrypts.
+Set `OLD_KEY,NEW_KEY` in `SECRET_ENCRYPTION_KEY` on the app and every worker and restart them, then set `NEW_KEY,OLD_KEY` everywhere and restart again. The first key encrypts; the second only decrypts. At most two keys are accepted.
 
-Keep the old key listed until you have re-saved every secret: connector credentials, notification channels, status page webhooks, heartbeat URLs and the MCP endpoint secret. If you drop it too early, existing secrets can no longer be decrypted and runs that use them fail.
+Keep the old key listed until you have re-saved every secret: project variable secrets (enter each value again, because saving a secret without a new value keeps its old encryption), connector credentials, notification channels, status page webhooks, heartbeat URLs and the MCP endpoint secret. Emailed unsubscribe links are signed with the key, so older links stop working once you drop it. If you drop it too early, existing secrets can no longer be decrypted and runs that use them fail.
 
 </Accordion>
 <Accordion title="Status page HTTPS" id="status-page-https">

@@ -140,7 +140,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `CONFLICT` | The write collided with an existing resource, such as a duplicate tag name |
 | `CONFIRMATION_REQUIRED` | A write needs `--force` |
 | `PAYMENT_REQUIRED` | The server answered 402 without a recognised reason; run `supercheck plan` |
-| `AUTHORIZATION_PENDING` | A browser login is not approved yet (exit `2`); approve it, then run `login` again |
+| `AUTHORIZATION_PENDING` | Table mode only: a browser login is not approved yet (exit `2`); approve it, then run `login` again. With `--json`, the pending login prints on stdout as `state: "authorization_pending"` and exits `0` |
 | `DEVICE_CODE_DENIED`, `DEVICE_CODE_EXPIRED`, `DEVICE_CODE_CONSUMED`, `DEVICE_LOGIN_UNVERIFIED`, `TOKEN_LIMIT_REACHED` | Browser-login outcomes |
 | `CONTEXT_MISMATCH` | The config's API URL, organization or project does not match the logged-in context; see `supercheck link` |
 
