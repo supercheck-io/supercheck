@@ -3,7 +3,7 @@ import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { apikey, jobs } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
 import { z } from "zod";
@@ -82,19 +82,36 @@ export async function PATCH(
     if (name !== undefined) updateData.name = name;
     updateData.updatedAt = new Date();
 
-    const updatedKey = await db
-      .update(apikey)
-      .set(updateData)
-      // A restricted caller must not overwrite a revocation that landed after the pre-read.
-      .where(restrictedReenable ? and(eq(apikey.id, keyId), eq(apikey.enabled, true)) : eq(apikey.id, keyId))
-      // Never return the stored key hash or owner id.
-      .returning({
-        id: apikey.id,
-        name: apikey.name,
-        enabled: apikey.enabled,
-        expiresAt: apikey.expiresAt,
-        jobId: apikey.jobId,
-      });
+    // A rename takes the same per-job lock as key creation, so it cannot race a same-named create.
+    // The URL id may differ in case; create locks on the stored id, so rename must too.
+    const canonicalJobId = keyRecord[0].jobId ?? jobId;
+    const updatedKey = await db.transaction(async (tx) => {
+      if (name !== undefined) {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${canonicalJobId}, 0))`);
+        const [clash] = await tx
+          .select({ id: apikey.id })
+          .from(apikey)
+          .where(and(eq(apikey.jobId, canonicalJobId), eq(apikey.name, name), ne(apikey.id, keyId)))
+          .limit(1);
+        if (clash) return null;
+      }
+      return tx
+        .update(apikey)
+        .set(updateData)
+        // A restricted caller must not overwrite a revocation that landed after the pre-read.
+        .where(restrictedReenable ? and(eq(apikey.id, keyId), eq(apikey.enabled, true)) : eq(apikey.id, keyId))
+        // Never return the stored key hash or owner id.
+        .returning({
+          id: apikey.id,
+          name: apikey.name,
+          enabled: apikey.enabled,
+          expiresAt: apikey.expiresAt,
+          jobId: apikey.jobId,
+        });
+    });
+    if (!updatedKey) {
+      return NextResponse.json({ error: "An API key with this name already exists for this job" }, { status: 409 });
+    }
     if (!updatedKey.length) {
       return NextResponse.json({ error: "API key state changed" }, { status: 409 });
     }

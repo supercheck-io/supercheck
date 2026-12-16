@@ -12,8 +12,20 @@ import { invalidateQueueMaps, queueLogger } from "@/lib/queue";
 import { invalidateQueueEventHub } from "@/lib/queue-event-hub";
 import { getWorkerCountByLocation, getUnregisteredWorkerLocations } from "@/lib/worker-registry";
 import { createLocationSchema } from "@/lib/validations/location";
+import { getCurrentUser } from "@/lib/session";
+import { logAdminEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+
+/** Audit trail for a committed location change; never fails the request. */
+async function auditLocationChange(action: string, locationId: string, metadata: Record<string, unknown>) {
+  try {
+    const actor = await getCurrentUser();
+    if (actor) await logAdminEvent(actor.id, action, undefined, "location", locationId, metadata);
+  } catch (err) {
+    queueLogger.warn({ err }, "Location audit logging failed (non-fatal)");
+  }
+}
 
 export type LocationWithStatus = {
   id: string;
@@ -186,6 +198,8 @@ export async function POST(request: NextRequest) {
     } catch {
       // Bull Dashboard invalidation is best-effort
     }
+
+    await auditLocationChange("location_created", created.id, { code, name, isEnabled: created.isEnabled, isDefault: created.isDefault });
 
     return NextResponse.json({ success: true, data: created }, { status: 201 });
   } catch (error: unknown) {

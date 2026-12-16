@@ -32,10 +32,13 @@ jest.mock("@/lib/worker-registry", () => ({
   getUnregisteredWorkerLocations: jest.fn(),
 }));
 jest.mock("@/lib/bull-board/state", () => ({ invalidateBullBoard: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => ({ id: "admin-1" })) }));
+jest.mock("@/lib/audit-logger", () => ({ logAdminEvent: jest.fn(async () => undefined) }));
 
 import { NextRequest } from "next/server";
 import { POST } from "./route";
 import { PATCH } from "./[id]/route";
+import { logAdminEvent } from "@/lib/audit-logger";
 
 const post = (body: object) =>
   POST(
@@ -54,6 +57,7 @@ describe("POST /api/admin/locations", () => {
   it("creates an enabled location with both capabilities on by default (unchanged API behaviour)", async () => {
     const response = await post({ code: "eu-central", name: "EU" });
     expect(response.status).toBe(201);
+    expect(logAdminEvent).toHaveBeenCalledWith("admin-1", "location_created", undefined, "location", "1", expect.objectContaining({ code: "eu-central" }));
     expect(values).toHaveBeenCalledWith(
       expect.objectContaining({
         isEnabled: true,
@@ -157,6 +161,21 @@ describe("PATCH /api/admin/locations/[id] default eligibility", () => {
       { params: Promise.resolve({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" }) },
     );
     expect(response.status).toBe(200);
+    expect(logAdminEvent).toHaveBeenCalledWith("admin-1", "location_updated", undefined, "location", "18f23521-eddb-59a6-84a0-fb4eb98cecd7", expect.objectContaining({ code: "us-east", changed: ["isEnabled", "isDefault"] }));
+  });
+
+  it("still answers 200 when the audit actor lookup fails", async () => {
+    limit.mockResolvedValueOnce([
+      { id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7", code: "us-east", isEnabled: false, isDefault: false },
+    ]);
+    jest.requireMock("@/utils/db").db.transaction.mockResolvedValueOnce({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" });
+    (jest.requireMock("@/lib/session").getCurrentUser as jest.Mock).mockRejectedValueOnce(new Error("session store down"));
+    const response = await PATCH(
+      new NextRequest("http://localhost/api/admin/locations/region-1", { method: "PATCH", body: JSON.stringify({ isEnabled: true }) }),
+      { params: Promise.resolve({ id: "18f23521-eddb-59a6-84a0-fb4eb98cecd7" }) },
+    );
+    expect(response.status).toBe(200);
+    expect(logAdminEvent).not.toHaveBeenCalled();
   });
 
   it.each([

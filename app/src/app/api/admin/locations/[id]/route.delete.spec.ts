@@ -31,6 +31,8 @@ jest.mock("@/lib/queue", () => ({
 }));
 jest.mock("@/lib/queue-event-hub", () => ({ invalidateQueueEventHub: jest.fn() }));
 jest.mock("@/lib/bull-board/state", () => ({ invalidateBullBoard: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn(async () => ({ id: "admin-1" })) }));
+jest.mock("@/lib/audit-logger", () => ({ logAdminEvent: jest.fn(async () => undefined) }));
 
 import { NextRequest } from "next/server";
 import { DELETE } from "./route";
@@ -55,6 +57,7 @@ describe("DELETE /api/admin/locations/[id] Redis cleanup", () => {
     Object.defineProperty(rows, "current", { configurable: true, get: () => (lookups++ === 0 ? [{ id, code: "eu-old", isEnabled: false }] : []) });
     const response = await remove();
     expect(response.status).toBe(200);
+    expect(jest.requireMock("@/lib/audit-logger").logAdminEvent).toHaveBeenCalledWith("admin-1", "location_deleted", undefined, "location", expect.any(String), expect.any(Object));
     expect(obliterate).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledTimes(2);
   });
