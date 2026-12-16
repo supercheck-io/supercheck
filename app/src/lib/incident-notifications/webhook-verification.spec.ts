@@ -44,6 +44,13 @@ it("activates the current successful challenge", async () => {
   await expect(sendWebhookChallenge(params)).resolves.toEqual({ verified: true });
   expect(db.update).toHaveBeenCalledTimes(2);
 });
+it("stores a replacement signing secret in the activation write itself", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  await expect(sendWebhookChallenge({ ...params, webhookSecretEncrypted: "enc:v1:new" })).resolves.toEqual({ verified: true });
+  expect(sets[0]).not.toHaveProperty("webhookSecretEncrypted"); // not while the challenge is pending
+  expect(sets[1]).toMatchObject({ verifiedAt: expect.any(Date), webhookSecretEncrypted: "enc:v1:new" });
+});
 it("does not activate on an unsuccessful ownership check", async () => {
   jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });
   await expect(sendWebhookChallenge(params)).resolves.toEqual({ verified: false, error: "No echo" });
