@@ -190,8 +190,9 @@ export class DbService implements OnModuleInit {
         status,
       };
 
-      // Add duration if provided - convert string duration to milliseconds
-      if (duration) {
+      // Add duration if provided - convert string duration to milliseconds. A blocked run never executed, so it
+      // keeps no duration even when the caller passes '0': a stored 0 would pull the average run time down.
+      if (duration && status !== 'blocked') {
         let durationSeconds = 0;
 
         if (duration.includes('m')) {

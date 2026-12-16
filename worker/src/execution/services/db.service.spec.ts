@@ -16,7 +16,9 @@ describe('run status updates', () => {
 
 describe('blocked runs', () => {
   it('stamp completedAt like every other terminal status', async () => {
-    const set = jest.fn(() => ({ where: async () => undefined }));
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
     const database = { update: () => ({ set }) };
     const service = new DbService(database as never, {} as never);
     await service.updateRunStatus('run-id', 'blocked', '0', 'Spending cap');
@@ -26,6 +28,7 @@ describe('blocked runs', () => {
         completedAt: expect.any(Date),
       }),
     );
+    expect(set.mock.calls[0][0]).not.toHaveProperty('durationMs');
   });
 });
 
