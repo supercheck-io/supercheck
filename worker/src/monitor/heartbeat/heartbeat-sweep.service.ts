@@ -627,7 +627,8 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
     // Only our own lease is released: an expired one may already belong to another worker.
     let base = sql`(CASE WHEN ${current}->>'leaseUntil' = ${lease}::text THEN ${current} - 'leaseUntil' ELSE ${current} END)`;
     if (finish.newPing)
-      base = sql`(${base} - 'lateEpisodeKey' - 'deadlineShiftMs' - 'missHeld')`;
+      // A ping ends the miss episode: the next miss is a new one, whatever the gap to the last.
+      base = sql`(${base} - 'lateEpisodeKey' - 'deadlineShiftMs' - 'missHeld' - 'lastMissedAt')`;
     if (finish.missHeld === false) base = sql`(${base} - 'missHeld')`;
     await this.dbService.db
       .update(monitors)

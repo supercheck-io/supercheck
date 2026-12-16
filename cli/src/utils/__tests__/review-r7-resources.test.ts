@@ -20,17 +20,22 @@ describe('alertConfig diff and deploy payload', () => {
     expect(diff({ enabled: true, notificationProviders: ['x'] }, { enabled: true, notificationProviders: ['x'], alertOnFailure: true }).changes.filter((c) => c.action === 'update')).toEqual([])
   })
 
-  it('treats explicit false flags as already matching a stripped remote', () => {
-    expect(diff({ enabled: true, alertOnFailure: false, failureThreshold: 1 }, { enabled: true }).changes.filter((c) => c.action === 'update')).toEqual([])
+  it('treats explicit false flags as matching a stored false (the API returns every flag)', () => {
+    expect(diff({ enabled: true, alertOnFailure: false, failureThreshold: 1 }, { enabled: true, alertOnFailure: false }).changes.filter((c) => c.action === 'update')).toEqual([])
+  })
+
+  it('reports turning failure alerts off when the remote has them on', () => {
+    expect(diff({ enabled: true, alertOnFailure: false }, { enabled: true, alertOnFailure: true }).changes.filter((c) => c.action === 'update')).toHaveLength(1)
   })
 
   it('treats an omitted job field as the stored value, e.g. a stored alertOnFailure false', () => {
-    expect(diff({ enabled: false }, { enabled: false }).changes.filter((c) => c.action === 'update')).toEqual([])
-    expect(diff({ enabled: false, alertOnFailure: true }, { enabled: false }).changes.filter((c) => c.action === 'update')).toHaveLength(1)
+    expect(diff({ enabled: false }, { enabled: false, alertOnFailure: false }).changes.filter((c) => c.action === 'update')).toEqual([])
+    expect(diff({ enabled: false, alertOnFailure: true }, { enabled: false, alertOnFailure: false }).changes.filter((c) => c.action === 'update')).toHaveLength(1)
   })
 
-  it('still reports a real difference, for monitors too', () => {
-    expect(diff({ enabled: true }, { enabled: true }, 'monitor').changes.filter((c) => c.action === 'update')).toHaveLength(1)
+  it('treats an omitted monitor flag as its default, so a stored false is a real difference', () => {
+    expect(diff({ enabled: true }, { enabled: true, alertOnFailure: false }, 'monitor').changes.filter((c) => c.action === 'update')).toHaveLength(1)
+    expect(diff({ enabled: true }, { enabled: true, alertOnFailure: true, alertOnRecovery: true }, 'monitor').changes.filter((c) => c.action === 'update')).toEqual([])
   })
 
   it('keeps explicit false in the deploy payload', () => {

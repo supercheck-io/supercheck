@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -51,15 +51,27 @@ export function ImpersonateDialog({
 }: ImpersonateDialogProps) {
   const [organizations, setOrganizations] = useState<OrganizationRole[]>([]);
   const [loading, setLoading] = useState(false);
+  // Set when the lookup failed: an empty list then means "unknown", not "no memberships".
+  const [loadFailed, setLoadFailed] = useState(false);
   const [impersonating, setImpersonating] = useState(false);
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
 
+  // Id of the latest lookup: any earlier lookup's response, error or finish is dropped.
+  const latestRequest = useRef(0);
+
   const fetchUserOrganizations = useCallback(async () => {
+    const request = ++latestRequest.current;
+    const isLatest = () => latestRequest.current === request;
     setLoading(true);
+    setLoadFailed(false);
+    setOrganizations([]);
+    setSelectedOrgId(null);
     try {
       const response = await fetch(`/api/admin/users/${userId}/organizations`);
+      if (!isLatest()) return;
       if (response.ok) {
         const data = await response.json();
+        if (!isLatest()) return;
         setOrganizations(data.organizations || []);
         // Auto-select first org if only one
         if (data.organizations?.length === 1) {
@@ -67,13 +79,16 @@ export function ImpersonateDialog({
         }
       } else {
         console.error("Failed to fetch user organizations");
+        setLoadFailed(true);
         toast.error("Failed to load user organizations");
       }
     } catch (error) {
+      if (!isLatest()) return;
       console.error("Error fetching organizations:", error);
+      setLoadFailed(true);
       toast.error("Failed to load user organizations");
     } finally {
-      setLoading(false);
+      if (isLatest()) setLoading(false);
     }
   }, [userId]);
 
@@ -221,6 +236,10 @@ export function ImpersonateDialog({
                 Loading organizations...
               </span>
             </div>
+          ) : loadFailed ? (
+            <p className="text-center py-6 text-sm text-muted-foreground">
+              Could not load this user&apos;s organizations. Close the dialog and try again.
+            </p>
           ) : organizations.length === 0 ? (
             <div className="text-center py-6 space-y-4">
               <div className="flex flex-col items-center gap-2">
@@ -322,7 +341,10 @@ export function ImpersonateDialog({
           <Button
             onClick={() => handleImpersonate(selectedOrgId || undefined)}
             disabled={
-              impersonating || (organizations.length > 0 && !selectedOrgId)
+              impersonating ||
+              loading ||
+              loadFailed ||
+              (organizations.length > 0 && !selectedOrgId)
             }
           >
             {impersonating ? (

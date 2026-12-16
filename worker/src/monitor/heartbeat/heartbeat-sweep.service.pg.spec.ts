@@ -345,6 +345,8 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     expect(triage.enqueueSourceRecovery).toHaveBeenCalledWith(
       expect.objectContaining({ sourceType: 'monitor', sourceId: id }),
     );
+    // The ping ends the miss episode, so the next miss is not held back by the old one.
+    expect(monitor.heartbeatState).not.toHaveProperty('lastMissedAt');
   });
 
   it('/fail goes down at once', async () => {

@@ -2,7 +2,7 @@ import { redact, templateHoldsCredential } from './redact.js'
 import pc from './colors.js'
 import { logger } from './logger.js'
 import { diffComponents } from './status-pages.js'
-import { normalizeLocalAlertConfig } from './alert-config.js'
+import { normalizeAlertConfig, normalizeLocalAlertConfig } from './alert-config.js'
 import { unsupportedField } from './unsupported.js'
 
 /**
@@ -218,7 +218,7 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       : key === 'config'
       ? stripMaskedConfigFields(localVal, remoteVal, maskedFields)
       : key === 'alertConfig' && (resourceType === 'job' || resourceType === 'monitor') && localVal && typeof localVal === 'object'
-      ? [normalizeLocalAlertConfig(localVal as Record<string, unknown>, remoteVal, resourceType), remoteVal]
+      ? [normalizeLocalAlertConfig(localVal as Record<string, unknown>, remoteVal, resourceType), remoteVal && typeof remoteVal === 'object' ? normalizeAlertConfig(remoteVal as Record<string, unknown>) : remoteVal]
       : [localVal, remoteVal]
     // The server caches the test's title in a synthetic monitor's config; it is not something the config declares.
     if (resourceType === 'monitor' && key === 'config' && (local.type ?? remote.type) === 'synthetic_test' && comparableLocal && typeof comparableLocal === 'object' && comparableRemote && typeof comparableRemote === 'object' && !('testTitle' in comparableLocal)) {

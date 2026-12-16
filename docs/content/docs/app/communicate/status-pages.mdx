@@ -252,7 +252,7 @@ Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable *
 
 A new webhook stays **Pending** until the endpoint proves it owns the URL. The same URL is refused if resubmitted within 5 minutes. Resubmitting a never-verified URL returns a new signing secret, so use the latest.
 
-Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**.
+Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**. When a resent challenge verifies the endpoint, Supercheck replaces its signing secret and shows the new one once; give it to the endpoint's owner.
 
 If the endpoint never answers, visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status.
 

@@ -14,6 +14,38 @@ describe('run status updates', () => {
   });
 });
 
+describe('blocked runs', () => {
+  it('stamp completedAt like every other terminal status', async () => {
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
+    const database = { update: () => ({ set }) };
+    const service = new DbService(database as never, {} as never);
+    await service.updateRunStatus('run-id', 'blocked', '0', 'Spending cap');
+    expect(set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'blocked',
+        completedAt: expect.any(Date),
+      }),
+    );
+    expect(set.mock.calls[0][0]).not.toHaveProperty('durationMs');
+  });
+});
+
+describe('blocked run duration', () => {
+  it('records no queue-time duration for a run that never executed', async () => {
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
+    const select = jest.fn();
+    const database = { update: () => ({ set }), select };
+    const service = new DbService(database as never, {} as never);
+    await service.updateRunStatus('run-id', 'blocked');
+    expect(select).not.toHaveBeenCalled();
+    expect(set.mock.calls[0][0]).not.toHaveProperty('durationMs');
+  });
+});
+
 describe('getJobAlertStreakState', () => {
   it('flags unknown history when the alert history cannot be read', async () => {
     const database = {

@@ -78,7 +78,7 @@ describe('deploy heartbeat monitors', () => {
     try {
       await deployCommand.parseAsync(['node', 'deploy', '--force'])
     } finally { Object.assign(definition, { alertConfig: original }) }
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { enabled: true, warnings: { heartbeat_late: false } } })
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true, warnings: { heartbeat_late: false } } })
   })
 
   it('an update that drops a turned-off default-on warning sends it as true (its default)', async () => {
@@ -90,7 +90,18 @@ describe('deploy heartbeat monitors', () => {
     try {
       await deployCommand.parseAsync(['node', 'deploy', '--force'])
     } finally { Object.assign(definition, { alertConfig: original }) }
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { enabled: true, warnings: { mcp_tools_changed: true } } })
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true, warnings: { mcp_tools_changed: true } } })
+  })
+
+  it('an update treats an undefined alert flag as omitted and sends its default', async () => {
+    localId = M1
+    remote = [{ id: M1, type: 'monitor', name: definition.name, raw: { ...definition, alertConfig: { enabled: true, alertOnFailure: false } } }]
+    const original = definition.alertConfig
+    Object.assign(definition, { alertConfig: { enabled: true, alertOnFailure: undefined } })
+    try {
+      await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    } finally { Object.assign(definition, { alertConfig: original }) }
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, expect.objectContaining({ alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true } }))
   })
 
   it('an update shows no ping URL (it is returned only on create)', async () => {
@@ -98,7 +109,8 @@ describe('deploy heartbeat monitors', () => {
     remote = [{ id: M1, type: 'monitor', name: definition.name, raw: { ...definition, frequencyMinutes: 60 } }]
     put.mockResolvedValueOnce({ data: { heartbeat: { pingUrl: PING_URL } } })
     await deployCommand.parseAsync(['node', 'deploy', '--force'])
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, definition)
+    // An update sends the default for each alert flag the config omits, so the stored value cannot linger.
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...definition, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, ...definition.alertConfig } })
     expect(JSON.stringify(output.mock.calls)).not.toContain(TOKEN)
   })
 })
