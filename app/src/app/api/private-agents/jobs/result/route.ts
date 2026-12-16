@@ -84,13 +84,25 @@ export async function POST(request: NextRequest) {
       .limit(1);
     const [job] = await loadJob();
 
+    // Item hashes are evidence dedupe keys: derive them from the stored fields (as agents do) instead of trusting the agent,
+    // so a reused hash cannot overwrite another item's summary.
+    const evidence = body.data.evidence.map(({ sourceUri, title, summary, evidenceType, observedAt, ...rest }) => ({
+      ...rest,
+      sourceUri,
+      title,
+      summary,
+      evidenceType,
+      observedAt,
+      resultHash: hashConnectorPayload({ sourceUri, title, summary, evidenceType, observedAt }),
+    }));
     const resultSummary = {
-      evidence: body.data.evidence,
+      evidence,
       truncated: body.data.truncated,
       receivedAt: now.toISOString(),
     };
-    const resultPayloadHash = hashConnectorPayload({ evidence: body.data.evidence, truncated: body.data.truncated });
-    const resultHash = body.data.resultHash ?? resultPayloadHash;
+    const resultPayloadHash = hashConnectorPayload({ evidence, truncated: body.data.truncated });
+    // The stored hash binds what was stored: the agent's own value is ignored (honest agents send this same hash).
+    const resultHash = resultPayloadHash;
     const matchesResult = (stored: typeof job | undefined) => stored &&
       stored.status === body.data.status &&
       stored.resultHash === resultHash &&
