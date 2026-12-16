@@ -20,13 +20,19 @@ export async function GET(request: NextRequest) {
     const rawLimit = url.searchParams.get('limit');
     const MAX_LIMIT = 200;
     const DEFAULT_LIMIT = 50;
-    const limit = rawLimit
-      ? Math.min(Math.max(1, Math.floor(Number(rawLimit)) || DEFAULT_LIMIT), MAX_LIMIT)
-      : DEFAULT_LIMIT;
+    const limitNumber = rawLimit ? Math.floor(Number(rawLimit)) : DEFAULT_LIMIT;
+    const pageNumber = rawPage !== null ? Math.floor(Number(rawPage)) : 1;
+    if (
+      (!Number.isNaN(limitNumber) && !Number.isSafeInteger(limitNumber)) ||
+      (!Number.isNaN(pageNumber) && !Number.isSafeInteger(pageNumber))
+    ) {
+      return NextResponse.json({ error: "Invalid pagination parameters" }, { status: 400 });
+    }
+    const limit = Math.min(Math.max(1, limitNumber || DEFAULT_LIMIT), MAX_LIMIT);
 
     const isPaginatedRequest = rawPage !== null;
     const page = isPaginatedRequest
-      ? Math.max(1, Math.floor(Number(rawPage)) || 1)
+      ? Math.max(1, pageNumber || 1)
       : 1;
     const offset = isPaginatedRequest ? (page - 1) * limit : 0;
 

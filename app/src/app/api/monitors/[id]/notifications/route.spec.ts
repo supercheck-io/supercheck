@@ -12,7 +12,7 @@ jest.mock("@/utils/db", () => ({
       notificationProviders: { findFirst: (...a: unknown[]) => providerFindFirst(...a) },
       monitorNotificationSettings: { findFirst: (...a: unknown[]) => linkFindFirst(...a) },
     },
-    select: () => ({ from: () => ({ where: (...a: unknown[]) => countWhere(...a) }) }),
+    select: () => ({ from: () => ({ where: (...a: unknown[]) => { callOrder.push("count"); return countWhere(...a); } }) }),
     insert: () => ({ values: () => ({ returning: (...a: unknown[]) => { callOrder.push("insert"); return insertReturning(...a); } }) }),
     delete: () => ({ where: () => ({ returning: (...a: unknown[]) => { callOrder.push("delete"); return deleteReturning(...a); } }) }),
     transaction: async (cb: (tx: unknown) => unknown) => cb(jest.requireMock("@/utils/db").db),
@@ -89,6 +89,8 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "You can only select up to 10 notification channels" });
     expect(insertReturning).not.toHaveBeenCalled();
+    // Count runs inside the transaction after the row lock, so concurrent links cannot both pass.
+    expect(callOrder).toEqual(["lock", "count"]);
   });
 
   it("honours MAX_MONITOR_NOTIFICATION_CHANNELS", async () => {
@@ -106,7 +108,7 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     // alertConfig.notificationProviders follows the rows, in the same transaction.
     expect(mirrorProviderRowsToAlertConfig).toHaveBeenCalledWith(expect.anything(), MONITOR_ID);
     // Monitor row lock first, so concurrent links serialize and cannot deadlock with PUT/PATCH.
-    expect(callOrder).toEqual(["lock", "insert", "mirror"]);
+    expect(callOrder).toEqual(["lock", "count", "insert", "mirror"]);
   });
 
   it("mirrors an unlink into alertConfig, and skips it when no link was removed", async () => {

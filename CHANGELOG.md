@@ -10,6 +10,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- List endpoints return 400 instead of 500 for page or limit values too large to be a whole number.
+- Two notification channels added to a monitor at the same moment can no longer go past the channel limit.
 - **Heartbeat monitors.** After a missed heartbeat and a recovery, the next missed ping now alerts on time, including for cron schedules with uneven gaps.
 - **Job alerts.** When an older run passes after a newer run has failed, the job's incident stays open and no success alert is sent.
 - **AI endpoint monitors.** A timeout above 300 seconds saved by an older version is now capped, so slow checks no longer show up as missing results.
