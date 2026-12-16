@@ -367,9 +367,12 @@ export async function POST(request: NextRequest) {
     console.log(`[${jobId}/${runId}] Prepared ${testScripts.length} test scripts for queuing.`);
 
     if (isPerformanceJob && testScripts.length !== 1) {
-      console.warn(
-        `[${jobId}/${runId}] k6 jobs currently support exactly one performance test. Received ${testScripts.length}.`
-      );
+      const errorMessage = "k6 jobs support exactly one performance test";
+      await db
+        .update(runs)
+        .set({ status: "failed", completedAt: new Date(), errorDetails: errorMessage })
+        .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
+      return NextResponse.json({ error: errorMessage }, { status: 400 });
     }
 
     // Apply variable resolution using the unified function

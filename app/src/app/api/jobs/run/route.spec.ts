@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 import { jobs, jobTests, tests } from "@/db/schema";
 
+const mockSet = jest.fn();
 const tables: Record<string, unknown[]> = {};
 const rowsFor = (t: unknown) =>
   t === jobs ? tables.jobs : t === jobTests ? tables.jobTests : t === tests ? tables.tests : [];
@@ -22,7 +23,7 @@ jest.mock("@/utils/db", () => {
     db: {
       select: jest.fn(() => ({ from: (t: unknown) => chain(rowsFor(t)) })),
       insert: jest.fn(() => ({ values: jest.fn().mockResolvedValue(undefined) })),
-      update: jest.fn(() => ({ set: () => ({ where: jest.fn().mockResolvedValue(undefined) }) })),
+      update: jest.fn(() => ({ set: (v: unknown) => (mockSet(v), { where: jest.fn().mockResolvedValue(undefined) }) })),
     },
   };
 });
@@ -102,5 +103,23 @@ describe("POST /api/jobs/run", () => {
     expect(res.status).toBe(503);
     expect(res.headers.get("Retry-After")).toBeTruthy();
     expect((await res.json()).code).toBe("AGENT_WORKERS_PENDING");
+  });
+
+  it("rejects a legacy k6 job with several tests instead of queuing only the first", async () => {
+    const { validateK6Script } = jest.requireMock("@/lib/k6-validator");
+    const { addK6JobToQueue } = jest.requireMock("@/lib/queue");
+    (validateK6Script as jest.Mock).mockReturnValue({ valid: true });
+    tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "k6", name: "J" }];
+    tables.jobTests = [{ id: "t1" }, { id: "t2" }];
+    tables.tests = [{ id: "t1", title: "Perf", script: "s", type: "performance" }];
+
+    const res = await POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe("k6 jobs support exactly one performance test");
+    expect(addK6JobToQueue).not.toHaveBeenCalled();
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", errorDetails: "k6 jobs support exactly one performance test" }),
+    );
   });
 });

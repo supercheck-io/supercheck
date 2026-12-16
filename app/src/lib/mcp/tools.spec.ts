@@ -125,6 +125,13 @@ describe("MCP tools", () => {
     expect(res).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
   });
 
+  it("refuses a NUL byte in a read tool argument before it reaches the database", async () => {
+    const before = calls.length;
+    const res = await handlers.get("list_tests")!({ limit: 5, search: "a\u0000b" });
+    expect(res).toMatchObject({ isError: true, structuredContent: { code: "invalid" } });
+    expect(calls.length).toBe(before);
+  });
+
   it("redacts run errors and never returns raw database errors", async () => {
     queue.push([{ id: id(1), jobId: null, status: "failed", trigger: "manual", location: null, durationMs: 1, startedAt: null, completedAt: null, errorDetails: "boom postgres://a:b@db/x" }]);
     const run = await handlers.get("get_run")!({ id: id(1) });
