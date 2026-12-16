@@ -37,6 +37,18 @@ it("restores components on a first resolve only when the caller sent no choice",
   expect(db.transaction).toHaveBeenCalledTimes(1);
 });
 
+// SC-659: moving a resolved incident back to an open status reopens it; say so instead of a plain "updated".
+it("reports and audits an update that reopens a resolved incident", async () => {
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "resolved", scheduledFor: null, scheduledUntil: null });
+  const reopen = { incidentId: uuid(2), statusPageId: uuid(1), status: "monitoring" as const, body: "Watching again" };
+  const result = await updateStatusPageIncident(actor, reopen as never);
+  expect(result).toEqual(expect.objectContaining({ success: true, reopened: true, message: "Incident reopened" }));
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "incident_reopened", metadata: expect.objectContaining({ previousStatus: "resolved", newStatus: "monitoring" }) }));
+  (logAuditEvent as jest.Mock).mockClear();
+  expect(await updateStatusPageIncident(actor, { ...reopen, status: "resolved", body: "Follow-up" } as never)).toEqual(expect.objectContaining({ reopened: false }));
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "incident_updated" }));
+});
+
 it("changes the start and end notice choice of scheduled maintenance, and audits it", async () => {
   const result = await updateStatusPageIncident(actor, { ...input, maintenanceNotifications: true } as never);
   expect(result.success).toBe(true);

@@ -181,7 +181,7 @@ Drafts are generated in the dashboard only; the CLI reads and saves sections. Th
 
 <Accordion title="How alerts become incidents" id="how-alerts-become-incidents">
 
-When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI and happens even if alert delivery fails.
+When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It usually appears within about a minute of the failing check, because each check cycle waits for every region's result first.
 
 **Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs open incidents from their delivered alerts.
 

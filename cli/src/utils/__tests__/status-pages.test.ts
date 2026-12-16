@@ -215,7 +215,13 @@ describe('status page mapping', () => {
   it('validates duplicate names and publishing without components', () => {
     expect(() => validateStatusPageDefinition({ components: [{ name: 'A' }, { name: 'A' }] }, 'P')).toThrow('two components named')
     expect(() => validateStatusPageDefinition({ status: 'published', components: [] }, 'P')).toThrow('at least one component')
-    expect(() => validateStatusPageDefinition({ status: 'published' }, 'P')).not.toThrow()
+    expect(() => validateStatusPageDefinition({ status: 'published' }, 'P')).toThrow('defines no components')
+    // Offline: an existing page (it has an id) keeps its remote components when the config omits them.
+    expect(() => validateStatusPageDefinition({ id: 'sp-1', status: 'published' }, 'P')).not.toThrow()
+    expect(() => validateStatusPageDefinition({ id: 'sp-1', status: 'published' }, 'P', null)).toThrow('defines no components')
+    expect(() => validateStatusPageDefinition({ status: 'published' }, 'P', { status: 'published' })).not.toThrow()
+    expect(() => validateStatusPageDefinition({ status: 'published' }, 'P', { status: 'draft' })).toThrow('defines no components')
+    expect(() => validateStatusPageDefinition({ status: 'published' }, 'P', { status: 'draft', components: [{ name: 'Web' }] })).not.toThrow()
   })
 })
 

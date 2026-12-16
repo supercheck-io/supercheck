@@ -443,7 +443,7 @@ export async function createStatusPageIncident(
 }
 
 export type UpdateStatusPageIncidentResult =
-  | { success: true; message: string; incident: typeof incidents.$inferSelect }
+  | { success: true; message: string; incident: typeof incidents.$inferSelect; reopened: boolean }
   | { success: false; message: string; forbidden?: boolean };
 
 /**
@@ -500,15 +500,18 @@ export async function updateStatusPageIncident(
       return { success: false, message: "The public incident changed since it was read; refresh and try again" };
     }
 
+    // Allowed on purpose, but said out loud: an update that moves a resolved incident back to an open status reopens it.
+    const reopened = existingIncident.status === "resolved" && validatedData.status !== "resolved";
     await logAuditEvent({
       userId,
-      action: "incident_updated",
+      action: reopened ? "incident_reopened" : "incident_updated",
       resource: "incident",
       resourceId: result.incident.id,
       metadata: {
         organizationId,
         incidentName: result.incident.name,
         newStatus: validatedData.status,
+        ...(reopened ? { previousStatus: "resolved" } : {}),
         ...(validatedData.maintenanceNotifications !== undefined ? { maintenanceNotifications: validatedData.maintenanceNotifications } : {}),
         statusPageId: validatedData.statusPageId,
         projectId: project.id,
@@ -520,7 +523,7 @@ export async function updateStatusPageIncident(
     revalidatePath(`/status-pages/${validatedData.statusPageId}`);
     revalidatePath(`/status-pages/${validatedData.statusPageId}/public`);
 
-    return { success: true, message: "Incident updated successfully", incident: result.incident };
+    return { success: true, message: reopened ? "Incident reopened" : "Incident updated successfully", incident: result.incident, reopened };
   } catch (error) {
     console.error("Error updating incident status:", error);
     if (error instanceof z.ZodError) {

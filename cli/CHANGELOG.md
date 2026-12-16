@@ -6,6 +6,11 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Fixed
+
+- `validate` and `config validate` now report a published status page without components, duplicate component names and unknown monitor config keys, as deploy does.
+- `status-incident update` prints "Incident reopened" when the update reopens a resolved incident.
+
 ## [0.8.0] - 2026-12-11
 
 This release adds deploy tracking, status page incident commands and monitor flags.

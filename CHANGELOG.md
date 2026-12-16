@@ -30,6 +30,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Status page images.** Images are now removed from storage when you replace them, reset a status page's branding, or delete the status page.
 - **Monitor alerts.** A late result from a region that missed the deadline no longer hides the failure alert of a single-location monitor, a missed check inside a maintenance window no longer sends a recovery alert, and pausing a monitor stops its pending alert.
 - **Duplicate monitor results.** A check delivered to two workers at once is now recorded and alerted on once.
+- **Reopening a public incident.** Posting an update that moves a resolved status page incident back to an open status now says it reopened the incident (API, CLI and audit log).
 - **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
 
 ## [1.8.0] - 2026-12-11

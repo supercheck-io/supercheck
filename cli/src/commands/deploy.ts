@@ -134,13 +134,7 @@ export function assertReferencesResolvable(
       for (const ref of definition.tests) check(`${change.type}/${change.name}`, 'test', String(ref))
     }
     if (change.type === 'statusPage') {
-      validateStatusPageDefinition(definition, change.name)
-      // Publishing needs a component; a new page has none unless declared, an existing one only those it already has.
-      const remoteComponents = change.remote?.raw.components
-      const hasRemoteComponents = Array.isArray(remoteComponents) && remoteComponents.length > 0
-      if (definition.status === 'published' && definition.components === undefined && change.remote?.raw.status !== 'published' && !hasRemoteComponents) {
-        throw new CLIError(`Status page "${change.name}" is published but defines no components. Add at least one component before publishing.`, ExitCode.ConfigError)
-      }
+      validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
       if (Array.isArray(definition.components)) {
         for (const component of definition.components as Array<{ monitors?: unknown[] }>) {
           for (const ref of component.monitors ?? []) check(`statusPage/${change.name}`, 'monitor', String(ref))

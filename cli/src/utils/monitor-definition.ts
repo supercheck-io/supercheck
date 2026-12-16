@@ -1,4 +1,5 @@
 import { parseRequestHeaders, validateExpectedStatus } from './monitor-flags.js'
+import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from './monitor-config-keys.js'
 
 type Definition = Record<string, unknown>
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
@@ -16,6 +17,9 @@ export function monitorDefinitionProblems(def: Definition): string[] {
   const target = typeof def.target === 'string' ? def.target : ''
   const config = isRecord(def.config) ? def.config : {}
   const name = typeof def.name === 'string' ? def.name : ''
+
+  const unknownKeys = unknownMonitorConfigKeys(config)
+  if (unknownKeys.length > 0) problems.push(unknownMonitorConfigKeyMessage(unknownKeys))
 
   if ([...name].some((char) => { const code = char.charCodeAt(0); return code < 32 || code === 127 || code === 0x85 || code === 0x2028 || code === 0x2029 })) problems.push('name must not contain control characters or line breaks')
   else if (/<[^>]*>|\$\{/.test(name)) problems.push('name must not contain HTML tags or ${...} expressions')
