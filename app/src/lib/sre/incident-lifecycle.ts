@@ -27,6 +27,8 @@ import { watchIncident } from "./incident-watchers";
 
 export const MAX_RESOLUTION_SUMMARY_LENGTH = 2000;
 export const MAX_INCIDENT_UPDATE_LENGTH = 2000;
+/** Same as the worker's STALE_PENDING_CLAIM_SECONDS (monitor-alert.service.ts): an older pending claim was abandoned. */
+const STALE_PENDING_CLAIM_SECONDS = 120;
 
 type Db = typeof db;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -725,11 +727,12 @@ export async function applySourceRecovery(
           : eq(alertHistory.jobId, source.sourceId),
         inArray(alertHistory.type, RECOVERABLE_ALERT_TYPES),
         // observed_at is the check or run time. Rows from older workers have none: a delivered one's sent_at is
-        // its own time, but a pending one's is a claim time, possibly of a process that died. Recoveries used to be
-        // dated by processing time, so such a claim blocks only if made after now (never later than that stamp).
+        // its own time, but a pending one's is a claim time. Such a claim blocks only while it is newer than the
+        // recovery and still live; one older than the worker's stale-claim age was abandoned and must not block forever.
         sql`case
           when ${alertHistory.observedAt} is not null then ${alertHistory.observedAt} > ${source.recoveredAt.toISOString()}::timestamptz
-          when ${alertHistory.status} = 'pending' then ${alertHistory.sentAt} > now()
+          when ${alertHistory.status} = 'pending' then ${alertHistory.sentAt} > ${source.recoveredAt.toISOString()}::timestamptz
+            and ${alertHistory.sentAt} > now() - make_interval(secs => ${STALE_PENDING_CLAIM_SECONDS})
           else ${alertHistory.sentAt} > ${source.recoveredAt.toISOString()}::timestamptz
         end`,
       ),

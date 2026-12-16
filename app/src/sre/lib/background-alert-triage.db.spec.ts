@@ -307,19 +307,26 @@ describe("recovery and failure compare on the check's own time", () => {
     expect((await incidents())[0].status).toBe("triggered");
   });
 
-  it("an older worker's pending claim blocks only when made after now, as recoveries used to be dated", async () => {
+  // Older workers' pending rows have no observed_at: sent_at is the claim time. base is 20 minutes ago.
+  it("an older worker's abandoned pending claim (older than the stale-claim age) does not block", async () => {
     await alert("monitor_failure", minutes(0));
-    // Claimed after the check passed (10) but before now, then the process died: it must not block forever.
-    await alert("monitor_failure", minutes(15), { status: "pending" });
+    await alert("monitor_failure", minutes(15), { status: "pending" }); // 5 minutes ago: abandoned
     await sourceRecovery(minutes(10));
     expect((await incidents())[0].status).toBe("resolved");
   });
 
-  it("an older worker's pending claim dated after now still blocks", async () => {
+  it("an older worker's live pending claim made after the recovery blocks it", async () => {
     await alert("monitor_failure", minutes(0));
-    await alert("monitor_failure", minutes(25), { status: "pending" }); // base is 20 minutes ago: 5 minutes ahead
-    await sourceRecovery(minutes(10));
+    await alert("monitor_failure", minutes(19.5), { status: "pending" }); // 30 seconds ago: still being sent
+    await sourceRecovery(minutes(19));
     expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("an older worker's live pending claim made before the recovery does not block it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(19.5), { status: "pending" });
+    await sourceRecovery(minutes(19.8));
+    expect((await incidents())[0].status).toBe("resolved");
   });
 
   it("a job recovery row is dated by its run, not by when it was sent", async () => {
