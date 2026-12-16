@@ -4,6 +4,7 @@ const mockFindConnector = jest.fn();
 const mockUpdateWhere = jest.fn();
 const mockQueue = jest.fn();
 const mockWait = jest.fn();
+const mockRelease = jest.fn();
 const mockForUpdate = jest.fn();
 const mockLockedWhere = jest.fn();
 let mockLockedConfig: Record<string, unknown> | undefined;
@@ -54,6 +55,9 @@ jest.mock("@/lib/sre/mcp-private-agent-job", () => ({
   ...jest.requireActual("@/lib/sre/mcp-private-agent-job"),
   queueMcpPrivateAgentJob: (...a: unknown[]) => mockQueue(...a),
   loadMcpJob: () => jest.fn(),
+}));
+jest.mock("@/lib/sre/private-agent-job-cancel", () => ({
+  releasePrivateAgentJobWaiter: (...a: unknown[]) => mockRelease(...a),
 }));
 jest.mock("@/lib/sre/private-agent-job-waiter", () => ({
   waitForPrivateAgentConnectorJob: (...a: unknown[]) => mockWait(...a),
@@ -139,8 +143,16 @@ describe("MCP connector actions", () => {
     const failed = await discoverSreMcpTools({ id });
     expect(failed).toMatchObject({ success: false });
     expect(JSON.stringify(failed)).not.toContain("secret-detail");
+    expect(mockRelease).not.toHaveBeenCalled();
     mockWait.mockResolvedValue({ state: "pending", job: {} });
     expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
+    // An abandoned discovery gives up its wait, so the job is cancelled instead of running later.
+    expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
+    // A polling error gives up the wait too.
+    mockRelease.mockClear();
+    mockWait.mockRejectedValueOnce(new Error("db down"));
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
+    expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
   });
 
   it("saves only discovered, supported tools", async () => {
