@@ -678,7 +678,11 @@ export class MonitorEvaluator {
       if (consecutiveSuccessCount === recoveryThreshold) {
         // signalRecovery retries in place and logs a signal it still loses; the recovery alert below goes
         // out whatever it returns, so a failed incident enqueue cannot suppress the alert.
-        await this.monitorAlertService.signalRecovery(monitorId, new Date());
+        // The passing check's time, the clock failures are compared on (not when this evaluation ran).
+        await this.monitorAlertService.signalRecovery(
+          monitorId,
+          options.observedAt ?? new Date(),
+        );
       }
 
       // A blip shorter than the failure threshold was never an outage, so it gets no recovery alert.

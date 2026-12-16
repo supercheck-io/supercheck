@@ -40,6 +40,7 @@ describe("admin resend of webhook verification", () => {
     const stored = (sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecretEncrypted;
     expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe(result.webhookSecret);
     expect(result.webhookSecret).not.toBe(anonymousSecret);
+    expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].cooldownMs).toBe(60_000); // repeated clicks cannot flood the endpoint
     expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
       action: "webhook_secret_rotated",

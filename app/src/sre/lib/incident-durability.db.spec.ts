@@ -119,6 +119,29 @@ describe("requeueMissedAlerts", () => {
     expect(await requeueMissedAlerts()).toBe(2);
   });
 
+  it("compares incident coverage on the alert's own time, so a job row sent after its run is not requeued", async () => {
+    const [job] = await mockDatabase
+      .insert(schema.jobs)
+      .values({ organizationId: orgId, projectId, name: "Nightly", cronSchedule: null, status: "failed" } as never)
+      .returning();
+    // The run failed 31 minutes ago; its alert went out a minute later.
+    const [row] = await mockDatabase
+      .insert(schema.alertHistory)
+      .values({ projectId, message: "failed", type: "job_failed", target: "Nightly", targetType: "job", jobId: job.id, provider: "slack", status: "sent", sentAt: minutesAgo(30), observedAt: minutesAgo(31) })
+      .returning();
+    await processSreBackgroundAlertTriageJob({ alertHistoryId: row.id });
+    const [incident] = await incidents();
+    expect(incident.status).not.toBe("resolved");
+    enqueueMock.mockClear();
+    expect(await requeueMissedAlerts()).toBe(0);
+    // Resolved between the run and the send: the processor would skip it as resolved, so it is not requeued either.
+    await mockDatabase
+      .update(schema.sreIncidents)
+      .set({ status: "resolved", resolvedAt: new Date(Date.now() - 30.5 * 60_000), lastAlertAt: minutesAgo(31) })
+      .where(eq(schema.sreIncidents.id, incident.id));
+    expect(await requeueMissedAlerts()).toBe(0);
+  });
+
   it("leaves a late SSL notice alone once its own incident was resolved after it fired", async () => {
     await processSreBackgroundAlertTriageJob({ alertHistoryId: await alert(20, "ssl_expiring") });
     const [incident] = await incidents();

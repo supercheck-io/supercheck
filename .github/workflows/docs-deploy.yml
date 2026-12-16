@@ -22,6 +22,10 @@ on:
       - "app/src/lib/billing/pricing-copy.ts"
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
+      # Read by the docs validation specs (area-tokens, trial-docs), not by the build.
+      - "app/src/app/globals.css"
+      - "app/.env.example"
+      - "deploy/docker/**"
       - "CHANGELOG.md"
       - ".github/workflows/docs-deploy.yml"
   workflow_dispatch:
