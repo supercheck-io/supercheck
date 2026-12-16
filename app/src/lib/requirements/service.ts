@@ -953,7 +953,7 @@ export async function exportRequirementsCsvRecord(
     organizationId,
     action: "requirement_export",
     resource: "requirement",
-    metadata: { count: results.length, format: "csv" },
+    metadata: { count: results.length, format: "csv", projectId },
     success: true,
   });
 
