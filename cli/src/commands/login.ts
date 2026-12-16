@@ -1,7 +1,6 @@
 import { Command } from 'commander'
 import {
-  setToken,
-  setBaseUrl,
+  setCredentials,
   clearAuth,
   getToken,
   getStoredToken,
@@ -62,8 +61,7 @@ export const loginCommand = new Command('login')
       }
 
       // Token verified — now persist credentials
-      setToken(token)
-      setBaseUrl(baseUrl)
+      setCredentials(token, baseUrl)
 
       const tokenPreview = safeTokenPreview(token)
       if (getOutputFormat() === 'json') logger.output(JSON.stringify({ authenticated: true, apiUrl: baseUrl }))
