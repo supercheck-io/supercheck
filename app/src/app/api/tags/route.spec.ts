@@ -33,4 +33,11 @@ describe("a denied tag write", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "Insufficient permissions to create tags" });
   });
+
+  it("answers 403 before looking at a malformed body", async () => {
+    mockCheck.mockReturnValue(false);
+    mockPending.mockReturnValue(false);
+    const response = await POST(new NextRequest("https://app.supercheck.io/api/tags", { method: "POST", headers: { "content-type": "application/json" }, body: "{not json" }));
+    expect(response.status).toBe(403);
+  });
 });

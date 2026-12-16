@@ -21,6 +21,8 @@ jest.mock("next/headers", () => ({
 
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(),
+  isAuthError: (error: unknown) => (error as Error)?.name === "AuthError",
+  authErrorStatus: (error: unknown) => (error as { status?: number }).status ?? 401,
 }));
 
 jest.mock("@/lib/rbac/middleware", () => ({
@@ -181,6 +183,27 @@ describe("Extension auth route", () => {
     const revoke = await DELETE(new NextRequest("http://localhost/api/extension/auth", { method: "DELETE", headers: cross }));
     expect(revoke.status).toBe(403);
     expect(mockAuth.api.updateApiKey).not.toHaveBeenCalled();
+  });
+
+  it("refuses to mint a key when the permission identity differs from the session user", async () => {
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockRequireAuthContext.mockResolvedValue({ userId: "admin-2" });
+    mockCanCreateKey.mockReturnValue(true);
+    const response = await POST(postRequest());
+    expect(response.status).toBe(403);
+    expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
+    mockRequireAuthContext.mockResolvedValue({ userId: "user-1", isCliAuth: true });
+    expect((await POST(postRequest())).status).toBe(403);
+    expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
+  });
+
+  it("answers 401, not 500, when a bad bearer token rides along with a valid session", async () => {
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockRequireAuthContext.mockRejectedValue(
+      Object.assign(new Error("Invalid or expired CLI token"), { name: "AuthError", status: 401 })
+    );
+    expect((await POST(postRequest())).status).toBe(401);
+    expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
   });
 
   it("forbids a viewer from creating a recorder API key", async () => {

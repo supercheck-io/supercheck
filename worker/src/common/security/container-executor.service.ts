@@ -35,6 +35,7 @@ import { EGRESS_GUARD_MAX_WAIT_MS, EGRESS_GUARD_SCRIPT } from './egress-guard';
 import { TIMEOUTS } from '../constants/timeouts.constants';
 import { EXECUTION_QUOTA_ERROR } from '../capacity-deferral';
 import { networkErrorCodes } from '../utils/network-error';
+import { parsePositiveIntEnv } from '../utils/positive-int-env';
 
 /** Recorded for a run whose execution Job the shutdown drain deleted. */
 export const WORKER_INTERRUPTED_ERROR = 'Interrupted by worker restart';
@@ -1707,8 +1708,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
   private resolvePositiveInteger(envName: string, fallback: number): number {
     const rawValue = this.configService.get<string>(envName);
-    const value = Number.parseInt(rawValue ?? '', 10);
-    if (!Number.isSafeInteger(value) || value <= 0) {
+    const value = parsePositiveIntEnv(rawValue, NaN);
+    if (Number.isNaN(value)) {
       if (rawValue !== undefined) {
         this.logger.warn(
           `Invalid ${envName} value "${rawValue}"; using ${fallback}`,

@@ -176,4 +176,38 @@ describe("Private Agent job result route", () => {
     expect(JSON.stringify(sets)).not.toContain("abc123secret");
     expect(sets).toContainEqual(expect.objectContaining({ errorCode: "HTTP 401 token=[REDACTED]" }));
   });
+
+  it("stores the hash of what it stored, not the hash the agent sent", async () => {
+    const sets: Array<Record<string, unknown>> = [];
+    mockSelectLimit.mockResolvedValueOnce([{ id: jobId, status: "leased", leaseExpiresAt: new Date(Date.now() + 60_000) }]);
+    mockTransaction.mockImplementation(async (fn) => fn({
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          sets.push(values);
+          return { where: () => Object.assign(Promise.resolve([]), { returning: async () => [{ id: jobId }] }) };
+        },
+      }),
+    }));
+    await POST(request({ ...body, resultHash: "c".repeat(64) }));
+    expect(sets).toContainEqual(expect.objectContaining({ resultHash: hashConnectorPayload({ evidence: [], truncated: false }) }));
+    expect(JSON.stringify(sets)).not.toContain("c".repeat(64));
+  });
+
+  it("derives each evidence item's hash from its stored fields, as agents do", async () => {
+    const sets: Array<Record<string, unknown>> = [];
+    mockSelectLimit.mockResolvedValueOnce([{ id: jobId, status: "leased", leaseExpiresAt: new Date(Date.now() + 60_000) }]);
+    mockTransaction.mockImplementation(async (fn) => fn({
+      update: () => ({
+        set: (values: Record<string, unknown>) => {
+          sets.push(values);
+          return { where: () => Object.assign(Promise.resolve([]), { returning: async () => [{ id: jobId }] }) };
+        },
+      }),
+    }));
+    const fields = { sourceUri: "https://logs.example.com/q", title: "Errors", summary: "12 errors", evidenceType: "log", observedAt: "2026-12-16T10:00:00.000Z" };
+    await POST(request({ ...body, evidence: [{ id: "item-1", ...fields, resultHash: "d".repeat(64) }] }));
+    const stored = sets.find((values) => values.resultSummary) as { resultSummary: { evidence: Array<{ resultHash: string }> } };
+    expect(stored.resultSummary.evidence[0].resultHash).toBe(hashConnectorPayload(fields));
+    expect(JSON.stringify(sets)).not.toContain("d".repeat(64));
+  });
 });

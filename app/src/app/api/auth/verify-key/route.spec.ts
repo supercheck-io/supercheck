@@ -62,6 +62,8 @@ function createRedisMock() {
     zremrangebyscore: jest.fn().mockReturnThis(),
     zcard: jest.fn().mockReturnThis(),
     zrange: jest.fn().mockReturnThis(),
+    zadd: jest.fn().mockReturnThis(),
+    expire: jest.fn().mockReturnThis(),
     exec: jest.fn().mockResolvedValue([
       [null, 0],
       [null, 0],
@@ -71,8 +73,8 @@ function createRedisMock() {
 
   return {
     multi: jest.fn(() => multi),
-    zadd: jest.fn().mockResolvedValue(1),
-    expire: jest.fn().mockResolvedValue(1),
+    zadd: multi.zadd,
+    zrem: jest.fn().mockResolvedValue(1),
   };
 }
 
@@ -193,6 +195,19 @@ describe("verify-key route", () => {
     }));
     expect(response.status).toBe(429);
     expect(response.headers.get("X-RateLimit-Limit")).toBe("300");
+    expect(redis.zrem).toHaveBeenCalledWith("supercheck:verify-key:ratelimit:unknown", expect.any(String));
+  });
+
+  it("answers 400 for a non-string apiKey instead of a 500", async () => {
+    mockGetRedisConnection.mockResolvedValue(createRedisMock());
+    for (const apiKey of [123, { a: 1 }, ["x"]]) {
+      const response = await POST(new NextRequest("http://localhost/api/auth/verify-key", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ apiKey }),
+      }));
+      expect(response.status).toBe(400);
+    }
   });
 
   describe("when the rate limiter backend is unavailable", () => {
@@ -233,6 +248,19 @@ describe("verify-key route", () => {
       mockGetRedisConnection.mockResolvedValue({ ...redis, status: "connecting" });
       expect((await call()).status).toBe(503);
       expect(redis.multi).not.toHaveBeenCalled();
+    });
+
+    it("fails closed when any command inside the MULTI errored", async () => {
+      const redis = createRedisMock();
+      redis.multi().exec.mockResolvedValue([[null, 0], [new Error("OOM"), null], [null, []]]);
+      mockGetRedisConnection.mockResolvedValue(redis);
+      expect((await call()).status).toBe(503);
+      // The ZADD ran even though another command failed: a refused request must not count.
+      expect(redis.zrem).toHaveBeenCalledTimes(1);
+      redis.zrem.mockClear();
+      redis.multi().exec.mockRejectedValue(new Error("connection reset"));
+      expect((await call()).status).toBe(503);
+      expect(redis.zrem).toHaveBeenCalledTimes(1);
     });
 
     it("limits and allows normally while Redis is up", async () => {

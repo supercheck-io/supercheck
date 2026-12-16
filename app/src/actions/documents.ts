@@ -10,6 +10,7 @@ import { DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getS3Client } from "@/lib/s3-proxy";
 import { buildContentDisposition } from "@/lib/content-disposition";
+import { isUuid } from "@/lib/uuid";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const BUCKET_NAME = process.env.S3_REQUIREMENTS_BUCKET_NAME || "test-requirement-artifacts";
@@ -71,6 +72,7 @@ export async function getDocuments(): Promise<{ success: boolean; documents?: Re
  */
 export async function getDocument(documentId: string): Promise<{ success: boolean; document?: RequirementDocument; error?: string }> {
   try {
+    if (!isUuid(documentId)) return { success: false, error: "Document not found" };
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
     const canView = checkPermissionWithContext("requirement", "view", {
@@ -131,6 +133,7 @@ export async function getDocumentRequirements(documentId: string): Promise<{
   error?: string 
 }> {
   try {
+    if (!isUuid(documentId)) return { success: false, error: "Document not found" };
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
     const canView = checkPermissionWithContext("requirement", "view", {
@@ -172,6 +175,7 @@ export async function getDocumentRequirements(documentId: string): Promise<{
  */
 export async function getDocumentDownloadUrl(documentId: string): Promise<{ success: boolean; url?: string; filename?: string; error?: string }> {
   try {
+    if (!isUuid(documentId)) return { success: false, error: "Document not found" };
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
     const canView = checkPermissionWithContext("requirement", "view", {
@@ -223,6 +227,7 @@ export async function getDocumentDownloadUrl(documentId: string): Promise<{ succ
  */
 export async function deleteDocument(documentId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    if (!isUuid(documentId)) return { success: false, error: "Document not found" };
     const { project, organizationId, userId, orgPendingDeletion } = await requireProjectContext();
 
     const canDelete = checkPermissionWithContext("requirement", "delete", {
@@ -265,7 +270,7 @@ export async function deleteDocument(documentId: string): Promise<{ success: boo
     }
 
     // Delete from DB (requirements with sourceDocumentId will have it set to NULL due to onDelete: "set null")
-    await db.delete(requirementDocuments).where(eq(requirementDocuments.id, documentId));
+    await db.delete(requirementDocuments).where(and(eq(requirementDocuments.id, documentId), eq(requirementDocuments.projectId, project.id)));
 
     await logAuditEvent({
         userId,

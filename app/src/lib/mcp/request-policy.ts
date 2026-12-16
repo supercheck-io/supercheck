@@ -40,6 +40,13 @@ export async function prepareMcpOAuthRequest(request: Request): Promise<Request 
     enabled: true, timeWindow: 60, maxRequests,
   });
   if (!limit.allowed) {
+    // Redis down is a service outage, not the caller's rate.
+    if (limit.unavailable) {
+      return Response.json({ error: "Rate limiter unavailable" }, {
+        status: 503,
+        headers: { "Retry-After": String(limit.retryAfter ?? 60) },
+      });
+    }
     return Response.json({ error: "Too many requests" }, {
       status: 429,
       headers: { "Retry-After": String(limit.retryAfter ?? 60) },
