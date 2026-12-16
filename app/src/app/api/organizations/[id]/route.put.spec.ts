@@ -40,4 +40,12 @@ describe("organization update while a deletion is requested", () => {
     mockReturning.mockResolvedValue([]);
     expect((await put()).status).toBe(404);
   });
+
+  it("answers 409, not 500, when the slug is already taken (wrapped driver error)", async () => {
+    mockReturning.mockRejectedValue(Object.assign(new Error("Failed query"), { cause: { code: "23505" } }));
+    expect((await put()).status).toBe(409);
+    mockReturning.mockRejectedValue(new Error("boom"));
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await put()).status).toBe(500);
+  });
 });

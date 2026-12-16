@@ -4,7 +4,7 @@ import { getUserOrgRole } from '@/lib/rbac/middleware';
 import { requireUserAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { db } from '@/utils/db';
 import { organization, member, projects, session } from '@/db/schema';
-import { eq, and, count, isNull } from 'drizzle-orm';
+import { eq, and, count, isNull, ne } from 'drizzle-orm';
 import { Role } from '@/lib/rbac/permissions';
 import { z } from 'zod';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion } from '@/lib/deletion/organization';
@@ -71,7 +71,7 @@ export async function GET(
     
     // Get projects count and members count using SQL count() aggregate
     const [projectCountResult, memberCountResult] = await Promise.all([
-      db.select({ count: count() }).from(projects).where(eq(projects.organizationId, organizationId)),
+      db.select({ count: count() }).from(projects).where(and(eq(projects.organizationId, organizationId), ne(projects.status, 'deleted'))),
       db.select({ count: count() }).from(member).where(eq(member.organizationId, organizationId)),
     ]);
     
@@ -187,13 +187,23 @@ export async function PUT(
     }
     
     // Update organization
-    const [updatedOrg] = await db
-      .update(organization)
-      .set(updateData)
-      // Atomic with the pending check above: a deletion that committed while this request read its body wins.
-      .where(and(eq(organization.id, organizationId), isNull(organization.deletionRequestedAt)))
-      .returning();
-    
+    let updatedOrg: typeof organization.$inferSelect | undefined;
+    try {
+      [updatedOrg] = await db
+        .update(organization)
+        .set(updateData)
+        // Atomic with the pending check above: a deletion that committed while this request read its body wins.
+        .where(and(eq(organization.id, organizationId), isNull(organization.deletionRequestedAt)))
+        .returning();
+    } catch (error) {
+      // organization.slug is unique: a taken slug is a conflict, not a server error.
+      const e = error as { code?: string; cause?: { code?: string } } | null;
+      if (e?.code === '23505' || e?.cause?.code === '23505') {
+        return NextResponse.json({ error: 'Organization slug is already taken' }, { status: 409 });
+      }
+      throw error;
+    }
+
     if (!updatedOrg) {
       if (await isOrgPendingDeletion(organizationId, { fresh: true })) return pendingDeletionResponse();
       return NextResponse.json(

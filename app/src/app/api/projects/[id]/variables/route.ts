@@ -18,6 +18,12 @@ import { readJsonBody } from "@/lib/http/read-capped-json";
 
 const FILE_VARIABLES_BUCKET = process.env.S3_PROJECT_DATA_FILES_BUCKET_NAME || "project-data-files";
 
+// Drizzle wraps the driver error, so the Postgres code can sit on `cause`.
+const isUniqueViolation = (e: unknown): boolean =>
+  [e, (e as { cause?: unknown } | null)?.cause].some(
+    (x) => !!x && typeof x === "object" && (x as { code?: unknown }).code === "23505"
+  );
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -239,7 +245,7 @@ export async function POST(
       }
 
       // Handle unique constraint violation (concurrent create race condition)
-      if (error && typeof error === "object" && "code" in error && error.code === "23505") {
+      if (isUniqueViolation(error)) {
         return NextResponse.json(
           { error: "Variable with this name already exists" },
           { status: 400 }
