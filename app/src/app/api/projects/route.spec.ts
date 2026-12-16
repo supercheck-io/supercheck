@@ -9,7 +9,7 @@ import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 jest.mock("@/lib/auth-context", () => ({ requireUserAuthContext: jest.fn(), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/session", () => ({ getSelectableProjects: jest.fn(), getUserProjects: jest.fn() }));
-jest.mock("@/lib/project-context", () => ({ getCurrentProjectContext: jest.fn(async () => ({ id: "invited-project", organizationId: "team" })) }));
+jest.mock("@/lib/project-context", () => ({ getCurrentProjectContext: jest.fn(async () => ({ id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111" })) }));
 jest.mock("@/lib/rbac/middleware", () => ({ hasPermissionForUser: jest.fn(), getUserRole: jest.fn() }));
 jest.mock("@/utils/db", () => ({ db: {} }));
 jest.mock("@/lib/project-member-counts", () => ({
@@ -24,10 +24,10 @@ jest.mock("@/lib/services/subscription-service", () => {
 });
 beforeEach(() => {
   jest.clearAllMocks();
-  (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "user", organizationId: "team", isCliAuth: false });
+  (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "user", organizationId: "11111111-1111-4111-8111-111111111111", isCliAuth: false });
   (hasPermissionForUser as jest.Mock).mockResolvedValue(true);
-  (getSelectableProjects as jest.Mock).mockResolvedValue([{ id: "home-project", organizationId: "home" }, { id: "invited-project", organizationId: "team" }]);
-  (getUserProjects as jest.Mock).mockResolvedValue([{ id: "invited-project", organizationId: "team" }]);
+  (getSelectableProjects as jest.Mock).mockResolvedValue([{ id: "home-project", organizationId: "home" }, { id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111" }]);
+  (getUserProjects as jest.Mock).mockResolvedValue([{ id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111" }]);
 });
 it("lists home and invited projects for browser selection", async () => {
   const response = await GET(new NextRequest("https://app.supercheck.io/api/projects"));
@@ -38,38 +38,45 @@ it("lists home and invited projects for browser selection", async () => {
 it("lists only the active organization's projects for the organization page", async () => {
   const response = await GET(new NextRequest("https://app.supercheck.io/api/projects?scope=organization"));
   expect(response.status).toBe(200);
-  expect((await response.json()).data).toEqual([{ id: "invited-project", organizationId: "team" }]);
-  expect(hasPermissionForUser).toHaveBeenCalledWith("user", "project", "view", { organizationId: "team" });
-  expect(getUserProjects).toHaveBeenCalledWith("user", "team"); expect(getSelectableProjects).not.toHaveBeenCalled();
+  expect((await response.json()).data).toEqual([{ id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111" }]);
+  expect(hasPermissionForUser).toHaveBeenCalledWith("user", "project", "view", { organizationId: "11111111-1111-4111-8111-111111111111" });
+  expect(getUserProjects).toHaveBeenCalledWith("user", "11111111-1111-4111-8111-111111111111"); expect(getSelectableProjects).not.toHaveBeenCalled();
 });
 it("keeps CLI listing scoped to its token organization", async () => {
-  (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "user", organizationId: "team", isCliAuth: true });
+  (requireUserAuthContext as jest.Mock).mockResolvedValue({ userId: "user", organizationId: "11111111-1111-4111-8111-111111111111", isCliAuth: true });
   const response = await GET(new NextRequest("https://app.supercheck.io/api/projects"));
   expect(response.status).toBe(200);
-  expect(getUserProjects).toHaveBeenCalledWith("user", "team"); expect(getSelectableProjects).not.toHaveBeenCalled();
+  expect(getUserProjects).toHaveBeenCalledWith("user", "11111111-1111-4111-8111-111111111111"); expect(getSelectableProjects).not.toHaveBeenCalled();
 });
 it("checks explicit organization permissions before listing projects", async () => {
   (hasPermissionForUser as jest.Mock).mockResolvedValue(false);
-  expect((await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=other"))).status).toBe(403);
+  expect((await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=22222222-2222-4222-8222-222222222222"))).status).toBe(403);
   expect(getUserProjects).not.toHaveBeenCalled(); expect(getSelectableProjects).not.toHaveBeenCalled();
 });
 it("returns 402 with the denial code, not 500, when creating a project without a subscription", async () => {
   (getUserRole as jest.Mock).mockResolvedValue("org_owner");
   (subscriptionService.blockUntilSubscribed as jest.Mock).mockRejectedValue(new SubscriptionAccessDeniedError("Subscription required", "subscription_required"));
-  const response = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId: "team" }) }));
+  const response = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId: "11111111-1111-4111-8111-111111111111" }) }));
   expect(response.status).toBe(402);
   expect(await response.json()).toEqual({ error: "Subscription required", code: "subscription_required" });
 });
+it("answers 400, not a database error, for a malformed organizationId", async () => {
+  expect((await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=bad"))).status).toBe(400);
+  const post = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId: "bad" }) }));
+  expect(post.status).toBe(400);
+  expect(getUserRole).not.toHaveBeenCalled(); expect(hasPermissionForUser).not.toHaveBeenCalled();
+});
+
 it("omits membersCount unless includeMemberCounts=1 is requested", async () => {
-  const plain = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=team"))).json();
-  expect(plain.data).toEqual([{ id: "invited-project", organizationId: "team" }]);
+  const plain = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=11111111-1111-4111-8111-111111111111"))).json();
+  expect(plain.data).toEqual([{ id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111" }]);
   expect(withMemberCounts).not.toHaveBeenCalled();
 });
 it("includes a per-project membersCount in the browser and organization-scoped listings when requested", async () => {
   const browser = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?includeMemberCounts=1"))).json();
   expect(browser.data.map((p: { membersCount: number }) => p.membersCount)).toEqual([1, 3]);
-  const scoped = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=team&includeMemberCounts=1"))).json();
-  expect(scoped.data).toEqual([{ id: "invited-project", organizationId: "team", membersCount: 3 }]);
+  const scoped = await (await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=11111111-1111-4111-8111-111111111111&includeMemberCounts=1"))).json();
+  expect(scoped.data).toEqual([{ id: "invited-project", organizationId: "11111111-1111-4111-8111-111111111111", membersCount: 3 }]);
 });
 it("refuses an emoji or < in a new project name with the rule, before any write", async () => {
   for (const name of ["Shop 😀", "a<b"]) {

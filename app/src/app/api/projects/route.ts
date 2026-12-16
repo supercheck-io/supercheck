@@ -17,6 +17,7 @@ import {
 } from "@/lib/services/subscription-service";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { isUuid } from "@/lib/uuid";
 
 /**
  * GET /api/projects
@@ -32,6 +33,9 @@ export async function GET(request: NextRequest) {
     const decorate = <T extends { id: string; organizationId: string }>(list: T[]) =>
       includeMemberCounts ? withMemberCounts(list) : list;
     const organizationId = searchParams.get("organizationId");
+    if (organizationId && !isUuid(organizationId)) {
+      return NextResponse.json({ error: "Invalid organizationId" }, { status: 400 });
+    }
 
     if (isCliAuth && organizationId && organizationId !== authOrgId) {
       return NextResponse.json({ error: "CLI token does not authorize this organization" }, { status: 403 });
@@ -147,6 +151,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: parsedName.error.issues[0].message }, { status: 400 });
     }
     const projectName = parsedName.data;
+
+    if (organizationId != null && !isUuid(organizationId)) {
+      return NextResponse.json({ error: "Invalid organizationId" }, { status: 400 });
+    }
 
     let targetOrgId = organizationId;
     if (!targetOrgId) {
