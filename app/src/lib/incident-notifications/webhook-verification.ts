@@ -1,4 +1,4 @@
-import { and, count, eq, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
@@ -47,6 +47,8 @@ export async function sendWebhookChallenge(params: {
   onActivate?: (executor: PlanLimitTransaction) => Promise<void>;
   /** Stored with the activation in one write, so the row never becomes verified with the secret it had while pending. */
   webhookSecretEncrypted?: string;
+  /** Refuse (without sending) when the row was challenged or changed within this window, so repeated clicks cannot flood the endpoint. */
+  cooldownMs?: number;
 }): Promise<{ verified: boolean; error?: string }> {
   const token = generateWebhookVerificationToken();
   const now = new Date();
@@ -69,9 +71,22 @@ export async function sendWebhookChallenge(params: {
       ...(params.resume
         ? (params.expectedUpdatedAt ? [eq(statusPageSubscribers.updatedAt, params.expectedUpdatedAt)] : [])
         : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
+      ...(params.cooldownMs
+        ? [or(
+            isNull(statusPageSubscribers.updatedAt),
+            lt(statusPageSubscribers.updatedAt, new Date(now.getTime() - params.cooldownMs)),
+          )]
+        : []),
     ))
     .returning({ id: statusPageSubscribers.id });
-  if (!pending) return { verified: false, error: "Subscriber is no longer pending verification." };
+  if (!pending) {
+    return {
+      verified: false,
+      error: params.cooldownMs
+        ? "A challenge was sent recently or the subscriber changed. Please wait a minute and try again."
+        : "Subscriber is no longer pending verification.",
+    };
+  }
 
   // A failed resume must not leave a live challenge on a row that stays quarantined or unsubscribed.
   const abandon = async () => {

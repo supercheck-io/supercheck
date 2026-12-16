@@ -177,4 +177,17 @@ describe("alert history of a deleted target", () => {
     expect(forced.project_id).toBe(t.projectId);
     await expect(client`INSERT INTO alert_history (id, type, message, target, target_type, provider, status) VALUES (uuidv7(), 'monitor_failure', 'm', 'API', 'monitor', 'email', 'sent')`).rejects.toMatchObject({ code: "23502" });
   });
+
+  it("links a failure to an incident opened over an hour after the check ran, once the alert was sent late", async () => {
+    const t = await seed();
+    const hour = 3_600_000;
+    const now = Date.now();
+    // The check ran 2 h ago; a queue backlog sent the alert and opened the incident just now.
+    const [late] = await t.insert({ monitorId: t.monitorId, observedAt: new Date(now - 2 * hour), sentAt: new Date(now - 1000) });
+    const [event] = await mockDatabase.insert(schema.sreAlertEvents).values({ organizationId: t.orgId, projectId: t.projectId, fingerprintHash: "f".repeat(64), dedupKey: `monitor:${t.monitorId}:monitor_failure`, sourceType: "monitor", sourceId: t.monitorId, title: "API down", firedAt: new Date(now) }).returning();
+    const [incident] = await mockDatabase.insert(schema.sreIncidents).values({ organizationId: t.orgId, projectId: t.projectId, incidentNumber: 1, title: "API down", createdAt: new Date(now) }).returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id });
+    const rows = (await history(t.orgId, t.projectId)) as unknown as Array<{ id: string; incident: { id: string } | null }>;
+    expect(rows.find((row) => row.id === late.id)?.incident?.id).toBe(incident.id);
+  });
 });

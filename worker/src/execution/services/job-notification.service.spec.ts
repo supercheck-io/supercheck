@@ -791,6 +791,42 @@ describe('JobNotificationService', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
+    it("dates the recovery signal and the failure claim by the run's finish time", async () => {
+      const { service, dbService, sreAlertTriageQueueService } =
+        createService();
+      const finishedAt = new Date('2026-01-01T00:05:00Z');
+      dbService.getRecentRunsForJob.mockResolvedValue([
+        { id: 'run-1', status: 'passed', completedAt: finishedAt },
+        { id: 'previous', status: 'failed' },
+      ]);
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        projectId: 'project-1',
+        runId: 'run-1',
+        finalStatus: 'passed',
+        durationSeconds: 1,
+      });
+      expect(
+        sreAlertTriageQueueService.enqueueSourceRecovery,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({ recoveredAt: finishedAt.toISOString() }),
+      );
+
+      dbService.getRecentRunsForJob.mockResolvedValue([
+        { id: 'run-2', status: 'failed', completedAt: finishedAt },
+      ]);
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        projectId: 'project-1',
+        runId: 'run-2',
+        finalStatus: 'failed',
+        durationSeconds: 1,
+      });
+      expect(dbService.claimJobAlertSlots).toHaveBeenCalledWith(
+        expect.objectContaining({ observedAt: finishedAt }),
+      );
+    });
+
     it('signals a recovery once, right after a failed run, even with alerts off', async () => {
       const { service, dbService, sreAlertTriageQueueService } =
         createService();
