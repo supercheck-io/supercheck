@@ -63,6 +63,12 @@ async function checkRateLimit(
     
     // Get the oldest entry timestamp for retryAfter calculation
     multi.zrange(key, 0, 0, "WITHSCORES");
+
+    // Record this attempt inside the same MULTI so concurrent requests cannot all read the
+    // same count and slip past the limit; refused attempts are removed again below.
+    const member = `${now}:${Math.random().toString(36).slice(2)}`;
+    multi.zadd(key, now, member);
+    multi.expire(key, RATE_LIMIT_WINDOW_SECONDS + 10);
     
     const results = await withRedisDeadline(redis, () => multi.exec());
     
@@ -75,6 +81,7 @@ async function checkRateLimit(
     const oldestEntry = results[2]?.[1] as string[] | undefined;
     
     if (currentCount >= maxRequests) {
+      await withRedisDeadline(redis, () => redis.zrem(key, member)).catch(() => undefined);
       // Calculate retryAfter based on oldest entry
       let retryAfter = RATE_LIMIT_WINDOW_SECONDS;
       if (oldestEntry && oldestEntry.length >= 2) {
@@ -91,12 +98,6 @@ async function checkRateLimit(
       return { allowed: false, remaining: 0, limit: maxRequests, retryAfter };
     }
 
-    // Add this request to the window
-    await withRedisDeadline(redis, () => redis.zadd(key, now, `${now}:${Math.random().toString(36).slice(2)}`));
-    
-    // Set expiry on the key (slightly longer than window to handle edge cases)
-    await withRedisDeadline(redis, () => redis.expire(key, RATE_LIMIT_WINDOW_SECONDS + 10));
-    
     return {
       allowed: true,
       remaining: Math.max(0, maxRequests - currentCount - 1),
@@ -142,9 +143,9 @@ export async function POST(request: NextRequest) {
     const read = await readJsonBody(request);
     if (read instanceof NextResponse) return read;
     const rawBody: unknown = read.body;
-    const { apiKey, jobId } = rawBody as Record<string, any>;
+    const { apiKey, jobId } = (rawBody ?? {}) as Record<string, any>;
 
-    if (!apiKey) {
+    if (!apiKey || typeof apiKey !== "string") {
       return NextResponse.json(
         {
           error: "API key required",

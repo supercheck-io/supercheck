@@ -62,6 +62,8 @@ function createRedisMock() {
     zremrangebyscore: jest.fn().mockReturnThis(),
     zcard: jest.fn().mockReturnThis(),
     zrange: jest.fn().mockReturnThis(),
+    zadd: jest.fn().mockReturnThis(),
+    expire: jest.fn().mockReturnThis(),
     exec: jest.fn().mockResolvedValue([
       [null, 0],
       [null, 0],
@@ -71,8 +73,8 @@ function createRedisMock() {
 
   return {
     multi: jest.fn(() => multi),
-    zadd: jest.fn().mockResolvedValue(1),
-    expire: jest.fn().mockResolvedValue(1),
+    zadd: multi.zadd,
+    zrem: jest.fn().mockResolvedValue(1),
   };
 }
 
@@ -193,6 +195,19 @@ describe("verify-key route", () => {
     }));
     expect(response.status).toBe(429);
     expect(response.headers.get("X-RateLimit-Limit")).toBe("300");
+    expect(redis.zrem).toHaveBeenCalledWith("supercheck:verify-key:ratelimit:unknown", expect.any(String));
+  });
+
+  it("answers 400 for a non-string apiKey instead of a 500", async () => {
+    mockGetRedisConnection.mockResolvedValue(createRedisMock());
+    for (const apiKey of [123, { a: 1 }, ["x"]]) {
+      const response = await POST(new NextRequest("http://localhost/api/auth/verify-key", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ apiKey }),
+      }));
+      expect(response.status).toBe(400);
+    }
   });
 
   describe("when the rate limiter backend is unavailable", () => {

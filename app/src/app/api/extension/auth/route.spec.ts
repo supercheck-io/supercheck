@@ -183,6 +183,15 @@ describe("Extension auth route", () => {
     expect(mockAuth.api.updateApiKey).not.toHaveBeenCalled();
   });
 
+  it("refuses to mint a key when the permission identity differs from the session user", async () => {
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockRequireAuthContext.mockResolvedValue({ userId: "admin-2" });
+    mockCanCreateKey.mockReturnValue(true);
+    const response = await POST(postRequest());
+    expect(response.status).toBe(403);
+    expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
+  });
+
   it("forbids a viewer from creating a recorder API key", async () => {
     mockAuth.api.getSession.mockResolvedValue({ user: { id: "viewer-1" } });
     mockCanCreateKey.mockReturnValue(false);
