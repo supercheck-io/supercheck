@@ -21,6 +21,7 @@ import { useAutoRefresh } from "./use-auto-refresh";
 import { useDocumentLanguage } from "./use-document-language";
 import {
   getTranslations,
+  type TranslationKeys,
   resolveStatusPageLanguage,
   translateIncidentStatus,
   translateIncidentImpact,
@@ -162,6 +163,152 @@ type PublicStatusPageProps = {
   customDomainRoutePrefix?: string;
   language?: string;
 };
+
+function DayDetails({ day, t, levelColor }: { day: UptimeDay; t: TranslationKeys; levelColor: Record<BarLevel, string> }) {
+  if (day.level === "nodata") {
+    return <div className="text-gray-300">{t.noDataAvailable}</div>;
+  }
+  return (
+    <div className="space-y-1.5">
+      {day.uptime !== null ? (
+        <div>
+          {formatUptime(day.uptime)} {t.uptime}
+        </div>
+      ) : day.incidents.length === 0 ? (
+        <div className="text-gray-300">{t.noDowntimeRecorded}</div>
+      ) : null}
+      {day.incidents.slice(0, 3).map((incident) => (
+        <div key={incident.id} className="flex items-start gap-2">
+          <span
+            className="mt-1 h-2 w-2 flex-shrink-0 rounded-full"
+            style={{
+              backgroundColor: levelColor[incident.level] }}
+            aria-hidden="true"
+          />
+          <span className="line-clamp-2">{incident.name}</span>
+        </div>
+      ))}
+      {day.incidents.length > 3 && (
+        <div className="text-gray-300">+{day.incidents.length - 3}</div>
+      )}
+    </div>
+  );
+}
+
+function dayLabel(day: UptimeDay, t: TranslationKeys, dateFormatter: Intl.DateTimeFormat) {
+  const detail =
+    day.level === "nodata"
+      ? t.noDataAvailable
+      : day.uptime !== null
+        ? `${formatUptime(day.uptime)} ${t.uptime}`
+        : day.incidents.length === 0
+          ? t.noDowntimeRecorded
+          : "";
+  const incidents = day.incidents.map((incident) => incident.name).join(", ");
+  return [dateFormatter.format(day.date), detail, incidents].filter(Boolean).join(", ");
+}
+
+// Defined at module level so a parent re-render does not remount the bars and drop keyboard focus.
+function UptimeBar({
+  data,
+  utcDays = false,
+  t,
+  levelColor,
+  documentLanguage,
+  dateFormatter,
+  pageIsUtc,
+}: {
+  data: UptimeDay[];
+  /** Monitored bars are UTC days (stored check aggregates), unlike the page-zone incident history: say so. */
+  utcDays?: boolean;
+  t: TranslationKeys;
+  levelColor: Record<BarLevel, string>;
+  documentLanguage: string;
+  dateFormatter: Intl.DateTimeFormat;
+  pageIsUtc: boolean;
+}) {
+  const [hoveredDay, setHoveredDay] = useState<number | null>(null);
+  // Roving tabindex: one tab stop per row, arrow keys move between days.
+  const [tabStop, setTabStop] = useState(data.length - 1);
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  const stop = Math.min(tabStop, data.length - 1);
+  const rtl = documentLanguage === "ar";
+
+  const onKeyDown = (event: React.KeyboardEvent, index: number) => {
+    let next = index;
+    if (event.key === "ArrowLeft") next = index + (rtl ? 1 : -1);
+    else if (event.key === "ArrowRight") next = index + (rtl ? -1 : 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = data.length - 1;
+    else return;
+    event.preventDefault();
+    next = Math.min(Math.max(next, 0), data.length - 1);
+    setTabStop(next);
+    (rowRef.current?.children[next] as HTMLElement | undefined)?.focus();
+  };
+
+  return (
+    <div className="relative">
+      <div ref={rowRef} className="flex gap-px sm:gap-[2px] md:gap-1 items-center">
+        {data.map((day, index) => (
+          <div
+            key={index}
+            data-date={day.date.toISOString().slice(0, 10)}
+            role="img"
+            tabIndex={index === stop ? 0 : -1}
+            aria-label={dayLabel(day, t, dateFormatter)}
+            className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
+            style={{
+              backgroundColor: levelColor[day.level],
+            }}
+            onMouseEnter={() => setHoveredDay(index)}
+            onMouseLeave={() => setHoveredDay(null)}
+            // Keyboard focus and touch taps open the same details as hover.
+            onFocus={() => {
+              setTabStop(index);
+              setHoveredDay(index);
+            }}
+            onBlur={() => setHoveredDay(null)}
+            onClick={() => setHoveredDay(index)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+          />
+        ))}
+      </div>
+
+      {/* Tooltip positioned below the bar */}
+      {hoveredDay !== null && (
+        <div
+          className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
+          style={{
+            top: "100%",
+            // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
+            [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
+            transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
+            minWidth: "180px",
+            maxWidth: "280px",
+            width: "auto",
+            fontSize: "12px",
+            zIndex: 9999,
+            pointerEvents: "none",
+          }}
+        >
+          <div
+            className="font-semibold mb-2 text-white"
+            suppressHydrationWarning
+          >
+            {dateFormatter.format(data[hoveredDay].date)}
+            {utcDays && !pageIsUtc ? " (UTC)" : ""}
+          </div>
+
+          <DayDetails day={data[hoveredDay]} t={t} levelColor={levelColor} />
+
+          {/* Tooltip arrow */}
+          <div className="absolute -top-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 bg-gray-900 dark:bg-gray-800"></div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function PublicStatusPage({
   statusPage,
@@ -405,105 +552,6 @@ export function PublicStatusPage({
     (level) => level === "operational" || [...uptimeRows.values()].some((row) => row.days.some((day) => day.level === level)),
   );
 
-  const DayDetails = ({ day }: { day: UptimeDay }) => {
-    if (day.level === "nodata") {
-      return <div className="text-gray-300">{t.noDataAvailable}</div>;
-    }
-    return (
-      <div className="space-y-1.5">
-        {day.uptime !== null ? (
-          <div>
-            {formatUptime(day.uptime)} {t.uptime}
-          </div>
-        ) : day.incidents.length === 0 ? (
-          <div className="text-gray-300">{t.noDowntimeRecorded}</div>
-        ) : null}
-        {day.incidents.slice(0, 3).map((incident) => (
-          <div key={incident.id} className="flex items-start gap-2">
-            <span
-              className="mt-1 h-2 w-2 flex-shrink-0 rounded-full"
-              style={{
-                backgroundColor: levelColor[incident.level] }}
-              aria-hidden="true"
-            />
-            <span className="line-clamp-2">{incident.name}</span>
-          </div>
-        ))}
-        {day.incidents.length > 3 && (
-          <div className="text-gray-300">+{day.incidents.length - 3}</div>
-        )}
-      </div>
-    );
-  };
-
-  const UptimeBar = ({
-    data,
-    utcDays = false,
-  }: {
-    data: UptimeDay[];
-    /** Monitored bars are UTC days (stored check aggregates), unlike the page-zone incident history: say so. */
-    utcDays?: boolean;
-  }) => {
-    const [hoveredDay, setHoveredDay] = useState<number | null>(null);
-
-    return (
-      <div className="relative">
-        <div className="flex gap-px sm:gap-[2px] md:gap-1 items-center">
-          {data.map((day, index) => (
-            <div
-              key={index}
-              data-date={day.date.toISOString().slice(0, 10)}
-              tabIndex={0}
-              aria-label={uptimeDateFormatter.format(day.date)}
-              className="h-6 sm:h-8 md:h-10 flex-1 relative cursor-pointer transition-all duration-200 hover:opacity-80 rounded-[1px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
-              style={{
-                backgroundColor: levelColor[day.level],
-              }}
-              onMouseEnter={() => setHoveredDay(index)}
-              onMouseLeave={() => setHoveredDay(null)}
-              // Keyboard focus and touch taps open the same details as hover.
-              onFocus={() => setHoveredDay(index)}
-              onBlur={() => setHoveredDay(null)}
-              onClick={() => setHoveredDay(index)}
-            />
-          ))}
-        </div>
-
-        {/* Tooltip positioned below the bar */}
-        {hoveredDay !== null && (
-          <div
-            className="absolute mt-2 sm:mt-3 px-3 sm:px-4 py-2 sm:py-3 bg-gray-900 dark:bg-gray-800 text-white rounded-lg shadow-2xl border border-gray-700"
-            style={{
-              top: "100%",
-              // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
-              [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((hoveredDay / data.length) * 100, 15), 85)}%`,
-              transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
-              minWidth: "180px",
-              maxWidth: "280px",
-              width: "auto",
-              fontSize: "12px",
-              zIndex: 9999,
-              pointerEvents: "none",
-            }}
-          >
-            <div
-              className="font-semibold mb-2 text-white"
-              suppressHydrationWarning
-            >
-              {uptimeDateFormatter.format(data[hoveredDay].date)}
-              {utcDays && statusPageTimeZone(statusPage.timezone) !== "UTC" ? " (UTC)" : ""}
-            </div>
-
-            <DayDetails day={data[hoveredDay]} />
-
-            {/* Tooltip arrow */}
-            <div className="absolute -top-1.5 left-1/2 transform -translate-x-1/2 w-3 h-3 rotate-45 bg-gray-900 dark:bg-gray-800"></div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
   const renderIncident = (incident: Incident) => {
   const incidentLinkBase = isPublicView
     ? isCustomDomain
@@ -743,7 +791,7 @@ export function PublicStatusPage({
 
                     {/* 90-day uptime bar */}
                     <div className="space-y-1.5 sm:space-y-2">
-                      <UptimeBar data={uptimeData} utcDays={Boolean(component.monitored)} />
+                      <UptimeBar data={uptimeData} utcDays={Boolean(component.monitored)} t={t} levelColor={levelColor} documentLanguage={documentLanguage} dateFormatter={uptimeDateFormatter} pageIsUtc={statusPageTimeZone(statusPage.timezone) === "UTC"} />
                       <div className="flex items-center justify-between text-[10px] sm:text-xs sp-muted text-gray-500 dark:text-gray-400">
                         <span>{t.daysAgo}</span>
                         {/* Time-based uptime moves between the server render and hydration. */}

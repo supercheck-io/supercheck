@@ -778,7 +778,7 @@ export function SubscribeDialog({
                     </div>
                   </div>
 
-                  <Button type="button" variant="outline" className="w-full h-10" asChild>
+                  <Button variant="outline" className="w-full h-10" asChild>
                     <Link href={rssUrl} target="_blank">
                       <Rss className="h-4 w-4 mr-2" />
                       {t.previewRssFeed}
@@ -828,7 +828,7 @@ export function SubscribeDialog({
                     </div>
                   </div>
 
-                  <Button type="button" variant="outline" className="w-full h-10" asChild>
+                  <Button variant="outline" className="w-full h-10" asChild>
                     <Link href={icalUrl} target="_blank">
                       <CalendarDays className="h-4 w-4 mr-2" />
                       {t.previewCalendarFeed}

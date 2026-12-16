@@ -217,10 +217,24 @@ it("puts an incident on the bar of the day the page's zone names", () => {
 });
 
 
+it("makes the uptime bars one tab stop with arrow-key navigation and descriptive labels", () => {
+  const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z") }} components={[component]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
+  const bars = [...container.querySelectorAll<HTMLElement>("[data-date]")];
+  expect(bars.filter((bar) => bar.tabIndex === 0)).toHaveLength(1);
+  expect(bars.at(-1)).toHaveAttribute("tabindex", "0");
+  expect(bars.at(-1)).toHaveAttribute("role", "img");
+  expect(bars[bars.length - 12].getAttribute("aria-label")).toMatch(/Nov \d+, 2026, .+/);
+  const last = bars.at(-1)!;
+  last.focus();
+  fireEvent.keyDown(last, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(bars.at(-2));
+  expect(bars.at(-2)).toHaveAttribute("tabindex", "0");
+  expect(last).toHaveAttribute("tabindex", "-1");
+});
+
 it("opens the uptime bar details on keyboard focus and tap, not only on hover", () => {
   const { container } = render(<PublicStatusPage statusPage={{ ...page, createdAt: new Date("2026-11-01T00:00:00Z") }} components={[component]} incidents={[]} idOrSubdomain="page" readAt="2026-11-22T20:00:00Z" />);
   const bar = container.querySelector('[data-date="2026-11-06"]') as HTMLElement;
-  expect(bar).toHaveAttribute("tabindex", "0");
   fireEvent.focus(bar);
   expect(screen.getByText("Nov 6, 2026")).toBeInTheDocument();
   fireEvent.blur(bar);
