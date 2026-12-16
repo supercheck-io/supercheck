@@ -3,6 +3,9 @@ import { parseRequestHeaders, validateExpectedStatus } from './monitor-flags.js'
 type Definition = Record<string, unknown>
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS']
 const SYNTHETIC_MIN_MINUTES = 5
+const MIN_FREQUENCY_MINUTES = 1
+const MAX_FREQUENCY_MINUTES = 1440
+const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640
 
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -33,7 +36,10 @@ export function monitorDefinitionProblems(def: Definition): string[] {
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) problems.push('config.port must be an integer from 1 to 65535')
   }
   const frequency = def.frequencyMinutes
-  if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(`synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`)
+  const maxFrequency = type === 'heartbeat' ? HEARTBEAT_MAX_INTERVAL_MINUTES : MAX_FREQUENCY_MINUTES
+  if (frequency !== undefined && (typeof frequency !== 'number' || !Number.isInteger(frequency) || frequency < MIN_FREQUENCY_MINUTES || frequency > maxFrequency)) {
+    problems.push(`frequencyMinutes must be an integer from ${MIN_FREQUENCY_MINUTES} to ${maxFrequency} minutes`)
+  } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(`synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`)
   if (typeof config.timeoutSeconds === 'number' && typeof frequency === 'number' && config.timeoutSeconds > frequency * 60) {
     problems.push(`config.timeoutSeconds (${config.timeoutSeconds}s) must not exceed the check interval (${frequency * 60}s)`)
   }

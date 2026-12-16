@@ -21,6 +21,8 @@ interface Variable {
   createdAt?: string
 }
 
+const MAX_VARIABLE_VALUE_LENGTH = 10000
+
 export const varCommand = new Command('var')
   .description('Manage project variables')
 
@@ -89,6 +91,10 @@ varCommand
 
     if (resolvedValue === undefined) {
       throw new CLIError('Missing variable value. Provide <value> or pass --value-stdin.', ExitCode.ConfigError)
+    }
+
+    if (resolvedValue.length > MAX_VARIABLE_VALUE_LENGTH) {
+      throw new CLIError('Variable value must be at most 10,000 characters.', ExitCode.ConfigError)
     }
 
     if (options.secret && value !== undefined) {
