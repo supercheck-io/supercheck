@@ -220,6 +220,35 @@ suite('DbService.getJobAlertStreakState (PostgreSQL)', () => {
       expect(await rowStatus(runId, 'p1')).toBe('sent');
     });
 
+    it("stores the failed run's time as observed_at on the claim and on a reclaim", async () => {
+      const runId = randomUUID();
+      const observedAt = (at: string) =>
+        service.claimJobAlertSlots({
+          jobId,
+          runId,
+          type: 'job_failed',
+          providerIds: ['p1'],
+          message: 'm',
+          jobName: 'J',
+          observedAt: new Date(at),
+          shouldAlert: () => true,
+        });
+      const read = async () =>
+        (
+          await testDb.client<{ observed_at: string }[]>`
+            SELECT observed_at::text FROM alert_history WHERE job_id = ${jobId} AND run_id = ${runId}`
+        )[0].observed_at;
+      const first = await observedAt('2026-01-01T00:01:00Z');
+      expect(new Date(await read()).toISOString()).toBe(
+        '2026-01-01T00:01:00.000Z',
+      );
+      await service.finishJobAlert(first.get('p1')!, 'failed', 'boom');
+      await observedAt('2026-01-01T00:02:00Z');
+      expect(new Date(await read()).toISOString()).toBe(
+        '2026-01-01T00:02:00.000Z',
+      );
+    });
+
     it('never reclaims a terminal (401/403) failure', async () => {
       const runId = randomUUID();
       const first = await claim(runId);

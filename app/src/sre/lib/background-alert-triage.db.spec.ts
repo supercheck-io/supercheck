@@ -95,7 +95,7 @@ const minutes = (n: number) => new Date(base + n * 60_000);
 async function alert(
   type: string,
   at: Date,
-  opts: { status?: "sent" | "failed" | "pending"; job?: boolean; provider?: string; dedupKey?: string; message?: string } = {},
+  opts: { status?: "sent" | "failed" | "pending"; job?: boolean; provider?: string; dedupKey?: string; message?: string; observedAt?: Date } = {},
 ) {
   const [row] = await mockDatabase
     .insert(schema.alertHistory)
@@ -111,6 +111,7 @@ async function alert(
       status: opts.status ?? "sent",
       deliveryMetadata: opts.dedupKey ? ({ version: 1, correlation: { dedupKey: opts.dedupKey } } as never) : null,
       sentAt: at,
+      observedAt: opts.observedAt ?? null,
     })
     .returning();
   return processSreBackgroundAlertTriageJob({ alertHistoryId: row.id });
@@ -281,6 +282,50 @@ it("ignores a worker recovery signal older than the latest failure", async () =>
   await sourceRecovery(minutes(10));
   const [row] = await incidents();
   expect(row.status).toBe("triggered");
+});
+
+// sent_at is the claim time on a pending row; observed_at is when the check or run happened.
+describe("recovery and failure compare on the check's own time", () => {
+  it("a pending failure observed before the recovery does not block it, though claimed after it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(20), { status: "pending", observedAt: minutes(5) });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("a pending failure observed after the recovery still blocks it", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(13), { status: "pending", observedAt: minutes(12) });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("a row from an older worker (no observed_at) keeps comparing on sent_at", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(20), { status: "pending" });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("a job recovery row is dated by its run, not by when it was sent", async () => {
+    await alert("job_failed", minutes(0), { job: true });
+    await alert("job_failed", minutes(13), { job: true, observedAt: minutes(12) });
+    // The passing run finished at 10, before the failed run at 12; its alert went out at 15.
+    await alert("job_success", minutes(15), { job: true, observedAt: minutes(10) });
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("an auto-resolve dated in the past still moves updatedAt forward", async () => {
+    await alert("monitor_failure", minutes(0));
+    const before = Date.now();
+    await sourceRecovery(minutes(5));
+    const [row] = await mockDatabase
+      .select({ resolvedAt: schema.sreIncidents.resolvedAt, updatedAt: schema.sreIncidents.updatedAt })
+      .from(schema.sreIncidents)
+      .where(eq(schema.sreIncidents.organizationId, orgId));
+    expect(row.resolvedAt!.getTime()).toBe(minutes(5).getTime());
+    expect(row.updatedAt.getTime()).toBeGreaterThanOrEqual(before);
+  });
 });
 
 const sourceFailure = (at: Date) =>

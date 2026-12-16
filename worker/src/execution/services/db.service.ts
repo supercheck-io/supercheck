@@ -455,6 +455,8 @@ export class DbService implements OnModuleInit {
     deliveryMetadata?: AlertDeliveryMetadata,
     id?: string,
     runId?: string,
+    /** When the run behind the alert finished; incident recovery compares it, not sentAt. */
+    observedAt?: Date,
   ): Promise<{ id: string; status: AlertStatus }> {
     try {
       let jobName = jobNameOverride;
@@ -477,6 +479,7 @@ export class DbService implements OnModuleInit {
           status,
           message,
           sentAt: new Date(),
+          observedAt: observedAt ?? null,
           errorMessage,
           deliveryMetadata,
           target: jobName,
@@ -682,6 +685,8 @@ export class DbService implements OnModuleInit {
     providerIds: string[];
     message: string;
     jobName: string;
+    /** When the failed run finished: the clock incident recovery compares, unlike sentAt (the claim time). */
+    observedAt?: Date;
     shouldAlert: (state: { sent: number; lastSentAt: Date | null }) => boolean;
   }): Promise<Map<string, string>> {
     const { jobId, runId, type, providerIds, message, jobName } = input;
@@ -706,6 +711,7 @@ export class DbService implements OnModuleInit {
             status: 'pending' as const,
             message,
             sentAt: new Date(),
+            observedAt: input.observedAt ?? null,
             target: jobName,
             targetType: 'job',
           })),
@@ -720,6 +726,7 @@ export class DbService implements OnModuleInit {
           set: {
             status: 'pending',
             sentAt: new Date(),
+            observedAt: input.observedAt ?? null,
             message,
             errorMessage: null,
             deliveryMetadata: null,

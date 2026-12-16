@@ -107,6 +107,9 @@ export const alertHistory = pgTable(
       .notNull()
       .default("pending"),
     sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow(),
+    // When the check or run behind the alert was observed. sent_at is the claim/delivery clock; incident
+    // recovery compares coalesce(observed_at, sent_at). NULL on rows written by older workers.
+    observedAt: timestamp("observed_at", { withTimezone: true }),
     errorMessage: text("error_message"),
     deliveryMetadata: jsonb("delivery_metadata").$type<AlertDeliveryMetadata>(),
   },

@@ -724,7 +724,8 @@ export async function applySourceRecovery(
           ? eq(alertHistory.monitorId, source.sourceId)
           : eq(alertHistory.jobId, source.sourceId),
         inArray(alertHistory.type, RECOVERABLE_ALERT_TYPES),
-        gt(alertHistory.sentAt, source.recoveredAt),
+        // observed_at is the check or run time; sent_at is the claim time on pending rows and older rows' only clock.
+        sql`coalesce(${alertHistory.observedAt}, ${alertHistory.sentAt}) > ${source.recoveredAt.toISOString()}::timestamptz`,
       ),
     )
     .limit(1);
@@ -786,7 +787,8 @@ export async function applySourceRecovery(
           resolvedAt: now,
           mitigatedAt: sql`coalesce(${sreIncidents.mitigatedAt}, ${now.toISOString()}::timestamptz)`,
           resolutionSummary: summary,
-          updatedAt: now,
+          // resolvedAt is the check's time; updatedAt is when the row changed, so it never moves backwards.
+          updatedAt: new Date(),
         })
         .where(
           and(
