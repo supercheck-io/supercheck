@@ -8,7 +8,8 @@ function runCheck(env) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sre-eval-check-"));
   fs.writeFileSync(
     path.join(dir, "npm"),
-    '#!/bin/sh\n[ "$2" = "test:sre-eval:live" ] && exit 3\nexit 0\n',
+    // The deterministic run fails if the live suite is left enabled in it (it must be skipped there).
+    '#!/bin/sh\n[ "$2" = "test:sre-eval:live" ] && exit 3\n[ "$2" = "test:sre-eval" ] && [ "$SRE_EVAL_LIVE_ENABLED" = "true" ] && exit 4\nexit 0\n',
     { mode: 0o755 },
   );
   try {

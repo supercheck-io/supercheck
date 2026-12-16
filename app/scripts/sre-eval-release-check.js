@@ -7,10 +7,10 @@ const {
   validateSreEvalReleasePolicy,
 } = require("./sre-eval-release-policy");
 
-function run(command, args, { blocking = true } = {}) {
+function run(command, args, { blocking = true, env = process.env } = {}) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
-    env: process.env,
+    env,
     stdio: "inherit",
     shell: process.platform === "win32",
   });
@@ -34,7 +34,11 @@ function main() {
 
   console.log(`SRE eval release policy: ${summarizeSreEvalReleasePolicy(policy)}`);
   console.log("Running deterministic SRE eval release gate...");
-  run("npm", ["run", "test:sre-eval"]);
+  // `test:sre-eval` also holds the live and model suites; they run below under their own policy, so keep them
+  // out of this blocking run.
+  run("npm", ["run", "test:sre-eval"], {
+    env: { ...process.env, SRE_EVAL_LIVE_ENABLED: "false", SRE_EVAL_MODEL_GRADE_ENABLED: "false" },
+  });
 
   if (policy.live.enabled) {
     console.log(`Running seeded live SRE eval release gate (${policy.live.mode})...`);
