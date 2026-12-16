@@ -42,6 +42,7 @@ import {
 } from './agent-summary';
 import { attachBillableMs } from '../../common/billable-ms';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
+import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import {
   TestResult,
   TestExecutionResult,
@@ -146,14 +147,6 @@ interface PlaywrightExecutionResult {
   billableMs?: number; // Container run time evidenced by Kubernetes
 }
 
-/** Blank, non-numeric, zero or negative env values fall back to the default. */
-function parsePositiveTimeoutMs(raw: string | undefined, fallback: number) {
-  // Whole-string check: parseInt would read "5m" as 5 ms.
-  const value = raw?.trim() ?? '';
-  const parsed = /^\d+$/.test(value) ? Number(value) : NaN;
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 @Injectable()
 export class ExecutionService implements OnModuleDestroy {
   private readonly logger = new Logger(ExecutionService.name);
@@ -242,7 +235,7 @@ export class ExecutionService implements OnModuleDestroy {
     const testTimeoutEnv = this.configService.get<string>(
       'TEST_EXECUTION_TIMEOUT_MS',
     );
-    this.testExecutionTimeoutMs = parsePositiveTimeoutMs(
+    this.testExecutionTimeoutMs = parsePositiveIntEnv(
       testTimeoutEnv,
       5 * 60 * 1000, // 5 minutes default
     );
@@ -250,7 +243,7 @@ export class ExecutionService implements OnModuleDestroy {
     const jobTimeoutEnv = this.configService.get<string>(
       'JOB_EXECUTION_TIMEOUT_MS',
     );
-    this.jobExecutionTimeoutMs = parsePositiveTimeoutMs(
+    this.jobExecutionTimeoutMs = parsePositiveIntEnv(
       jobTimeoutEnv,
       60 * 60 * 1000, // 1 hour default
     );

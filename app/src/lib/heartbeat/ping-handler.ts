@@ -65,11 +65,12 @@ export async function handleHeartbeatPing(
   kind: HeartbeatPingKind,
   exitCode?: number,
 ): Promise<Response> {
-  const declared = request.headers.get("content-length");
-  const length = Number(declared ?? 0);
+  const declared = request.headers.get("content-length")?.trim();
+  // Only a well-formed length is trusted; a missing or garbled one means counting the bytes.
+  const length = declared && /^\d+$/.test(declared) ? Number(declared) : null;
   if (
-    (Number.isFinite(length) && length > HEARTBEAT_MAX_BODY_BYTES) ||
-    (declared === null && (await bodyExceedsLimit(request)))
+    (length !== null && length > HEARTBEAT_MAX_BODY_BYTES) ||
+    (length === null && (await bodyExceedsLimit(request)))
   ) {
     return respond(request, 413, "Payload Too Large");
   }

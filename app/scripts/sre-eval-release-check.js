@@ -40,16 +40,24 @@ function main() {
     env: { ...process.env, SRE_EVAL_LIVE_ENABLED: "false", SRE_EVAL_MODEL_GRADE_ENABLED: "false" },
   });
 
+  // The suites only accept the literal "true"; the policy also accepts "1"/"yes", so pass the normalized flags
+  // or a required gate would skip its tests and still pass. Model grading is only enabled with live.
   if (policy.live.enabled) {
     console.log(`Running seeded live SRE eval release gate (${policy.live.mode})...`);
-    run("npm", ["run", "test:sre-eval:live"], { blocking: policy.live.mode === "blocking" });
+    run("npm", ["run", "test:sre-eval:live"], {
+      blocking: policy.live.mode === "blocking",
+      env: { ...process.env, SRE_EVAL_LIVE_ENABLED: "true" },
+    });
   } else {
     console.log(`Skipping seeded live SRE eval release gate (${policy.live.mode}).`);
   }
 
   if (policy.modelGrade.enabled) {
     console.log(`Running model-graded SRE eval release gate (${policy.modelGrade.mode})...`);
-    run("npm", ["run", "test:sre-eval:model"], { blocking: policy.modelGrade.mode === "blocking" });
+    run("npm", ["run", "test:sre-eval:model"], {
+      blocking: policy.modelGrade.mode === "blocking",
+      env: { ...process.env, SRE_EVAL_LIVE_ENABLED: "true", SRE_EVAL_MODEL_GRADE_ENABLED: "true" },
+    });
   } else {
     console.log(`Skipping model-graded SRE eval release gate (${policy.modelGrade.mode}).`);
   }

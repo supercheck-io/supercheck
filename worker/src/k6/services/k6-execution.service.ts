@@ -45,6 +45,7 @@ import {
 } from '../../common/utils/script-analysis';
 import { pruneK6Output } from '../../common/utils/k6-output';
 import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report';
+import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Utility function to safely get error message
@@ -181,7 +182,7 @@ export class K6ExecutionService {
     const testTimeoutEnv = this.configService.get<string>(
       'K6_TEST_EXECUTION_TIMEOUT_MS',
     );
-    const parsedTestTimeout = parseInt(testTimeoutEnv ?? '', 10);
+    const parsedTestTimeout = parsePositiveIntEnv(testTimeoutEnv, NaN);
     this.testExecutionTimeoutMs =
       Number.isFinite(parsedTestTimeout) &&
       parsedTestTimeout >= MIN_EXECUTION_TIMEOUT_MS
@@ -191,7 +192,7 @@ export class K6ExecutionService {
     const jobTimeoutEnv = this.configService.get<string>(
       'K6_JOB_EXECUTION_TIMEOUT_MS',
     );
-    const parsedJobTimeout = parseInt(jobTimeoutEnv ?? '', 10);
+    const parsedJobTimeout = parsePositiveIntEnv(jobTimeoutEnv, NaN);
     this.jobExecutionTimeoutMs =
       Number.isFinite(parsedJobTimeout) &&
       parsedJobTimeout >= MIN_EXECUTION_TIMEOUT_MS

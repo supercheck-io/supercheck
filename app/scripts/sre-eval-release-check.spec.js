@@ -8,8 +8,9 @@ function runCheck(env) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sre-eval-check-"));
   fs.writeFileSync(
     path.join(dir, "npm"),
-    // The deterministic run fails if the live suite is left enabled in it (it must be skipped there).
-    '#!/bin/sh\n[ "$2" = "test:sre-eval:live" ] && exit 3\n[ "$2" = "test:sre-eval" ] && [ "$SRE_EVAL_LIVE_ENABLED" = "true" ] && exit 4\nexit 0\n',
+    // The deterministic run fails if the live suite is left enabled in it (it must be skipped there); the live run
+    // exits 5 when its flag is not the literal "true" the suite checks (it would silently skip).
+    '#!/bin/sh\n[ "$2" = "test:sre-eval:live" ] && [ "$SRE_EVAL_LIVE_ENABLED" != "true" ] && exit 5\n[ "$2" = "test:sre-eval:live" ] && exit 3\n[ "$2" = "test:sre-eval" ] && [ "$SRE_EVAL_LIVE_ENABLED" = "true" ] && exit 4\nexit 0\n',
     { mode: 0o755 },
   );
   try {
@@ -41,6 +42,11 @@ describePosix("sre-eval-release-check", () => {
 
   it("fails the release when a blocking live gate fails", () => {
     const result = runCheck({ SRE_EVAL_RELEASE_CHANNEL: "canary", SRE_EVAL_RELEASE_REQUIRE_LIVE: "true" });
+    expect(result.status).toBe(3);
+  });
+
+  it("runs a live gate enabled with 1 as enabled, not as a silent skip", () => {
+    const result = runCheck({ SRE_EVAL_RELEASE_CHANNEL: "canary", SRE_EVAL_RELEASE_REQUIRE_LIVE: "1", SRE_EVAL_LIVE_ENABLED: "1" });
     expect(result.status).toBe(3);
   });
 });

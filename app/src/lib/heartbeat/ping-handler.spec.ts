@@ -8,7 +8,7 @@ jest.mock("./ping", () => ({ recordHeartbeatPing: jest.fn() }));
 
 import { handleHeartbeatPing, HEARTBEAT_MAX_BODY_BYTES } from "./ping-handler";
 
-function chunked(bytes: number): Request {
+function chunked(bytes: number, headers?: Record<string, string>): Request {
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
       c.enqueue(new Uint8Array(bytes));
@@ -17,6 +17,7 @@ function chunked(bytes: number): Request {
   });
   return new Request("http://localhost/api/heartbeat/x", {
     method: "POST",
+    headers,
     body: stream,
     duplex: "half",
   } as RequestInit);
@@ -44,6 +45,12 @@ describe("handleHeartbeatPing body cap", () => {
 
   it("still rejects by declared Content-Length", async () => {
     const req = new Request("http://localhost/x", { method: "POST", headers: { "content-length": "20000" } });
+    expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(413);
+  });
+
+  it("counts the bytes when Content-Length is garbled", async () => {
+    const req = chunked(HEARTBEAT_MAX_BODY_BYTES + 1, { "content-length": "abc" });
+    expect(req.headers.get("content-length")).toBe("abc");
     expect((await handleHeartbeatPing(req, "t", "ping")).status).toBe(413);
   });
 });
