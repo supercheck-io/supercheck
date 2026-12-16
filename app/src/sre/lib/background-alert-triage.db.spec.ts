@@ -300,9 +300,24 @@ describe("recovery and failure compare on the check's own time", () => {
     expect((await incidents())[0].status).toBe("triggered");
   });
 
-  it("a row from an older worker (no observed_at) keeps comparing on sent_at", async () => {
+  it("a delivered row from an older worker (no observed_at) keeps comparing on sent_at", async () => {
     await alert("monitor_failure", minutes(0));
-    await alert("monitor_failure", minutes(20), { status: "pending" });
+    await alert("monitor_failure", minutes(12));
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("an older worker's pending claim blocks only when made after now, as recoveries used to be dated", async () => {
+    await alert("monitor_failure", minutes(0));
+    // Claimed after the check passed (10) but before now, then the process died: it must not block forever.
+    await alert("monitor_failure", minutes(15), { status: "pending" });
+    await sourceRecovery(minutes(10));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("an older worker's pending claim dated after now still blocks", async () => {
+    await alert("monitor_failure", minutes(0));
+    await alert("monitor_failure", minutes(25), { status: "pending" }); // base is 20 minutes ago: 5 minutes ahead
     await sourceRecovery(minutes(10));
     expect((await incidents())[0].status).toBe("triggered");
   });
@@ -407,6 +422,17 @@ it("alert history links each alert to the incident it belonged to", async () => 
     ["monitor_recovery", first.number],
     ["monitor_failure", second.number],
   ]);
+});
+
+it("alert history links a recovery sent late to the incident it resolved", async () => {
+  await alert("monitor_failure", minutes(0));
+  // The check passed at 10; the recovery alert went out at 15. The incident resolved at 10.
+  await alert("monitor_recovery", minutes(15), { observedAt: minutes(10) });
+  expect((await incidents())[0].resolvedAt?.getTime()).toBe(minutes(10).getTime());
+  jest.mocked(requireAuthContext).mockResolvedValue({ organizationId: orgId, project: { id: projectId } } as never);
+  const rows = (await (await getAlertHistory(new Request("http://localhost/api/alerts/history") as never)).json()) as Array<{ type: string; incident: { number: number } | null }>;
+  const [incident] = await incidents();
+  expect(rows.find((row) => row.type === "monitor_recovery")?.incident?.number).toBe(incident.number);
 });
 
 it("alert history does not link alerts to unrelated or later incidents", async () => {

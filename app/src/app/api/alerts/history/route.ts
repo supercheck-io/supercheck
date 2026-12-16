@@ -143,9 +143,10 @@ export async function GET(request: NextRequest) {
                 e.dedup_key LIKE '%:' || ah.type
                 OR (ah.type IN ('monitor_recovery', 'job_success') AND e.dedup_key ~ ':(monitor_failure|job_failed|job_timeout)$')
               )
-              -- Open when the alert was sent; an hour of slack covers a queue backlog.
-              AND i.created_at <= ah.sent_at + interval '1 hour'
-              AND (i.resolved_at IS NULL OR i.resolved_at >= ah.sent_at - interval '1 minute')
+              -- Open when the check behind the alert ran (observed_at; sent_at on older rows): incident times use that
+              -- clock, so a recovery evaluated late still links. An hour of slack covers a queue backlog.
+              AND i.created_at <= coalesce(ah.observed_at, ah.sent_at) + interval '1 hour'
+              AND (i.resolved_at IS NULL OR i.resolved_at >= coalesce(ah.observed_at, ah.sent_at) - interval '1 minute')
             ORDER BY ah.id, i.created_at ASC
           `)) as unknown as Array<{ alertId: string; incidentId: string; incidentNumber: number }>)
         : [];

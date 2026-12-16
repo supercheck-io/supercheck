@@ -724,8 +724,14 @@ export async function applySourceRecovery(
           ? eq(alertHistory.monitorId, source.sourceId)
           : eq(alertHistory.jobId, source.sourceId),
         inArray(alertHistory.type, RECOVERABLE_ALERT_TYPES),
-        // observed_at is the check or run time; sent_at is the claim time on pending rows and older rows' only clock.
-        sql`coalesce(${alertHistory.observedAt}, ${alertHistory.sentAt}) > ${source.recoveredAt.toISOString()}::timestamptz`,
+        // observed_at is the check or run time. Rows from older workers have none: a delivered one's sent_at is
+        // its own time, but a pending one's is a claim time, possibly of a process that died. Recoveries used to be
+        // dated by processing time, so such a claim blocks only if made after now (never later than that stamp).
+        sql`case
+          when ${alertHistory.observedAt} is not null then ${alertHistory.observedAt} > ${source.recoveredAt.toISOString()}::timestamptz
+          when ${alertHistory.status} = 'pending' then ${alertHistory.sentAt} > now()
+          else ${alertHistory.sentAt} > ${source.recoveredAt.toISOString()}::timestamptz
+        end`,
       ),
     )
     .limit(1);
