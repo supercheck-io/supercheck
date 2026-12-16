@@ -294,7 +294,7 @@ export default function RequirementsPage() {
                 </TabsContent>
 
                 <TabsContent value="documents" className="mt-0 pt-4">
-                    <DocumentsList canUpload={canCreateRequirement} />
+                    <DocumentsList canUpload={canCreateRequirement} canDelete={canDeleteRequirement} />
                 </TabsContent>
             </Tabs>
 
