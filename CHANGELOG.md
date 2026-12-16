@@ -10,6 +10,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Heartbeat monitors.** After a missed heartbeat and a recovery, the next missed ping now alerts on time, including for cron schedules with uneven gaps.
+- **Job alerts.** When an older run passes after a newer run has failed, the job's incident stays open and no success alert is sent.
+- **AI endpoint monitors.** A timeout above 300 seconds saved by an older version is now capped, so slow checks no longer show up as missing results.
+- Blocked runs now show when they were blocked.
 - **Requirements.** Users who can't upload or delete requirement documents, or delete requirements, no longer see those buttons. If tags fail to save, the form now says so instead of reporting success.
 - The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
