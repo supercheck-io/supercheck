@@ -80,6 +80,9 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
   }
 }
 
+/** One admin challenge per minute: failed attempts count too, since each one POSTs to the endpoint. */
+const WEBHOOK_RESEND_COOLDOWN_MS = 60_000;
+
 /**
  * Send a fresh ownership challenge to a pending webhook subscriber.
  *
@@ -145,6 +148,7 @@ export async function resendWebhookVerification(subscriberId: string) {
       statusPageId: subscriber.statusPageId,
       revealReason: true,
       webhookSecretEncrypted: encryptWebhookSecret(webhookSecret),
+      cooldownMs: WEBHOOK_RESEND_COOLDOWN_MS,
     });
     if (!challenge.verified)
       return { success: false, message: `Verification failed: ${challenge.error}` };

@@ -155,3 +155,24 @@ it.each([
   await sendWebhookChallenge({ ...params, resume: true }).catch(() => undefined);
   expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null });
 });
+
+it("with a cooldown, refuses without sending when the row was challenged or changed recently", async () => {
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  returned.mockResolvedValue([]); // the claim's updated_at guard matched nothing
+  await expect(sendWebhookChallenge({ ...params, cooldownMs: 60_000 })).resolves.toMatchObject({
+    verified: false,
+    error: expect.stringContaining("wait a minute"),
+  });
+  const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
+  expect(sql).toMatch(/"updated_at" is null or .*"updated_at" < \$/);
+  expect(sendWebhookVerificationChallenge).not.toHaveBeenCalled();
+});
+
+it("without a cooldown, the claim does not depend on when the row last changed", async () => {
+  const wheres: unknown[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: () => ({ where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }) } as never);
+  await sendWebhookChallenge(params);
+  const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
+  expect(sql).not.toContain('"updated_at"');
+});

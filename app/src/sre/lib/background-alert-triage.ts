@@ -377,6 +377,7 @@ async function syntheticFailureAlert(failure: SourceFailureInput) {
     status: "sent" as string,
     provider: null as string | null,
     sentAt: new Date(failure.firedAt) as Date | null,
+    observedAt: null as Date | null,
     deliveryMetadata: null as AlertDeliveryMetadata | null,
     monitorName: monitor.name as string | null,
     monitorOrganizationId: monitor.organizationId as string | null,
@@ -406,6 +407,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
       status: alertHistory.status,
       provider: alertHistory.provider,
       sentAt: alertHistory.sentAt,
+      observedAt: alertHistory.observedAt,
       deliveryMetadata: alertHistory.deliveryMetadata,
       monitorName: monitors.name,
       monitorOrganizationId: monitors.organizationId,
@@ -458,7 +460,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   const alertConfig = alert.monitorId
     ? alert.monitorAlertConfig
     : alert.jobAlertConfig;
-  const firedAt = alert.sentAt ?? new Date();
+  // The check or run's own time when the worker recorded it: failures and recoveries compare on that clock.
+  const firedAt = alert.observedAt ?? alert.sentAt ?? new Date();
   const alertKey = alert.id ?? `failure:${sourceId}:${firedAt.toISOString()}`;
 
   if (alertStatus !== "firing") {

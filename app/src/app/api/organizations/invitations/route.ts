@@ -29,7 +29,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 });
     }
 
-    // Get pending invitations for this organization
+    // All invitations for this organization, any status (expired is derived from expiresAt)
     const invitations = await db
       .select({
         id: invitation.id,

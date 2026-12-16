@@ -13,7 +13,7 @@ RUN npm ci --ignore-scripts
 COPY tsconfig.json tsup.config.ts ./
 COPY src/ src/
 
-RUN npm run build
+RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # --- Production image ---
 FROM node:24-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9

@@ -323,8 +323,9 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
             -- A failure absorbed by an incident resolved at or after it fired: the processor answers resolved_incident,
             -- so requeueing only loops. Recoverable types only; an SSL notice still needs its own incident.
             and (
-              coalesce(i.last_alert_at, i.created_at) >= ah.sent_at
-              or (i.status = 'resolved' and i.resolved_at >= ah.sent_at
+              -- Incident times are on the alert's own clock (observed_at; sent_at on older rows), as triage sets them.
+              coalesce(i.last_alert_at, i.created_at) >= coalesce(ah.observed_at, ah.sent_at)
+              or (i.status = 'resolved' and i.resolved_at >= coalesce(ah.observed_at, ah.sent_at)
                 -- Only the incident the processor would find (and skip as resolved): its event identity ends with this alert's type.
                 and e.dedup_key = concat_ws(':', coalesce(m.project_id, j.project_id), case when ah.monitor_id is not null then 'monitor' else 'job' end, coalesce(ah.monitor_id, ah.job_id), ah.type))
             )
