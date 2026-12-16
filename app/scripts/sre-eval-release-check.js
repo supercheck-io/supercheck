@@ -7,7 +7,7 @@ const {
   validateSreEvalReleasePolicy,
 } = require("./sre-eval-release-policy");
 
-function run(command, args) {
+function run(command, args, { blocking = true } = {}) {
   const result = spawnSync(command, args, {
     cwd: process.cwd(),
     env: process.env,
@@ -20,6 +20,10 @@ function run(command, args) {
   }
 
   if (result.status !== 0) {
+    if (!blocking) {
+      console.warn(`Advisory SRE eval gate failed (exit ${result.status ?? 1}); not blocking release.`);
+      return;
+    }
     process.exit(result.status ?? 1);
   }
 }
@@ -34,14 +38,14 @@ function main() {
 
   if (policy.live.enabled) {
     console.log(`Running seeded live SRE eval release gate (${policy.live.mode})...`);
-    run("npm", ["run", "test:sre-eval:live"]);
+    run("npm", ["run", "test:sre-eval:live"], { blocking: policy.live.mode === "blocking" });
   } else {
     console.log(`Skipping seeded live SRE eval release gate (${policy.live.mode}).`);
   }
 
   if (policy.modelGrade.enabled) {
     console.log(`Running model-graded SRE eval release gate (${policy.modelGrade.mode})...`);
-    run("npm", ["run", "test:sre-eval:model"]);
+    run("npm", ["run", "test:sre-eval:model"], { blocking: policy.modelGrade.mode === "blocking" });
   } else {
     console.log(`Skipping model-graded SRE eval release gate (${policy.modelGrade.mode}).`);
   }
