@@ -26,7 +26,9 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
   }),
 }))
 
+let mockFormat = 'table'
 jest.unstable_mockModule('../../output/formatter.js', () => ({
+  getOutputFormat: () => mockFormat,
   output: mockOutput,
   outputDetail: mockOutputDetail,
   outputMutation: mockOutputMutation,
@@ -287,6 +289,21 @@ describe('var command', () => {
       })
       expect(mockGet).not.toHaveBeenCalled()
     })
+
+    it('refuses a value longer than 10,000 characters before calling the API', async () => {
+      Object.defineProperty(process, 'stdin', {
+        value: Readable.from(['a'.repeat(10001)]),
+        configurable: true,
+      })
+
+      await expect(
+        varCommand.parseAsync(['node', 'var', 'set', 'NEW_KEY', '--value-stdin']),
+      ).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        message: 'Variable value must be at most 10,000 characters.',
+      })
+      expect(mockGet).not.toHaveBeenCalled()
+    })
   })
 
   it('deletes without prompting when --force is passed', async () => {
@@ -359,6 +376,21 @@ describe('var command', () => {
       expect((await readFile(out)).subarray(3).toString()).toBe('{"a":1}')
       expect((await stat(out)).mode & 0o777).toBe(0o600)
       expect(mockOutputMutation).toHaveBeenCalledWith({ id: 'var-3', key: 'UPLOAD', path: out })
+    })
+
+    it('returns a downloaded file as base64 inside the JSON in --json mode', async () => {
+      mockFormat = 'json'
+      const write = jest.spyOn(process.stdout, 'write').mockImplementation(() => true)
+      try {
+        mockGet.mockResolvedValueOnce({ data: variables }).mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+        mockGetBytes.mockResolvedValueOnce({ data: new Uint8Array(Buffer.from('a,b\n')) })
+        await varCommand.parseAsync(['node', 'var', 'download', 'UPLOAD'])
+        expect(write).not.toHaveBeenCalled()
+        expect(mockOutputDetail).toHaveBeenCalledWith(expect.objectContaining({ id: 'var-3', key: 'UPLOAD', encoding: 'base64', content: Buffer.from('a,b\n').toString('base64') }))
+      } finally {
+        write.mockRestore()
+        mockFormat = 'table'
+      }
     })
 
     it('validates the key, file type and size before reading or uploading', async () => {

@@ -47,7 +47,10 @@ describe('pull round trip', () => {
 
   it('never writes alertOnRecovery for a job (jobs have no recovery alert)', () => {
     const [def] = buildJobDefinitions([{ id: 'j', name: 'J', tests: [], alertConfig: { enabled: true, alertOnFailure: true, alertOnRecovery: true, alertOnSuccess: true } } as never], new Map())
-    expect(def.alertConfig).toEqual({ enabled: true, alertOnFailure: true, alertOnSuccess: true })
+    expect(def.alertConfig).toEqual({ enabled: true, alertOnSuccess: true })
+    // Failure alerts turned off are kept: the server default is on.
+    const [off] = buildJobDefinitions([{ id: 'j', name: 'J', tests: [], alertConfig: { enabled: true, alertOnFailure: false } } as never], new Map())
+    expect(off.alertConfig).toEqual({ enabled: true, alertOnFailure: false })
   })
 
   it('warns when a pulled job cron is not 5 fields', () => {

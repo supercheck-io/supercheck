@@ -58,6 +58,11 @@ const pendingFetches = new Map<string, Promise<{
   runningCapacity: number;
   queuedCapacity: number;
 } | null>>();
+// Latest request generation per project: an older response must not overwrite a newer cache/emit.
+const requestGenerations = new Map<string, number>();
+// Generation of the response last written to the cache: a response older than it is dropped, but a
+// response may land while a newer request is still in flight (slow requests must not starve the cache).
+const writtenGenerations = new Map<string, number>();
 
 export async function getExecutionsData(projectId?: string | null): Promise<{
   running: ExecutionItem[];
@@ -86,6 +91,8 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
   }
 
   // Start a new fetch and store the promise
+  const generation = (requestGenerations.get(cacheKey) ?? 0) + 1;
+  requestGenerations.set(cacheKey, generation);
   const request = (async () => {
     try {
       // Pass projectId in header if available to ensure correct context
@@ -121,26 +128,34 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
       const runningCapacity = typeof data.runningCapacity === 'number' ? data.runningCapacity : 1;
       const queuedCapacity = typeof data.queuedCapacity === 'number' ? data.queuedCapacity : 10;
 
-      // Update cache
-      if (projectId) {
-        executionsCache[projectId] = {
-          running,
-          queued,
-          runningCapacity,
-          queuedCapacity,
-          timestamp: Date.now(),
-        };
-      } else {
-         // Fallback for when projectId is missing (should be rare)
-         executionsCache["unknown"] = {
-           running,
-           queued,
-           runningCapacity,
-           queuedCapacity,
-           timestamp: Date.now(),
-         };
+      // Update cache unless a newer response already landed
+      if (generation > (writtenGenerations.get(cacheKey) ?? 0)) {
+        writtenGenerations.set(cacheKey, generation);
+        if (projectId) {
+          executionsCache[projectId] = {
+            running,
+            queued,
+            runningCapacity,
+            queuedCapacity,
+            timestamp: Date.now(),
+          };
+        } else {
+           // Fallback for when projectId is missing (should be rare)
+           executionsCache["unknown"] = {
+             running,
+             queued,
+             runningCapacity,
+             queuedCapacity,
+             timestamp: Date.now(),
+           };
+        }
       }
 
+      // A newer response already landed: hand callers that, never this stale one.
+      const latest = executionsCache[cacheKey];
+      if ((writtenGenerations.get(cacheKey) ?? 0) > generation && latest) {
+        return { running: latest.running, queued: latest.queued, runningCapacity: latest.runningCapacity, queuedCapacity: latest.queuedCapacity };
+      }
       return { running, queued, runningCapacity, queuedCapacity };
     } catch (error) {
       console.error("Error fetching executions:", error);
@@ -178,7 +193,11 @@ async function refreshProject(projectId: string | null, forceRefresh = false): P
     if (executionsCache[key]) executionsCache[key].timestamp = 0;
     pendingFetches.delete(key);
   }
-  const data = await getExecutionsData(projectId);
+  const dataPromise = getExecutionsData(projectId);
+  const generation = requestGenerations.get(key) ?? 0;
+  const data = await dataPromise;
+  // A newer response already landed and emitted; this one is stale.
+  if ((writtenGenerations.get(key) ?? 0) > generation) return;
   if (!data && !executionsCache[key]) {
     // A failed first load still settles (empty, default capacity) instead of loading forever.
     executionsCache[key] = {
