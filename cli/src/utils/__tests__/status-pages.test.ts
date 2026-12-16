@@ -214,6 +214,8 @@ describe('status page mapping', () => {
 
   it('validates duplicate names and publishing without components', () => {
     expect(() => validateStatusPageDefinition({ components: [{ name: 'A' }, { name: 'A' }] }, 'P')).toThrow('two components named')
+    // Deploy trims names, so these collide too.
+    expect(() => validateStatusPageDefinition({ components: [{ name: 'API' }, { name: ' API ' }] }, 'P')).toThrow('two components named "API"')
     expect(() => validateStatusPageDefinition({ status: 'published', components: [] }, 'P')).toThrow('at least one component')
     expect(() => validateStatusPageDefinition({ status: 'published' }, 'P')).toThrow('defines no components')
     // Offline: an existing page (it has an id) keeps its remote components when the config omits them.

@@ -60,19 +60,12 @@ export async function writeStatusPageIncidentUpdate(
   }
   // Only the move into resolved suppresses: a follow-up note on a resolved incident must not reclaim a status set by
   // hand since. Read under the incident lock, so a concurrent reopen still counts as a move into resolved.
-  let suppresses = false;
-  if (mayResolveSource) {
-    const [locked] = await tx.select({ status: incidents.status }).from(incidents).where(eq(incidents.id, existing.id)).for("update");
-    suppresses = locked?.status !== "resolved";
-  }
-  if (expectedStatus) {
-    const [current] = await tx
-      .select({ status: incidents.status })
-      .from(incidents)
-      .where(eq(incidents.id, existing.id))
-      .for("update");
-    if (current?.status !== expectedStatus) return null;
-  }
+  // The status before this write, read under the incident lock (after the components, keeping the lock order), so a
+  // concurrent update cannot make "suppresses" or "reopened" describe the wrong transition.
+  const [locked] = await tx.select({ status: incidents.status }).from(incidents).where(eq(incidents.id, existing.id)).for("update");
+  const previousStatus = locked?.status ?? existing.status;
+  const suppresses = Boolean(mayResolveSource) && previousStatus !== "resolved";
+  if (expectedStatus && locked?.status !== expectedStatus) return null;
   // A manual resolve of an automatically detected incident must not be
   // undone by the next reconciliation tick while the monitor is still down.
   if (suppresses) {
@@ -90,7 +83,7 @@ export async function writeStatusPageIncidentUpdate(
       // A follow-up note on an already resolved incident keeps when it ended.
       resolvedAt: data.status === "resolved" ? sql`coalesce(${incidents.resolvedAt}, now())` : null,
       ...(data.status === "monitoring" ? { monitoringAt: new Date() } : {}),
-      ...incidentScheduleFields(data.status, data.scheduledFor, data.scheduledUntil, existing.status),
+      ...incidentScheduleFields(data.status, data.scheduledFor, data.scheduledUntil, previousStatus),
       ...(data.maintenanceNotifications !== undefined ? maintenanceNotificationFields(data.maintenanceNotifications) : {}),
     })
     .where(and(eq(incidents.id, existing.id), eq(incidents.statusPageId, existing.statusPageId)))
@@ -121,5 +114,5 @@ export async function writeStatusPageIncidentUpdate(
 
   if (data.status === "resolved") await repointSreStatusPageSlot(tx, incident.id);
 
-  return { incident, update };
+  return { incident, update, reopened: previousStatus === "resolved" && data.status !== "resolved" };
 }

@@ -232,7 +232,8 @@ export function validateStatusPageDefinition(definition: Rec, name: string, remo
   if (Array.isArray(components)) {
     const names = new Set<string>()
     components.forEach((component: Rec, index) => {
-      const componentName = String(component.name)
+      // Deploy trims names, so " API " and "API" are the same component.
+      const componentName = String(component.name).trim()
       if (names.has(componentName)) {
         throw new CLIError(`Status page "${name}" has two components named "${componentName}". Component names must be unique.`, ExitCode.ConfigError)
       }

@@ -501,7 +501,7 @@ export async function updateStatusPageIncident(
     }
 
     // Allowed on purpose, but said out loud: an update that moves a resolved incident back to an open status reopens it.
-    const reopened = existingIncident.status === "resolved" && validatedData.status !== "resolved";
+    const { reopened } = result;
     await logAuditEvent({
       userId,
       action: reopened ? "incident_reopened" : "incident_updated",
