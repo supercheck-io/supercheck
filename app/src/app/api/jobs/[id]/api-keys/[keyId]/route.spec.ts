@@ -3,13 +3,14 @@ import { NextRequest } from "next/server";
 
 let keyRows: unknown[] = [];
 let clashRows: unknown[] = [];
+const executed: unknown[] = [];
 const updates: Record<string, unknown>[] = [];
 const mockPermission = jest.fn();
 
 jest.mock("@/utils/db", () => {
   const db = {
     select: () => ({ from: () => ({ leftJoin: () => ({ where: () => ({ limit: async () => keyRows }) }), where: () => ({ limit: async () => clashRows }) }) }),
-    execute: async () => undefined,
+    execute: async (q: unknown) => { executed.push(q); },
     update: () => ({
       set: (v: Record<string, unknown>) => {
         updates.push(v);
@@ -29,19 +30,20 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (...a: u
 import { PATCH } from "./route";
 
 const ids = { id: "11111111-1111-4111-8111-111111111111", keyId: "22222222-2222-4222-8222-222222222222" };
-const patch = (body: unknown) =>
+const patch = (body: unknown, params: { id: string; keyId: string } = ids) =>
   PATCH(
     new NextRequest("https://app.example.com/api/jobs/x/api-keys/y", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }),
-    { params: Promise.resolve(ids) },
+    { params: Promise.resolve(params) },
   );
 
 beforeEach(() => {
   updates.length = 0;
   clashRows = [];
+  executed.length = 0;
   keyRows = [{ id: ids.keyId, jobId: ids.id, ownerId: "u2", enabled: false }];
   mockPermission.mockImplementation((_r: string, action: string) => action === "update");
 });
@@ -74,5 +76,14 @@ describe("PATCH /api/jobs/[id]/api-keys/[keyId]", () => {
     clashRows = [{ id: "other" }];
     expect((await patch({ name: "ci" })).status).toBe(409);
     expect(updates).toHaveLength(0);
+  });
+
+  it("locks on the stored job id even when the URL id is upper case", async () => {
+    const { PgDialect } = jest.requireActual("drizzle-orm/pg-core");
+    const lower = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    keyRows = [{ id: ids.keyId, jobId: lower, ownerId: "u1", enabled: true }];
+    const res = await patch({ name: "ci" }, { ...ids, id: lower.toUpperCase() });
+    expect(res.status).toBe(200);
+    expect(new PgDialect().sqlToQuery(executed[0]).params).toEqual([lower]);
   });
 });

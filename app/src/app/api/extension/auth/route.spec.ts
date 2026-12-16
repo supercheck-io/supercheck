@@ -190,6 +190,9 @@ describe("Extension auth route", () => {
     const response = await POST(postRequest());
     expect(response.status).toBe(403);
     expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
+    mockRequireAuthContext.mockResolvedValue({ userId: "user-1", isCliAuth: true });
+    expect((await POST(postRequest())).status).toBe(403);
+    expect(mockAuth.api.createApiKey).not.toHaveBeenCalled();
   });
 
   it("forbids a viewer from creating a recorder API key", async () => {

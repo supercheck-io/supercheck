@@ -152,7 +152,7 @@ export async function POST(request: NextRequest) {
     }
     const projectName = parsedName.data;
 
-    if (organizationId != null && !isUuid(organizationId)) {
+    if (organizationId != null && organizationId !== "" && !isUuid(organizationId)) {
       return NextResponse.json({ error: "Invalid organizationId" }, { status: 400 });
     }
 

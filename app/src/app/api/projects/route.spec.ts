@@ -60,11 +60,22 @@ it("returns 402 with the denial code, not 500, when creating a project without a
   expect(response.status).toBe(402);
   expect(await response.json()).toEqual({ error: "Subscription required", code: "subscription_required" });
 });
+it("treats an empty organizationId as the active organization", async () => {
+  (getUserRole as jest.Mock).mockResolvedValue("org_owner");
+  const res = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId: "" }) }));
+  expect(res.status).not.toBe(400);
+  expect(getUserRole).toHaveBeenCalledWith("user", "11111111-1111-4111-8111-111111111111");
+});
+
 it("answers 400, not a database error, for a malformed organizationId", async () => {
   expect((await GET(new NextRequest("https://app.supercheck.io/api/projects?organizationId=bad"))).status).toBe(400);
   const post = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId: "bad" }) }));
   expect(post.status).toBe(400);
   expect(getUserRole).not.toHaveBeenCalled(); expect(hasPermissionForUser).not.toHaveBeenCalled();
+  for (const organizationId of [123, false, {}, []]) {
+    const res = await POST(new NextRequest("https://app.supercheck.io/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "P", organizationId }) }));
+    expect(res.status).toBe(400);
+  }
 });
 
 it("omits membersCount unless includeMemberCounts=1 is requested", async () => {

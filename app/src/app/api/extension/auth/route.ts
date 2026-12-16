@@ -184,9 +184,9 @@ export async function POST(request: NextRequest) {
     if (originError) return originError;
 
     const authContext = await requireAuthContext();
-    // A bearer token alongside the cookie would make the permission check run for a different
-    // identity than the one the key is minted for.
-    if (authContext.userId !== session.user.id) {
+    // Session cookie only: a CLI bearer token alongside it would make the permission check run for a
+    // different identity than the one the key is minted for.
+    if (authContext.isCliAuth || authContext.userId !== session.user.id) {
       return NextResponse.json(
         { success: false, error: "Insufficient permissions" },
         { status: 403 }

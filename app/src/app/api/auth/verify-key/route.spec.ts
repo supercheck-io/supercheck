@@ -250,6 +250,13 @@ describe("verify-key route", () => {
       expect(redis.multi).not.toHaveBeenCalled();
     });
 
+    it("fails closed when any command inside the MULTI errored", async () => {
+      const redis = createRedisMock();
+      redis.multi().exec.mockResolvedValue([[null, 0], [new Error("OOM"), null], [null, []]]);
+      mockGetRedisConnection.mockResolvedValue(redis);
+      expect((await call()).status).toBe(503);
+    });
+
     it("limits and allows normally while Redis is up", async () => {
       const redis = createRedisMock();
       mockGetRedisConnection.mockResolvedValue(redis);

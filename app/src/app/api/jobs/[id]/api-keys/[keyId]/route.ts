@@ -83,13 +83,15 @@ export async function PATCH(
     updateData.updatedAt = new Date();
 
     // A rename takes the same per-job lock as key creation, so it cannot race a same-named create.
+    // The URL id may differ in case; create locks on the stored id, so rename must too.
+    const canonicalJobId = keyRecord[0].jobId ?? jobId;
     const updatedKey = await db.transaction(async (tx) => {
       if (name !== undefined) {
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${jobId}, 0))`);
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${canonicalJobId}, 0))`);
         const [clash] = await tx
           .select({ id: apikey.id })
           .from(apikey)
-          .where(and(eq(apikey.jobId, jobId), eq(apikey.name, name), ne(apikey.id, keyId)))
+          .where(and(eq(apikey.jobId, canonicalJobId), eq(apikey.name, name), ne(apikey.id, keyId)))
           .limit(1);
         if (clash) return null;
       }

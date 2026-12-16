@@ -72,7 +72,8 @@ async function checkRateLimit(
     
     const results = await withRedisDeadline(redis, () => multi.exec());
     
-    if (!results) {
+    // A failed command inside the MULTI leaves the counts meaningless: fail closed.
+    if (!results || results.some(([err]) => err)) {
       logger.error({ ip }, "Redis transaction failed, refusing request");
       return unavailable(maxRequests);
     }
