@@ -15,12 +15,16 @@ const scheduled = { id: uuid(2), statusPageId: uuid(1), status: "scheduled", sou
 const input = { incidentId: uuid(2), statusPageId: uuid(1), status: "scheduled" as const, body: "Moved to a quieter hour", scheduledFor: later(1), scheduledUntil: later(2) };
 
 let written: Record<string, unknown>[];
+let lockedStatus: string | undefined;
 beforeEach(() => {
   jest.clearAllMocks();
   written = [];
   (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: uuid(1) });
   (db.query.incidents.findFirst as jest.Mock).mockResolvedValue(scheduled);
+  lockedStatus = undefined;
   const tx = {
+    // The incident row read under its lock: the stored status unless a test simulates a concurrent change.
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ status: lockedStatus ?? (await (db.query.incidents.findFirst as jest.Mock)())?.status }] }) }) }),
     update: () => ({ set: (values: Record<string, unknown>) => (written.push(values), { where: () => ({ returning: async () => [{ ...scheduled, ...values }] }) }) }),
     insert: () => ({ values: () => ({ returning: async () => [{ id: uuid(3) }] }) }),
   };
@@ -35,6 +39,29 @@ it("restores components on a first resolve only when the caller sent no choice",
   const body = { incidentId: uuid(2), statusPageId: uuid(1), status: "resolved" as const, body: "Done", restoreComponentStatus: false };
   await updateStatusPageIncident(actor, body as never, { restoreWhenOpen: true });
   expect(db.transaction).toHaveBeenCalledTimes(1);
+});
+
+// SC-659: moving a resolved incident back to an open status reopens it; say so instead of a plain "updated".
+it("reports and audits an update that reopens a resolved incident", async () => {
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "resolved", scheduledFor: null, scheduledUntil: null });
+  const reopen = { incidentId: uuid(2), statusPageId: uuid(1), status: "monitoring" as const, body: "Watching again" };
+  const result = await updateStatusPageIncident(actor, reopen as never);
+  expect(result).toEqual(expect.objectContaining({ success: true, reopened: true, message: "Incident reopened" }));
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "incident_reopened", metadata: expect.objectContaining({ previousStatus: "resolved", newStatus: "monitoring" }) }));
+  (logAuditEvent as jest.Mock).mockClear();
+  expect(await updateStatusPageIncident(actor, { ...reopen, status: "resolved", body: "Follow-up" } as never)).toEqual(expect.objectContaining({ reopened: false }));
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "incident_updated" }));
+});
+
+it("judges the reopen from the status read under the lock, not the earlier read", async () => {
+  // Read as open, resolved by someone else before this update took the lock.
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "investigating", scheduledFor: null, scheduledUntil: null });
+  lockedStatus = "resolved";
+  const result = await updateStatusPageIncident(actor, { incidentId: uuid(2), statusPageId: uuid(1), status: "monitoring", body: "Watching" } as never);
+  expect(result).toEqual(expect.objectContaining({ reopened: true }));
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "incident_reopened" }));
+  // The schedule fields follow the same locked status, so the reopened incident keeps no old window.
+  expect(written).toContainEqual(expect.objectContaining({ scheduledFor: null, scheduledUntil: null }));
 });
 
 it("changes the start and end notice choice of scheduled maintenance, and audits it", async () => {

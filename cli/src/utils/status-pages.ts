@@ -222,13 +222,18 @@ export function compareComponents(local: unknown, remote: unknown): string[] {
   return [...changes, ...extras.map((name) => `components: - "${name}"`)]
 }
 
-/** Validate status page definitions before any write. Throws a ConfigError describing the first problem. */
-export function validateStatusPageDefinition(definition: Rec, name: string): void {
+/**
+ * Validate status page definitions before any write. Throws a ConfigError describing the first problem.
+ * `remote` is the page's stored API record on deploy (null for a new page), so publishing may keep existing remote
+ * components. Offline validation passes none: a page with an id may already have components, a page without one is new.
+ */
+export function validateStatusPageDefinition(definition: Rec, name: string, remote?: Rec | null): void {
   const components = definition.components
   if (Array.isArray(components)) {
     const names = new Set<string>()
     components.forEach((component: Rec, index) => {
-      const componentName = String(component.name)
+      // Deploy trims names, so " API " and "API" are the same component.
+      const componentName = String(component.name).trim()
       if (names.has(componentName)) {
         throw new CLIError(`Status page "${name}" has two components named "${componentName}". Component names must be unique.`, ExitCode.ConfigError)
       }
@@ -239,7 +244,11 @@ export function validateStatusPageDefinition(definition: Rec, name: string): voi
       }
     })
   }
-  if (definition.status === 'published' && Array.isArray(components) && components.length === 0) {
+  const remoteComponents = remote?.components
+  const hasRemoteComponents = Array.isArray(remoteComponents) && remoteComponents.length > 0
+  const missingComponents =
+    components === undefined && (remote === undefined ? !definition.id : remote?.status !== 'published' && !hasRemoteComponents)
+  if (definition.status === 'published' && (missingComponents || (Array.isArray(components) && components.length === 0))) {
     throw new CLIError(`Status page "${name}" is published but defines no components. Add at least one component before publishing.`, ExitCode.ConfigError)
   }
 }
