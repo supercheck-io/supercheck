@@ -618,6 +618,9 @@ export async function updateStatusPageSettings(
         resourceId: holder.id,
         metadata: { domain: claimDomain, reason: takeoverHolderId === holder.id ? "claimed_with_dns_proof" : "unverified_claim_expired" },
         success: true,
+        // Not the claimant's request context: this row belongs to another organization.
+        ipAddress: "system",
+        userAgent: "system",
       });
     }
 
@@ -652,7 +655,7 @@ export async function updateStatusPageSettings(
         "code" in error &&
         (error as { code?: string }).code === "23505")
     ) {
-      return fail("conflict", "This custom domain is already in use by another status page. If you own the domain, add the TXT record shown under DNS records, wait for DNS to update, then save again.");
+      return fail("conflict", "This custom domain is already in use by another status page. If you own the domain, add this page's ownership TXT record at _supercheck-challenge.<hostname>, wait for DNS to update, then save again.");
     }
 
     return fail("internal", "Failed to update settings. Please try again.");
