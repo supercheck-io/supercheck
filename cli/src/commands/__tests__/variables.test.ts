@@ -520,7 +520,7 @@ describe('var command', () => {
     it('uploads without a description and accepts an unwrapped response', async () => {
       const file = join(await mkdtemp(join(tmpdir(), 'var-')), 'users.csv')
       await writeFile(file, 'a\n')
-      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } }).mockResolvedValueOnce({ data: variables })
       mockPost.mockResolvedValueOnce({ data: { id: 'var-10' } })
       await varCommand.parseAsync(['node', 'var', 'upload', 'USERS', file])
       const [, form] = mockPost.mock.calls[0] as [string, FormData]
