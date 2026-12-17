@@ -80,7 +80,7 @@ import {
   resolveDefaultMonitorLocations,
   resolveMonitorLocations,
 } from "@/lib/monitor-location-routing";
-import { processScheduledMonitor } from "./monitor-scheduler";
+import { MAX_WAITING_MONITOR_JOBS, processScheduledMonitor } from "./monitor-scheduler";
 import { abortMonitorCycle, MonitorCycleClosedError, monitorCycleId } from "@/lib/monitor-cycles";
 
 const mockMonitorsFindFirst = db.query.monitors.findFirst as jest.Mock;
@@ -125,6 +125,21 @@ describe("monitor-scheduler", () => {
     await processScheduledMonitor({ data: nested ? { monitorId: data.monitorId, jobData: data } : data } as never);
     expect(resolveMonitorLocations).toHaveBeenCalledWith(config.locationConfig, "project-1", { monitorType: "website" });
     expect(enqueueMonitorLocationJobs).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ config, target: currentMonitor.target, type: currentMonitor.type, projectId: currentMonitor.projectId, scheduledCheck: true }), ["eu-central"], expect.anything(), expect.anything());
+  });
+
+  it("skips a region whose queue is over the cap with nothing active, and keeps a busy one", async () => {
+    mockMonitorsFindFirst.mockResolvedValue({ ...currentMonitor, config: {} });
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central", "asia-pacific"]);
+    (getQueues as jest.Mock).mockResolvedValue({
+      monitorExecutionQueue: {
+        "eu-central": { getWaitingCount: jest.fn().mockResolvedValue(MAX_WAITING_MONITOR_JOBS + 1), getActiveCount: jest.fn().mockResolvedValue(4) },
+        "asia-pacific": { getWaitingCount: jest.fn().mockResolvedValue(MAX_WAITING_MONITOR_JOBS + 1), getActiveCount: jest.fn().mockResolvedValue(0) },
+      },
+    });
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central", "asia-pacific"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockResolvedValue("group");
+    await processScheduledMonitor({ data: { monitorId: "monitor-1", projectId: "project-1", type: "website", target: "https://x.example.com" } } as never);
+    expect(enqueueMonitorLocationJobs).toHaveBeenCalledWith(expect.anything(), expect.anything(), ["eu-central"], expect.anything(), expect.anything());
   });
 
   it.each([null, { enabled: false }, { status: "paused" }])("skips a removed or paused monitor %j", async monitor => {

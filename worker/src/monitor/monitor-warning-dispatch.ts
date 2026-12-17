@@ -11,7 +11,8 @@ export type MonitorWarningKind =
   | 'ai_slow_first_token'
   | 'ai_model_changed'
   | 'ai_tokens_high'
-  | 'agent_run_failed';
+  | 'agent_run_failed'
+  | 'location_stale';
 
 export type WarningSender = Pick<MonitorAlertService, 'sendWarning'>;
 

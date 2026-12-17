@@ -1319,6 +1319,19 @@ export function MonitorDetailClient({
                 )}
               </div>
 
+              {/* Locations with no result for 3 intervals (worker-owned `staleLocations`); the monitor can still look green */}
+              {Object.keys(monitor.config?.staleLocations ?? {}).length > 0 && (
+                <div
+                  className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
+                  data-testid="stale-locations"
+                >
+                  <AlertCircle className="h-4 w-4 mr-1 text-warning" />
+                  <span className="text-xs text-warning">
+                    No recent results from {Object.keys(monitor.config?.staleLocations ?? {}).join(", ")}
+                  </span>
+                </div>
+              )}
+
               {/* SSL Certificate Expiry for Website Monitors */}
               {monitor.type === "website" &&
                 sslCertificateInfo &&
