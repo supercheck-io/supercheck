@@ -61,6 +61,14 @@ describe("InvestigationFeedback", () => {
     expect(screen.getByLabelText("Optional one-line note")).toHaveValue("It was DNS");
   });
 
+  it("stores nothing while the session is still unresolved", () => {
+    sessionUser = undefined;
+    render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
+    fireEvent.change(screen.getByLabelText("Optional one-line note"), { target: { value: "x" } });
+    expect(sessionStorage.length).toBe(0);
+  });
+
   it("does not show one user's unsaved note to another user, and clears drafts on sign-out", () => {
     const { unmount } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
     fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
