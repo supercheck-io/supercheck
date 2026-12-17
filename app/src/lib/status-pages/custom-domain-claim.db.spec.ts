@@ -32,7 +32,9 @@ jest.mock("@/lib/status-page-domain", () => ({
 }));
 // No real DNS: the ownership lookup answers from this variable.
 let proof: "present" | "absent" | "unknown" = "absent";
-const lookupProof = jest.fn(async (..._args: unknown[]) => proof);
+// Records per page id for the takeover lookups; a page not listed falls back to `proof`.
+const proofByPage = new Map<string, "present" | "absent" | "unknown">();
+const lookupProof = jest.fn(async (_domain: unknown, pageId: unknown) => proofByPage.get(pageId as string) ?? proof);
 jest.mock("@/lib/status-page-domain-check", () => ({
   lookupStatusPageDomainProof: (...a: unknown[]) => lookupProof(...a),
   MISSING_PROOF_CHECKS_BEFORE_RELEASE: 7,
@@ -85,6 +87,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   proof = "absent";
+  proofByPage.clear();
 });
 
 async function page(values: Partial<typeof schema.statusPages.$inferInsert> = {}) {
@@ -136,6 +139,31 @@ describe("claiming a hostname held by another page", () => {
     expect(await updateStatusPageSettings(ctx, (await page()).id, { customDomain: fresh })).toMatchObject({ ok: false, code: "conflict" });
   });
 
+  it("does not take a hostname whose holder's own TXT record is still there (stale record of a former owner)", async () => {
+    const domain = host();
+    const holder = await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
+    const former = await page();
+    proofByPage.set(former.id, "present");
+    proofByPage.set(holder.id, "present");
+    expect(await updateStatusPageSettings(ctx, former.id, { customDomain: domain })).toMatchObject({ ok: false, code: "conflict" });
+    expect((await reload(holder.id)).customDomainVerified).toBe(true);
+  });
+
+  it("rolls the release back when the claimant page was deleted during the lookup", async () => {
+    const domain = host();
+    const holder = await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
+    const claimant = await page();
+    proofByPage.set(claimant.id, "present");
+    proofByPage.set(holder.id, "absent");
+    lookupProof.mockImplementationOnce(async () => {
+      await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.id, claimant.id));
+      return "present";
+    });
+    expect(await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).toMatchObject({ ok: false, code: "not_found" });
+    expect((await reload(holder.id)).customDomain).toBe(domain);
+    expect((await reload(holder.id)).customDomainVerified).toBe(true);
+  });
+
   it("does not take a hostname when the proof lookup is inconclusive", async () => {
     const domain = host();
     await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
@@ -155,7 +183,8 @@ describe("claiming a hostname held by another page", () => {
     const domain = host();
     const holder = await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
     const claimant = await page();
-    proof = "present";
+    proofByPage.set(claimant.id, "present");
+    proofByPage.set(holder.id, "absent");
     expect((await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).ok).toBe(true);
     expect(lookupProof).toHaveBeenCalledWith(domain, claimant.id); // the claimant's own page-bound proof
     const released = await reload(holder.id);

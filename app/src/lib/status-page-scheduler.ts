@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { ensureCustomHostname, isCloudflareSaasEnabled, sweepOrphanCustomHostnames } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
@@ -37,16 +37,20 @@ export async function recordDomainCheck(
   domain: string,
   result: DomainCheckResult,
 ): Promise<{ held: boolean; released: boolean }> {
+  const missing = statusPages.customDomainMissingProofChecks;
+  const limit = MISSING_PROOF_CHECKS_BEFORE_RELEASE;
+  const unproven = result === "unproven";
+  // One statement: the count and the release can never be saved apart.
   const [row] = await db
     .update(statusPages)
     .set({
       customDomainLastCheckedAt: new Date(),
-      customDomainMissingProofChecks:
-        result === "unproven"
-          ? sql`${statusPages.customDomainMissingProofChecks} + 1`
-          : result === "unavailable"
-            ? statusPages.customDomainMissingProofChecks
-            : 0,
+      customDomainMissingProofChecks: unproven
+        ? sql`CASE WHEN ${missing} + 1 >= ${limit} THEN 0 ELSE ${missing} + 1 END`
+        : result === "unavailable"
+          ? missing
+          : 0,
+      ...(unproven ? { customDomainVerified: sql`${missing} + 1 < ${limit}` } : {}),
     })
     .where(
       and(
@@ -57,20 +61,9 @@ export async function recordDomainCheck(
         or(isNull(statusPages.customDomainLastCheckedAt), lte(statusPages.customDomainLastCheckedAt, new Date(Date.now() - DAILY_CHECK_GAP_MS))),
       ),
     )
-    .returning({ missing: statusPages.customDomainMissingProofChecks });
+    .returning({ verified: statusPages.customDomainVerified });
   if (!row) return { held: false, released: false };
-  if (row.missing < MISSING_PROOF_CHECKS_BEFORE_RELEASE) return { held: true, released: false };
-  await db
-    .update(statusPages)
-    .set({ customDomainVerified: false, customDomainMissingProofChecks: 0 })
-    .where(
-      and(
-        eq(statusPages.id, pageId),
-        eq(statusPages.customDomain, domain),
-        eq(statusPages.customDomainVerified, true),
-        gte(statusPages.customDomainMissingProofChecks, MISSING_PROOF_CHECKS_BEFORE_RELEASE), // a re-verify in between resets it
-      ),
-    );
+  if (row.verified) return { held: true, released: false };
   console.warn("Status page custom domain released: no ownership proof", { statusPageId: pageId });
   return { held: false, released: true };
 }

@@ -328,7 +328,7 @@ describe("status page service", () => {
     });
 
     it("maps a domain already used by another page to conflict", async () => {
-      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce({ id: "other" });
+      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce({ id: "other" }).mockResolvedValueOnce({ id: "other" }); // holder lookup, then the in-transaction check
       expect(await updateStatusPageSettings(ctx, pageId, { customDomain: "status.acme.com" })).toMatchObject({
         ok: false,
         code: "conflict",
@@ -337,7 +337,7 @@ describe("status page service", () => {
 
     it("runs the release, uniqueness check and update in one transaction and aborts it on conflict", async () => {
       transaction.mockClear();
-      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce({ id: "other" });
+      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce({ id: "other" }).mockResolvedValueOnce({ id: "other" }); // holder lookup, then the in-transaction check
       update.mockClear();
       const result = await updateStatusPageSettings(ctx, pageId, { customDomain: "status.acme.com" });
       expect(result).toMatchObject({ ok: false, code: "conflict" });
@@ -346,14 +346,15 @@ describe("status page service", () => {
     });
 
     it("releases a stale unverified reservation of the hostname before claiming it", async () => {
-      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce(undefined);
+      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
+      chainResult.value = [{ id: pageId }];
       await updateStatusPageSettings(ctx, pageId, { customDomain: "status.acme.com" });
       const sets = update.mock.results.map((r) => (r.value as { set: jest.Mock }).set.mock.calls[0]?.[0]);
       expect(sets[0]).toEqual({ customDomain: null, customDomainVerified: false, customDomainClaimedAt: null, customDomainMissingProofChecks: 0 });
     });
 
     it("maps a unique-violation to conflict", async () => {
-      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce(undefined);
+      pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined);
       update.mockImplementationOnce(() => makeChain()); // stale-reservation release
       update.mockImplementationOnce(() => {
         throw Object.assign(new Error("dup"), { code: "23505" });

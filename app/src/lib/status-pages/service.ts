@@ -469,6 +469,7 @@ export async function createStatusPage(
 }
 
 class CustomDomainConflictError extends Error {}
+class StatusPageGoneError extends Error {}
 
 export async function updateStatusPageSettings(
   ctx: StatusPageServiceContext,
@@ -543,10 +544,24 @@ export async function updateStatusPageSettings(
       updatePayload.supportUrl = normalizeStatusPageSupportContact(settings.supportUrl);
     }
 
-    // A claimant whose ownership TXT record (bound to its page id) resolves may take a hostname
-    // from any holder: the holder can no longer be the zone's owner, or it is the same owner.
-    // The DNS lookup runs before the transaction so no row lock waits on the network.
-    const takeover = claimDomain ? (await lookupStatusPageDomainProof(claimDomain, statusPageId)) === "present" : false;
+    // A claimant whose page-bound ownership TXT record resolves may take a hostname from a holder
+    // whose own record does not: when both records exist (an old owner left theirs behind) the
+    // hostname is not handed over. The DNS lookups run before the transaction, so no row lock waits
+    // on the network; the release below is pinned to the holder seen here.
+    let takeoverHolderId: string | undefined;
+    if (claimDomain) {
+      const holder = await db.query.statusPages.findFirst({
+        where: and(eq(statusPages.customDomain, claimDomain), ne(statusPages.id, statusPageId)),
+        columns: { id: true },
+      });
+      if (
+        holder &&
+        (await lookupStatusPageDomainProof(claimDomain, statusPageId)) === "present" &&
+        (await lookupStatusPageDomainProof(claimDomain, holder.id)) === "absent"
+      ) {
+        takeoverHolderId = holder.id;
+      }
+    }
 
     // The release, the uniqueness check and the update commit together, so a
     // conflict or a failed update never leaves the previous owner's domain released.
@@ -563,7 +578,7 @@ export async function updateStatusPageSettings(
               eq(statusPages.customDomain, claimDomain),
               ne(statusPages.id, statusPageId),
               or(
-                takeover ? sql`true` : undefined,
+                takeoverHolderId ? eq(statusPages.id, takeoverHolderId) : undefined,
                 and(
                   eq(statusPages.customDomainVerified, false),
                   sql`coalesce(${statusPages.customDomainClaimedAt}, ${statusPages.updatedAt}) < ${new Date(Date.now() - UNVERIFIED_DOMAIN_TTL_MS).toISOString()}::timestamptz`
@@ -579,7 +594,7 @@ export async function updateStatusPageSettings(
         if (existingDomain) throw new CustomDomainConflictError();
       }
 
-      await tx
+      const updated = await tx
         .update(statusPages)
         .set(updatePayload)
         .where(
@@ -588,7 +603,10 @@ export async function updateStatusPageSettings(
             eq(statusPages.organizationId, organizationId),
             eq(statusPages.projectId, projectId)
           )
-        );
+        )
+        .returning({ id: statusPages.id });
+      // The page was deleted while the DNS lookup ran: roll the release back too.
+      if (claimDomain && !updated.length) throw new StatusPageGoneError();
     });
 
     // The old hostname no longer belongs to this page; stop serving it on Cloud.
@@ -612,6 +630,8 @@ export async function updateStatusPageSettings(
     return { ok: true, data: null };
   } catch (error) {
     console.error("Error updating status page settings:", error);
+
+    if (error instanceof StatusPageGoneError) return fail("not_found", "Status page not found or access denied");
 
     if (
       error instanceof CustomDomainConflictError ||

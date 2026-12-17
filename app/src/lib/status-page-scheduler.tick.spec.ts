@@ -2,7 +2,7 @@ const calls: string[] = [];
 let processor: (job: { name: string }) => Promise<void>;
 let publish: jest.Mock;
 let remind: jest.Mock;
-let dueRows: Array<{ id: string; organizationId: string; domain: string | null; missing?: number }> = [];
+let dueRows: Array<{ id: string; organizationId: string; domain: string | null; missing?: number; verified?: boolean }> = [];
 const ensureCustomHostname = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => false);
 const sweepOrphanCustomHostnames = jest.fn(async () => 0);
@@ -91,7 +91,7 @@ describe("daily custom domain recheck on Cloud", () => {
   beforeEach(() => {
     publish = jest.fn(async () => 0);
     remind = jest.fn(async () => 0);
-    dueRows = [{ id: "page-1", organizationId: "org-1", domain: "status.customer.test", missing: 0 }];
+    dueRows = [{ id: "page-1", organizationId: "org-1", domain: "status.customer.test", missing: 0, verified: true }];
     checkFeatureAvailability.mockResolvedValue({ available: true });
     ensureCustomHostname.mockReset().mockResolvedValue({ status: "active", sslStatus: "active" });
     isCloudflareSaasEnabled.mockReturnValue(true);
