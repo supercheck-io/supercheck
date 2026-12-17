@@ -126,6 +126,21 @@ describe("getProviderGenerationOptions", () => {
     expect(() => getProviderGenerationOptions({ temperature: 0.2 })).not.toThrow();
   });
 
+  it("defaults OpenRouter to the DeepSeek V4.1 Flash model", () => {
+    process.env.AI_PROVIDER = "openrouter";
+    process.env.OPENROUTER_API_KEY = "sk-or-test";
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
+    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1017" });
+  });
+
+  it("trims AI_MODEL for OpenRouter so reasoning stays off", () => {
+    process.env.AI_PROVIDER = "openrouter";
+    process.env.OPENROUTER_API_KEY = "sk-or-test";
+    process.env.AI_MODEL = " deepseek/deepseek-v4.1-flash-1017 ";
+    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1017" });
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
+  });
+
   it("requires an OpenRouter key without falling back to OpenAI", () => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENAI_API_KEY = "sk-test-key";
@@ -135,7 +150,7 @@ describe("getProviderGenerationOptions", () => {
     expect(() => getProviderModel()).toThrow("OPENROUTER_API_KEY");
   });
 
-  it.each(["deepseek/deepseek-v4.1-flash-1017:online", "openrouter/auto"])("rejects OpenRouter model %s that bypasses routing", (model) => {
+  it.each(["deepseek/deepseek-v4.1-flash-1017:online", "openrouter/auto", "openrouter/other-router"])("rejects OpenRouter model %s that bypasses routing", (model) => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENROUTER_API_KEY = "sk-or-test";
     process.env.AI_MODEL = model;
@@ -165,8 +180,9 @@ describe("getProviderGenerationOptions", () => {
       expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer sk-or-test");
       const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
       expect(body.model).toBe("deepseek/deepseek-v4.1-flash-1017");
-      expect(body.provider).toMatchObject({ zdr: true, data_collection: "deny", sort: "price" });
-      expect(body.provider.ignore).toEqual(expect.arrayContaining(["deepseek", "stepfun", "alibaba", "siliconflow"]));
+      expect(body.provider).toMatchObject({ zdr: true, data_collection: "deny", allow_fallbacks: true, only: ["deepinfra", "fireworks", "together", "baseten"] });
+      expect(body.provider.sort).toBeUndefined();
+      expect(body.provider.quantizations).toEqual(["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"]);
       expect(body.reasoning).toEqual({ enabled: false });
       expect(body.tools[0].function.name).toBe("testTool");
       if (method === "doStream") expect(body.stream).toBe(true);

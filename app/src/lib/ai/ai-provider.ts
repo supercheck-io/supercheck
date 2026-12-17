@@ -44,19 +44,19 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
-// OpenRouter routing sent with every request. Zero data retention and no data
-// collection keep prompts away from providers that log or train. The ignore list
-// is a backstop that removes DeepSeek's own API and other China-linked providers.
+export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+
+// OpenRouter routing sent with every request: only these providers (each
+// serves the default model with zero data retention and tool calling) and no
+// data collection. Fallbacks stay on so a failed endpoint retries within this
+// list only. 4-bit quantizations are excluded; "unknown" stays because these
+// providers do not publish theirs. ZDR-only must also be set on the OpenRouter account.
 const OPENROUTER_PROVIDER_ROUTING = {
+  only: ["deepinfra", "fireworks", "together", "baseten"],
   zdr: true,
   data_collection: "deny",
   allow_fallbacks: true,
-  ignore: [
-    "deepseek", "stepfun", "alibaba", "baidu", "streamlake", "siliconflow",
-    "moonshotai", "z-ai", "minimax", "novita", "seed", "tencent", "xiaomi",
-    "nex-agi", "antdigital",
-  ],
-  sort: "price",
+  quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
 } as const;
 
 /** Extra request body for OpenRouter. DeepSeek thinking is on by default, so switch it off for deepseek/* only. */
@@ -205,7 +205,7 @@ export function validateAIConfiguration(): void {
       }
       // :online and the auto router send prompts outside the zero-retention routing.
       const routedModel = process.env.AI_MODEL?.trim() ?? "";
-      if (routedModel.endsWith(":online") || routedModel === "openrouter/auto") {
+      if (routedModel.includes(":online") || routedModel.startsWith("openrouter/")) {
         throw new Error(
           `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1017.`
         );
@@ -264,7 +264,7 @@ function getAIProviderForLabel(): AIProvider {
  */
 export function getActualModelName(): string {
   const provider = getAIProviderForLabel();
-  const modelName = process.env.AI_MODEL;
+  const modelName = process.env.AI_MODEL?.trim() || undefined;
 
   switch (provider) {
     case "azure":
@@ -278,7 +278,7 @@ export function getActualModelName(): string {
     case "bedrock":
       return modelName || "anthropic.claude-3-5-haiku-20241022-v1:0";
     case "openrouter":
-      return modelName || "anthropic/claude-3.5-haiku";
+      return modelName || OPENROUTER_DEFAULT_MODEL;
     case "deepseek":
       return modelName || "deepseek-flash";
     case "openai":
@@ -294,7 +294,7 @@ export function getActualModelName(): string {
  */
 export function getProviderModel(): LanguageModel {
   const provider = getAIProvider();
-  const modelName = process.env.AI_MODEL;
+  const modelName = process.env.AI_MODEL?.trim() || undefined;
 
   try {
     switch (provider) {
@@ -356,7 +356,7 @@ export function getProviderModel(): LanguageModel {
         // OpenRouter - unified gateway to 400+ models. Fails closed: a config
         // error must not move prompts to another processor.
         validateAIConfiguration();
-        const model = modelName || "anthropic/claude-3.5-haiku";
+        const model = modelName || OPENROUTER_DEFAULT_MODEL;
         const openrouter = createOpenRouter({
           apiKey: process.env.OPENROUTER_API_KEY!.trim(),
           extraBody: getOpenRouterRequestBody(model),

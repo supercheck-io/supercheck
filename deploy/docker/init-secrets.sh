@@ -188,7 +188,7 @@ S3_ENDPOINT=http://rustfs:9000
 
 # OpenRouter (400+ models)
 # AI_PROVIDER=openrouter
-# AI_MODEL=deepseek/deepseek-v4.1-flash-1017   (zero-retention routing, China-linked providers skipped)
+# AI_MODEL=deepseek/deepseek-v4.1-flash-1017   (default; zero-retention routing, DeepInfra, Fireworks, Together and BaseTen only)
 # OPENROUTER_API_KEY=sk-or-your-key
 
 # ────────────────────────────────────────────────────────────
