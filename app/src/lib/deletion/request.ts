@@ -64,9 +64,6 @@ export async function requestMonitorDeletion(scope: Scope) {
     if (current.deletingAt) return { status: "already" };
     await tx.update(monitors).set({ deletingAt: new Date() }).where(eq(monitors.id, scope.id));
     const flagged = { name: current.name, type: current.type, target: current.target };
-    // Lock order, shared with public incident creation and SRE incident resolution: status page, then SRE incident,
-    // then status page components. The SRE incidents are resolved (and so locked) before the components below.
-    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest. Its components
     // are marked changed first, so the next status page tick recalculates them and ends their automatic outage.
     // Locked first, in the order the status page tick locks them, so the two cannot deadlock.
@@ -74,6 +71,9 @@ export async function requestMonitorDeletion(scope: Scope) {
       .where(inArray(statusPageComponents.id, tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))))
       .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id).for("update");
     if (linked.length) await tx.update(statusPageComponents).set({ updatedAt: new Date() }).where(inArray(statusPageComponents.id, linked.map((row) => row.id)));
+    // Lock order everywhere: status page, components, then SRE incident (public post, resolve and reconcile all follow
+    // it). The SRE incidents are resolved, and so locked, only now that the components are held.
+    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     await tx.delete(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id));
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));

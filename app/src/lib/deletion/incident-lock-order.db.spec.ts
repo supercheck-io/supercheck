@@ -17,7 +17,7 @@ jest.mock("./queue", () => ({ triggerDeletion: jest.fn(async () => undefined) })
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 import { requestMonitorDeletion } from "./request";
-import { createStatusPageIncident } from "@/lib/status-page-incident-core";
+import { createStatusPageIncident, updateStatusPageIncident } from "@/lib/status-page-incident-core";
 
 const name = `incident_lock_order_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -83,5 +83,43 @@ describe("SRE incident lock order", () => {
     if (!result.success) expect(result.message).toMatch(/resolved/);
     const [row] = await client`SELECT status FROM sre_incidents WHERE id = ${incident.id}`;
     expect(row.status).toBe("resolved");
+  }, 60000);
+
+  it("deleting a monitor and resolving a linked public incident at the same moment do not deadlock", async () => {
+    const org = randomUUID();
+    const project = randomUUID();
+    const user = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [monitor] = await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES (uuidv7(), ${org}, ${project}, 'M', 'http_request', 'https://example.com') RETURNING id`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name, status) VALUES (uuidv7(), ${page.id}, 'C', 'major_outage') RETURNING id`;
+    await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${component.id}, ${monitor.id})`;
+    const [alert] = await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at) VALUES (uuidv7(), ${org}, ${project}, ${randomUUID().replaceAll("-", "")}, 'monitor', ${monitor.id}, 'down', now()) RETURNING id`;
+    const [incident] = await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title) VALUES (uuidv7(), ${org}, ${project}, 1, 'down') RETURNING id`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (uuidv7(), ${incident.id}, ${alert.id}, 'trigger')`;
+    const [publicIncident] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, sre_incident_id) VALUES (uuidv7(), ${page.id}, 'Down', 'investigating', 'major', ${incident.id}) RETURNING id`;
+    await client`INSERT INTO incident_components (id, incident_id, component_id, old_status, new_status) VALUES (uuidv7(), ${publicIncident.id}, ${component.id}, 'operational', 'major_outage')`;
+    await client`UPDATE sre_incidents SET status_page_incident_id = ${publicIncident.id} WHERE id = ${incident.id}`;
+    // Widens the window: the resolve holds the component and the public incident for a while before it reaches the SRE incident.
+    await client.unsafe(`DROP TRIGGER IF EXISTS slow_component_update ON status_page_components`);
+    await client.unsafe(`CREATE FUNCTION slow_incident_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_incident_update BEFORE UPDATE ON incidents FOR EACH ROW EXECUTE FUNCTION slow_incident_update()`);
+
+    const actor = { userId: user, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_admin" } };
+    const resolve = updateStatusPageIncident(actor, {
+      incidentId: publicIncident.id, statusPageId: page.id, status: "resolved", body: "Fixed", deliverNotifications: false, restoreComponentStatus: true,
+    });
+    await sleep(300);
+    const deletion = requestMonitorDeletion({ id: monitor.id, projectId: project, organizationId: org, userId: user });
+    const [resolved, deleted] = await Promise.allSettled([resolve, deletion]);
+
+    expect(deleted).toMatchObject({ status: "fulfilled", value: { status: "requested" } });
+    expect(resolved).toMatchObject({ status: "fulfilled", value: { success: true } });
+    const [row] = await client`SELECT status FROM sre_incidents WHERE id = ${incident.id}`;
+    expect(row.status).toBe("resolved");
+    const [post] = await client`SELECT status FROM incidents WHERE id = ${publicIncident.id}`;
+    expect(post.status).toBe("resolved");
   }, 60000);
 });

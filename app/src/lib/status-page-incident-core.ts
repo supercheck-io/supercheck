@@ -164,7 +164,15 @@ export async function insertStatusPageIncident(
             "This incident already has a public incident on this status page.",
           );
       }
-      // Lock order (shared with monitor deletion and SRE incident resolution): status page, SRE incident, components.
+      // Lock order everywhere (monitor deletion, public resolve, reconcile): status page, components, SRE incident. The
+      // components are locked in the status page tick's order, before the SRE incident they may be resolved under.
+      if (validatedData.sreIncidentId && validatedData.affectedComponentIds.length > 0)
+        await tx
+          .select({ id: statusPageComponents.id })
+          .from(statusPageComponents)
+          .where(and(inArray(statusPageComponents.id, validatedData.affectedComponentIds), eq(statusPageComponents.statusPageId, validatedData.statusPageId)))
+          .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id)
+          .for("update");
       if (validatedData.sreIncidentId) {
         const [source] = await tx
           .select()

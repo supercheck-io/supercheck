@@ -854,7 +854,7 @@ export async function applySourceRecovery(
  * The monitor or job behind open incidents is being deleted, so nothing can ever recover them: resolve them (also
  * acknowledged ones) with a system note and end their firing alerts. Runs inside the deletion request transaction.
  * No notification is sent: the deletion is a deliberate user action, and the history stays on the incident.
- * Lock order: SRE incidents are locked here, before any status page components (see createStatusPageIncident).
+ * Lock order: callers hold any status page components first, then SRE incidents are locked here (see createStatusPageIncident).
  */
 export async function resolveIncidentsOfDeletedSource(tx: Executor, source: SourceRef & { targetName: string }) {
   const now = new Date();
