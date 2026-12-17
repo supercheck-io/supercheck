@@ -34,9 +34,11 @@ jest.mock("@/lib/status-page-domain", () => ({
 let proof: "present" | "absent" | "unknown" = "absent";
 // Records per page id for the takeover lookups; a page not listed falls back to `proof`.
 const proofByPage = new Map<string, "present" | "absent" | "unknown">();
-const lookupProof = jest.fn(async (_domain: unknown, pageId: unknown) => proofByPage.get(pageId as string) ?? proof);
+const lookupProofs = jest.fn(async (_domain: unknown, ids: unknown) =>
+  Object.fromEntries((ids as string[]).map((id) => [id, proofByPage.get(id) ?? proof])),
+);
 jest.mock("@/lib/status-page-domain-check", () => ({
-  lookupStatusPageDomainProof: (d: unknown, id: unknown) => lookupProof(d, id),
+  lookupStatusPageDomainProofs: (d: unknown, ids: unknown) => lookupProofs(d, ids),
   MISSING_PROOF_CHECKS_BEFORE_RELEASE: 7,
 }));
 jest.mock("bullmq", () => ({ Queue: jest.fn(), Worker: jest.fn() }));
@@ -155,9 +157,9 @@ describe("claiming a hostname held by another page", () => {
     const claimant = await page();
     proofByPage.set(claimant.id, "present");
     proofByPage.set(holder.id, "absent");
-    lookupProof.mockImplementationOnce(async () => {
+    lookupProofs.mockImplementationOnce(async () => {
       await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.id, claimant.id));
-      return "present";
+      return { [claimant.id]: "present", [holder.id]: "absent" };
     });
     expect(await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).toMatchObject({ ok: false, code: "not_found" });
     expect((await reload(holder.id)).customDomain).toBe(domain);
@@ -186,7 +188,7 @@ describe("claiming a hostname held by another page", () => {
     proofByPage.set(claimant.id, "present");
     proofByPage.set(holder.id, "absent");
     expect((await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).ok).toBe(true);
-    expect(lookupProof).toHaveBeenCalledWith(domain, claimant.id); // the claimant's own page-bound proof
+    expect(lookupProofs).toHaveBeenCalledWith(domain, [claimant.id, holder.id]); // one lookup for both pages
     const released = await reload(holder.id);
     expect(released.customDomain).toBeNull();
     expect(released.customDomainVerified).toBe(false);

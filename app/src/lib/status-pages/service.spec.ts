@@ -99,8 +99,7 @@ jest.mock("@/lib/incident-notifications/retire-orphaned-subscribers", () => ({
 }));
 const removeCustomHostnameQuietly = jest.fn();
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ removeCustomHostnameQuietly: (...a: unknown[]) => removeCustomHostnameQuietly(...a) }));
-const lookupStatusPageDomainProof = jest.fn(async () => "absent");
-jest.mock("@/lib/status-page-domain-check", () => ({ lookupStatusPageDomainProof: (...a: unknown[]) => lookupStatusPageDomainProof(...(a as [])) }));
+jest.mock("@/lib/status-page-domain-check", () => ({ lookupStatusPageDomainProofs: async (_d: string, ids: string[]) => Object.fromEntries(ids.map((id) => [id, "absent"])) }));
 jest.mock("@/lib/asset-proxy", () => ({ generateProxyUrl: (v: string | null) => v }));
 
 import {

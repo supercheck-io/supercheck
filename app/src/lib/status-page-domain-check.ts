@@ -20,20 +20,29 @@ export const MISSING_PROOF_CHECKS_BEFORE_RELEASE = 7;
  * Ownership TXT lookup. "absent" is a definitive answer (records without a match, or no such
  * record or name); timeouts and resolver errors are "unknown" and never count against the owner.
  */
+export async function lookupStatusPageDomainProofs(
+  domain: string,
+  pageIds: string[],
+): Promise<Record<string, "present" | "absent" | "unknown">> {
+  const name = getStatusPageDomainOwnershipRecord(domain, "").name;
+  const answer = (value: "present" | "absent" | "unknown") => Object.fromEntries(pageIds.map((id) => [id, value]));
+  try {
+    // One DNS answer for every page, so the pages are compared against the same records.
+    const records = (await resolveTxt(name)).map((record) => record.join(""));
+    return Object.fromEntries(
+      pageIds.map((id) => [id, records.includes(getStatusPageDomainOwnershipRecord(domain, id).value) ? "present" : "absent"]),
+    );
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    return answer(code === "ENODATA" || code === "ENOTFOUND" ? "absent" : "unknown");
+  }
+}
+
 export async function lookupStatusPageDomainProof(
   domain: string,
   pageId: string,
 ): Promise<"present" | "absent" | "unknown"> {
-  const ownership = getStatusPageDomainOwnershipRecord(domain, pageId);
-  try {
-    const records = await resolveTxt(ownership.name);
-    return records.some((record) => record.join("") === ownership.value)
-      ? "present"
-      : "absent";
-  } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    return code === "ENODATA" || code === "ENOTFOUND" ? "absent" : "unknown";
-  }
+  return (await lookupStatusPageDomainProofs(domain, [pageId]))[pageId];
 }
 
 /**

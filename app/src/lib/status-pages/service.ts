@@ -8,7 +8,7 @@
  * lives here so both paths behave identically.
  */
 import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
-import { lookupStatusPageDomainProof } from "@/lib/status-page-domain-check";
+import { lookupStatusPageDomainProofs } from "@/lib/status-page-domain-check";
 import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
@@ -554,11 +554,8 @@ export async function updateStatusPageSettings(
         where: and(eq(statusPages.customDomain, claimDomain), ne(statusPages.id, statusPageId)),
         columns: { id: true },
       });
-      if (
-        holder &&
-        (await lookupStatusPageDomainProof(claimDomain, statusPageId)) === "present" &&
-        (await lookupStatusPageDomainProof(claimDomain, holder.id)) === "absent"
-      ) {
+      const proofs = holder ? await lookupStatusPageDomainProofs(claimDomain, [statusPageId, holder.id]) : undefined;
+      if (holder && proofs?.[statusPageId] === "present" && proofs[holder.id] === "absent") {
         takeoverHolderId = holder.id;
       }
     }

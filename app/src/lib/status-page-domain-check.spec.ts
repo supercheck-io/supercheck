@@ -96,3 +96,10 @@ it("reports a mismatch without mutating the verified state", async () => {
     checkStatusPageDomain("status.example.net", "page"),
   ).resolves.toBe("invalid");
 });
+
+it("compares claimant and holder against one TXT answer", async () => {
+  (resolveTxt as jest.Mock).mockResolvedValue([["supercheck-domain-verification=new"]]);
+  const { lookupStatusPageDomainProofs } = await import("./status-page-domain-check");
+  expect(await lookupStatusPageDomainProofs("status.example.net", ["new", "old"])).toEqual({ new: "present", old: "absent" });
+  expect(resolveTxt).toHaveBeenCalledTimes(1);
+});
