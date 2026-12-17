@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({
@@ -636,4 +636,21 @@ it("catches up a lagging monitor from its own newest hourly row even when anothe
   ))).length;
   expect(await hourlyAt(lagging.id, at(60))).toBeGreaterThan(0); // lagging monitor's gap is covered
   expect(await hourlyAt(monitorId, at(60))).toBe(0); // the current monitor keeps the normal 24h window
+});
+
+it("does not advance the hourly cursor past hours whose combined row is missing", async () => {
+  const hour = new Date(); hour.setUTCMinutes(0, 0, 0);
+  const at = (hoursBack: number) => new Date(hour.getTime() - hoursBack * 3_600_000);
+  const agg = (when: Date, location: string | null) => ({ monitorId, periodType: "hourly" as const, periodStart: when, location, totalChecks: 1, successfulChecks: 1, failedChecks: 0, uptimePercentage: "100" });
+  await mockDatabase.insert(schema.monitorResults).values([60, 1].map((back) => ({
+    monitorId, checkedAt: new Date(at(back).getTime() + 60_000), location: "local", status: "up" as const, isUp: true, responseTimeMs: 10,
+  })));
+  // A failed run left located rows up to the previous hour but combined rows only up to 100h ago.
+  await mockDatabase.insert(schema.monitorAggregates).values([agg(at(100), null), agg(at(1), "local")]);
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  const combinedAt = async (when: Date) => (await mockDatabase.select().from(schema.monitorAggregates).where(and(
+    eq(schema.monitorAggregates.monitorId, monitorId), eq(schema.monitorAggregates.periodType, "hourly"),
+    eq(schema.monitorAggregates.periodStart, when), isNull(schema.monitorAggregates.location),
+  ))).length;
+  expect(await combinedAt(at(60))).toBe(1);
 });

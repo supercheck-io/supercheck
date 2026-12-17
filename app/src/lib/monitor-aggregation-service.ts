@@ -35,7 +35,7 @@ import {
   type MonitorAggregateInsert,
   type AggregationPeriod,
 } from "@/db/schema";
-import { sql, and, eq, gte, lt, lte, or, inArray, desc, type SQL } from "drizzle-orm";
+import { sql, and, eq, gte, lt, lte, or, inArray, isNull, desc, type SQL } from "drizzle-orm";
 import type { MonitoringLocation } from "@/db/schema/types";
 import { excludeMaintenanceResults, excludeSupersededSyntheticResults, uptimeResults } from "@/lib/monitor-result-filters";
 import { monitorCyclePolicy } from "@/lib/monitor-cycles";
@@ -900,6 +900,9 @@ export class MonitorAggregationService {
             .from(monitorAggregates)
             .where(and(
               eq(monitorAggregates.periodType, "hourly"),
+              // Combined rows only: they are written after the per-location rows, so a run that failed in
+              // between must not advance the cursor past hours that still lack their combined row.
+              isNull(monitorAggregates.location),
               inArray(monitorAggregates.monitorId, monitorBatch.map((m) => m.id)),
             ))
             .groupBy(monitorAggregates.monitorId);
