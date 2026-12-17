@@ -108,7 +108,8 @@ export default function Jobs() {
     const params = new URLSearchParams(searchParams);
     params.delete('job');
     const newUrl = params.toString() ? `/jobs?${params.toString()}` : '/jobs';
-    router.push(newUrl, { scroll: false });
+    // replace, not push: browser Back after closing goes to the previous page instead of reopening the sheet.
+    router.replace(newUrl, { scroll: false });
   };
 
   // Transform jobs data with memoization to match local Job schema

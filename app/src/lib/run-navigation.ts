@@ -2,13 +2,13 @@
 
 const DEFAULT_BACK = { href: "/runs", label: "Back to runs", crumb: "Runs", crumbHref: "/runs" };
 
-const ORIGINS: Array<{ prefix: string; label: string; crumb: string }> = [
-  { prefix: "/jobs", label: "Back to job", crumb: "Jobs" },
-  { prefix: "/monitors", label: "Back to monitor", crumb: "Monitors" },
-  { prefix: "/playground", label: "Back to test", crumb: "Playground" },
-  { prefix: "/tests", label: "Back to test", crumb: "Tests" },
-  { prefix: "/incidents", label: "Back to incident", crumb: "Incidents" },
-  { prefix: "/requirements", label: "Back to requirement", crumb: "Requirements" },
+const ORIGINS: Array<{ prefix: string; label: string; listLabel: string; crumb: string }> = [
+  { prefix: "/jobs", label: "Back to job", listLabel: "Back to jobs", crumb: "Jobs" },
+  { prefix: "/monitors", label: "Back to monitor", listLabel: "Back to monitors", crumb: "Monitors" },
+  { prefix: "/playground", label: "Back to test", listLabel: "Back to tests", crumb: "Playground" },
+  { prefix: "/tests", label: "Back to test", listLabel: "Back to tests", crumb: "Tests" },
+  { prefix: "/incidents", label: "Back to incident", listLabel: "Back to incidents", crumb: "Incidents" },
+  { prefix: "/requirements", label: "Back to requirement", listLabel: "Back to requirements", crumb: "Requirements" },
 ];
 
 /** Accepts only a same-origin relative path ("/x"); anything else (scheme, "//host", backslash, control chars) is null. */
@@ -33,7 +33,7 @@ export function getBackTarget(rawFrom: unknown): typeof DEFAULT_BACK {
   if (!from) return DEFAULT_BACK;
   const path = from.split(/[?#]/)[0];
   const origin = ORIGINS.find((o) => path === o.prefix || path.startsWith(`${o.prefix}/`));
-  if (origin) return { href: from, label: origin.label, crumb: origin.crumb, crumbHref: origin.prefix };
+  if (origin) return { href: from, label: path === origin.prefix ? origin.listLabel : origin.label, crumb: origin.crumb, crumbHref: origin.prefix };
   if (path.startsWith("/runs/")) return DEFAULT_BACK; // a run page is never its own Back target
   if (path === "/runs") return { ...DEFAULT_BACK, href: from };
   return { ...DEFAULT_BACK, href: from, label: "Back" };

@@ -50,6 +50,11 @@ describe("getBackTarget", () => {
     expect(getBackTarget(from)).toMatchObject({ href: from, label, crumbHref });
   });
 
+  it("uses the plural label for a list page", () => {
+    expect(getBackTarget("/jobs")).toMatchObject({ href: "/jobs", label: "Back to jobs" });
+    expect(getBackTarget("/jobs?job=j1")).toMatchObject({ label: "Back to jobs" });
+  });
+
   it("keeps filters when returning to the runs list", () => {
     expect(getBackTarget("/runs?view=k6")).toMatchObject({ href: "/runs?view=k6", label: "Back to runs" });
   });

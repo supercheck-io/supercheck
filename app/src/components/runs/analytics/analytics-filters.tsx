@@ -37,7 +37,7 @@ export function AnalyticsFilters({
   return (
     <div className="flex flex-wrap items-center justify-end gap-3">
       {children}
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-sm text-muted-foreground">Job:</span>
         <Select value={selectedJob ?? ""} onValueChange={onJobChange}>
           <SelectTrigger className="h-9 w-56" aria-label="Job">

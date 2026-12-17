@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { isUuid } from "@/lib/uuid";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 /** The analytics job lives in the URL (`?view=k6&job=<id>`), so links and the browser Back button work. */
@@ -8,7 +9,9 @@ export function useAnalyticsJob() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const jobParam = searchParams.get("job");
+  const rawJob = searchParams.get("job");
+  // A hand-edited, non-UUID job would make the analytics API answer 400 and leave no job list to fall back on.
+  const jobParam = rawJob && isUuid(rawJob) ? rawJob : null;
 
   const setJob = useCallback(
     (jobId: string) => {
