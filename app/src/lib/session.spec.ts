@@ -398,7 +398,7 @@ describe('Session Management', () => {
         );
       });
 
-      it('should not inherit project-limited org role for unassigned projects', async () => {
+      it('should hide unassigned projects from a project-limited org role', async () => {
         mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_ADMIN);
 
         const mockAssignedProject = {
@@ -439,13 +439,8 @@ describe('Session Management', () => {
 
         const result = await getUserProjects(testUserId, testOrgId);
 
-        expect(result).toHaveLength(2);
-        expect(result.find((project) => project.id === testProjectId)?.role).toBe(
-          Role.PROJECT_ADMIN
-        );
-        expect(result.find((project) => project.id === 'project-unassigned')?.role).toBe(
-          Role.PROJECT_VIEWER
-        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({ id: testProjectId, role: Role.PROJECT_ADMIN });
       });
     });
 
@@ -975,8 +970,8 @@ describe('Session Management', () => {
       expect(result).toEqual([
         expect.objectContaining({ id: 'home-project', organizationId: 'oldest-owned', role: Role.ORG_OWNER }),
         expect.objectContaining({ id: 'invited-project', organizationId: 'invited-host', role: Role.PROJECT_EDITOR }),
-        expect.objectContaining({ id: 'other-host-project', organizationId: 'invited-host', role: Role.PROJECT_VIEWER }),
       ]);
+      expect(result.map((project) => project.id)).not.toContain('other-host-project');
       expect(mockDbModule.select).toHaveBeenCalledTimes(2);
       expect(jest.requireMock('drizzle-orm').inArray).toHaveBeenCalledWith(expect.anything(), ['oldest-owned', 'invited-host']);
       expect(mockRbacModule.getUserOrgRole).not.toHaveBeenCalledWith(testUserId, 'newer-owned');
