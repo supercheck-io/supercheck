@@ -10,6 +10,7 @@ import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-con
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { isOrgPendingDeletionError, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { v4 as uuidv4 } from "uuid";
+import { pruneStatusPageLogosQuietly } from "@/lib/status-page-assets";
 import { sniffImageType } from "@/lib/image-sniff";
 import { apiKeyRateLimiter, createRateLimitHeaders } from "@/lib/api-key-rate-limiter";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -200,8 +201,8 @@ export async function POST(request: Request, context: RouteContext) {
       .set(updateData)
       .where(eq(statusPages.id, statusPageId));
 
-    // The replaced image is unreferenced now; best-effort, an orphan only costs storage. Never the logo:
-    // emails already sent point at its URL, so it stays until the status page is deleted.
+    // The replaced image is unreferenced now; best-effort, an orphan only costs storage. A replaced logo is kept
+    // (sent emails link to it) and trimmed to the newest few instead.
     const previous = { favicon: statusPage.faviconLogo, logo: null, cover: statusPage.heroCover }[uploadType];
     const ownPrefix = `${BUCKET_NAME}/status-pages/${statusPageId}/`;
     if (previous?.startsWith(ownPrefix) && previous !== s3Reference) {
@@ -209,6 +210,8 @@ export async function POST(request: Request, context: RouteContext) {
         .send(new DeleteObjectCommand({ Bucket: BUCKET_NAME, Key: previous.slice(BUCKET_NAME.length + 1) }))
         .catch((error) => console.error("[STATUS_PAGE] Could not delete replaced image:", error));
     }
+
+    if (uploadType === "logo") await pruneStatusPageLogosQuietly(statusPageId, { current: s3Reference });
 
     // Generate proxy URL for the response (instead of presigned URL)
     const proxyUrl = generateProxyUrl(s3Reference);

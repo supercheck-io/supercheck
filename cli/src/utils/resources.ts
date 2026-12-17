@@ -331,7 +331,7 @@ function normalizeRemoteRaw(type: string, raw: Record<string, unknown>): Record<
       if (!normalized.config) delete normalized.config
     }
     if (normalized.alertConfig && typeof normalized.alertConfig === 'object') {
-      normalized.alertConfig = normalizeAlertConfig(normalized.alertConfig as Record<string, unknown>)
+      normalized.alertConfig = normalizeAlertConfig(normalized.alertConfig as Record<string, unknown>, normalized.type)
       if (!normalized.alertConfig) delete normalized.alertConfig
     }
   }
