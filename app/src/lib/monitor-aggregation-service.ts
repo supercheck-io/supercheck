@@ -736,6 +736,7 @@ export function localBucketStarts(from: number, end: number, bucketMs: number, z
 }
 
 const MIN_P95_SAMPLES = AGGREGATION_CONFIG.MIN_CHECKS_FOR_P95;
+// shortcut: the hourly cursor reads combined rows only, which assumes one run's combined upsert fits in one chunk (7 days = 168 hours); keep INSERT_CHUNK above that.
 const INSERT_CHUNK = 200;
 
 /**
