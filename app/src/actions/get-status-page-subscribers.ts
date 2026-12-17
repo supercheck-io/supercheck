@@ -2,7 +2,7 @@
 
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
-import { encryptWebhookSecret, hashVerificationToken, pendingWebhookSecret, resolveWebhookSecret } from "@/lib/subscriber-tokens";
+import { hashVerificationToken, pendingWebhookSecret, resolveWebhookSecret } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
