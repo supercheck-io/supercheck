@@ -1,4 +1,4 @@
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { ensureCustomHostname, isCloudflareSaasEnabled, sweepOrphanCustomHostnames } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
@@ -24,9 +24,12 @@ let lastHostnameSweepAt = 0;
 // Concurrency is 5 (deliveries), so a slow 10 s tick must not overlap the next one in this process.
 let tickRunning = false;
 
+// Rows come due 24 h after their last check; the slack keeps a day from being skipped.
+const DAILY_CHECK_GAP_MS = 23 * 60 * 60 * 1000;
+
 /**
  * Stores one daily DNS check for the page that still holds `domain`. Missing ownership proof counts
- * up; any other answer from the resolver resets it, except "unavailable", which changes nothing.
+ * up; any answer with the proof present resets it, and "unavailable" (the TXT lookup itself failed) changes nothing.
  * Enough consecutive misses clear the verification so the hostname can be claimed again.
  */
 export async function recordDomainCheck(
@@ -45,14 +48,29 @@ export async function recordDomainCheck(
             ? statusPages.customDomainMissingProofChecks
             : 0,
     })
-    .where(and(eq(statusPages.id, pageId), eq(statusPages.customDomain, domain), eq(statusPages.customDomainVerified, true)))
+    .where(
+      and(
+        eq(statusPages.id, pageId),
+        eq(statusPages.customDomain, domain),
+        eq(statusPages.customDomainVerified, true),
+        // One count per day even when several replicas pick the same due row.
+        or(isNull(statusPages.customDomainLastCheckedAt), lte(statusPages.customDomainLastCheckedAt, new Date(Date.now() - DAILY_CHECK_GAP_MS))),
+      ),
+    )
     .returning({ missing: statusPages.customDomainMissingProofChecks });
   if (!row) return { held: false, released: false };
   if (row.missing < MISSING_PROOF_CHECKS_BEFORE_RELEASE) return { held: true, released: false };
   await db
     .update(statusPages)
     .set({ customDomainVerified: false, customDomainMissingProofChecks: 0 })
-    .where(and(eq(statusPages.id, pageId), eq(statusPages.customDomain, domain)));
+    .where(
+      and(
+        eq(statusPages.id, pageId),
+        eq(statusPages.customDomain, domain),
+        eq(statusPages.customDomainVerified, true),
+        gte(statusPages.customDomainMissingProofChecks, MISSING_PROOF_CHECKS_BEFORE_RELEASE), // a re-verify in between resets it
+      ),
+    );
   console.warn("Status page custom domain released: no ownership proof", { statusPageId: pageId });
   return { held: false, released: true };
 }
@@ -107,7 +125,7 @@ export async function initializeStatusPageScheduler() {
           // verification is cleared and the next owner can claim it.
           const result = await checkStatusPageDomain(page.domain, page.id);
           // An unreachable resolver ("unavailable") is expected behind a proxy that flattens the CNAME; not a warning.
-          if (result === "unavailable") console.info("Status page custom domain DNS lookup unavailable", { statusPageId: page.id });
+          if (result === "unavailable" || result === "unresolved") console.info("Status page custom domain DNS lookup unavailable", { statusPageId: page.id });
           else if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
           const { held, released } = await recordDomainCheck(page.id, page.domain, result);
           if (released) continue;

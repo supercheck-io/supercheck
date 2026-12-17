@@ -36,6 +36,13 @@ it("retains verified domains only with matching CNAME and ownership TXT", async 
   );
 });
 
+it("treats ENOTFOUND on the TXT name as lost proof", async () => {
+  (resolveTxt as jest.Mock).mockRejectedValue({ code: "ENOTFOUND" });
+  expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+    "unproven",
+  );
+});
+
 it("counts a missing TXT record as lost proof even when the CNAME points elsewhere", async () => {
   (resolveCname as jest.Mock).mockResolvedValue(["other.example.com."]);
   (resolveTxt as jest.Mock).mockRejectedValue({ code: "ENODATA" });
@@ -62,20 +69,20 @@ it("treats a CNAME pointing elsewhere as a definitive mismatch", async () => {
 });
 
 it.each(["ENOTFOUND", "ENODATA", "EAI_AGAIN", "ETIMEOUT"])(
-  "classifies a transient resolver failure (%s) as unavailable",
+  "classifies a CNAME resolver failure (%s) with proof present as unresolved",
   async (code) => {
     (resolveCname as jest.Mock).mockRejectedValue({ code });
     expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-      "unavailable",
+      "unresolved",
     );
   },
 );
 
-it("classifies an empty address answer as unavailable", async () => {
+it("classifies an empty address answer as unresolved", async () => {
   (resolve4 as jest.Mock).mockResolvedValue([]);
   (resolve6 as jest.Mock).mockResolvedValue([]);
   expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-    "unavailable",
+    "unresolved",
   );
 });
 

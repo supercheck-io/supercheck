@@ -325,7 +325,7 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, keep the CNAME on **DNS only** (grey cloud). A proxied record hides the CNAME, and Supercheck serves HTTPS itself. Keep the TXT record after verifying. Ownership is rechecked daily, and a failed recheck never unverifies the domain.
+On Cloudflare, keep the CNAME on **DNS only** (grey cloud). A proxied record hides the CNAME, and Supercheck serves HTTPS itself. Keep the TXT record after verifying. Ownership is rechecked daily. If the TXT record is missing for 7 days in a row, the domain is unverified and the page stops serving it until you verify again.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.

@@ -7,8 +7,11 @@ import {
 import { getStatusPageDomainOwnershipRecord } from "./status-page-domain-guidance";
 import { getStatusPageDomainVerificationTargets } from "./status-page-domain";
 
-/** "unproven": the resolver answered and the page's ownership TXT record is not there. */
-export type DomainCheckResult = "valid" | "invalid" | "unproven" | "unavailable";
+/**
+ * "unproven": the ownership TXT record is not there. "unresolved": it is, but the CNAME or its target
+ * did not answer (a proxy that flattens the CNAME). "unavailable": the TXT lookup itself failed.
+ */
+export type DomainCheckResult = "valid" | "invalid" | "unproven" | "unresolved" | "unavailable";
 
 /** Consecutive daily checks without ownership proof before a verified domain is released. */
 export const MISSING_PROOF_CHECKS_BEFORE_RELEASE = 7;
@@ -66,11 +69,11 @@ export async function checkStatusPageDomain(
       (result) => result.status === "fulfilled" && result.value.length > 0,
     )
       ? "valid"
-      : "unavailable";
+      : "unresolved";
   } catch {
     // ENOTFOUND, ENODATA, EAI_AGAIN, and timeouts all mean the resolver could
     // not give an answer. Only a successful lookup with mismatched records is
     // definitive evidence that the domain no longer belongs to this page.
-    return "unavailable";
+    return "unresolved";
   }
 }

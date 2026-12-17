@@ -32,8 +32,9 @@ jest.mock("@/lib/status-page-domain", () => ({
 }));
 // No real DNS: the ownership lookup answers from this variable.
 let proof: "present" | "absent" | "unknown" = "absent";
+const lookupProof = jest.fn(async (..._args: unknown[]) => proof);
 jest.mock("@/lib/status-page-domain-check", () => ({
-  lookupStatusPageDomainProof: jest.fn(async () => proof),
+  lookupStatusPageDomainProof: (...a: unknown[]) => lookupProof(...a),
   MISSING_PROOF_CHECKS_BEFORE_RELEASE: 7,
 }));
 jest.mock("bullmq", () => ({ Queue: jest.fn(), Worker: jest.fn() }));
@@ -125,6 +126,23 @@ describe("claiming a hostname held by another page", () => {
     expect((await reload(holder.id)).customDomain).toBe(domain);
   });
 
+  it("treats a claim with no claimed_at as claimed at its last edit", async () => {
+    const stale = host();
+    const old = await page({ customDomain: stale, updatedAt: new Date(Date.now() - 8 * DAY) });
+    expect((await updateStatusPageSettings(ctx, (await page()).id, { customDomain: stale })).ok).toBe(true);
+    expect((await reload(old.id)).customDomain).toBeNull();
+    const fresh = host();
+    await page({ customDomain: fresh, updatedAt: new Date() });
+    expect(await updateStatusPageSettings(ctx, (await page()).id, { customDomain: fresh })).toMatchObject({ ok: false, code: "conflict" });
+  });
+
+  it("does not take a hostname when the proof lookup is inconclusive", async () => {
+    const domain = host();
+    await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
+    proof = "unknown";
+    expect(await updateStatusPageSettings(ctx, (await page()).id, { customDomain: domain })).toMatchObject({ ok: false, code: "conflict" });
+  });
+
   it("does not take a verified hostname without ownership proof", async () => {
     const domain = host();
     const holder = await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date(Date.now() - 30 * DAY) });
@@ -133,12 +151,13 @@ describe("claiming a hostname held by another page", () => {
     expect((await reload(holder.id)).customDomainVerified).toBe(true);
   });
 
-  it("lets a claimant whose TXT proof resolves take a verified or fresh hostname", async () => {
+  it("lets a claimant whose TXT proof resolves take a verified hostname", async () => {
     const domain = host();
     const holder = await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
     const claimant = await page();
     proof = "present";
     expect((await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).ok).toBe(true);
+    expect(lookupProof).toHaveBeenCalledWith(domain, claimant.id); // the claimant's own page-bound proof
     const released = await reload(holder.id);
     expect(released.customDomain).toBeNull();
     expect(released.customDomainVerified).toBe(false);
@@ -147,15 +166,21 @@ describe("claiming a hostname held by another page", () => {
   });
 });
 
+// One daily check, a day after the previous one.
+async function dailyCheck(id: string, domain: string, result: Parameters<typeof recordDomainCheck>[2]) {
+  await mockDatabase.update(schema.statusPages).set({ customDomainLastCheckedAt: new Date(Date.now() - 2 * DAY) }).where(eq(schema.statusPages.id, id));
+  return recordDomainCheck(id, domain, result);
+}
+
 describe("daily domain check", () => {
   it("releases the verification after seven consecutive missing-proof checks", async () => {
     const domain = host();
     const held = await page({ customDomain: domain, customDomainVerified: true });
     for (let day = 1; day <= 6; day++) {
-      expect(await recordDomainCheck(held.id, domain, "unproven")).toEqual({ held: true, released: false });
+      expect(await dailyCheck(held.id, domain, "unproven")).toEqual({ held: true, released: false });
     }
     expect((await reload(held.id)).customDomainMissingProofChecks).toBe(6);
-    expect(await recordDomainCheck(held.id, domain, "unproven")).toEqual({ held: false, released: true });
+    expect(await dailyCheck(held.id, domain, "unproven")).toEqual({ held: false, released: true });
     const after = await reload(held.id);
     expect(after.customDomainVerified).toBe(false);
     expect(after.customDomainMissingProofChecks).toBe(0);
@@ -165,12 +190,24 @@ describe("daily domain check", () => {
   it("resets on a good check and ignores an unavailable resolver", async () => {
     const domain = host();
     const held = await page({ customDomain: domain, customDomainVerified: true });
-    for (let i = 0; i < 3; i++) await recordDomainCheck(held.id, domain, "unproven");
-    await recordDomainCheck(held.id, domain, "unavailable");
+    for (let i = 0; i < 3; i++) await dailyCheck(held.id, domain, "unproven");
+    await dailyCheck(held.id, domain, "unavailable");
     expect((await reload(held.id)).customDomainMissingProofChecks).toBe(3);
-    await recordDomainCheck(held.id, domain, "valid");
+    await dailyCheck(held.id, domain, "valid");
     expect((await reload(held.id)).customDomainMissingProofChecks).toBe(0);
     expect((await reload(held.id)).customDomainVerified).toBe(true);
+  });
+
+  it("counts at most once a day and resets once the proof is back", async () => {
+    const domain = host();
+    const held = await page({ customDomain: domain, customDomainVerified: true });
+    await recordDomainCheck(held.id, domain, "unproven");
+    // A second replica's tick moments later is ignored: the row was just checked.
+    expect(await recordDomainCheck(held.id, domain, "unproven")).toEqual({ held: false, released: false });
+    expect((await reload(held.id)).customDomainMissingProofChecks).toBe(1);
+    await mockDatabase.update(schema.statusPages).set({ customDomainLastCheckedAt: new Date(Date.now() - 2 * DAY) }).where(eq(schema.statusPages.id, held.id));
+    await recordDomainCheck(held.id, domain, "unresolved"); // proof present, CNAME hidden by a proxy
+    expect((await reload(held.id)).customDomainMissingProofChecks).toBe(0);
   });
 
   it("does nothing for a page that no longer holds the verified domain", async () => {
