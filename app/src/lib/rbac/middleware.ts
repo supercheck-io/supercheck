@@ -339,8 +339,9 @@ export interface ProjectPermissionContext {
  * Role resolution follows the same logic as requireProjectContext() in project-context.ts:
  *   - SUPER_ADMIN: full access
  *   - ORG_OWNER / ORG_ADMIN: org-level role used directly
- *   - Regular org member: project-level role from projectMembers table, or
- *     degraded to project_viewer if not assigned to the specific project
+ *   - Regular org member: the lower of the org role and the projectMembers role. A project-limited
+ *     member (project_editor/project_admin) with no projectMembers row gets null (no access);
+ *     only an org-wide project_viewer keeps viewer on unassigned projects.
  *
  * @returns Context for checkPermissionWithContext(), or null if project doesn't
  *          exist or user isn't an organization member (and not a super admin).
