@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { getActualModelName, getAIProvider, getProviderModel, getProviderGenerationOptions, isAIProviderConfigured, validateAIConfiguration } from "./ai-provider";
+import { getOpenRouterRequestBody, getActualModelName, getAIProvider, getProviderModel, getProviderGenerationOptions, isAIProviderConfigured, validateAIConfiguration } from "./ai-provider";
 
 describe("getProviderGenerationOptions", () => {
   const originalEnv = process.env;
@@ -9,7 +9,7 @@ describe("getProviderGenerationOptions", () => {
     delete process.env.AI_PROVIDER;
     delete process.env.AI_MODEL;
     delete process.env.DEEPSEEK_API_KEY;
-  delete process.env.NEBIUS_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
     delete process.env.AZURE_INCLUDE_TEMPERATURE;
   });
 
@@ -109,13 +109,13 @@ describe("getProviderGenerationOptions", () => {
   });
 
   it("trims AI_PROVIDER and defaults empty to OpenAI", () => {
-    process.env.AI_PROVIDER = "  Nebius ";
-    expect(getAIProvider()).toBe("nebius");
+    process.env.AI_PROVIDER = "  OpenRouter ";
+    expect(getAIProvider()).toBe("openrouter");
     process.env.AI_PROVIDER = "   ";
     expect(getAIProvider()).toBe("openai");
   });
 
-  it.each(["nebi", "nebius-ai", "deep seek"])("rejects unknown AI_PROVIDER %s instead of using OpenAI", (value) => {
+  it.each(["nebi", "open-router", "deep seek"])("rejects unknown AI_PROVIDER %s instead of using OpenAI", (value) => {
     process.env.AI_PROVIDER = value;
     process.env.OPENAI_API_KEY = "sk-test-key";
     expect(() => getAIProvider()).toThrow("Valid providers");
@@ -126,40 +126,32 @@ describe("getProviderGenerationOptions", () => {
     expect(() => getProviderGenerationOptions({ temperature: 0.2 })).not.toThrow();
   });
 
-  it("requires a Nebius key without falling back to OpenAI", () => {
-    process.env.AI_PROVIDER = "nebius";
+  it("requires an OpenRouter key without falling back to OpenAI", () => {
+    process.env.AI_PROVIDER = "openrouter";
     process.env.OPENAI_API_KEY = "sk-test-key";
-    expect(getActualModelName()).toBe("deepseek-ai/DeepSeek-V4.1-Flash-1017-fast");
-    expect(() => validateAIConfiguration()).toThrow("NEBIUS_API_KEY");
-    expect(() => getProviderModel()).toThrow("NEBIUS_API_KEY");
-    process.env.NEBIUS_API_KEY = "   ";
-    expect(() => getProviderModel()).toThrow("NEBIUS_API_KEY");
+    expect(() => validateAIConfiguration()).toThrow("OPENROUTER_API_KEY");
+    expect(() => getProviderModel()).toThrow("OPENROUTER_API_KEY");
+    process.env.OPENROUTER_API_KEY = "   ";
+    expect(() => getProviderModel()).toThrow("OPENROUTER_API_KEY");
   });
 
-  it.each(["deepseek-ai/DeepSeek-V4.1-Flash-1017", "gpt-6-luna", "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast-typo"])(
-    "rejects non-EU Nebius model %s",
-    (model) => {
-      process.env.AI_PROVIDER = "nebius";
-      process.env.NEBIUS_API_KEY = "test-nebius-key";
-      process.env.AI_MODEL = model;
-      expect(() => validateAIConfiguration()).toThrow("outside the EU");
-      expect(() => getProviderModel()).toThrow("outside the EU");
-      expect(isAIProviderConfigured()).toBe(false);
-    }
-  );
-
-  it("passes temperature to Nebius and accepts the EU model", () => {
-    process.env.AI_PROVIDER = "nebius";
-    process.env.NEBIUS_API_KEY = "test-nebius-key";
-    expect(getProviderGenerationOptions({ temperature: 0.2 })).toEqual({ temperature: 0.2 });
-    expect(getProviderModel()).toMatchObject({ modelId: "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", provider: "nebius.chat" });
-    process.env.AI_MODEL = " deepseek-ai/DeepSeek-V4.1-Flash-1017-fast ";
-    expect(getProviderModel()).toMatchObject({ modelId: "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast" });
+  it.each(["deepseek/deepseek-v4.1-flash-1017:online", "openrouter/auto"])("rejects OpenRouter model %s that bypasses routing", (model) => {
+    process.env.AI_PROVIDER = "openrouter";
+    process.env.OPENROUTER_API_KEY = "sk-or-test";
+    process.env.AI_MODEL = model;
+    expect(() => validateAIConfiguration()).toThrow("zero-retention");
+    expect(() => getProviderModel()).toThrow("zero-retention");
   });
 
-  it.each(["doGenerate", "doStream"] as const)("sends Nebius Chat Completions %s payload with thinking off", async (method) => {
-    process.env.AI_PROVIDER = "nebius";
-    process.env.NEBIUS_API_KEY = "test-nebius-key";
+  it("sends routing but no reasoning switch for non-DeepSeek OpenRouter models", () => {
+    expect(getOpenRouterRequestBody("openai/gpt-6-luna")).toEqual({ provider: expect.objectContaining({ zdr: true }) });
+    expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1017").reasoning).toEqual({ enabled: false });
+  });
+
+  it.each(["doGenerate", "doStream"] as const)("sends OpenRouter %s with zero-retention routing and reasoning off", async (method) => {
+    process.env.AI_PROVIDER = "openrouter";
+    process.env.AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+    process.env.OPENROUTER_API_KEY = " sk-or-test ";
     const fetchMock = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("captured"));
     try {
       const model = getProviderModel();
@@ -169,10 +161,13 @@ describe("getProviderGenerationOptions", () => {
         maxOutputTokens: 100,
         tools: [{ type: "function", name: "testTool", inputSchema: { type: "object", properties: {} } }],
       })).rejects.toThrow();
-      expect(String(fetchMock.mock.calls[0][0])).toBe("https://api.tokenfactory.nebius.com/v1/chat/completions");
-      expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer test-nebius-key");
+      expect(String(fetchMock.mock.calls[0][0])).toBe("https://openrouter.ai/api/v1/chat/completions");
+      expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer sk-or-test");
       const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-      expect(body).toMatchObject({ model: "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast", reasoning_effort: "none", max_tokens: 100 });
+      expect(body.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+      expect(body.provider).toMatchObject({ zdr: true, data_collection: "deny", sort: "price" });
+      expect(body.provider.ignore).toEqual(expect.arrayContaining(["deepseek", "stepfun", "alibaba", "siliconflow"]));
+      expect(body.reasoning).toEqual({ enabled: false });
       expect(body.tools[0].function.name).toBe("testTool");
       if (method === "doStream") expect(body.stream).toBe(true);
     } finally {

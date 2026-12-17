@@ -177,7 +177,7 @@ x-common-env: &common-env # Database Configuration
   # ==========================================================================
   # --------------------------------------------------------------------------
   # AI Model Configuration
-  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek, nebius
+  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek
   # --------------------------------------------------------------------------
   AI_PROVIDER: ${AI_PROVIDER:-openai}
   AI_MODEL: ${AI_MODEL:-gpt-6-luna}
@@ -192,8 +192,6 @@ x-common-env: &common-env # Database Configuration
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   # DeepSeek V4.1 Flash (opt-in): AI_PROVIDER=deepseek, AI_MODEL=deepseek-flash
   DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-  # Nebius Token Factory (opt-in): AI_PROVIDER=nebius, AI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017-fast (the only allowed model)
-  NEBIUS_API_KEY: ${NEBIUS_API_KEY:-}
 
   # --------------------------------------------------------------------------
   # Provider B: Azure OpenAI
@@ -240,6 +238,8 @@ x-common-env: &common-env # Database Configuration
   # Provider G: OpenRouter (unified gateway to 400+ models)
   # Get your API key from: https://openrouter.ai/keys
   # Model IDs use provider/model format, e.g. anthropic/claude-3.5-haiku
+  # Requests use zero-data-retention routing and skip China-linked providers.
+  # Recommended: AI_MODEL=deepseek/deepseek-v4.1-flash-1017
   # --------------------------------------------------------------------------
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 

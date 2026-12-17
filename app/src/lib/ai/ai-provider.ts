@@ -44,20 +44,26 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
-const NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1/";
-const NEBIUS_DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast";
-// Only models Nebius lists in its EU region (eu-south1). The plain
-// "deepseek-ai/DeepSeek-V4.1-Flash-1017" runs in the US and must never be used.
-const NEBIUS_EU_MODELS: readonly string[] = [NEBIUS_DEFAULT_MODEL];
+// OpenRouter routing sent with every request. Zero data retention and no data
+// collection keep prompts away from providers that log or train. The ignore list
+// is a backstop that removes DeepSeek's own API and other China-linked providers.
+const OPENROUTER_PROVIDER_ROUTING = {
+  zdr: true,
+  data_collection: "deny",
+  allow_fallbacks: true,
+  ignore: [
+    "deepseek", "stepfun", "alibaba", "baidu", "streamlake", "siliconflow",
+    "moonshotai", "z-ai", "minimax", "novita", "seed", "tencent", "xiaomi",
+    "nex-agi", "antdigital",
+  ],
+  sort: "price",
+} as const;
 
-function getNebiusModelName(): string {
-  const model = process.env.AI_MODEL?.trim() || NEBIUS_DEFAULT_MODEL;
-  if (!NEBIUS_EU_MODELS.includes(model)) {
-    throw new Error(
-      `AI_MODEL '${model}' is not allowed for the nebius provider because it may be processed outside the EU. Set AI_MODEL to one of: ${NEBIUS_EU_MODELS.join(", ")}.`
-    );
-  }
-  return model;
+/** Extra request body for OpenRouter. DeepSeek thinking is on by default, so switch it off for deepseek/* only. */
+export function getOpenRouterRequestBody(model: string) {
+  return model.startsWith("deepseek/")
+    ? { provider: OPENROUTER_PROVIDER_ROUTING, reasoning: { enabled: false } }
+    : { provider: OPENROUTER_PROVIDER_ROUTING };
 }
 
 // Supported AI providers
@@ -70,7 +76,6 @@ export const AI_PROVIDERS = [
   "bedrock",
   "openrouter",
   "deepseek",
-  "nebius",
 ] as const;
 export type AIProvider = (typeof AI_PROVIDERS)[number];
 
@@ -114,15 +119,6 @@ export function validateAIConfiguration(): void {
           "DeepSeek API key is not configured. Please set DEEPSEEK_API_KEY environment variable."
         );
       }
-      break;
-    }
-    case "nebius": {
-      if (!process.env.NEBIUS_API_KEY?.trim()) {
-        throw new Error(
-          "Nebius API key is not configured. Please set NEBIUS_API_KEY environment variable."
-        );
-      }
-      getNebiusModelName();
       break;
     }
     case "azure": {
@@ -207,6 +203,13 @@ export function validateAIConfiguration(): void {
           "OpenRouter API key is not configured. Please set OPENROUTER_API_KEY environment variable. Get your key from https://openrouter.ai/keys"
         );
       }
+      // :online and the auto router send prompts outside the zero-retention routing.
+      const routedModel = process.env.AI_MODEL?.trim() ?? "";
+      if (routedModel.endsWith(":online") || routedModel === "openrouter/auto") {
+        throw new Error(
+          `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1017.`
+        );
+      }
       break;
     }
 
@@ -278,8 +281,6 @@ export function getActualModelName(): string {
       return modelName || "anthropic/claude-3.5-haiku";
     case "deepseek":
       return modelName || "deepseek-flash";
-    case "nebius":
-      return modelName?.trim() || NEBIUS_DEFAULT_MODEL;
     case "openai":
     default:
       return modelName || DEFAULT_OPENAI_MODEL;
@@ -288,8 +289,8 @@ export function getActualModelName(): string {
 
 /**
  * Factory method that returns the appropriate AI model based on AI_PROVIDER env var.
- * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, Nebius.
- * DeepSeek and Nebius initialization errors fail closed to avoid switching data processors.
+ * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek.
+ * DeepSeek and OpenRouter initialization errors fail closed to avoid switching data processors.
  */
 export function getProviderModel(): LanguageModel {
   const provider = getAIProvider();
@@ -352,12 +353,14 @@ export function getProviderModel(): LanguageModel {
       }
 
       case "openrouter": {
-        // OpenRouter - unified gateway to 400+ models
-        // OPENROUTER_API_KEY is read automatically from env
-        const openrouter = createOpenRouter({
-          apiKey: process.env.OPENROUTER_API_KEY!,
-        });
+        // OpenRouter - unified gateway to 400+ models. Fails closed: a config
+        // error must not move prompts to another processor.
+        validateAIConfiguration();
         const model = modelName || "anthropic/claude-3.5-haiku";
+        const openrouter = createOpenRouter({
+          apiKey: process.env.OPENROUTER_API_KEY!.trim(),
+          extraBody: getOpenRouterRequestBody(model),
+        });
         console.log(`[AI Provider] Initializing OpenRouter with model: ${model}`);
         return openrouter(model) as unknown as LanguageModel;
       }
@@ -381,25 +384,6 @@ export function getProviderModel(): LanguageModel {
         return deepseek.chat(modelName || "deepseek-flash");
       }
 
-      case "nebius": {
-        validateAIConfiguration();
-        const nebius = createOpenAI({
-          apiKey: process.env.NEBIUS_API_KEY!.trim(),
-          baseURL: NEBIUS_BASE_URL,
-          name: "nebius",
-          // Disable thinking so tool loops do not need reasoning content this
-          // adapter does not replay (Chat Completions accepts reasoning_effort).
-          fetch: (url, init) => fetch(url, {
-            ...init,
-            body: JSON.stringify({
-              ...JSON.parse(String(init?.body)),
-              reasoning_effort: "none",
-            }),
-          }),
-        });
-        return nebius.chat(getNebiusModelName());
-      }
-
       case "openai":
       default: {
         // OPENAI_API_KEY is read automatically from env
@@ -409,7 +393,7 @@ export function getProviderModel(): LanguageModel {
       }
     }
   } catch (error) {
-    if (provider === "deepseek" || provider === "nebius") throw error;
+    if (provider === "deepseek" || provider === "openrouter") throw error;
     console.error(`[AI Provider] Error initializing ${provider}:`, error);
     // Fallback to OpenAI on initialization error
     console.log(`[AI Provider] Falling back to OpenAI ${DEFAULT_OPENAI_MODEL}`);
