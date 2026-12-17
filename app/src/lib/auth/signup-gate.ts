@@ -59,9 +59,11 @@ export async function assertNewUserAllowedForCreate(
   user: { email?: string | null; emailVerified?: boolean | null },
   ctx?: { path?: string } | null,
 ): Promise<void> {
-  // Admin-created users are exempt; that endpoint is permission-gated and only reachable server-side.
+  // Super-admin user creation is exempt: the endpoint is permission-gated.
   if (ctx?.path === "/admin/create-user") return;
+  // Fail closed: any other endpoint that creates a user (current or future) needs the provider-verified email,
+  // except email sign-up and server-side calls with no endpoint context, which have no provider.
   // ctx.path is the registered endpoint, not request input.
-  const social = ctx?.path?.startsWith("/callback/") || ctx?.path === "/sign-in/social";
-  await assertNewUserAllowed(user.email, social ? { emailVerified: user.emailVerified } : undefined);
+  const viaProvider = !!ctx?.path && ctx.path !== "/sign-up/email";
+  await assertNewUserAllowed(user.email, viaProvider ? { emailVerified: user.emailVerified } : undefined);
 }

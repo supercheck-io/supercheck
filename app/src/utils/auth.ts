@@ -435,7 +435,7 @@ export const auth = betterAuth({
     user: {
       create: {
         // Social sign-in has no route of its own, so the registration controls run here for every new user.
-        // Admin-created users are exempt; that endpoint is permission-gated and only reachable server-side.
+        // Admin-created users are exempt; that endpoint is permission-gated.
         before: (user, ctx) => assertNewUserAllowedForCreate(user, ctx),
       },
       delete: {

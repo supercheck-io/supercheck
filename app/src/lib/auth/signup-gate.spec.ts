@@ -86,7 +86,7 @@ describe("user.create.before hook", () => {
   });
   const user = { email: "x@a.io", emailVerified: false };
 
-  it.each(["/callback/:id", "/callback/github", "/sign-in/social"])("checks verification and gate on %s", async (path) => {
+  it.each(["/callback/:id", "/sign-in/social", "/oauth2/callback/:providerId", "/some/future/path"])("checks verification and gate on %s", async (path) => {
     await expect(assertNewUserAllowedForCreate(user, { path })).rejects.toEqual(refusal("EMAIL_NOT_VERIFIED"));
     await expect(assertNewUserAllowedForCreate({ ...user, emailVerified: true }, { path })).rejects.toEqual(
       refusal("SIGNUP_DISABLED"),
