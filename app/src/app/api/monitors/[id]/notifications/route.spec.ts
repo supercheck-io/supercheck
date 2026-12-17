@@ -93,6 +93,14 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     expect(callOrder).toEqual(["lock", "count"]);
   });
 
+  it("answers 409 for an already linked channel, checked after the row lock", async () => {
+    linkFindFirst.mockResolvedValue({ id: "link-1" });
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect(insertReturning).not.toHaveBeenCalled();
+    expect(callOrder).toEqual(["lock"]);
+  });
+
   it("honours MAX_MONITOR_NOTIFICATION_CHANNELS", async () => {
     process.env.MAX_MONITOR_NOTIFICATION_CHANNELS = "2";
     countWhere.mockResolvedValue([{ value: 2 }]);

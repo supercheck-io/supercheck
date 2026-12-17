@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { normalizeAlertConfig, warningDefault } from '../alert-config.js'
+import { MONITOR_ALERT_DEFAULTS, normalizeAlertConfig, normalizeLocalAlertConfig, warningDefault } from '../alert-config.js'
 
 describe('warning toggles round-trip relative to each kind default', () => {
   it('knows which kinds are on when unset', () => {
@@ -21,5 +21,18 @@ describe('alert flags keep values that differ from the server default', () => {
     expect(normalizeAlertConfig({ enabled: true, alertOnFailure: false, alertOnRecovery: false })).toEqual({ enabled: true, alertOnFailure: false, alertOnRecovery: false })
     expect(normalizeAlertConfig({ enabled: true, alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false })).toEqual({ enabled: true })
     expect(normalizeAlertConfig({ enabled: true, alertOnSslExpiration: true, alertOnSuccess: true })).toEqual({ enabled: true, alertOnSslExpiration: true, alertOnSuccess: true })
+  })
+})
+
+describe('monitor alert defaults agree between plan and deploy', () => {
+  it('sending every default compares equal to omitting the fields', () => {
+    const omitted = normalizeLocalAlertConfig({ alertOnSuccess: true }, undefined, 'monitor')
+    const sent = normalizeLocalAlertConfig({ ...MONITOR_ALERT_DEFAULTS, alertOnSuccess: true }, undefined, 'monitor')
+    expect(sent).toEqual(omitted)
+    expect(normalizeLocalAlertConfig({ ...MONITOR_ALERT_DEFAULTS }, undefined, 'monitor')).toEqual(normalizeLocalAlertConfig({}, undefined, 'monitor'))
+  })
+
+  it('a stored non-default value is not a default', () => {
+    expect(normalizeAlertConfig({ enabled: true, failureThreshold: 2, incidentEnabled: true, autoResolveIncident: true })).toEqual({ enabled: true, failureThreshold: 2, incidentEnabled: true, autoResolveIncident: true })
   })
 })

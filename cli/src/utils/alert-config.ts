@@ -16,6 +16,10 @@ export function normalizeAlertConfig(alert: Record<string, unknown>): Record<str
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
   if (normalized.failureThreshold === 1) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold
+  // Incident toggles are off unless set.
+  for (const key of ['incidentEnabled', 'autoResolveIncident']) {
+    if (normalized[key] === false) delete normalized[key]
+  }
 
   // Remove flags at their server default: failure and recovery alerts are on unless turned off, the rest are off.
   for (const key of ['alertOnFailure', 'alertOnRecovery']) {
@@ -51,5 +55,20 @@ export function normalizeLocalAlertConfig(alert: Record<string, unknown>, remote
   return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled) })
 }
 
-/** Monitor alert flags at their server create default; deploy sends these for flags a config omits. */
-export const MONITOR_ALERT_FLAG_DEFAULTS: Record<string, boolean> = { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false }
+/**
+ * Monitor alert fields at their default, the values normalizeAlertConfig strips; deploy sends these for fields a
+ * config omits so the server's stored value does not linger. `enabled` matches normalizeLocalAlertConfig.
+ * `incidentSeverity` has no default the server accepts, so an omitted one is left as stored.
+ */
+export const MONITOR_ALERT_DEFAULTS: Record<string, unknown> = {
+  enabled: false,
+  alertOnFailure: true,
+  alertOnRecovery: true,
+  alertOnSslExpiration: false,
+  failureThreshold: 1,
+  recoveryThreshold: 1,
+  customMessage: '',
+  notificationProviders: [],
+  incidentEnabled: false,
+  autoResolveIncident: false,
+}
