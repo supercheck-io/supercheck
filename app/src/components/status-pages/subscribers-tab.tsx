@@ -740,7 +740,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                             label={`Actions for ${subscriber.email || subscriber.endpoint || "subscriber"}`}
                             busy={actionLoading === subscriber.id}
                             actions={[
-                              ...(subscriber.mode === "webhook"
+                              ...(subscriber.mode === "webhook" && subscriber.verifiedAt && !subscriber.quarantinedAt
                                 ? [{ label: "Rotate signing secret", icon: KeyRound, onSelect: () => setRotateSubscriberId(subscriber.id) }]
                                 : []),
                               ...(!subscriber.verifiedAt
@@ -857,7 +857,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>Rotate webhook signing secret?</AlertDialogTitle>
-              <AlertDialogDescription>The previous secret stops signing new deliveries immediately. Update your webhook receiver with the new secret, which is shown once.</AlertDialogDescription>
+              <AlertDialogDescription>We send a new secret to your endpoint in a verification request. Once it confirms, the previous secret stops signing deliveries and the new one is shown once. If the request fails the previous secret stays in use, so keep it until a delivery verifies with the new one.</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>

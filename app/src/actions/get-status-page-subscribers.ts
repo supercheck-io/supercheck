@@ -2,7 +2,8 @@
 
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
-import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
+import { hashVerificationToken, resolveWebhookSecret } from "@/lib/subscriber-tokens";
+import { ensurePendingWebhookSecret } from "@/lib/pending-webhook-secret";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
@@ -59,11 +60,29 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
     if (!subscriber || !(await verifyStatusPageOwnership(subscriber.statusPageId, organizationId, project.id))) {
       return { success: false, message: "Subscriber not found or access denied" };
     }
+    // A pending row has no proven owner: its secret is only ever set by a verifying challenge ("Resend challenge").
+    if (!subscriber.verifiedAt) {
+      return { success: false, message: "Verify the endpoint first; the signing secret is sent with the verification challenge" };
+    }
+    if (subscriber.quarantinedAt) {
+      return { success: false, message: "Re-enable this endpoint before rotating its signing secret" };
+    }
+    // The endpoint receives the new secret in a challenge and it is stored only in that challenge's activation
+    // write, so the secret shown to the admin is the one stored, and a failed challenge changes nothing.
+    // The challenge is signed with the current secret, so the endpoint accepts a new one only from us.
+    const currentSecret = resolveWebhookSecret(subscriber);
+    if (!currentSecret) return { success: false, message: "The current signing secret could not be read, so it cannot be rotated" };
     const webhookSecret = generateWebhookSecret();
-    const updated = await db.update(statusPageSubscribers).set({ webhookSecretEncrypted: encryptWebhookSecret(webhookSecret), updatedAt: new Date() })
-      .where(and(eq(statusPageSubscribers.id, subscriberId), isNull(statusPageSubscribers.purgeAt)))
-      .returning({ id: statusPageSubscribers.id });
-    if (!updated.length) return { success: false, message: "Subscriber is no longer active" };
+    const challenge = await sendWebhookChallenge({
+      subscriberId: subscriber.id,
+      endpoint: subscriber.endpoint ?? "",
+      statusPageId: subscriber.statusPageId,
+      revealReason: true,
+      rotate: true,
+      webhookSecret,
+      currentSecret,
+    });
+    if (!challenge.verified) return { success: false, message: `Rotation failed: ${challenge.error}` };
     await logAuditEvent({
       userId,
       organizationId,
@@ -73,9 +92,9 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       metadata: { projectId: project.id, statusPageId: subscriber.statusPageId },
       success: true,
     });
-    return { success: true, webhookSecret, message: "Signing secret rotated" };
+    return { success: true, webhookSecret, message: "Signing secret rotated and sent to the endpoint" };
   } catch (error) {
-    console.error("Error rotating subscriber signing secret:", error);
+    console.error("Error rotating subscriber signing secret:", safeErrorFields(error));
     return { success: false, message: "Failed to rotate signing secret" };
   }
 }
@@ -120,8 +139,7 @@ export async function resendWebhookVerification(subscriberId: string) {
     if (subscriber.verifiedAt)
       return { success: false, message: "Subscriber is already verified" };
 
-    // Anyone can submit a pending endpoint anonymously and receive its secret, so verification replaces it in
-    // the same write and only this admin sees the new one. Like rotation, an impersonating admin must not mint it.
+    // Verification sends the stored secret (a new one, saved first, only when none can be read) to the endpoint in the challenge; only this admin also sees it. Like rotation, an impersonating admin must not mint it.
     const impersonation = await getImpersonationState();
     if (impersonation !== "none") {
       const unknown = impersonation === "unknown"; // lookup failed: still refuse, but do not claim impersonation
@@ -141,13 +159,13 @@ export async function resendWebhookVerification(subscriberId: string) {
           : "Webhook endpoints cannot be verified while impersonating a user",
       };
     }
-    const webhookSecret = generateWebhookSecret();
+    const webhookSecret = await ensurePendingWebhookSecret(subscriber);
     const challenge = await sendWebhookChallenge({
       subscriberId: subscriber.id,
       endpoint: subscriber.endpoint,
       statusPageId: subscriber.statusPageId,
       revealReason: true,
-      webhookSecretEncrypted: encryptWebhookSecret(webhookSecret),
+      webhookSecret,
       cooldownMs: WEBHOOK_RESEND_COOLDOWN_MS,
     });
     if (!challenge.verified)
@@ -164,7 +182,7 @@ export async function resendWebhookVerification(subscriberId: string) {
     });
     return { success: true, webhookSecret, message: "Webhook endpoint verified" };
   } catch (error) {
-    console.error("Error resending webhook verification:", error);
+    console.error("Error resending webhook verification:", safeErrorFields(error));
     return { success: false, message: "Failed to resend verification" };
   }
 }

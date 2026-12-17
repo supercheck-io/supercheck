@@ -21,6 +21,7 @@ import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { statusPageEmailLogoUrl } from "@/lib/incident-notifications/status-page-email-logo";
 import { generateWebhookSecret } from "@/lib/webhook-utils";
 import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
+import { ensurePendingWebhookSecret } from "@/lib/pending-webhook-secret";
 import { deliverSlackText, escapeSlackText } from "@/lib/slack-delivery.service";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
@@ -365,7 +366,7 @@ function isIncidentInterestRequested(params: {
   );
 }
 
-export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ success: boolean; message: string; requiresVerification?: boolean; subscriberId?: string; webhookSecret?: string }> {
+export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ success: boolean; message: string; requiresVerification?: boolean; subscriberId?: string }> {
   try {
     // Validate input
     const validatedData = subscribeSchema.parse(data);
@@ -848,14 +849,12 @@ async function handleWebhookSubscription(
       // keeps its stored secret, so an anonymous caller can neither learn a new one nor invalidate the owner's.
       const neverVerified =
         !existingSubscriber.verifiedAt && !existingSubscriber.purgeAt && !existingSubscriber.quarantinedAt;
-      const rotatedSecret = neverVerified ? generateWebhookSecret() : null;
       const claimedAt = new Date();
       // Anyone can submit this URL, so the cooldown check and the update are one atomic statement. A row that
       // was verified before keeps its verification, quarantine and unsubscribe state until the challenge passes.
       const claimed = await db
         .update(statusPageSubscribers)
         .set({
-          ...(rotatedSecret ? { webhookSecretEncrypted: encryptWebhookSecret(rotatedSecret) } : {}),
           ...(neverVerified ? { verifiedAt: null, webhookFailures: 0 } : {}),
           updatedAt: claimedAt,
         })
@@ -876,6 +875,9 @@ async function handleWebhookSubscription(
       if (claimed.length === 0) {
         return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
       }
+
+      // The stored secret goes only to the endpoint in the challenge; the caller never sees it. A new one is saved first.
+      const rotatedSecret = neverVerified ? await ensurePendingWebhookSecret(existingSubscriber) : null;
 
       const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
         await syncComponentSubscriptions({
@@ -904,6 +906,7 @@ async function handleWebhookSubscription(
         statusPageId: statusPage.id as string,
         resume: !neverVerified,
         expectedUpdatedAt: claimedAt,
+        ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
         // Activation and the new scope commit together: a retired row has no scope rows, which means "all events".
         onActivate: neverVerified ? undefined : (executor) => syncSelections(executor),
       });
@@ -916,7 +919,6 @@ async function handleWebhookSubscription(
             ? `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`
             : `The endpoint did not confirm the verification (${challenge.error}). Try again in a few minutes.`,
         subscriberId: existingSubscriber.id,
-        ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
       };
     }
 
@@ -946,6 +948,7 @@ async function handleWebhookSubscription(
       subscriberId: subscriber.id,
       endpoint,
       statusPageId: statusPage.id as string,
+      webhookSecret,
     });
 
     await syncComponentSubscriptions({
@@ -972,7 +975,6 @@ async function handleWebhookSubscription(
         ? "Webhook subscription verified! Your endpoint will receive incident notifications."
         : `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`,
       subscriberId: subscriber.id,
-      webhookSecret, // Return secret for documentation purposes
     };
   } catch (error) {
     console.error("Error creating webhook subscription:", safeErrorLabel(error));
