@@ -155,6 +155,7 @@ describe('evaluateStaleLocations', () => {
       [monitor],
       [{ location: 'eu', lastSeen: ago(1) }],
       [{ location: 'apac', lastSeen: ago(500) }],
+      [{ n: 3 }],
       [{ n: 50 }],
       [monitorRow],
     ]);
@@ -165,6 +166,36 @@ describe('evaluateStaleLocations', () => {
       expect.stringContaining('apac'),
       `location_stale:apac:${ago(500).getTime()}`,
     );
+  });
+
+  it('does not flag a location re-added after a long absence (no placeholder rows since)', async () => {
+    const { db, update } = fakeDb([
+      [monitor],
+      [{ location: 'eu', lastSeen: ago(1) }],
+      [{ location: 'apac', lastSeen: ago(500) }],
+      [{ n: 0 }],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(update).not.toHaveBeenCalled();
+    expect(alerts.sendWarning).not.toHaveBeenCalled();
+  });
+
+  it('skips the long-silence fallback for an already flagged location', async () => {
+    const { db, update } = fakeDb([
+      [
+        {
+          ...monitor,
+          config: {
+            ...config,
+            staleLocations: { apac: ago(500).toISOString() },
+          },
+        },
+      ],
+      [{ location: 'eu', lastSeen: ago(1) }],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(db.select).toHaveBeenCalledTimes(2);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('leaves a location with no result ever unflagged', async () => {

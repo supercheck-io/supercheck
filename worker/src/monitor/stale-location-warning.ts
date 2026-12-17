@@ -116,12 +116,28 @@ export async function evaluateStaleLocations(
     const lastSeen = new Map<string, Date>();
     for (const r of rows)
       if (r.location && r.lastSeen) lastSeen.set(r.location, r.lastSeen);
+    // shortcut: this fallback re-runs each cycle for a never-reporting location, fine until retention is long.
     // An unflagged location silent for longer than the lookback (already so at release time) still
     // has an older result: use it. One with no result ever stays unflagged (just added).
     const unseen = expected.filter((c) => !lastSeen.has(c) && !previous[c]);
     if (unseen.length)
-      for (const r of await newestPerLocation(unseen))
-        if (r.location && r.lastSeen) lastSeen.set(r.location, r.lastSeen);
+      for (const r of await newestPerLocation(unseen)) {
+        if (!r.location || !r.lastSeen) continue;
+        // Only if a cycle already wrote a placeholder for it since: a location re-added after a long
+        // absence has none, and its old result says nothing about now.
+        const [{ n }] = await db
+          .select({ n: count() })
+          .from(schema.monitorResults)
+          .where(
+            and(
+              eq(schema.monitorResults.monitorId, monitorId),
+              eq(schema.monitorResults.location, r.location),
+              gt(schema.monitorResults.checkedAt, r.lastSeen),
+              sql`${schema.monitorResults.details}->>'synthetic' = 'true'`,
+            ),
+          );
+        if (n > 0) lastSeen.set(r.location, r.lastSeen);
+      }
 
     const classified = classifyStaleLocations(
       expected,
