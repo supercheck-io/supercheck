@@ -50,6 +50,39 @@ tagCommand
   })
 
 tagCommand
+  .command('update <id>')
+  .description('Rename a tag or change its color')
+  .option('--name <name>', 'New tag name')
+  .option('--color <color>', 'New tag color (hex)')
+  .action(async (id: string, options: { name?: string; color?: string }) => {
+    if (!id.trim()) throw new CLIError('A tag ID is required.', ExitCode.ConfigError)
+    if (options.name === undefined && options.color === undefined) throw new CLIError('Pass --name and/or --color.', ExitCode.ConfigError)
+    if (options.name !== undefined && (options.name.length < 3 || options.name.length > 20)) throw new CLIError('Tag name must be 3–20 characters.', ExitCode.ConfigError)
+    const client = createAuthenticatedClient()
+    let name = options.name
+    if (name === undefined) {
+      // The API always needs a name, so a color-only update keeps the current one.
+      const { data: tags } = await withSpinner('Fetching tag', () => client.get<{ id: string; name: string }[]>('/api/tags'))
+      const current = tags.find((tag) => tag.id === id)
+      if (!current) throw new ApiRequestError(`Tag "${id}" not found`, 404)
+      name = current.name
+    }
+    const { data } = await withSpinner(
+      'Updating tag',
+      () => client.put<Record<string, unknown>>(`/api/tags/${encodeURIComponent(id)}`, {
+        name,
+        ...(options.color !== undefined && { color: options.color }),
+      }),
+    ).catch((error: unknown) => {
+      if (error instanceof ApiRequestError && error.statusCode === 409) throw new CLIError(`Tag '${name}' already exists`, ExitCode.ApiError, { status: error.statusCode })
+      throw error
+    })
+
+    logger.success(`Tag ${id} updated`)
+    outputMutation({ ...data, id, action: 'updated' })
+  })
+
+tagCommand
   .command('delete <id>')
   .description('Delete a tag')
   .option('--force', 'Skip confirmation')

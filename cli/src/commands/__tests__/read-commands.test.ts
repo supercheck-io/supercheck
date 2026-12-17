@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const mockGet = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
+const mockPut = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPatch = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockDelete = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
@@ -28,7 +29,7 @@ let authenticated = true
 
 let noCredentials = false
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
-  createAuthenticatedClient: () => { if (noCredentials) throw new Error('requireAuth called'); return { get: mockGet, patch: mockPatch, post: mockPost, delete: mockDelete } },
+  createAuthenticatedClient: () => { if (noCredentials) throw new Error('requireAuth called'); return { get: mockGet, put: mockPut, patch: mockPatch, post: mockPost, delete: mockDelete } },
   getResolvedConfigBaseUrl: () => 'https://config.test',
 }))
 
@@ -214,6 +215,32 @@ describe('read-only and operational commands', () => {
 
       expect(mockPost).toHaveBeenCalledWith('/api/tags', { name: 'smoke', color: '#ff0000' })
       expect(mockSuccess).toHaveBeenCalledWith('Tag "smoke" created (tag-1)')
+    })
+
+    it('renames a tag and changes its colour with PUT', async () => {
+      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'smoke2', color: '#00ff00' } })
+
+      await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', 'smoke2', '--color', '#00ff00'])
+
+      expect(mockGet).not.toHaveBeenCalled()
+      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'smoke2', color: '#00ff00' })
+      expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: 'tag-1', name: 'smoke2', action: 'updated' }))
+    })
+
+    it('keeps the current name on a colour-only update', async () => {
+      mockGet.mockResolvedValueOnce({ data: [{ id: 'tag-1', name: 'smoke', color: '#111111' }] })
+      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'smoke', color: '#00ff00' } })
+
+      await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', '#00ff00'])
+
+      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'smoke', color: '#00ff00' })
+    })
+
+    it('rejects a tag update with nothing to change or an unknown tag', async () => {
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
+      mockGet.mockResolvedValueOnce({ data: [] })
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-9', '--color', '#00ff00'])).rejects.toMatchObject({ statusCode: 404 })
+      expect(mockPut).not.toHaveBeenCalled()
     })
 
     it('reports a duplicate tag as a friendly conflict', async () => {
