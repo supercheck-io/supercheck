@@ -11,16 +11,18 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-pages/service", () => ({ statusPageSettingsFieldsSchema: { extend: () => ({}) } }));
 const deleteImages = jest.fn();
-jest.mock("@/lib/status-page-assets", () => ({ deleteStatusPageImagesQuietly: (...a: unknown[]) => deleteImages(...a) }));
+const pruneLogos = jest.fn();
+jest.mock("@/lib/status-page-assets", () => ({ deleteStatusPageImagesQuietly: (...a: unknown[]) => deleteImages(...a), pruneStatusPageLogosQuietly: (...a: unknown[]) => pruneLogos(...a) }));
 import { resetBrandingToDefaults } from "./update-status-page-settings";
 
 const id = "00000000-0000-4000-8000-000000000001";
 beforeEach(() => jest.clearAllMocks());
 
-it("deletes the favicon and cover it read before the reset, never the logo that sent emails link to", async () => {
+it("deletes the favicon and cover it read before the reset, never the logo directly (the age rule decides)", async () => {
   findFirst.mockResolvedValue({ id, faviconLogo: "b/status-pages/x/favicon/a.png", transactionalLogo: "b/status-pages/x/logo/l.png", heroCover: "b/status-pages/x/cover/c.png" });
   expect((await resetBrandingToDefaults(id)).success).toBe(true);
   expect(deleteImages).toHaveBeenCalledWith(id, ["b/status-pages/x/favicon/a.png", "b/status-pages/x/cover/c.png"]);
+  expect(pruneLogos).toHaveBeenCalledWith(id, { removed: "b/status-pages/x/logo/l.png" });
 });
 
 it("deletes nothing when the ownership check fails", async () => {

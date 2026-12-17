@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import * as schema from "@/db/schema";
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({
@@ -589,4 +589,68 @@ it("counts a heartbeat outage in uptime: one up per ping window, one down per mi
   const window = await monitorAggregationService.getWindowMetrics(monitorId, "daily", day, new Date(day.getTime() + 86_400_000), null);
   // Response time is the run duration, and only rows that measured one count.
   expect(window).toMatchObject({ totalChecks: 4, uptimePercentage: 50, avgResponseMs: 4200 });
+});
+
+it("keeps hourly and daily counts equal for every day after a 3-day aggregator gap", async () => {
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  const dayStart = (back: number) => new Date(today.getTime() - back * 24 * 3_600_000);
+  const rows = [3, 2, 1].flatMap((back, i) => Array.from({ length: 6 + i }, (_, n) => ({
+    monitorId, checkedAt: new Date(dayStart(back).getTime() + (n * 3 + 1) * 3_600_000), location: "local",
+    status: n % 3 === 0 ? ("down" as const) : ("up" as const), isUp: n % 3 !== 0, responseTimeMs: n % 3 === 0 ? null : 10,
+  })));
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  // First aggregation after the gap: every day above is older than the previous hourly lookback.
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  expect((await monitorAggregationService.runDailyAggregation()).errors).toEqual([]);
+  for (const back of [3, 2, 1]) {
+    const from = dayStart(back), to = dayStart(back - 1);
+    const hourly = await monitorAggregationService.getAggregatedMetrics(monitorId, "hourly", from, to, null);
+    const daily = await monitorAggregationService.getAggregatedMetrics(monitorId, "daily", from, to, null);
+    expect(daily.totalChecks).toBe(6 + (3 - back));
+    expect(hourly).toMatchObject({ totalChecks: daily.totalChecks, successfulChecks: daily.successfulChecks });
+  }
+  // Re-running is an idempotent recompute: nothing double counts.
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  const again = await monitorAggregationService.getAggregatedMetrics(monitorId, "hourly", dayStart(3), today, null);
+  expect(again.totalChecks).toBe(6 + 7 + 8);
+});
+
+it("catches up a lagging monitor from its own newest hourly row even when another monitor is current", async () => {
+  const [base] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.id, monitorId));
+  const [lagging] = await mockDatabase.insert(schema.monitors).values({
+    organizationId: base.organizationId, projectId: base.projectId, name: "Lagging", type: "http_request", target: "https://example.org", status: "up",
+  }).returning();
+  const hour = new Date(); hour.setUTCMinutes(0, 0, 0);
+  const at = (hoursBack: number) => new Date(hour.getTime() - hoursBack * 3_600_000);
+  const check = (id: string, when: Date) => ({ monitorId: id, checkedAt: new Date(when.getTime() + 60_000), location: "local", status: "up" as const, isUp: true, responseTimeMs: 10 });
+  const marker = (id: string, when: Date) => ({ monitorId: id, periodType: "hourly" as const, periodStart: when, location: null, totalChecks: 1, successfulChecks: 1, failedChecks: 0, uptimePercentage: "100" });
+  // Raw checks 60h ago (inside the gap) for both; "current" is aggregated up to the previous hour, "lagging" only 100h ago.
+  await mockDatabase.insert(schema.monitorResults).values([
+    check(monitorId, at(100)), check(lagging.id, at(100)), check(monitorId, at(60)), check(lagging.id, at(60)),
+    check(monitorId, at(1)),
+  ]);
+  await mockDatabase.insert(schema.monitorAggregates).values([marker(monitorId, at(1)), marker(lagging.id, at(100))]);
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  const hourlyAt = async (id: string, when: Date) => (await mockDatabase.select().from(schema.monitorAggregates).where(and(
+    eq(schema.monitorAggregates.monitorId, id), eq(schema.monitorAggregates.periodType, "hourly"), eq(schema.monitorAggregates.periodStart, when),
+  ))).length;
+  expect(await hourlyAt(lagging.id, at(60))).toBeGreaterThan(0); // lagging monitor's gap is covered
+  expect(await hourlyAt(monitorId, at(60))).toBe(0); // the current monitor keeps the normal 24h window
+});
+
+it("does not advance the hourly cursor past hours whose combined row is missing", async () => {
+  const hour = new Date(); hour.setUTCMinutes(0, 0, 0);
+  const at = (hoursBack: number) => new Date(hour.getTime() - hoursBack * 3_600_000);
+  const agg = (when: Date, location: string | null) => ({ monitorId, periodType: "hourly" as const, periodStart: when, location, totalChecks: 1, successfulChecks: 1, failedChecks: 0, uptimePercentage: "100" });
+  await mockDatabase.insert(schema.monitorResults).values([60, 1].map((back) => ({
+    monitorId, checkedAt: new Date(at(back).getTime() + 60_000), location: "local", status: "up" as const, isUp: true, responseTimeMs: 10,
+  })));
+  // A failed run left located rows up to the previous hour but combined rows only up to 100h ago.
+  await mockDatabase.insert(schema.monitorAggregates).values([agg(at(100), null), agg(at(1), "local")]);
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  const combinedAt = async (when: Date) => (await mockDatabase.select().from(schema.monitorAggregates).where(and(
+    eq(schema.monitorAggregates.monitorId, monitorId), eq(schema.monitorAggregates.periodType, "hourly"),
+    eq(schema.monitorAggregates.periodStart, when), isNull(schema.monitorAggregates.location),
+  ))).length;
+  expect(await combinedAt(at(60))).toBe(1);
 });

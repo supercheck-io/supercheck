@@ -35,7 +35,7 @@ import {
   type MonitorAggregateInsert,
   type AggregationPeriod,
 } from "@/db/schema";
-import { sql, and, eq, gte, lt, lte, or, inArray, desc, type SQL } from "drizzle-orm";
+import { sql, and, eq, gte, lt, lte, or, inArray, isNull, desc, type SQL } from "drizzle-orm";
 import type { MonitoringLocation } from "@/db/schema/types";
 import { excludeMaintenanceResults, excludeSupersededSyntheticResults, uptimeResults } from "@/lib/monitor-result-filters";
 import { monitorCyclePolicy } from "@/lib/monitor-cycles";
@@ -48,7 +48,8 @@ import { monitorCyclePolicy } from "@/lib/monitor-cycles";
  * Aggregation configuration
  */
 export const AGGREGATION_CONFIG = {
-  // How many hours back to look for hourly aggregation (catch up on missed runs)
+  // Normal hours back for hourly aggregation. After an outage a monitor extends back to its newest existing
+  // hourly row, capped at the daily lookback (see hourlyLookbackStart).
   HOURLY_LOOKBACK_HOURS: 24,
 
   // How many days back to look for daily aggregation (catch up on missed runs)
@@ -735,6 +736,7 @@ export function localBucketStarts(from: number, end: number, bucketMs: number, z
 }
 
 const MIN_P95_SAMPLES = AGGREGATION_CONFIG.MIN_CHECKS_FOR_P95;
+// shortcut: the hourly cursor reads combined rows only, which assumes one run's combined upsert fits in one chunk (7 days back to UTC midnight plus today, at most 192 hours); keep INSERT_CHUNK above that.
 const INSERT_CHUNK = 200;
 
 /**
@@ -806,6 +808,18 @@ async function fetchCheckRows(
 }
 
 /**
+ * Where hourly aggregation starts for one monitor: 24h back normally, further back (to its newest existing
+ * hourly row) after an outage, never before the UTC midnight 7 days back (where the daily lookback starts, so
+ * both tables cover the same whole days). No hourly rows at all means that floor.
+ */
+export function hourlyLookbackStart(currentHour: Date, newestHourly: Date | null): Date {
+  const floor = truncateToDay(currentHour);
+  floor.setUTCDate(floor.getUTCDate() - AGGREGATION_CONFIG.DAILY_LOOKBACK_DAYS);
+  const normal = currentHour.getTime() - AGGREGATION_CONFIG.HOURLY_LOOKBACK_HOURS * 3_600_000;
+  return new Date(Math.max(floor.getTime(), newestHourly ? Math.min(normal, newestHourly.getTime()) : floor.getTime()));
+}
+
+/**
  * Monitor Aggregation Service
  *
  * Handles computation and storage of hourly and daily monitor metrics.
@@ -817,11 +831,8 @@ export class MonitorAggregationService {
    */
   async runHourlyAggregation(): Promise<AggregationResult> {
     const currentHour = truncateToHour(new Date());
-    const lookbackStart = new Date(currentHour);
-    lookbackStart.setUTCHours(
-      lookbackStart.getUTCHours() - AGGREGATION_CONFIG.HOURLY_LOOKBACK_HOURS,
-    );
-    return this.runAggregation("hourly", lookbackStart, currentHour);
+    // The widest window; each monitor then narrows it from its own newest hourly row (see runAggregation).
+    return this.runAggregation("hourly", hourlyLookbackStart(currentHour, null), currentHour);
   }
 
   /**
@@ -878,12 +889,35 @@ export class MonitorAggregationService {
           .limit(AGGREGATION_CONFIG.MONITOR_BATCH_SIZE)
           .offset(offset);
 
+        // Hourly: each monitor catches up from its own newest hourly row, so one monitor's progress never
+        // hides another's gap. One grouped lookup per batch (monitor_aggregates_monitor_time_idx).
+        const newestHourly = new Map<string, Date>();
+        if (periodType === "hourly" && monitorBatch.length > 0) {
+          const newest = await db
+            .select({
+              monitorId: monitorAggregates.monitorId,
+              periodStart: sql<Date>`max(${monitorAggregates.periodStart})`.mapWith(monitorAggregates.periodStart),
+            })
+            .from(monitorAggregates)
+            .where(and(
+              eq(monitorAggregates.periodType, "hourly"),
+              // Combined rows only: they are written after the per-location rows, so a run that failed in
+              // between must not advance the cursor past hours that still lack their combined row.
+              isNull(monitorAggregates.location),
+              inArray(monitorAggregates.monitorId, monitorBatch.map((m) => m.id)),
+            ))
+            .groupBy(monitorAggregates.monitorId);
+          for (const row of newest) newestHourly.set(row.monitorId, row.periodStart);
+        }
+
         for (const monitor of monitorBatch) {
           try {
             const { created, updated } = await this.aggregateMonitor(
               monitor.id,
               periodType,
-              lookbackStart,
+              periodType === "hourly"
+                ? hourlyLookbackStart(end, newestHourly.get(monitor.id) ?? null)
+                : lookbackStart,
               end,
             );
             result.aggregatesCreated += created;
