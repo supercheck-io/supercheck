@@ -2,7 +2,7 @@ import { APIError } from "better-auth/api";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { invitation } from "@/db/schema";
-import { isEmailDomainAllowed, isSignupEnabled } from "@/lib/feature-flags";
+import { getAllowedEmailDomains, isEmailDomainAllowed, isSignupEnabled } from "@/lib/feature-flags";
 
 /**
  * Registration controls for every path that creates a user (email sign-up, GitHub/Google).
@@ -10,8 +10,19 @@ import { isEmailDomainAllowed, isSignupEnabled } from "@/lib/feature-flags";
  * applies to everyone. Cloud has neither set, so it is unaffected. The error code and message
  * reach the sign-in page through the OAuth callback redirect.
  */
-export async function assertNewUserAllowed(rawEmail: string | null | undefined): Promise<void> {
+export async function assertNewUserAllowed(
+  rawEmail: string | null | undefined,
+  // Set for GitHub/Google sign-in: the provider must vouch for the address, as an invitation or domain match proves nothing otherwise.
+  oauth?: { emailVerified?: boolean | null },
+): Promise<void> {
   const email = rawEmail?.toLowerCase().trim() ?? "";
+
+  if (oauth && oauth.emailVerified !== true && (!isSignupEnabled() || getAllowedEmailDomains().length > 0)) {
+    throw new APIError("FORBIDDEN", {
+      code: "EMAIL_NOT_VERIFIED",
+      message: "Your email address is not verified with this provider. Verify it there and try again.",
+    });
+  }
 
   if (!isSignupEnabled()) {
     const [invite] = email

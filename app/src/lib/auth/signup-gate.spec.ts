@@ -53,3 +53,14 @@ it("applies the domain list to invited users too, like the email route", async (
   limit.mockResolvedValue([{ id: "inv" }]);
   await expect(assertNewUserAllowed("x@other.com")).rejects.toEqual(refusal("EMAIL_DOMAIN_NOT_ALLOWED"));
 });
+
+it("refuses an unverified provider email only while a registration control is active", async () => {
+  await expect(assertNewUserAllowed("x@a.io", { emailVerified: false })).resolves.toBeUndefined();
+  process.env.SIGNUP_ENABLED = "false";
+  limit.mockResolvedValue([{ id: "inv" }]);
+  await expect(assertNewUserAllowed("x@a.io", { emailVerified: false })).rejects.toEqual(refusal("EMAIL_NOT_VERIFIED"));
+  await expect(assertNewUserAllowed("x@a.io", { emailVerified: true })).resolves.toBeUndefined();
+  delete process.env.SIGNUP_ENABLED;
+  process.env.ALLOWED_EMAIL_DOMAINS = "a.io";
+  await expect(assertNewUserAllowed("x@a.io", { emailVerified: false })).rejects.toEqual(refusal("EMAIL_NOT_VERIFIED"));
+});

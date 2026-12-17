@@ -435,10 +435,12 @@ export const auth = betterAuth({
     user: {
       create: {
         // Social sign-in has no route of its own, so the registration controls run here for every new user.
-        // Admin-created users are exempt; that endpoint is already restricted to super admins.
+        // Admin-created users are exempt; that endpoint is permission-gated and only reachable server-side.
         before: async (user, ctx) => {
           if (ctx?.path === "/admin/create-user") return;
-          await assertNewUserAllowed(user.email);
+          // ctx.path is the registered endpoint, not request input.
+          const social = ctx?.path?.startsWith("/callback/") || ctx?.path === "/sign-in/social";
+          await assertNewUserAllowed(user.email, social ? { emailVerified: user.emailVerified } : undefined);
         },
       },
       delete: {
