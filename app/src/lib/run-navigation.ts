@@ -19,11 +19,13 @@ export function sanitizeFrom(raw: unknown): string | null {
   // Backslashes and control characters (tab, newline) are normalised by browsers into "//host".
   if (/[\\\u0000-\u001f\u007f]/.test(value)) return null;
   try {
-    if (new URL(value, "http://internal.invalid").origin !== "http://internal.invalid") return null;
+    const url = new URL(value, "http://internal.invalid");
+    // Dot segments can normalise to "//host" ("/.//host"), which a hard navigation treats as another site.
+    if (url.origin !== "http://internal.invalid" || url.pathname.startsWith("//")) return null;
+    return url.pathname + url.search + url.hash;
   } catch {
     return null;
   }
-  return value;
 }
 
 export function getBackTarget(rawFrom: unknown): typeof DEFAULT_BACK {
@@ -32,7 +34,8 @@ export function getBackTarget(rawFrom: unknown): typeof DEFAULT_BACK {
   const path = from.split(/[?#]/)[0];
   const origin = ORIGINS.find((o) => path === o.prefix || path.startsWith(`${o.prefix}/`));
   if (origin) return { href: from, label: origin.label, crumb: origin.crumb, crumbHref: origin.prefix };
-  if (path === "/runs" || path.startsWith("/runs/")) return { ...DEFAULT_BACK, href: from };
+  if (path.startsWith("/runs/")) return DEFAULT_BACK; // a run page is never its own Back target
+  if (path === "/runs") return { ...DEFAULT_BACK, href: from };
   return { ...DEFAULT_BACK, href: from, label: "Back" };
 }
 

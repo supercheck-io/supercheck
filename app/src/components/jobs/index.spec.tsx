@@ -10,14 +10,16 @@ jest.mock("@/hooks/use-jobs", () => ({
   useJob: (id: string | null) => useJobMock(id),
   useJobMutations: () => ({ deleteJob: { mutateAsync: jest.fn() }, updateJob: { mutateAsync: jest.fn() } }),
 }));
+const push = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace }),
+  useRouter: () => ({ push, replace }),
   useSearchParams: () => new URLSearchParams(search),
 }));
 jest.mock("./job-context", () => ({ useJobContext: () => ({}) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }) }));
 jest.mock("./columns", () => ({ columns: [] }));
-jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
+let tableProps: { onRowClick?: (row: { original: { id: string } }) => void } = {};
+jest.mock("./data-table", () => ({ DataTable: (p: typeof tableProps) => { tableProps = p; return <div data-testid="table" />; } }));
 
 const base = { jobs: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn() };
 
@@ -82,6 +84,13 @@ describe("date and time", () => {
   });
 });
 
+it("opens the summary sheet when a row is clicked, without leaving the list", () => {
+  useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "j1", name: "one", tests: [] }] });
+  render(<Jobs />);
+  tableProps.onRowClick?.({ original: { id: "j1" } });
+  expect(push).toHaveBeenLastCalledWith("/jobs?job=j1", { scroll: false });
+});
+
 describe("?job= deep link", () => {
   beforeEach(() => { search = "job=old-job"; replace.mockClear(); useJobMock.mockClear(); });
   afterEach(() => { search = ""; });
@@ -98,7 +107,7 @@ describe("?job= deep link", () => {
     useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
     useJobMock.mockReturnValue({ data: undefined, error: null });
     render(<Jobs />);
-    expect(screen.getByRole("link", { name: "Open job" })).toHaveAttribute("href", "/jobs/old-job");
+    expect(screen.getByRole("link", { name: /Open job details/ })).toHaveAttribute("href", "/jobs/old-job");
   });
 
   it("does not fetch a job that is already in the list", () => {

@@ -1,5 +1,5 @@
 import type { Row } from "@tanstack/react-table";
-import { Edit, ExternalLink, MoreHorizontal, PanelRight, Trash2 } from "lucide-react";
+import { ArrowRight, Edit, MoreHorizontal, PanelRight, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
@@ -224,7 +224,7 @@ export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowAction
   const job = row.original as unknown as Job;
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
-  // Same menu as the Runs table: Open, Summary (the job summary sheet on this list), Edit, then Delete.
+  // View details (the job page), Quick view (the summary sheet on this list), Edit, then Delete.
   return (
     <TooltipProvider>
       <DropdownMenu>
@@ -236,12 +236,12 @@ export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowAction
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-[160px]" onClick={(e) => e.stopPropagation()}>
           <DropdownMenuItem onClick={() => router.push(`/jobs/${job.id}`)}>
-            <ExternalLink className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
-            <span>Open</span>
+            <ArrowRight className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
+            <span>View details</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push(`/jobs?job=${job.id}`, { scroll: false })}>
             <PanelRight className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
-            <span>Summary</span>
+            <span>Quick view</span>
           </DropdownMenuItem>
           <Tooltip>
             <TooltipTrigger asChild>

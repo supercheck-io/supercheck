@@ -7,6 +7,9 @@ describe("sanitizeFrom", () => {
 
   it.each([
     "//evil.com",
+    "/.//evil.com",
+    "/..//evil.com",
+    "/jobs/../..//evil.com",
     "///evil.com",
     "/\\evil.com",
     "\\\\evil.com",
@@ -49,6 +52,10 @@ describe("getBackTarget", () => {
 
   it("keeps filters when returning to the runs list", () => {
     expect(getBackTarget("/runs?view=k6")).toMatchObject({ href: "/runs?view=k6", label: "Back to runs" });
+  });
+
+  it("ignores a from that points at a run page", () => {
+    expect(getBackTarget("/runs/abc")).toMatchObject({ href: "/runs", label: "Back to runs" });
   });
 
   it("uses a neutral label for other internal pages", () => {
