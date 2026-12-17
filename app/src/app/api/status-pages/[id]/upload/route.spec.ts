@@ -19,6 +19,8 @@ jest.mock("@/lib/api-key-rate-limiter", () => ({
   apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => mockLimit(...a) ?? Promise.resolve({ allowed: true }) },
   createRateLimitHeaders: () => ({ "Retry-After": "30" }),
 }));
+const prune = jest.fn();
+jest.mock("@/lib/status-page-assets", () => ({ pruneStatusPageLogosQuietly: (...a: unknown[]) => prune(...a) }));
 import { POST } from "./route";
 import { requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -81,6 +83,10 @@ it("keeps the replaced logo: emails already sent link to it", async () => {
   (db.query.statusPages.findFirst as jest.Mock).mockResolvedValueOnce({ id: "p", transactionalLogo: `${bucket}/status-pages/${PAGE}/logo/old.png` });
   expect((await uploadOfType("logo")).status).toBe(200);
   expect(send).toHaveBeenCalledTimes(1); // only the upload itself
+  expect(prune).toHaveBeenCalledWith(PAGE, { current: expect.stringContaining(`status-pages/${PAGE}/logo/`) });
+  prune.mockClear();
+  await uploadOfType("cover");
+  expect(prune).not.toHaveBeenCalled();
 });
 
 it("requires Content-Length and rejects oversized bodies before parsing", async () => {
