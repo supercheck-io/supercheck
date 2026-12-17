@@ -63,7 +63,7 @@ tagCommand
     if (name === undefined) {
       // The API always needs a name, so a color-only update keeps the current one.
       const { data: tags } = await withSpinner('Fetching tag', () => client.get<{ id: string; name: string }[]>('/api/tags'))
-      const current = tags.find((tag) => tag.id === id)
+      const current = tags.find((tag) => tag.id.toLowerCase() === id.toLowerCase())
       if (!current) throw new ApiRequestError(`Tag "${id}" not found`, 404)
       name = current.name
     }

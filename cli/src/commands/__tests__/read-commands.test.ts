@@ -240,6 +240,15 @@ describe('read-only and operational commands', () => {
       expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'smoke', color: '#00ff00' })
     })
 
+    it('matches the tag ID case-insensitively on a colour-only update', async () => {
+      mockGet.mockResolvedValueOnce({ data: [{ id: '019a0000-0000-7000-8000-00000000000a', name: 'smoke' }] })
+      mockPut.mockResolvedValueOnce({ data: { name: 'smoke', color: '#00ff00' } })
+
+      await tagCommand.parseAsync(['node', 'tag', 'update', '019A0000-0000-7000-8000-00000000000A', '--color', '#00ff00'])
+
+      expect(mockPut).toHaveBeenLastCalledWith('/api/tags/019A0000-0000-7000-8000-00000000000A', { name: 'smoke', color: '#00ff00' })
+    })
+
     it('rejects a tag update with nothing to change or an unknown tag', async () => {
       await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
       mockGet.mockResolvedValueOnce({ data: [] })
