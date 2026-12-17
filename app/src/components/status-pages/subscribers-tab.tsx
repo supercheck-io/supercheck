@@ -52,6 +52,7 @@ import { UUIDField } from "@/components/ui/uuid-field";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { pageSizeOptions, useFitPageSize } from "@/hooks/use-fit-page-size";
 import { RowActionsMenu } from "./row-actions-menu";
+import { ListErrorState } from "@/components/shared/list-states";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import {
@@ -88,6 +89,13 @@ type Subscriber = {
   updatedAt: Date | null;
 };
 
+/** One status for badge, sort and CSV: quarantine wins over verified, which wins over pending. */
+export function getSubscriberStatus(s: Pick<Subscriber, "verifiedAt" | "quarantinedAt">) {
+  return s.quarantinedAt ? "quarantined" : s.verifiedAt ? "verified" : "pending";
+}
+
+const STATUS_LABEL = { quarantined: "Quarantined", verified: "Verified", pending: "Pending" } as const;
+
 type SubscribersTabProps = {
   statusPageId: string;
   canUpdate: boolean;
@@ -96,6 +104,7 @@ type SubscribersTabProps = {
 export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps) {
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [stats, setStats] = useState({ total: 0, verified: 0, pending: 0, quarantined: 0 });
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -140,6 +149,9 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     if (result.success) {
       setSubscribers(result.subscribers);
       setStats(result.stats);
+      setLoadError(null);
+    } else {
+      setLoadError(result.message ?? "Please try again.");
     }
     setLoading(false);
   }, [statusPageId]);
@@ -198,8 +210,8 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
           bValue = b.mode;
           break;
         case "status":
-          aValue = a.verifiedAt ? "verified" : "pending";
-          bValue = b.verifiedAt ? "verified" : "pending";
+          aValue = getSubscriberStatus(a);
+          bValue = getSubscriberStatus(b);
           break;
         case "createdAt":
           aValue = a.createdAt;
@@ -278,7 +290,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
       ...subscribers.map((s) => [
         s.email || s.endpoint || "",
         s.mode,
-        s.verifiedAt ? "Verified" : "Pending",
+        STATUS_LABEL[getSubscriberStatus(s)],
         s.createdAt ? format(new Date(s.createdAt), "yyyy-MM-dd HH:mm") : "",
       ]),
     ]
@@ -306,6 +318,19 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     startIndex,
     startIndex + itemsPerPage
   );
+
+  // Keep rows already on screen when a refresh fails; only a failed first load has nothing to show.
+  if (!loading && loadError && subscribers.length === 0) {
+    return (
+      <Card>
+        <ListErrorState
+          title="Failed to load subscribers"
+          error={new Error(loadError)}
+          onRetry={loadSubscribers}
+        />
+      </Card>
+    );
+  }
 
   if (loading) {
     return (
@@ -657,7 +682,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                         </div>
                       </TableCell>
                       <TableCell>
-                        {subscriber.quarantinedAt ? (
+                        {getSubscriberStatus(subscriber) === "quarantined" ? (
                           <Badge
                             className="bg-failure/10 text-failure"
                             title="Delivery paused after repeated failures. A successful webhook test or resubscribing re-enables it."
@@ -665,7 +690,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                             <AlertCircle className="h-3 w-3 mr-1" />
                             Quarantined
                           </Badge>
-                        ) : subscriber.verifiedAt ? (
+                        ) : getSubscriberStatus(subscriber) === "verified" ? (
                           <Badge className="bg-success/10 text-success">
                             <CheckCircle2 className="h-3 w-3 mr-1" />
                             Verified

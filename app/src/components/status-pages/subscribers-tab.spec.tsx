@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { SubscribersTab } from "./subscribers-tab";
+import { SubscribersTab, getSubscriberStatus } from "./subscribers-tab";
 
 jest.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -102,4 +102,19 @@ it("keeps the clamped page after deleting the last row of the last page", async 
   // More rows later must not bring back the old page 2.
   await deleteLast();
   expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument();
+});
+
+it("derives one status: quarantined, then verified, then pending", () => {
+  const d = new Date();
+  expect(getSubscriberStatus({ verifiedAt: d, quarantinedAt: d })).toBe("quarantined");
+  expect(getSubscriberStatus({ verifiedAt: d, quarantinedAt: null })).toBe("verified");
+  expect(getSubscriberStatus({ verifiedAt: null, quarantinedAt: null })).toBe("pending");
+});
+
+it("shows an error with Retry when the load fails, and recovers on retry", async () => {
+  getSubscribers.mockResolvedValueOnce({ success: false, message: "Access denied", subscribers: [], stats: { total: 0, verified: 0, pending: 0, quarantined: 0 } });
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("https://example.test/hook")).toBeInTheDocument();
 });
