@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { getActualModelName, getProviderModel, getProviderGenerationOptions, validateAIConfiguration } from "./ai-provider";
+import { getActualModelName, getAIProvider, getProviderModel, getProviderGenerationOptions, isAIProviderConfigured, validateAIConfiguration } from "./ai-provider";
 
 describe("getProviderGenerationOptions", () => {
   const originalEnv = process.env;
@@ -106,6 +106,24 @@ describe("getProviderGenerationOptions", () => {
     } finally {
       fetchMock.mockRestore();
     }
+  });
+
+  it("trims AI_PROVIDER and defaults empty to OpenAI", () => {
+    process.env.AI_PROVIDER = "  OVHcloud ";
+    expect(getAIProvider()).toBe("ovhcloud");
+    process.env.AI_PROVIDER = "   ";
+    expect(getAIProvider()).toBe("openai");
+  });
+
+  it.each(["ovh", "ovh-cloud", "deep seek"])("rejects unknown AI_PROVIDER %s instead of using OpenAI", (value) => {
+    process.env.AI_PROVIDER = value;
+    process.env.OPENAI_API_KEY = "sk-test-key";
+    expect(() => getAIProvider()).toThrow("Valid providers");
+    expect(() => validateAIConfiguration()).toThrow("Unknown AI_PROVIDER");
+    expect(() => getProviderModel()).toThrow("Unknown AI_PROVIDER");
+    expect(isAIProviderConfigured()).toBe(false);
+    expect(() => getActualModelName()).not.toThrow();
+    expect(() => getProviderGenerationOptions({ temperature: 0.2 })).not.toThrow();
   });
 
   it("requires an OVHcloud token without falling back to OpenAI", () => {

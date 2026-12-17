@@ -48,16 +48,18 @@ const OVHCLOUD_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
 const OVHCLOUD_DEFAULT_MODEL = "DeepSeek-V4.1-Flash-1017";
 
 // Supported AI providers
-export type AIProvider =
-  | "openai"
-  | "azure"
-  | "anthropic"
-  | "gemini"
-  | "google-vertex"
-  | "bedrock"
-  | "openrouter"
-  | "deepseek"
-  | "ovhcloud";
+export const AI_PROVIDERS = [
+  "openai",
+  "azure",
+  "anthropic",
+  "gemini",
+  "google-vertex",
+  "bedrock",
+  "openrouter",
+  "deepseek",
+  "ovhcloud",
+] as const;
+export type AIProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Configuration for AI service requests
@@ -220,7 +222,23 @@ export function validateAIConfiguration(): void {
  * Get the current AI provider from environment
  */
 export function getAIProvider(): AIProvider {
-  return (process.env.AI_PROVIDER || "openai").toLowerCase() as AIProvider;
+  const provider = (process.env.AI_PROVIDER?.trim() || "openai").toLowerCase();
+  if (!(AI_PROVIDERS as readonly string[]).includes(provider)) {
+    // Never fall through to OpenAI: that would silently switch the data processor.
+    throw new Error(
+      `Unknown AI_PROVIDER '${provider}'. Valid providers: ${AI_PROVIDERS.join(", ")}.`
+    );
+  }
+  return provider as AIProvider;
+}
+
+/** Label-only lookup for logging and metrics; never throws. Real calls validate first. */
+function getAIProviderForLabel(): AIProvider {
+  try {
+    return getAIProvider();
+  } catch {
+    return "openai";
+  }
 }
 
 /**
@@ -228,7 +246,7 @@ export function getAIProvider(): AIProvider {
  * Used for accurate logging and metrics.
  */
 export function getActualModelName(): string {
-  const provider = getAIProvider();
+  const provider = getAIProviderForLabel();
   const modelName = process.env.AI_MODEL;
 
   switch (provider) {
@@ -373,11 +391,6 @@ export function getProviderModel(): LanguageModel {
       default: {
         // OPENAI_API_KEY is read automatically from env
         const model = modelName || DEFAULT_OPENAI_MODEL;
-        if (provider !== "openai") {
-          console.warn(
-            `[AI Provider] Unknown provider '${provider}', falling back to OpenAI`
-          );
-        }
         console.log(`[AI Provider] Initializing OpenAI with model: ${model}`);
         return getOpenAIModel(model);
       }
@@ -429,7 +442,7 @@ export function getServiceConfiguration(): AIServiceConfig {
 export function getProviderGenerationOptions(
   options: AIGenerationOptions = {}
 ): AIGenerationOptions {
-  const provider = getAIProvider();
+  const provider = getAIProviderForLabel();
 
   if (provider === "azure" && process.env.AZURE_INCLUDE_TEMPERATURE !== "true") {
     return {};
