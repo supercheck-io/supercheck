@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, or, sql } from "drizzle-orm";
 
 import {
   sreAlertEvents,
@@ -247,12 +247,12 @@ export async function findOpenSimilarIncidents(
         eq(sreIncidents.projectId, scope.projectId),
         ne(sreIncidents.status, "resolved"),
         ne(sreIncidents.id, scope.incidentId),
-        // Match before the limit, so newer unrelated incidents cannot hide a duplicate. Tokens are [a-z0-9] only.
+        // Match before the limit, so newer unrelated incidents cannot hide a duplicate. Tokens are [a-z0-9] only, so they are regex-safe; whole-token matching agrees with scoreCandidate ("auth" must not match "OAuth").
         or(
           scope.primaryServiceId ? eq(sreIncidents.primaryServiceId, scope.primaryServiceId) : undefined,
           // Two shared tokens in SQL, so one-word matches (e.g. "checkout") cannot crowd out a real duplicate in the limit.
           tokens.length >= 2
-            ? sql`(${sql.join(tokens.map((token) => sql`(${ilike(sreIncidents.title, `%${token}%`)})::int`), sql` + `)}) >= 2`
+            ? sql`(${sql.join(tokens.map((token) => sql`(${sreIncidents.title} ~* ${`(^|[^a-z0-9])${token}([^a-z0-9]|$)`})::int`), sql` + `)}) >= 2`
             : undefined,
         ),
       ),
