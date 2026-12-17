@@ -52,7 +52,7 @@ const FALLBACK = { raw: 90, aggregated: 365, job: 180 };
 const plus = { plan: "plus", dataRetentionDays: 30, aggregatedDataRetentionDays: 180, jobDataRetentionDays: 120 };
 
 function seed(
-  orgs: Array<{ organizationId: string; subscriptionPlan: string | null; subscriptionStatus?: string | null; polarCustomerId?: string | null; subscriptionId?: string | null }>,
+  orgs: Array<{ organizationId: string; subscriptionPlan: string | null; subscriptionStatus?: string | null; polarCustomerId?: string | null; subscriptionId?: string | null; polarRetiredSubscriptionIds?: string[] }>,
   trialOrgIds: string[],
   plans: Array<Record<string, unknown>> = [plus],
 ) {
@@ -129,6 +129,14 @@ describe("retention of trial organizations", () => {
     },
   );
 
+
+  it.each([
+    { subscriptionStatus: null, subscriptionId: "sub_1" },
+    { subscriptionStatus: "none", subscriptionId: null, polarRetiredSubscriptionIds: ["sub_old"] },
+  ])("keeps the job default when billing history exists %j", async (billing) => {
+    seed([{ organizationId: "history", subscriptionPlan: null, ...billing }], ["history"]);
+    expect((await bySetting()).job.get("history")).toBe(FALLBACK.job);
+  });
 
   it("uses the plan, not the trial, for an organization that has both", async () => {
     seed([{ organizationId: "paid", subscriptionPlan: "plus" }], ["paid"]);

@@ -1310,9 +1310,9 @@ export async function listIncidentDiagnosticQueries(
       connectorName: row.connectorName,
       connectorType: row.connectorType,
       limits: {
-        maxRows: row.maxRows,
-        maxBytes: row.maxBytes,
-        maxSeconds: row.maxSeconds,
+        maxRows: Math.min(row.maxRows, DIAGNOSTIC_QUERY_LIMITS.maxRows),
+        maxBytes: Math.min(row.maxBytes, DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+        maxSeconds: Math.min(row.maxSeconds, DIAGNOSTIC_QUERY_LIMITS.maxSeconds),
       },
     })),
   };

@@ -235,12 +235,14 @@ async function getActiveTrialOrganizationIds(): Promise<Set<string>> {
  * cancellation keeps the default retention, so a destructive sweep never shortens it.
  */
 function isOnFreeTrial(
-  org: { organizationId: string; subscriptionStatus: string | null; subscriptionId: string | null },
+  org: { organizationId: string; subscriptionStatus: string | null; subscriptionId: string | null; polarRetiredSubscriptionIds?: string[] | null },
   activeTrials: Set<string>,
 ): boolean {
+  // A bound or retired (revoked before activation) subscription id is billing history whatever the status says.
   const noBilling =
-    !org.subscriptionStatus ||
-    (org.subscriptionStatus === "none" && !org.subscriptionId);
+    (!org.subscriptionStatus || org.subscriptionStatus === "none") &&
+    !org.subscriptionId &&
+    !org.polarRetiredSubscriptionIds?.length;
   return noBilling && activeTrials.has(org.organizationId);
 }
 
@@ -419,6 +421,7 @@ export async function getOrganizationJobRetentionSettings(
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
         subscriptionId: organization.subscriptionId,
+        polarRetiredSubscriptionIds: organization.polarRetiredSubscriptionIds,
       })
       .from(organization);
 

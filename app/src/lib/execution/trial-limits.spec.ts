@@ -267,6 +267,8 @@ describe("trial limits", () => {
       expect(text).toContain('"status"');
       expect(params).toEqual(expect.arrayContaining(["running", "completed"]));
       expect(params).not.toContain("failed");
+      expect(params).not.toContain("aborted");
+      expect(params).not.toContain("timed_out");
     });
 
     it("counts only running and completed triage runs, like investigations", async () => {
@@ -276,6 +278,8 @@ describe("trial limits", () => {
       expect(text).toContain('"status"');
       expect(params).toEqual(expect.arrayContaining(["triage", "trial", "running", "completed"]));
       expect(params).not.toContain("failed");
+      expect(params).not.toContain("aborted");
+      expect(params).not.toContain("timed_out");
     });
 
     it("counts none when there is no row", async () => {
