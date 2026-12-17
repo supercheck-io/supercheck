@@ -31,6 +31,9 @@ import { TestRunStatus } from "@/db/schema";
 import { Button, buttonVariants } from "@/components/ui/button";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { getBackTarget } from "@/lib/run-navigation";
+
+const DEFAULT_BACK = getBackTarget(null);
 import {
   AlertDialog,
   AlertDialogAction,
@@ -88,9 +91,12 @@ const reportFitClass =
 export function RunDetails({
   run,
   isNotificationView = false,
+  back = DEFAULT_BACK,
 }: {
   run: RunResponse;
   isNotificationView?: boolean;
+  /** Where Back returns to; the page derives it from `?from=`. */
+  back?: { href: string; label: string };
 }) {
   const router = useRouter();
   // The relative time and zoned tooltip depend on the viewer's clock and zone: shown after hydration (#418).
@@ -344,7 +350,7 @@ export function RunDetails({
       setShowDeleteDialog(false);
 
       // Use router for navigation without full page refresh
-      router.push("/runs");
+      router.push(back.href);
     } catch (error) {
       console.error("Error deleting run:", error);
       toast.error("Failed to delete run", {
@@ -457,9 +463,9 @@ export function RunDetails({
           <div className="flex items-center gap-2">
             {!isNotificationView && (
               <Button variant="outline" size="icon" className="h-7 w-7" asChild>
-                <Link href="/runs">
+                <Link href={back.href}>
                   <ChevronLeft className="h-3.5 w-3.5" />
-                  <span className="sr-only">Back to runs</span>
+                  <span className="sr-only">{back.label}</span>
                 </Link>
               </Button>
             )}
@@ -734,8 +740,8 @@ export function RunDetails({
               reportUrl={reportUrl}
               isRunning={inFlight}
               failureReason={failureReason}
-              backToLabel="Back to Runs"
-              backToUrl="/runs"
+              backToLabel={back.label}
+              backToUrl={back.href}
               containerClassName={
                 isNotificationView
                   ? "w-full h-[calc(100vh-270px)] relative"

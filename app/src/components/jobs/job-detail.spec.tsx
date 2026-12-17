@@ -157,7 +157,7 @@ describe("JobDetail summary cards", () => {
     const last = screen.getByTestId("metric-last-result");
     expect(last).toHaveTextContent("Failed");
     expect(last).toHaveTextContent("about 2 hours ago");
-    expect(within(last).getByRole("link")).toHaveAttribute("href", "/runs/run-9");
+    expect(within(last).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^\/runs\/run-9\?from=%2Fjobs%2F/));
     // The full timestamp with its time zone is in the tooltip.
     expect(last.querySelector("time")?.getAttribute("title")).toMatch(/\d{4}, \d{1,2}:\d{2} [AP]M .+/);
     expect(screen.getByTestId("metric-runs-30d")).toHaveTextContent("120");
