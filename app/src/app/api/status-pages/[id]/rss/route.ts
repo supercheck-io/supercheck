@@ -9,7 +9,7 @@
 
 import { getPublicStatusPageUrl } from "@/lib/domain-utils";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
-import { getLocaleForLanguage } from "@/lib/status-page-translations";
+import { getLocaleForLanguage, getTranslations, translateIncidentImpact, translateIncidentStatus } from "@/lib/status-page-translations";
 import { db } from "@/utils/db";
 import { statusPages, incidents } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
@@ -100,7 +100,9 @@ export async function GET(
       process.env.APP_URL ||
       "http://localhost:3000";
     const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
-    const rssUrl = `${baseUrl}/api/status-pages/${statusPageId}/rss`;
+    // The feed is read from the host the page is served on, so its self link must name that host.
+    const rssUrl = `${new URL(statusPageUrl).origin}/api/status-pages/${statusPageId}/rss`;
+    const t = getTranslations(statusPage.language ?? "en");
 
     // Build RSS feed XML
     const entries = recentIncidents.flatMap((incident) => {
@@ -109,7 +111,7 @@ export async function GET(
     }).sort((a, b) => (b.update.displayAt?.getTime() ?? 0) - (a.update.displayAt?.getTime() ?? 0)).slice(0, 50);
     const rssItems = entries.map(({ incident, update }) => {
       const incidentUrl = `${statusPageUrl}/incidents/${incident.id}`;
-      const description = `<p><strong>Status:</strong> ${escapeXml(update.status)}</p><p><strong>Impact:</strong> ${escapeXml(incident.impact)}</p><div>${escapeXml(update.body || "")}</div>`;
+      const description = `<p><strong>${escapeXml(t.status)}:</strong> ${escapeXml(translateIncidentStatus(update.status, t))}</p><p><strong>${escapeXml(t.impact)}:</strong> ${escapeXml(translateIncidentImpact(incident.impact, t))}</p><div>${escapeXml(update.body || "")}</div>`;
       return `<item><title>${escapeXml(incident.name)}</title><link>${escapeXml(incidentUrl)}</link><guid isPermaLink="false">urn:supercheck:incident-update:${escapeXml(update.id)}</guid><pubDate>${toRFC822(update.displayAt || update.createdAt || new Date())}</pubDate><description><![CDATA[${description}]]></description><category>${escapeXml(incident.scheduledFor ? "maintenance" : incident.impact)}</category></item>`;
     }).join("\n");
 

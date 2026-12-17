@@ -173,14 +173,19 @@ async function insertVerifiedSubscriberWithinLimit(params: {
   statusPageId: string;
   organizationId: string | null;
   values: typeof statusPageSubscribers.$inferInsert;
+  /** The chosen scope, written in the same transaction as the row so a failed write leaves no subscriber behind. */
+  scope: Record<string, unknown>;
 }) {
-  const insert = async (executor: Pick<typeof db, "insert">) => {
+  const insertRow = async (executor: ScopeExecutor) => {
     const [row] = await executor
       .insert(statusPageSubscribers)
       .values(params.values)
       .returning();
+    await replaceScope(row.id, params.statusPageId, params.scope, executor);
     return row;
   };
+  const insert = (executor: ScopeExecutor | typeof db) =>
+    executor === db ? db.transaction(insertRow) : insertRow(executor);
 
   if (!params.organizationId) {
     return { ok: true as const, row: await insert(db) };
@@ -337,6 +342,39 @@ async function syncIncidentSubscriptions(params: {
       }))
     )
     .onConflictDoNothing();
+}
+
+type ScopeExecutor = Pick<typeof db, "delete" | "select" | "insert">;
+
+/**
+ * Replaces a subscriber's component and incident scope as one unit: a scope half written would read as "every
+ * notification". Pass an executor to join the caller's transaction (a new subscriber and its scope commit together).
+ */
+async function replaceScope(
+  subscriberId: string,
+  statusPageId: string,
+  data: Record<string, unknown>,
+  executor?: ScopeExecutor,
+) {
+  const write = async (tx: ScopeExecutor) => {
+    await syncComponentSubscriptions({
+      executor: tx,
+      strict: Boolean(executor),
+      subscriberId,
+      statusPageId,
+      subscribeToAllComponents: data.subscribeToAllComponents,
+      selectedComponentIds: data.selectedComponentIds,
+    });
+    await syncIncidentSubscriptions({
+      executor: tx,
+      strict: Boolean(executor),
+      subscriberId,
+      statusPageId,
+      subscribeToAllIncidents: data.subscribeToAllIncidents,
+      selectedIncidentIds: data.selectedIncidentIds,
+    });
+  };
+  return executor ? write(executor) : db.transaction(write);
 }
 
 function isIncidentInterestRequested(params: {
@@ -600,19 +638,7 @@ async function handleEmailSubscription(
         };
       }
 
-      await syncComponentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllComponents: data.subscribeToAllComponents,
-        selectedComponentIds: data.selectedComponentIds,
-      });
-
-      await syncIncidentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllIncidents: data.subscribeToAllIncidents,
-        selectedIncidentIds: data.selectedIncidentIds,
-      });
+      await replaceScope(existingSubscriber.id, statusPage.id as string, data);
 
       return {
         success: true,
@@ -692,19 +718,7 @@ async function handleEmailSubscription(
         };
       }
 
-      await syncComponentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllComponents: data.subscribeToAllComponents,
-        selectedComponentIds: data.selectedComponentIds,
-      });
-
-      await syncIncidentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllIncidents: data.subscribeToAllIncidents,
-        selectedIncidentIds: data.selectedIncidentIds,
-      });
+      await replaceScope(existingSubscriber.id, statusPage.id as string, data);
 
       return {
         success: true,
@@ -732,33 +746,23 @@ async function handleEmailSubscription(
   // Generate secure tokens
   const verificationToken = generateHexToken();
 
-  // Create subscriber
-  const [subscriber] = await db
-    .insert(statusPageSubscribers)
-    .values({
-      statusPageId: statusPage.id as string,
-      email: data.email as string,
-      mode: "email",
-      verificationTokenHash: hashVerificationToken(verificationToken),
-      skipConfirmationNotification: false,
-      verifiedAt: null, // Will be set after verification
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
+  // Create subscriber and its scope together: a failed scope write must not leave a subscriber for every notification.
+  const subscriber = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(statusPageSubscribers)
+      .values({
+        statusPageId: statusPage.id as string,
+        email: data.email as string,
+        mode: "email",
+        verificationTokenHash: hashVerificationToken(verificationToken),
+        skipConfirmationNotification: false,
+        verifiedAt: null, // Will be set after verification
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
       .returning();
-
-  await syncComponentSubscriptions({
-    subscriberId: subscriber.id,
-    statusPageId: statusPage.id as string,
-    subscribeToAllComponents: data.subscribeToAllComponents,
-    selectedComponentIds: data.selectedComponentIds,
-  });
-
-  await syncIncidentSubscriptions({
-    subscriberId: subscriber.id,
-    statusPageId: statusPage.id as string,
-    subscribeToAllIncidents: data.subscribeToAllIncidents,
-    selectedIncidentIds: data.selectedIncidentIds,
+    await replaceScope(row.id, statusPage.id as string, data, tx);
+    return row;
   });
 
   // Send verification email
@@ -939,6 +943,7 @@ async function handleWebhookSubscription(
         createdAt: new Date(),
         updatedAt: new Date(),
       },
+      scope: data,
     });
     if (!inserted.ok) {
       return subscriberLimitFailure(inserted);
@@ -949,20 +954,6 @@ async function handleWebhookSubscription(
       endpoint,
       statusPageId: statusPage.id as string,
       webhookSecret,
-    });
-
-    await syncComponentSubscriptions({
-      subscriberId: subscriber.id,
-      statusPageId: statusPage.id as string,
-      subscribeToAllComponents: data.subscribeToAllComponents,
-      selectedComponentIds: data.selectedComponentIds,
-    });
-
-    await syncIncidentSubscriptions({
-      subscriberId: subscriber.id,
-      statusPageId: statusPage.id as string,
-      subscribeToAllIncidents: data.subscribeToAllIncidents,
-      selectedIncidentIds: data.selectedIncidentIds,
     });
 
     // Revalidate the public page
@@ -1097,19 +1088,7 @@ async function handleSlackSubscription(
         return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
       }
       // After the post, so a failed one leaves the row's existing subscription scope untouched.
-      await syncComponentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllComponents: data.subscribeToAllComponents,
-        selectedComponentIds: data.selectedComponentIds,
-      });
-
-      await syncIncidentSubscriptions({
-        subscriberId: existingSubscriber.id,
-        statusPageId: statusPage.id as string,
-        subscribeToAllIncidents: data.subscribeToAllIncidents,
-        selectedIncidentIds: data.selectedIncidentIds,
-      });
+      await replaceScope(existingSubscriber.id, statusPage.id as string, data);
       return {
         success: true,
         requiresVerification: true,
@@ -1133,25 +1112,12 @@ async function handleSlackSubscription(
         createdAt: new Date(),
         updatedAt: new Date(),
       },
+      scope: data,
     });
     if (!inserted.ok) {
       return subscriberLimitFailure(inserted);
     }
     const subscriber = inserted.row;
-
-    await syncComponentSubscriptions({
-      subscriberId: subscriber.id,
-      statusPageId: statusPage.id as string,
-      subscribeToAllComponents: data.subscribeToAllComponents,
-      selectedComponentIds: data.selectedComponentIds,
-    });
-
-    await syncIncidentSubscriptions({
-      subscriberId: subscriber.id,
-      statusPageId: statusPage.id as string,
-      subscribeToAllIncidents: data.subscribeToAllIncidents,
-      selectedIncidentIds: data.selectedIncidentIds,
-    });
 
     // Revalidate the public page
     revalidatePath(`/status/${statusPage.id as string}`);

@@ -56,6 +56,11 @@ describe("active incidents", () => {
     expect(screen.getByText("Login failures")).toBeInTheDocument();
   });
 
+  it("lists an incident opened before the 90 days but resolved inside them, on its resolved day", () => {
+    render(<PublicStatusPage statusPage={{ ...page, createdAt: daysAgo(200) }} components={[component]} incidents={[incident({ status: "resolved", createdAt: daysAgo(120), resolvedAt: daysAgo(5) })]} idOrSubdomain="page" />);
+    expect(screen.getByText("Login failures")).toBeInTheDocument();
+  });
+
   it("never says all systems operational while a non-maintenance incident is open", () => {
     render(<PublicStatusPage statusPage={page} components={[component]} incidents={[incident({ impact: "critical" })]} idOrSubdomain="page" />);
     expect(screen.queryByText(t.allSystemsOperational)).not.toBeInTheDocument();

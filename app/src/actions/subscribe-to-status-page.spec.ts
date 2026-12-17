@@ -4,8 +4,8 @@ jest.mock("@/lib/email-renderer", () => ({ renderStatusPageVerificationEmail: je
 jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ statusPageEmailLogoUrl: (ref?: string | null) => (ref ? `https://app.test/api/assets/${ref}` : undefined) }));
 jest.mock("@/lib/status-page-subscription-rate-limit", () => ({ allowStatusPageSubscription: jest.fn(async () => true) }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
-jest.mock("@/utils/db", () => ({
-  db: {
+jest.mock("@/utils/db", () => {
+  const db: Record<string, unknown> = {
     query: {
       statusPages: {
         findFirst: jest.fn(),
@@ -18,8 +18,11 @@ jest.mock("@/utils/db", () => ({
     insert: jest.fn(),
     update: jest.fn(),
     select: jest.fn(),
-  },
-}));
+  };
+  // A transaction runs its callback on the same mock, so the scope writes land on the same spies.
+  db.transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  return { db };
+});
 
 jest.mock("next/cache", () => ({
   revalidatePath: jest.fn(),
@@ -326,6 +329,22 @@ describe("public subscribe hardening", () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date(Date.now() - 10 * 60_000) });
     expect((await email()).success).toBe(true);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ verificationTokenHash: expect.any(String) }));
+  });
+
+  it("saves a new subscriber and its scope in one transaction, and sends nothing when that transaction fails", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.insert as jest.Mock).mockReturnValue({
+      values: jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: "00000000-0000-4000-8000-000000000999" }]) }),
+    });
+    (mockDb.delete as jest.Mock).mockReturnValue({ where: jest.fn().mockResolvedValue(undefined) });
+    await email();
+    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+
+    // The scope write fails, so the transaction rejects: the subscriber is rolled back with it and no email goes out.
+    mockSendEmail.mockClear();
+    (mockDb.transaction as jest.Mock).mockRejectedValueOnce(new Error("scope write failed"));
+    expect(await email()).toMatchObject({ success: false });
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 
   it("removes a newly inserted row when the verification email fails, so an immediate retry is allowed", async () => {
