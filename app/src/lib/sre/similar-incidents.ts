@@ -250,7 +250,10 @@ export async function findOpenSimilarIncidents(
         // Match before the limit, so newer unrelated incidents cannot hide a duplicate. Tokens are [a-z0-9] only.
         or(
           scope.primaryServiceId ? eq(sreIncidents.primaryServiceId, scope.primaryServiceId) : undefined,
-          ...tokens.map((token) => ilike(sreIncidents.title, `%${token}%`)),
+          // Two shared tokens in SQL, so one-word matches (e.g. "checkout") cannot crowd out a real duplicate in the limit.
+          tokens.length >= 2
+            ? sql`(${sql.join(tokens.map((token) => sql`(${ilike(sreIncidents.title, `%${token}%`)})::int`), sql` + `)}) >= 2`
+            : undefined,
         ),
       ),
     )

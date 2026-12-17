@@ -67,7 +67,7 @@ export function HeroVideo({
     <button
       type="button"
       onClick={() => setPlaying(true)}
-      aria-label={`${label} video`}
+      aria-label={label}
       className="group absolute inset-0 size-full cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fd-primary"
     >
       {children}

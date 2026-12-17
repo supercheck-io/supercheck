@@ -130,6 +130,19 @@ describe("RunStatusListener reconnects after a stream error", () => {
     expect(elapsed).toBeGreaterThanOrEqual(150000);
   });
 
+  it("gives up after repeated failures without a connection that stayed up", () => {
+    render(<RunStatusListener runId="run-1" status="running" />);
+    for (let i = 0; i < 10; i++) {
+      act(() => latest().onerror?.(new Event("error")));
+      act(() => jest.advanceTimersByTime(30000));
+    }
+    const count = MockEventSource.instances.length;
+    expect(count).toBe(11);
+    act(() => latest().onerror?.(new Event("error")));
+    act(() => jest.advanceTimersByTime(60000));
+    expect(MockEventSource.instances).toHaveLength(count);
+  });
+
   it("resets the backoff after a connection that stayed up", () => {
     render(<RunStatusListener runId="run-1" status="running" />);
     for (const delay of [2000, 4000]) {
