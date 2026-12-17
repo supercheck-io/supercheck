@@ -166,8 +166,8 @@ export async function insertStatusPageIncident(
           );
       }
       // Lock order everywhere (monitor deletion, public resolve, reconcile): status page, components, SRE incident. The
-      // components are locked in the status page tick's order, before the SRE incident they may be resolved under.
-      if (validatedData.sreIncidentId && validatedData.affectedComponentIds.length > 0)
+      // components are locked in the status page tick's order, before any SRE incident they may be resolved under.
+      if (validatedData.affectedComponentIds.length > 0)
         await lockStatusPageComponents(tx, and(inArray(statusPageComponents.id, validatedData.affectedComponentIds), eq(statusPageComponents.statusPageId, validatedData.statusPageId)));
       if (validatedData.sreIncidentId) {
         const [source] = await tx

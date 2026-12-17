@@ -1,11 +1,11 @@
 "use server";
 
 import { db } from "@/utils/db";
-import { incidents, statusPages } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { incidentComponents, incidents, statusPageComponents, statusPages } from "@/db/schema";
+import { eq, and, inArray } from "drizzle-orm";
 import { retireOrphanedSubscribers } from "@/lib/incident-notifications/retire-orphaned-subscribers";
 import { revalidatePath } from "next/cache";
-import { repointSreStatusPageSlot, restoreComponentsOfDeletedIncident } from "@/lib/status-page-reconciliation";
+import { lockStatusPageComponents, repointSreStatusPageSlot, restoreComponentsOfDeletedIncident } from "@/lib/status-page-reconciliation";
 import { requireProjectContext } from "@/lib/project-context";
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -86,6 +86,9 @@ export async function deleteIncident(id: string, statusPageId: string) {
 
     // Delete the incident (cascade will handle related records)
     await db.transaction(async (tx) => {
+      // Lock order shared with resolve: components, then the incident, then the SRE incident (repoint below).
+      await lockStatusPageComponents(tx, inArray(statusPageComponents.id, tx.select({ id: incidentComponents.componentId }).from(incidentComponents).where(eq(incidentComponents.incidentId, id))));
+      await tx.select({ id: incidents.id }).from(incidents).where(eq(incidents.id, id)).for("update");
       await retireOrphanedSubscribers({ incidentId: id }, tx);
       // An open incident set its components' status; deleting it must not leave them degraded.
       if (incident.status !== "resolved" && incident.status !== "scheduled") {

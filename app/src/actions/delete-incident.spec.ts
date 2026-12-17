@@ -2,6 +2,7 @@ jest.mock("@/utils/db", () => ({
   db: {
     query: { statusPages: { findFirst: jest.fn() }, incidents: { findFirst: jest.fn() } },
     delete: jest.fn(),
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [] }) }) }),
     transaction: jest.fn(async (run: (tx: unknown) => unknown) => run((jest.requireMock("@/utils/db") as { db: unknown }).db)),
   },
 }));
@@ -10,7 +11,7 @@ jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }))
 jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/incident-notifications/retire-orphaned-subscribers", () => ({ retireOrphanedSubscribers: jest.fn() }));
-jest.mock("@/lib/status-page-reconciliation", () => ({ restoreComponentsOfDeletedIncident: jest.fn(), repointSreStatusPageSlot: jest.fn() }));
+jest.mock("@/lib/status-page-reconciliation", () => ({ lockStatusPageComponents: jest.fn(), restoreComponentsOfDeletedIncident: jest.fn(), repointSreStatusPageSlot: jest.fn() }));
 import { restoreComponentsOfDeletedIncident } from "@/lib/status-page-reconciliation";
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";

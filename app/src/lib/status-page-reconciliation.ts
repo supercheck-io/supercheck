@@ -361,6 +361,9 @@ export async function reconcileStatusPages(): Promise<boolean> {
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
       limit: 1000,
     });
+    // The whole batch locked up front, in the shared order, before any per-component write can take a post or SRE
+    // incident lock: a create or resolve holding one component and waiting on an SRE incident cannot then deadlock the tick.
+    if (components.length > 0) await lockStatusPageComponents(tx, inArray(statusPageComponents.id, components.map((component) => component.id)));
     for (const listed of components) {
       // Components without linked checks retain their manual status.
 
