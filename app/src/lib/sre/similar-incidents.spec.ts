@@ -151,4 +151,8 @@ describe("findOpenSimilarIncidents", () => {
     await expect(findOpenSimilarIncidents({ ...scope, title: "the 404", primaryServiceId: null })).resolves.toEqual([]);
     expect(whereClauses).toHaveLength(0);
   });
+  it("skips the query for a one-word title with no service, which can never match", async () => {
+    await expect(findOpenSimilarIncidents({ ...scope, title: "Checkout", primaryServiceId: null })).resolves.toEqual([]);
+    expect(whereClauses).toHaveLength(0);
+  });
 });

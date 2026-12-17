@@ -131,6 +131,7 @@ describe("RunStatusListener reconnects after a stream error", () => {
   });
 
   it("gives up after repeated failures without a connection that stayed up", () => {
+    refresh.mockClear();
     render(<RunStatusListener runId="run-1" status="running" />);
     for (let i = 0; i < 10; i++) {
       act(() => latest().onerror?.(new Event("error")));
@@ -141,6 +142,24 @@ describe("RunStatusListener reconnects after a stream error", () => {
     act(() => latest().onerror?.(new Event("error")));
     act(() => jest.advanceTimersByTime(60000));
     expect(MockEventSource.instances).toHaveLength(count);
+    // One last refresh, so a run that finished during the outage is shown.
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the failure count after a connection that stayed up", () => {
+    render(<RunStatusListener runId="run-1" status="running" />);
+    for (let i = 0; i < 9; i++) {
+      act(() => latest().onerror?.(new Event("error")));
+      act(() => jest.advanceTimersByTime(30000));
+    }
+    act(() => latest().onopen?.());
+    act(() => jest.advanceTimersByTime(30000));
+    for (let i = 0; i < 10; i++) {
+      const count = MockEventSource.instances.length;
+      act(() => latest().onerror?.(new Event("error")));
+      act(() => jest.advanceTimersByTime(30000));
+      expect(MockEventSource.instances).toHaveLength(count + 1);
+    }
   });
 
   it("resets the backoff after a connection that stayed up", () => {

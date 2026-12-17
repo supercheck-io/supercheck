@@ -230,7 +230,8 @@ export async function findOpenSimilarIncidents(
   limit = 3,
 ): Promise<OpenSimilarIncident[]> {
   const tokens = tokenizeTitle(scope.title);
-  if (!scope.primaryServiceId && tokens.length === 0) return [];
+  // A match needs the service or two shared tokens.
+  if (!scope.primaryServiceId && tokens.length < 2) return [];
   const rows = await db
     .select({
       id: sreIncidents.id,

@@ -185,7 +185,11 @@ export function RunStatusListener({
           retryDelayMs = 2000;
           failedAttempts = 0;
         }
-        if (++failedAttempts > maxFailedAttempts) return;
+        if (++failedAttempts > maxFailedAttempts) {
+          // The stream sends no current state; one last refresh shows a run that finished while it was down.
+          router.refresh();
+          return;
+        }
         openedAt = 0;
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
