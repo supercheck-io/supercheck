@@ -567,7 +567,8 @@ export function K6AnalyticsTab({
         );
     }
 
-    if (!data || data.runs.length === 0) {
+    // Parent runs that failed before k6 started have no k6 row but still count, so they keep the page.
+    if (!data || (data.runs.length === 0 && data.stats.totalRuns === 0)) {
         return (
             <DashboardEmptyState
                 className="min-h-[420px]"

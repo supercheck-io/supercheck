@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { isUuid } from "@/lib/uuid";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
@@ -30,4 +30,16 @@ export function useAnalyticsJob() {
 export function resolveAnalyticsJob(jobParam: string | null, jobs: Array<{ id: string }>): string | null {
   if (jobParam && (jobs.length === 0 || jobs.some((j) => j.id === jobParam))) return jobParam;
   return jobs[0]?.id ?? null;
+}
+
+/** Once the job list is loaded, put the job actually shown into the URL (a missing, stale or other-type `job` falls back to the first). */
+export function useReconcileAnalyticsJob(
+  selectedJob: string | null,
+  jobParam: string | null,
+  jobsLoaded: boolean,
+  setJob: (jobId: string) => void,
+) {
+  useEffect(() => {
+    if (jobsLoaded && selectedJob && selectedJob !== jobParam) setJob(selectedJob);
+  }, [jobsLoaded, selectedJob, jobParam, setJob]);
 }

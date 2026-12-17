@@ -1,5 +1,5 @@
 import { runCancelledSql } from "@/lib/run-status-filter";
-import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished } from "@/lib/run-metrics";
+import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql } from "@/lib/run-metrics";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from '@/lib/uuid';
 import { NextRequest, NextResponse } from "next/server";
@@ -10,7 +10,6 @@ import {
   IN_FLIGHT_RUN_STATUSES,
   NOT_PASSED_RUN_STATUSES,
 } from "@/lib/dashboard/run-outcomes";
-import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { publicRunFailureReason } from '@/lib/run-failure-reason';
 import { runHasReportSql } from '@/lib/run-report';
@@ -51,13 +50,11 @@ export async function GET(request: NextRequest) {
     const validPeriods = [30, 60, 90];
     const periodDays = validPeriods.includes(period) ? period : 30;
     
-    const now = new Date();
-    const startDate = subDays(now, periodDays);
     const dbInstance = db;
 
     // Build conditions for runs query
     const baseRunConditions = [
-      gte(runs.startedAt, startDate),
+      runInLastDaysSql(periodDays),
       eq(runs.projectId, targetProjectId),
       sql`${runs.completedAt} IS NOT NULL`,
       // Runs of a job being deleted are gone at once.

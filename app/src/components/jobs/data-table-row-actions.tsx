@@ -36,6 +36,7 @@ import { ACTION_ICON } from "@/lib/action-icons";
 import { cn } from "@/lib/utils";
 
 import { Job } from "./schema";
+import { openJobSheet } from "./job-sheet-history";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
 
@@ -239,7 +240,7 @@ export function DataTableRowActions<TData>({ row, onDelete }: DataTableRowAction
             <ArrowRight className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
             <span>View details</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => router.push(`/jobs?job=${job.id}`, { scroll: false })}>
+          <DropdownMenuItem onClick={() => openJobSheet(router, job.id)}>
             <PanelRight className={`mr-2 h-4 w-4 ${ACTION_ICON.open}`} />
             <span>Quick view</span>
           </DropdownMenuItem>

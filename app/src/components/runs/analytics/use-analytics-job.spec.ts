@@ -1,5 +1,5 @@
 import { renderHook } from "@testing-library/react";
-import { resolveAnalyticsJob, useAnalyticsJob } from "./use-analytics-job";
+import { resolveAnalyticsJob, useAnalyticsJob, useReconcileAnalyticsJob } from "./use-analytics-job";
 
 let search = "";
 jest.mock("next/navigation", () => ({
@@ -26,4 +26,21 @@ describe("resolveAnalyticsJob", () => {
   it("falls back to the first job when the URL job is not listed (e.g. another job type)", () =>
     expect(resolveAnalyticsJob("zzz", jobs)).toBe("a"));
   it("is null with no URL job and no jobs", () => expect(resolveAnalyticsJob(null, [])).toBeNull());
+});
+
+describe("useReconcileAnalyticsJob", () => {
+  it("puts the fallback job into the URL once jobs are loaded", () => {
+    const setJob = jest.fn();
+    renderHook(() => useReconcileAnalyticsJob("a", "zzz", true, setJob));
+    expect(setJob).toHaveBeenCalledWith("a");
+  });
+  it.each([
+    ["a", "a", true],
+    ["a", null, false],
+    [null, null, true],
+  ])("leaves the URL alone for %j / %j (loaded %j)", (selected, param, loaded) => {
+    const setJob = jest.fn();
+    renderHook(() => useReconcileAnalyticsJob(selected, param, loaded, setJob));
+    expect(setJob).not.toHaveBeenCalled();
+  });
 });

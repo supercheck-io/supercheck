@@ -30,6 +30,7 @@ let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
 let jobId: string;
 let k6JobId: string;
+let unstartedJobId: string;
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000);
 
@@ -82,6 +83,17 @@ beforeAll(async () => {
       trigger: "manual",
     });
   }
+
+  // A run that never started is placed by its creation time on every screen.
+  const [unstartedJob] = await mockDatabase
+    .insert(schema.jobs)
+    .values([{ organizationId: org.id, projectId: project.id, name: "Unstarted", jobType: "playwright" }])
+    .returning();
+  unstartedJobId = unstartedJob.id;
+  await mockDatabase.insert(schema.runs).values([
+    { jobId: unstartedJobId, projectId: project.id, status: "passed", startedAt: hoursAgo(20), completedAt: hoursAgo(20), createdAt: hoursAgo(20), durationMs: 10_000, trigger: "manual" },
+    { jobId: unstartedJobId, projectId: project.id, status: "failed", startedAt: null, completedAt: hoursAgo(10), createdAt: hoursAgo(10), durationMs: 1_000, trigger: "manual" },
+  ]);
 
   // k6 job: the second run errored before k6 started, so it has a parent run but no k6_performance_runs row.
   const [k6Job] = await mockDatabase
@@ -144,4 +156,13 @@ it("shows the same pass rate and average duration on the job page and the k6 tab
   expect(stats).toEqual(expect.objectContaining({ totalRuns: 4, passedRuns: 2, notPassedRuns: 2, cancelledRuns: 0, inFlightRuns: 0 }));
   // k6-specific metrics stay on the k6 rows.
   expect(stats.avgP95).toBe(100);
+});
+
+it("places a run that never started by its creation time on the job page and the Playwright tab", async () => {
+  const summary = await loadJobRunSummary(unstartedJobId, mockProjectId);
+  const { stats } = await (await playwrightAnalytics(new NextRequest(`http://localhost/api/analytics/playwright?jobId=${unstartedJobId}&period=30`))).json();
+  expect(summary.finished30d).toBe(2);
+  expect(stats.passRate).toBe(50);
+  expect(stats.avgDurationMs).toBe(Math.round(summary.avgDurationMs ?? 0));
+  expect(stats.avgDurationMs).toBe(5_500);
 });

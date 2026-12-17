@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { K6AnalyticsTab } from "./k6-analytics-tab";
 import { AnalyticsFilters } from "./analytics-filters";
 import { ANALYTICS_DESCRIPTION } from "./analytics-description";
-import { resolveAnalyticsJob, useAnalyticsJob } from "./use-analytics-job";
+import { resolveAnalyticsJob, useAnalyticsJob, useReconcileAnalyticsJob } from "./use-analytics-job";
 
 /** k6 performance analytics for the Runs page: filters, Compare Runs, and charts. */
 export function K6AnalyticsView() {
@@ -16,6 +16,7 @@ export function K6AnalyticsView() {
   const [jobs, setJobs] = useState<Array<{ id: string; name: string }>>([]);
   const jobsLoadedRef = useRef(false);
   const selectedJob = resolveAnalyticsJob(jobParam, jobs);
+  useReconcileAnalyticsJob(selectedJob, jobParam, jobs.length > 0, setSelectedJob);
 
   // The tab fetches the job list with its first response; auto-select the first job once.
   const handleJobsLoaded = useCallback(

@@ -3,7 +3,7 @@ import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { runs } from "@/db/schema";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
-import { finishedRunSql } from "@/lib/run-metrics";
+import { finishedRunSql, runInLastDaysSql, runTimeSql } from "@/lib/run-metrics";
 import { db } from "@/utils/db";
 
 /** A finished run in the 30-day chart. "failed" covers failed and errored runs. */
@@ -27,20 +27,18 @@ export interface JobRunSummary {
 
 // Same bound as the monitor page's chart: enough bars to read, few enough to stay a glance.
 export const CHART_RUNS_LIMIT = 100;
-const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const WINDOW_DAYS = 30;
 
 const cancelled = sql<boolean>`coalesce(${runs.errorDetails} = ${RUN_CANCELLATION_MARKER}, false)`;
 // A finished run counts toward pass rate and duration: passed, failed or error, but not a user cancellation.
 const finished = finishedRunSql(runs.status);
-const runTime = sql`coalesce(${runs.startedAt}, ${runs.createdAt})`;
+const runTime = runTimeSql;
 
 /** 30-day summary of one job's runs, scoped to its project. Callers check access to the job first. */
 export async function loadJobRunSummary(jobId: string, projectId: string): Promise<JobRunSummary> {
-  // An ISO string: a Date bound to a raw SQL expression (no column type to map it) is sent as Date.toString().
-  const since = new Date(Date.now() - WINDOW_MS).toISOString();
   // liveRunOfLiveJob: a job whose deletion starts mid-request shows no runs, as in /api/runs.
   const ofThisJob = and(eq(runs.jobId, jobId), eq(runs.projectId, projectId), liveRunOfLiveJob(runs.jobId));
-  const inWindow = and(ofThisJob, sql`${runTime} >= ${since}::timestamptz`);
+  const inWindow = and(ofThisJob, runInLastDaysSql(WINDOW_DAYS));
 
   const [[totals], chartRows, [last]] = await Promise.all([
     db

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, jobs, runs } from "@/db/schema";
 import { runCancelledSql } from "@/lib/run-status-filter";
-import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished } from "@/lib/run-metrics";
+import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql } from "@/lib/run-metrics";
 import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
 import {
   IN_FLIGHT_RUN_STATUSES,
@@ -152,7 +152,7 @@ export async function GET(request: NextRequest) {
         .innerJoin(jobs, eq(runs.jobId, jobs.id))
         .where(
           and(
-            gte(runs.startedAt, startDate),
+            runInLastDaysSql(periodDays),
             eq(runs.projectId, targetProjectId),
             sql`${runs.completedAt} IS NOT NULL`,
             liveRunOfLiveJob(runs.jobId),

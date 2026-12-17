@@ -42,6 +42,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useJobContext } from "./job-context";
+import { closeJobSheet, openJobSheet, resetJobSheetHistory } from "./job-sheet-history";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -108,8 +109,7 @@ export default function Jobs() {
     const params = new URLSearchParams(searchParams);
     params.delete('job');
     const newUrl = params.toString() ? `/jobs?${params.toString()}` : '/jobs';
-    // replace, not push: browser Back after closing goes to the previous page instead of reopening the sheet.
-    router.replace(newUrl, { scroll: false });
+    closeJobSheet(router, newUrl);
   };
 
   // Transform jobs data with memoization to match local Job schema
@@ -128,6 +128,9 @@ export default function Jobs() {
     return linkedJob ? toLocalJob(linkedJob) : null;
   }, [jobIdFromUrl, jobs, selectedJobOverride, linkedJob]);
   const isSheetOpen = !!selectedJob;
+  useEffect(() => {
+    if (!jobIdFromUrl) resetJobSheetHistory();
+  }, [jobIdFromUrl]);
 
   // Handle invalid job ID in URL: only a 404 strips it, other failures keep the link
   useEffect(() => {
@@ -340,7 +343,7 @@ export default function Jobs() {
           isLoading={isLoading}
           // The row opens the summary sheet (like Requirements); the sheet's "Open job details" and the row menu's
           // "View details" go to the job page. The sheet is a URL param, so browser Back closes it.
-          onRowClick={(row) => router.push(`/jobs?job=${row.original.id}`, { scroll: false })}
+          onRowClick={(row) => openJobSheet(router, row.original.id)}
           meta={{
             // The row action has already deleted the job; deleting again would 404 and toast a failure.
             onDeleteJob: (jobId: string) => {
