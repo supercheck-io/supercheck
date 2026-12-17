@@ -2,7 +2,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import { incidentComponents, incidents, incidentUpdates, statusPageComponents, statusPageNotificationEvents } from "@/db/schema";
 import { incidentScheduleFields } from "@/lib/incident-schedule";
-import { repointSreStatusPageSlot, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
+import { lockStatusPageComponents, repointSreStatusPageSlot, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
 import type { UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 import type { db } from "@/utils/db";
 
@@ -44,19 +44,15 @@ export async function writeStatusPageIncidentUpdate(
   // Lock every component this resolve may write before the incident, matching reconciliation order (components, then
   // incidents: automatic incidents and maintenance windows), so the two cannot deadlock.
   if (data.status === "resolved" && (mayResolveSource || data.restoreComponentStatus)) {
-    await tx
-      .select({ id: statusPageComponents.id })
-      .from(statusPageComponents)
-      .where(
-        or(
+    await lockStatusPageComponents(
+      tx,
+      or(
           existing.sourceComponentId ? eq(statusPageComponents.id, existing.sourceComponentId) : undefined,
           data.restoreComponentStatus
             ? inArray(statusPageComponents.id, tx.select({ id: incidentComponents.componentId }).from(incidentComponents).where(eq(incidentComponents.incidentId, existing.id)))
             : undefined,
-        ),
-      )
-      .orderBy(statusPageComponents.id)
-      .for("update");
+      ),
+    );
   }
   // Only the move into resolved suppresses: a follow-up note on a resolved incident must not reclaim a status set by
   // hand since. Read under the incident lock, so a concurrent reopen still counts as a move into resolved.

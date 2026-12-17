@@ -1,4 +1,5 @@
 import { and, eq, inArray, or } from "drizzle-orm";
+import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
 import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
 import { deleteStatusPageAssetsQuietly } from "@/lib/status-page-assets";
 import { db } from "@/utils/db";
@@ -73,10 +74,8 @@ export async function deleteStatusPageWithLinks(statusPageId: string, organizati
     const [page] = await tx.select({ id: statusPages.id, customDomain: statusPages.customDomain }).from(statusPages).where(owned).for("update");
     if (!page) return [];
     customDomain = page.customDomain;
-    const components = await tx
-      .select({ id: statusPageComponents.id })
-      .from(statusPageComponents)
-      .where(eq(statusPageComponents.statusPageId, page.id));
+    // Locked in the shared order, so the cascade below never takes them in heap order against a tick or resolve.
+    const components = await lockStatusPageComponents(tx, eq(statusPageComponents.statusPageId, page.id));
     await removeServiceResourceLinks(tx, "status_page_component", components.map((c) => c.id));
     await removeTrialSuspensions(tx, "status_page", [page.id]);
     return tx.delete(statusPages).where(owned).returning({ id: statusPages.id });

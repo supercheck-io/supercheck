@@ -5,6 +5,7 @@ import { deleteScheduledJob } from "@/lib/job-scheduler";
 import { deleteScheduledMonitor } from "@/lib/monitor-scheduler";
 import { RUN_CANCELLATION_MARKER, setCancellationSignal } from "@/lib/cancellation-service";
 import { DELETION_TX_LIMITS, DELETION_TX_STATEMENT_LIMIT } from "@/lib/resource-deletion/chunks";
+import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
 import { resolveIncidentsOfDeletedSource } from "@/lib/sre/incident-lifecycle";
 import { insertDeletionJob } from "./jobs";
 import { triggerDeletion } from "./queue";
@@ -67,15 +68,15 @@ export async function requestMonitorDeletion(scope: Scope) {
     // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest. Its components
     // are marked changed first, so the next status page tick recalculates them and ends their automatic outage.
     // Locked first, in the order the status page tick locks them, so the two cannot deadlock.
-    const linked = await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
-      .where(inArray(statusPageComponents.id, tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))))
-      .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id).for("update");
+    const linked = await lockStatusPageComponents(tx, inArray(statusPageComponents.id, tx.select({ id: statusPageComponentMonitors.componentId }).from(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id))));
     if (linked.length) await tx.update(statusPageComponents).set({ updatedAt: new Date() }).where(inArray(statusPageComponents.id, linked.map((row) => row.id)));
+    // Lock order everywhere: status page, components, then SRE incident (public post, resolve and reconcile all follow
+    // it). The SRE incidents are resolved, and so locked, only now that the components are held.
+    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     await tx.delete(statusPageComponentMonitors).where(eq(statusPageComponentMonitors.monitorId, scope.id));
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));
     await tx.delete(monitorNotificationSettings).where(eq(monitorNotificationSettings.monitorId, scope.id));
-    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     const deletionId = await insertDeletionJob(tx, { scope: "monitor", targetId: scope.id, organizationId: scope.organizationId, requestedByUserId: scope.userId });
     return { status: "requested", data: { ...flagged, deletionId } };
   });

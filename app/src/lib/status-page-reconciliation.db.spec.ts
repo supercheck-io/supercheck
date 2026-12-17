@@ -357,14 +357,15 @@ it("skips a due post resolved after the tick listed it, so subscribers get one e
   expect(await mockDatabase.query.incidentUpdates.findMany({ where: eq(schema.incidentUpdates.incidentId, incident.id) })).toHaveLength(0);
 });
 
-/** Runs one tick with `edit` committed right after the tick has listed the components, as a concurrent edit would. */
+/** Runs one tick with `edit` committed right after the tick first listed the components (before it locks them), as a concurrent edit would. */
 async function tickWithEditAfterListing(edit: () => Promise<unknown>) {
   const original = mockDatabase.transaction.bind(mockDatabase);
+  let edited = false;
   const spy = jest.spyOn(mockDatabase, "transaction").mockImplementation(((run: Parameters<typeof original>[0]) => original(async (tx) => {
     const findMany = tx.query.statusPageComponents.findMany.bind(tx.query.statusPageComponents);
     tx.query.statusPageComponents.findMany = (async (...args: Parameters<typeof findMany>) => {
       const rows = await findMany(...args);
-      if (rows.length) await edit();
+      if (rows.length && !edited) { edited = true; await edit(); }
       return rows;
     }) as typeof tx.query.statusPageComponents.findMany;
     return run(tx);
