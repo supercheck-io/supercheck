@@ -15,6 +15,27 @@ import { cn } from "@/lib/utils";
 
 type Verdict = "right" | "wrong";
 
+// An unsaved verdict and note, kept per feedback target so they survive the panel remounting (tab switch, refetch).
+const drafts = {
+  get(key: string): { draft: Verdict; note: string } | null {
+    try {
+      return JSON.parse(sessionStorage.getItem(key) ?? "null");
+    } catch {
+      return null; // storage blocked or unreadable: no draft kept
+    }
+  },
+  set(key: string, value: { draft: Verdict; note: string }) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {}
+  },
+  delete(key: string) {
+    try {
+      sessionStorage.removeItem(key);
+    } catch {}
+  },
+};
+
 /**
  * Right/Wrong for a whole investigation (hypothesisKey null) or one hypothesis,
  * with an optional one-line note. The note is sent to future runs as hints.
@@ -37,10 +58,19 @@ export function InvestigationFeedback({
   const queryClient = useQueryClient();
   const { projectId } = useProjectContext();
   const [saved, setSaved] = useState<{ verdict: Verdict; note: string | null } | null>(initial);
-  const [draft, setDraft] = useState<Verdict | null>(null);
-  const [note, setNote] = useState("");
-  const [pending, startTransition] = useTransition();
   const noteId = `feedback-note-${investigationRunId}-${hypothesisKey ?? "run"}`;
+  const [draft, setDraftState] = useState<Verdict | null>(() => drafts.get(noteId)?.draft ?? null);
+  const [note, setNoteState] = useState(() => drafts.get(noteId)?.note ?? "");
+  const [pending, startTransition] = useTransition();
+  const setDraft = (next: Verdict | null, nextNote = note) => {
+    if (next) drafts.set(noteId, { draft: next, note: nextNote });
+    else drafts.delete(noteId);
+    setDraftState(next);
+  };
+  const setNote = (next: string) => {
+    if (draft) drafts.set(noteId, { draft, note: next });
+    setNoteState(next);
+  };
 
   const save = () => {
     if (!draft) return;
@@ -57,7 +87,7 @@ export function InvestigationFeedback({
       }
       setSaved({ verdict: draft, note: note.trim() || null });
       setDraft(null);
-      setNote("");
+      setNoteState("");
       toast.success("Thanks, feedback saved");
       await queryClient.invalidateQueries({ queryKey: getSreIncidentDetailQueryKey(projectId, incidentId) });
     });

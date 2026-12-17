@@ -1,3 +1,4 @@
+import { executedTestCount } from "@/lib/run-test-count";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { deleteRunWithContext } from "@/lib/resource-deletion/run";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
@@ -56,6 +57,7 @@ export async function GET(
         trigger: runs.trigger,
         testId: sql<string | null>`${runs.metadata}->>'testId'`,
         testType: sql<string | null>`${runs.metadata}->>'testType'`,
+        testStatuses: sql<unknown>`${runs.metadata}->'testStatuses'`,
         // Only the agent summary leaves the row, through the sanitizer.
         agentMetadata: sql<unknown>`${runs.metadata}->'agent'`,
         projectId: runs.projectId,
@@ -90,7 +92,10 @@ export async function GET(
 
     // Get test count for this job
     let testCount = 0;
-    if (run.jobId) {
+    const executed = executedTestCount(run.testStatuses);
+    if (executed !== null) {
+      testCount = executed; // what this run executed, not the job's current links
+    } else if (run.jobId) {
       const testCountResult = await db
         .select({ count: count() })
         .from(jobTests)
@@ -101,7 +106,7 @@ export async function GET(
       testCount = 1; // a single-test run has no job to count tests through
     }
 
-    const { agentMetadata, testType, logsS3Url, ...rest } = run;
+    const { agentMetadata, testType, logsS3Url, testStatuses: _testStatuses, ...rest } = run;
     const response = {
       ...rest,
       errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),

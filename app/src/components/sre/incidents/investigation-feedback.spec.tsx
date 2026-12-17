@@ -16,6 +16,7 @@ const props = { incidentId: "i1", investigationRunId: "run-1", label: "Deploy 42
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
   submit.mockResolvedValue({ success: true });
 });
 
@@ -30,6 +31,17 @@ describe("InvestigationFeedback", () => {
     );
     expect(await screen.findByRole("status")).toHaveTextContent("You marked this wrong: It was DNS");
     expect(invalidate).toHaveBeenCalled();
+  });
+
+  it("keeps an unsaved verdict and note when the panel remounts", () => {
+    const { unmount } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
+    fireEvent.change(screen.getByLabelText("Optional one-line note"), { target: { value: "It was DNS" } });
+    unmount();
+    render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    expect(screen.getByLabelText("Optional one-line note")).toHaveValue("It was DNS");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Optional one-line note")).not.toBeInTheDocument();
   });
 
   it("allows a verdict without a note and targets the whole run when no key is given", async () => {

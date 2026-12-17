@@ -1,5 +1,6 @@
 "use server";
 
+import { executedTestCount } from "@/lib/run-test-count";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 import { runs, reports, jobs, jobTests, projects, tests } from "@/db/schema";
@@ -123,7 +124,10 @@ export async function getRun(
 
     // Get test count for this job (if associated with a job)
     let testCount = 0;
-    if (run.jobId) {
+    const executed = executedTestCount((metadata as { testStatuses?: unknown } | null)?.testStatuses);
+    if (executed !== null) {
+      testCount = executed; // what this run executed, not the job's current links
+    } else if (run.jobId) {
       const testCountResult = await db
         .select({ count: count() })
         .from(jobTests)
