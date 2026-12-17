@@ -169,7 +169,7 @@ x-common-env: &common-env # Database Configuration - External PostgreSQL
   # its credentials below. The AI_PROVIDER setting determines which provider is used.
   # --------------------------------------------------------------------------
   # AI Model Configuration
-  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek
+  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek, ovhcloud
   # --------------------------------------------------------------------------
   AI_PROVIDER: ${AI_PROVIDER:-openai}
   AI_MODEL: ${AI_MODEL:-gpt-6-luna}
@@ -184,6 +184,8 @@ x-common-env: &common-env # Database Configuration - External PostgreSQL
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   # DeepSeek V4.1 Flash (opt-in): AI_PROVIDER=deepseek, AI_MODEL=deepseek-flash
   DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+  # OVHcloud AI Endpoints (opt-in): AI_PROVIDER=ovhcloud, AI_MODEL=DeepSeek-V4.1-Flash-1017
+  OVH_AI_ENDPOINTS_ACCESS_TOKEN: ${OVH_AI_ENDPOINTS_ACCESS_TOKEN:-}
 
   # --------------------------------------------------------------------------
   # Provider B: Azure OpenAI

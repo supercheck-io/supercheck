@@ -44,6 +44,9 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
+const OVHCLOUD_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
+const OVHCLOUD_DEFAULT_MODEL = "DeepSeek-V4.1-Flash-1017";
+
 // Supported AI providers
 export type AIProvider =
   | "openai"
@@ -53,7 +56,8 @@ export type AIProvider =
   | "google-vertex"
   | "bedrock"
   | "openrouter"
-  | "deepseek";
+  | "deepseek"
+  | "ovhcloud";
 
 /**
  * Configuration for AI service requests
@@ -93,6 +97,14 @@ export function validateAIConfiguration(): void {
       if (!process.env.DEEPSEEK_API_KEY?.trim()) {
         throw new Error(
           "DeepSeek API key is not configured. Please set DEEPSEEK_API_KEY environment variable."
+        );
+      }
+      break;
+    }
+    case "ovhcloud": {
+      if (!process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN?.trim()) {
+        throw new Error(
+          "OVHcloud AI Endpoints token is not configured. Please set OVH_AI_ENDPOINTS_ACCESS_TOKEN environment variable."
         );
       }
       break;
@@ -234,6 +246,8 @@ export function getActualModelName(): string {
       return modelName || "anthropic/claude-3.5-haiku";
     case "deepseek":
       return modelName || "deepseek-flash";
+    case "ovhcloud":
+      return modelName || OVHCLOUD_DEFAULT_MODEL;
     case "openai":
     default:
       return modelName || DEFAULT_OPENAI_MODEL;
@@ -242,8 +256,8 @@ export function getActualModelName(): string {
 
 /**
  * Factory method that returns the appropriate AI model based on AI_PROVIDER env var.
- * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek.
- * DeepSeek initialization errors fail closed to avoid switching data processors.
+ * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, OVHcloud.
+ * DeepSeek and OVHcloud initialization errors fail closed to avoid switching data processors.
  */
 export function getProviderModel(): LanguageModel {
   const provider = getAIProvider();
@@ -335,6 +349,26 @@ export function getProviderModel(): LanguageModel {
         return deepseek.chat(modelName || "deepseek-flash");
       }
 
+      case "ovhcloud": {
+        validateAIConfiguration();
+        const ovhcloud = createOpenAI({
+          apiKey: process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN!.trim(),
+          baseURL: OVHCLOUD_BASE_URL,
+          name: "ovhcloud",
+          // Disable thinking so tool loops do not need reasoning content this
+          // adapter does not replay. Chat Completions is stateless; the
+          // stateful Responses API is deliberately not used.
+          fetch: (url, init) => fetch(url, {
+            ...init,
+            body: JSON.stringify({
+              ...JSON.parse(String(init?.body)),
+              reasoning_effort: "none",
+            }),
+          }),
+        });
+        return ovhcloud.chat(modelName || OVHCLOUD_DEFAULT_MODEL);
+      }
+
       case "openai":
       default: {
         // OPENAI_API_KEY is read automatically from env
@@ -349,7 +383,7 @@ export function getProviderModel(): LanguageModel {
       }
     }
   } catch (error) {
-    if (provider === "deepseek") throw error;
+    if (provider === "deepseek" || provider === "ovhcloud") throw error;
     console.error(`[AI Provider] Error initializing ${provider}:`, error);
     // Fallback to OpenAI on initialization error
     console.log(`[AI Provider] Falling back to OpenAI ${DEFAULT_OPENAI_MODEL}`);

@@ -9,6 +9,7 @@ describe("getProviderGenerationOptions", () => {
     delete process.env.AI_PROVIDER;
     delete process.env.AI_MODEL;
     delete process.env.DEEPSEEK_API_KEY;
+  delete process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN;
     delete process.env.AZURE_INCLUDE_TEMPERATURE;
   });
 
@@ -100,6 +101,48 @@ describe("getProviderGenerationOptions", () => {
       expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer test-deepseek-key");
       const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
       expect(body).toMatchObject({ model: "deepseek-flash", thinking: { type: "disabled" }, max_tokens: 100 });
+      expect(body.tools[0].function.name).toBe("testTool");
+      if (method === "doStream") expect(body.stream).toBe(true);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it("requires an OVHcloud token without falling back to OpenAI", () => {
+    process.env.AI_PROVIDER = "ovhcloud";
+    process.env.OPENAI_API_KEY = "sk-test-key";
+    expect(getActualModelName()).toBe("DeepSeek-V4.1-Flash-1017");
+    expect(() => validateAIConfiguration()).toThrow("OVH_AI_ENDPOINTS_ACCESS_TOKEN");
+    expect(() => getProviderModel()).toThrow("OVH_AI_ENDPOINTS_ACCESS_TOKEN");
+    process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN = "   ";
+    expect(() => getProviderModel()).toThrow("OVH_AI_ENDPOINTS_ACCESS_TOKEN");
+  });
+
+  it("passes temperature to OVHcloud and honours AI_MODEL", () => {
+    process.env.AI_PROVIDER = "ovhcloud";
+    process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN = "test-ovh-token";
+    expect(getProviderGenerationOptions({ temperature: 0.2 })).toEqual({ temperature: 0.2 });
+    expect(getProviderModel()).toMatchObject({ modelId: "DeepSeek-V4.1-Flash-1017", provider: "ovhcloud.chat" });
+    process.env.AI_MODEL = "other-model";
+    expect(getProviderModel()).toMatchObject({ modelId: "other-model" });
+  });
+
+  it.each(["doGenerate", "doStream"] as const)("sends OVHcloud Chat Completions %s payload with thinking off", async (method) => {
+    process.env.AI_PROVIDER = "ovhcloud";
+    process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN = "test-ovh-token";
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("captured"));
+    try {
+      const model = getProviderModel();
+      if (typeof model === "string") throw new Error("Expected model adapter");
+      await expect(model[method]({
+        prompt: [{ role: "user", content: [{ type: "text", text: "test" }] }],
+        maxOutputTokens: 100,
+        tools: [{ type: "function", name: "testTool", inputSchema: { type: "object", properties: {} } }],
+      })).rejects.toThrow();
+      expect(String(fetchMock.mock.calls[0][0])).toBe("https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions");
+      expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer test-ovh-token");
+      const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      expect(body).toMatchObject({ model: "DeepSeek-V4.1-Flash-1017", reasoning_effort: "none", max_tokens: 100 });
       expect(body.tools[0].function.name).toBe("testTool");
       if (method === "doStream") expect(body.stream).toBe(true);
     } finally {
