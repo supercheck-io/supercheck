@@ -67,12 +67,13 @@ export function resolveWebhookSecret(subscriber: { webhookSecretEncrypted: strin
  * Secret for a challenge to a pending subscription: the one stored at signup, so a retried challenge hands the
  * endpoint the same secret it may already hold. A new one is minted only when none can be read.
  */
-export function pendingWebhookSecret(subscriber: { webhookSecretEncrypted: string | null }): string {
+export function pendingWebhookSecret(subscriber: { id?: string; webhookSecretEncrypted: string | null }): string {
   try {
     const stored = resolveWebhookSecret(subscriber);
     if (stored) return stored;
   } catch {
-    // unreadable ciphertext: fall through to a fresh secret
+    // Unreadable ciphertext (key change): mint a fresh secret. Log the subscriber only, never secret material.
+    console.warn(`Stored webhook secret unreadable for subscriber ${subscriber.id ?? "unknown"}; issuing a new one`);
   }
   return generateWebhookSecret();
 }

@@ -133,6 +133,8 @@ export async function sendWebhookChallenge(params: {
   // Every exit but a successful activation (failed echo, throw, missing page) abandons the pending challenge.
   let succeeded = false;
   try {
+    // Encrypt first: a key failure aborts before the secret leaves the server.
+    const encryptedSecret = params.webhookSecret ? encryptWebhookSecret(params.webhookSecret) : null;
     const result = await sendWebhookVerificationChallenge(params.endpoint, {
       type: "supercheck.webhook.verification",
       token,
@@ -166,7 +168,7 @@ export async function sendWebhookChallenge(params: {
           webhookVerificationTokenHash: null,
           ...(params.rotate ? {} : { webhookFailures: 0 }),
           ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
-          ...(params.webhookSecret ? { webhookSecretEncrypted: encryptWebhookSecret(params.webhookSecret) } : {}),
+          ...(encryptedSecret ? { webhookSecretEncrypted: encryptedSecret } : {}),
           updatedAt: new Date(),
         })
         .where(and(
