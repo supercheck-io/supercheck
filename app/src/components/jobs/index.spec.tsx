@@ -138,6 +138,20 @@ describe("?job= deep link", () => {
     expect(replace).toHaveBeenCalledWith("/jobs", { scroll: false });
   });
 
+  it("does not send a later deep-link close Back after the list was left with the sheet open", () => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    back.mockClear();
+    replace.mockClear();
+    const first = render(<Jobs />);
+    tableProps.onRowClick?.({ original: { id: "old-job" } });
+    first.unmount();
+    render(<Jobs />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(back).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/jobs", { scroll: false });
+  });
+
   it("does not fetch a job that is already in the list", () => {
     useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
     useJobMock.mockReturnValue({ data: undefined, error: null });

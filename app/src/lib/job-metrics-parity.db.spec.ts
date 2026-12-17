@@ -160,7 +160,9 @@ it("shows the same pass rate and average duration on the job page and the k6 tab
 
 it("places a run that never started by its creation time on the job page and the Playwright tab", async () => {
   const summary = await loadJobRunSummary(unstartedJobId, mockProjectId);
-  const { stats } = await (await playwrightAnalytics(new NextRequest(`http://localhost/api/analytics/playwright?jobId=${unstartedJobId}&period=30`))).json();
+  const { stats, frequencyData } = await (await playwrightAnalytics(new NextRequest(`http://localhost/api/analytics/playwright?jobId=${unstartedJobId}&period=30`))).json();
+  // The never-started run is bucketed by its creation day, not under a null date.
+  expect(frequencyData.every((d: { date: string | null }) => d.date)).toBe(true);
   expect(summary.finished30d).toBe(2);
   expect(stats.passRate).toBe(50);
   expect(stats.avgDurationMs).toBe(Math.round(summary.avgDurationMs ?? 0));

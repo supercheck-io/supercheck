@@ -1,5 +1,5 @@
 import { runCancelledSql } from "@/lib/run-status-filter";
-import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql } from "@/lib/run-metrics";
+import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql, runTimeSql } from "@/lib/run-metrics";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from '@/lib/uuid';
 import { NextRequest, NextResponse } from "next/server";
@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
             eq(jobs.organizationId, context.organizationId)
           )
         )
-        .orderBy(desc(runs.startedAt))
+        .orderBy(desc(runTimeSql))
         .limit(100),
 
       // 3. Calculate aggregate stats
@@ -141,7 +141,7 @@ export async function GET(request: NextRequest) {
       // 4. Calculate runs per day
       dbInstance
         .select({
-          date: sql<string>`DATE(${runs.startedAt})`,
+          date: sql<string>`DATE(${runTimeSql})`,
           count: count(),
           passed: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           // every terminal non-passed outcome (failed, error, blocked)
@@ -157,8 +157,8 @@ export async function GET(request: NextRequest) {
             eq(jobs.organizationId, context.organizationId)
           )
         )
-        .groupBy(sql`DATE(${runs.startedAt})`)
-        .orderBy(sql`DATE(${runs.startedAt})`)
+        .groupBy(sql`DATE(${runTimeSql})`)
+        .orderBy(sql`DATE(${runTimeSql})`)
     ]);
 
     const stats = aggregateStats[0];

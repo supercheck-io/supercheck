@@ -131,6 +131,8 @@ export default function Jobs() {
   useEffect(() => {
     if (!jobIdFromUrl) resetJobSheetHistory();
   }, [jobIdFromUrl]);
+  // Leaving the list with the sheet open (e.g. to the job page) must not make a later close go Back.
+  useEffect(() => resetJobSheetHistory, []);
 
   // Handle invalid job ID in URL: only a 404 strips it, other failures keep the link
   useEffect(() => {
