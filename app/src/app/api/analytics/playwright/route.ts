@@ -121,6 +121,8 @@ export async function GET(request: NextRequest) {
         .select({
           totalRuns: count(),
           avgDurationMs: avg(runs.durationMs),
+          // Over every run in the period like the other tiles, not just the 100 listed below.
+          p95DurationMs: sql<number | null>`percentile_disc(0.95) WITHIN GROUP (ORDER BY ${runs.durationMs}) FILTER (WHERE ${runs.durationMs} > 0)`,
           passedRuns: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
           inFlightRuns: sql<number>`SUM(CASE WHEN ${inArray(runs.status, [...IN_FLIGHT_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
@@ -169,14 +171,7 @@ export async function GET(request: NextRequest) {
     passRatePercent(passedRuns, totalRuns, inFlightRuns + (Number(stats?.cancelledRuns) || 0));
     const avgDurationMs = Math.round(Number(stats?.avgDurationMs) || 0);
 
-    // Calculate P95 duration from the runs
-    const validDurations = historicalRuns
-      .map(r => r.durationMs)
-      .filter((d): d is number => d !== null && d > 0)
-      .sort((a, b) => a - b);
-    const p95DurationMs = validDurations.length > 0
-      ? Math.round(validDurations[Math.floor(validDurations.length * 0.95)] || validDurations[validDurations.length - 1] || 0)
-      : 0;
+    const p95DurationMs = Math.round(Number(stats?.p95DurationMs) || 0);
 
     // Format runs for response
     const formattedRuns = historicalRuns.map((run, index) => {

@@ -29,6 +29,14 @@ beforeEach(() => {
   counts.length = 0;
 });
 
+it("counts the tests the run executed, not the job's current links", async () => {
+  rows.push({ id: "r", jobId: "j", testStatuses: { a: "passed", b: "failed" } });
+  counts.push({ count: 5 });
+  const body = await (await get()).json();
+  expect(body.testCount).toBe(2);
+  expect(body).not.toHaveProperty("testStatuses");
+});
+
 it("reports one test and a report url for a single-test run", async () => {
   rows.push({ id: "r", jobId: null, testId: "t1", reportUrl: "s3://x" });
   const body = await (await get()).json();

@@ -2,8 +2,10 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import Requirements from "./index";
 
 const useRequirementsMock = jest.fn();
+const requirementById = jest.fn();
 jest.mock("@/hooks/use-requirements", () => ({
   useRequirements: () => useRequirementsMock(),
+  useRequirement: (id: string | null) => ({ data: id ? requirementById(id) : undefined }),
   useRequirementMutations: () => ({ deleteRequirement: { mutateAsync: jest.fn() } }),
   REQUIREMENT_LINKED_TESTS_QUERY_KEY: ["requirement-linked-tests"],
 }));
@@ -132,4 +134,38 @@ describe("date and time", () => {
       ),
     ).toBeInTheDocument();
   });
+});
+
+it("opens a deep-linked requirement that is beyond the list cap by fetching it on its own", () => {
+  const row = (id: string, title: string) => ({
+    id, title, description: null, priority: "high", tags: [], externalId: null, externalUrl: null, externalProvider: null,
+    createdAt: new Date(2026, 10, 24).toISOString(), updatedAt: null, coverageStatus: "covered", linkedTestCount: 0, passedTestCount: 0, failedTestCount: 0,
+  });
+  search = "id=req-9999";
+  useRequirementsMock.mockReturnValue({ ...base, requirements: Array.from({ length: 500 }, (_, i) => row(`req-${i}`, `Req ${i}`)) });
+  requirementById.mockReturnValue(row("req-9999", "Beyond the cap"));
+  render(<Requirements />);
+  expect(requirementById).toHaveBeenCalledWith("req-9999");
+  expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  search = "";
+});
+
+it("renders a beyond-the-cap deep link from the real detail response shape", () => {
+  search = "id=req-9999";
+  useRequirementsMock.mockReturnValue({
+    ...base,
+    requirements: Array.from({ length: 500 }, (_, i) => ({
+      id: `req-${i}`, title: `Req ${i}`, description: null, priority: "high", tags: [], externalId: null, externalUrl: null, externalProvider: null,
+      createdAt: null, updatedAt: null, coverageStatus: "covered", linkedTestCount: 0, passedTestCount: 0, failedTestCount: 0,
+    })),
+  });
+  // GET /api/requirements/:id: coverage object, tag names, no coverageStatus.
+  requirementById.mockReturnValue({
+    id: "req-9999", title: "Beyond the cap", description: null, priority: "high", tags: ["billing"], externalId: null, externalUrl: null,
+    testIds: [], coverage: { status: "failing", linkedTestCount: 2, passedTestCount: 1, failedTestCount: 1, lastEvaluatedAt: null },
+    createdAt: null, updatedAt: null,
+  });
+  render(<Requirements />);
+  expect(screen.getByText("Failing")).toBeInTheDocument();
+  search = "";
 });

@@ -7,7 +7,7 @@
  * validation, tenant scoping, tag/coverage sync and audit logging.
  * `revalidatePath` is NOT called here; only the actions do that.
  */
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, sql } from "drizzle-orm";
 import crypto from "crypto";
 import { z } from "zod";
 import {
@@ -110,6 +110,11 @@ export type RequirementDto = {
   tags: string[];
   externalId: string | null;
   externalUrl: string | null;
+  externalProvider: string | null;
+  sourceDocumentId: string | null;
+  sourceDocumentName: string | null;
+  sourceSection: string | null;
+  createdBy: RequirementCreatedBy;
   testIds: string[];
   coverage: {
     status: string;
@@ -756,6 +761,16 @@ export async function getRequirementDto(
       priority: requirements.priority,
       externalId: requirements.externalId,
       externalUrl: requirements.externalUrl,
+      externalProvider: requirements.externalProvider,
+      sourceDocumentId: requirements.sourceDocumentId,
+      sourceSection: requirements.sourceSection,
+      createdBy: requirements.createdBy,
+      sourceDocumentName: sql<string | null>`(
+        SELECT name FROM requirement_documents
+        WHERE id = ${requirements.sourceDocumentId}
+        AND project_id = ${requirements.projectId}
+        AND organization_id = ${requirements.organizationId}
+      )`.as("source_document_name"),
       createdAt: requirements.createdAt,
       updatedAt: requirements.updatedAt,
       coverageStatus: requirementCoverageSnapshots.status,
@@ -803,6 +818,11 @@ export async function getRequirementDto(
     tags: tagRows.map((t) => t.name),
     externalId: row.externalId,
     externalUrl: row.externalUrl,
+    externalProvider: row.externalProvider,
+    sourceDocumentId: row.sourceDocumentId,
+    sourceDocumentName: row.sourceDocumentName,
+    sourceSection: row.sourceSection,
+    createdBy: row.createdBy,
     testIds: linkRows.map((l) => l.testId),
     coverage: row.coverageStatus
       ? {
