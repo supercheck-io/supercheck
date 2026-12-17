@@ -11,7 +11,7 @@ let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 // Test sends live in Redis; none here, so health comes from alert_history alone.
 jest.mock("./health", () => ({ ...jest.requireActual("./health"), loadProviderTestHealth: async () => new Map() }));
-import { loadProviderHealth } from "./channel-health";
+import { latestDate, loadIncidentDeliveryLastUsed, loadProviderHealth } from "./channel-health";
 
 const databaseName = `channel_health_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -77,4 +77,28 @@ it("probes the provider index for a quiet channel instead of walking sent_at acr
   expect(json).toContain("alert_history_provider_sent_at_idx");
   expect(json).not.toContain('"alert_history_sent_at_idx"');
   expect(json).not.toContain('"Sort"');
+});
+
+it("reads the newest reminder/escalation page per channel, scoped to the project", async () => {
+  await client.unsafe(`CREATE TABLE sre_incidents (id uuid PRIMARY KEY, project_id uuid NOT NULL);
+    CREATE TABLE sre_incident_timeline_events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), incident_id uuid NOT NULL,
+      event_type varchar(25) NOT NULL, event_data jsonb, created_at timestamptz NOT NULL DEFAULT now());`);
+  const [project, other, inc, otherInc] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await client`INSERT INTO sre_incidents (id, project_id) VALUES (${inc}, ${project}), (${otherInc}, ${other})`;
+  const event = (incident: string, type: string, data: unknown, at: string) =>
+    client`INSERT INTO sre_incident_timeline_events (incident_id, event_type, event_data, created_at) VALUES (${incident}, ${type}, ${JSON.stringify(data)}::jsonb, ${at})`;
+  const newest = ago(3);
+  await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-a", ok: true }] }, ago(30));
+  await event(inc, "notification", { kind: "escalation", channels: [{ providerId: "ch-a", ok: false }, { providerId: "ch-b", ok: true }] }, newest);
+  await event(inc, "note", { channels: [{ providerId: "ch-c" }] }, ago(1)); // not a notification
+  await event(inc, "notification", { kind: "reminder", channels: "bad" }, ago(1)); // malformed rows must not break the query
+  await event(otherInc, "notification", { kind: "reminder", channels: [{ providerId: "ch-d", ok: true }] }, ago(1)); // other project
+
+  const found = await loadIncidentDeliveryLastUsed(project, ["ch-a", "ch-b", "ch-c", "ch-d"]);
+  expect(found.get("ch-a")?.toISOString()).toBe(newest);
+  expect(found.get("ch-b")?.toISOString()).toBe(newest);
+  expect(found.has("ch-c")).toBe(false);
+  expect(found.has("ch-d")).toBe(false);
+  expect(latestDate(new Date(ago(60)), found.get("ch-a"))?.toISOString()).toBe(newest);
+  expect(latestDate(null, undefined)).toBeNull();
 });

@@ -177,24 +177,6 @@ export async function POST(
       );
     }
 
-    // Check if the link already exists
-    const existingLink = await db.query.monitorNotificationSettings.findFirst({
-      where: and(
-        eq(monitorNotificationSettings.monitorId, id),
-        eq(
-          monitorNotificationSettings.notificationProviderId,
-          notificationProviderId
-        )
-      ),
-    });
-
-    if (existingLink) {
-      return NextResponse.json(
-        { error: "Monitor is already linked to this notification provider" },
-        { status: 409 }
-      );
-    }
-
     // Same per-monitor channel cap as monitor create/update
     const maxMonitorChannels = parseInt(
       process.env.MAX_MONITOR_NOTIFICATION_CHANNELS || "10",
@@ -204,6 +186,14 @@ export async function POST(
     // Create the link and mirror the list into alertConfig in one transaction, so the UI and the worker agree.
     const newLink = await db.transaction(async (tx) => {
       await lockMonitorRow(tx, id);
+      // Checked under the row lock so two concurrent links cannot both pass and hit the unique constraint.
+      const existingLink = await tx.query.monitorNotificationSettings.findFirst({
+        where: and(
+          eq(monitorNotificationSettings.monitorId, id),
+          eq(monitorNotificationSettings.notificationProviderId, notificationProviderId),
+        ),
+      });
+      if (existingLink) return "exists" as const;
       const currentLinks = await tx
         .select({ value: count() })
         .from(monitorNotificationSettings)
@@ -218,6 +208,13 @@ export async function POST(
       await mirrorProviderRowsToAlertConfig(tx, id);
       return link;
     });
+
+    if (newLink === "exists") {
+      return NextResponse.json(
+        { error: "Monitor is already linked to this notification provider" },
+        { status: 409 }
+      );
+    }
 
     if (!newLink) {
       return NextResponse.json(

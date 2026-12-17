@@ -78,6 +78,10 @@ export function RunStatusListener({
     let isDisposed = false;
     let hasReachedTerminal = false;
     let hasReconnected = false;
+    // EventSource hides the HTTP status, so a stream rejected for good (permission lost) is told apart by failing
+    // repeatedly without ever staying up; give up after this many tries (about four minutes of backoff).
+    const maxFailedAttempts = 10;
+    let failedAttempts = 0;
     let openedAt = 0;
 
     // Clean up function
@@ -177,7 +181,15 @@ export function RunStatusListener({
         }
 
         if (reconnectTimer) return;
-        if (openedAt && Date.now() - openedAt >= 30000) retryDelayMs = 2000;
+        if (openedAt && Date.now() - openedAt >= 30000) {
+          retryDelayMs = 2000;
+          failedAttempts = 0;
+        }
+        if (++failedAttempts > maxFailedAttempts) {
+          // The stream sends no current state; one last refresh shows a run that finished while it was down.
+          router.refresh();
+          return;
+        }
         openedAt = 0;
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;

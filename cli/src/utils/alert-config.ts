@@ -9,12 +9,12 @@ export function warningDefault(kind: string): boolean {
  * Normalize an alertConfig object by removing server defaults.
  * Mirrors the stripping logic in pull.ts buildMonitorDefinitions/buildJobDefinitions.
  */
-export function normalizeAlertConfig(alert: Record<string, unknown>): Record<string, unknown> | undefined {
+export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType?: unknown): Record<string, unknown> | undefined {
   const normalized = { ...alert }
 
   // Remove empty/default values
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
-  if (normalized.failureThreshold === 1) delete normalized.failureThreshold
+  if (normalized.failureThreshold === monitorAlertDefaults(monitorType).failureThreshold) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold
 
   // Remove flags at their server default: failure and recovery alerts are on unless turned off, the rest are off.
@@ -40,16 +40,39 @@ export function normalizeAlertConfig(alert: Record<string, unknown>): Record<str
   return Object.keys(normalized).length > 0 ? normalized : undefined
 }
 
+/** Monitor alert fields kept as stored when a config omits them: the server's effective default is not a single value. */
+const MONITOR_KEEP_STORED = ['notificationProviders', 'incidentEnabled', 'autoResolveIncident', 'incidentSeverity']
+
 /**
- * A local alertConfig as the server would store it after an update, then stripped like the remote copy, for diffing only.
- * Jobs keep a stored field the config omits. Monitor configs are declarative: an omitted flag or warning means its
- * default, and deploy sends those defaults on update (the server would otherwise keep the stored value).
- * The deploy payload keeps the user's original values so an explicit `false` is still sent.
+ * Monitor alert fields at their default, the values normalizeAlertConfig strips; deploy sends these for fields a
+ * config omits so the server's stored value does not linger. The failure threshold default follows the server's create default (2 for MCP monitors).
+ * Channels, incident toggles and severity are not here: omitted means keep what is stored.
  */
-export function normalizeLocalAlertConfig(alert: Record<string, unknown>, remote: unknown, resourceType?: string): Record<string, unknown> | undefined {
-  if (resourceType === 'job' && remote && typeof remote === 'object') return normalizeAlertConfig({ ...(remote as Record<string, unknown>), ...alert })
-  return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled) })
+export function monitorAlertDefaults(monitorType?: unknown): Record<string, unknown> {
+  return {
+    enabled: false,
+    alertOnFailure: true,
+    alertOnRecovery: true,
+    alertOnSslExpiration: false,
+    failureThreshold: monitorType === 'mcp_server' ? 2 : 1,
+    recoveryThreshold: 1,
+    customMessage: '',
+  }
 }
 
-/** Monitor alert flags at their server create default; deploy sends these for flags a config omits. */
-export const MONITOR_ALERT_FLAG_DEFAULTS: Record<string, boolean> = { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false }
+/**
+ * A local alertConfig as the server would store it after an update, then stripped like the remote copy, for diffing only.
+ * Jobs keep a stored field the config omits. Monitor configs are declarative: an omitted flag, threshold or warning means its
+ * default, and deploy sends those defaults on update (the server would otherwise keep the stored value); channels and incident
+ * fields keep the stored value. The deploy payload keeps the user's original values so an explicit `false` is still sent.
+ */
+export function normalizeLocalAlertConfig(alert: Record<string, unknown>, remote: unknown, resourceType?: string, monitorType?: unknown): Record<string, unknown> | undefined {
+  const stored = remote && typeof remote === 'object' ? remote as Record<string, unknown> : undefined
+  if (resourceType === 'job' && stored) return normalizeAlertConfig({ ...stored, ...alert })
+  if (resourceType === 'monitor') {
+    const kept = Object.fromEntries(MONITOR_KEEP_STORED.filter((key) => alert[key] === undefined && stored?.[key] !== undefined).map((key) => [key, stored![key]]))
+    const defined = Object.fromEntries(Object.entries(alert).filter(([, value]) => value !== undefined))
+    return normalizeAlertConfig({ ...monitorAlertDefaults(monitorType), ...kept, ...defined, enabled: Boolean(alert.enabled) }, monitorType)
+  }
+  return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled) })
+}

@@ -486,7 +486,7 @@ export function buildMonitorDefinitions(
 
     // Pass alertConfig through, stripping only defaults
     if (m.alertConfig && typeof m.alertConfig === 'object') {
-      const alert = normalizeAlertConfig(m.alertConfig)
+      const alert = normalizeAlertConfig(m.alertConfig, m.type)
       if (alert) def.alertConfig = alert
     }
 
