@@ -64,6 +64,12 @@ export async function pruneStatusPageLogosQuietly(statusPageId: string, { curren
     if (currentKey) objects.slice(LOGO_KEEP).forEach((o) => o.key !== currentKey && doomed.add(o.key));
     const gone = objects.find((o) => o.key === removedKey);
     if (gone && Date.now() - gone.lastModified.getTime() < LOGO_RECENT_MS) doomed.add(gone.key);
+    // Re-read right before deleting: a racing upload may have made an older or "removed" key the live logo.
+    const { db } = await import("@/utils/db");
+    const { statusPages } = await import("@/db/schema");
+    const { eq } = await import("drizzle-orm");
+    const live = await db.query.statusPages.findFirst({ where: eq(statusPages.id, statusPageId), columns: { transactionalLogo: true } });
+    doomed.delete(strip(live?.transactionalLogo) ?? "");
     if (doomed.size) await service.deleteObjectsBatch(bucket, [...doomed]);
   } catch (error) {
     console.error("[STATUS_PAGE] Could not prune logos of status page %s:", statusPageId, error instanceof Error ? error.message : error);

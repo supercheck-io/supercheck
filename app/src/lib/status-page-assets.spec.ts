@@ -67,8 +67,11 @@ describe("pruneStatusPageLogosQuietly", () => {
   const P = "status-pages/page-1/logo/";
   const at = (name: string, ageMs: number) => ({ key: `${P}${name}.png`, lastModified: new Date(Date.now() - ageMs) });
   const DAY = 86_400_000;
+  const findFirst = jest.fn();
   beforeEach(() => {
     jest.resetModules();
+    findFirst.mockReset().mockResolvedValue({ transactionalLogo: null });
+    jest.doMock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: (...a: unknown[]) => findFirst(...a) } } } }));
     jest.doMock("@/lib/s3-cleanup", () => ({
       createS3CleanupService: () => ({ bucket: () => "status-bucket", listObjectsNewestFirst, deleteObjectsBatch, destroy }),
     }));
@@ -103,6 +106,18 @@ describe("pruneStatusPageLogosQuietly", () => {
     listObjectsNewestFirst.mockResolvedValue([at("new", 0)]);
     const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
     await pruneStatusPageLogosQuietly("page-1", { removed: "status-bucket/status-pages/other/logo/new.png" });
+    expect(deleteObjectsBatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a logo the database still references, even when older than the newest 3 or just removed", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("d", 0), at("c", DAY), at("b", 2 * DAY), at("a", 3 * DAY)]);
+    findFirst.mockResolvedValue({ transactionalLogo: `status-bucket/${P}a.png` });
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { current: `status-bucket/${P}d.png` });
+    expect(deleteObjectsBatch).not.toHaveBeenCalled();
+    listObjectsNewestFirst.mockResolvedValue([at("new", 60_000)]);
+    findFirst.mockResolvedValue({ transactionalLogo: `status-bucket/${P}new.png` });
+    await pruneStatusPageLogosQuietly("page-1", { removed: `status-bucket/${P}new.png` });
     expect(deleteObjectsBatch).not.toHaveBeenCalled();
   });
 
