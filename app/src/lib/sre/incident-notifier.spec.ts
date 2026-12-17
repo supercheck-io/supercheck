@@ -709,6 +709,20 @@ describe("watchers, policy and fallback", () => {
     expect(inserted).toEqual([expect.objectContaining({ eventType: "notification", eventData: { kind: "delivery", channels: [{ providerId: "p9", type: "slack", ok: true }] } })]);
   });
 
+  it("does not record an email channel as delivered when every address was skipped", async () => {
+    mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false });
+    mockPolicyProviders.mockResolvedValue([{ id: "p9", type: "email", projectId: "project-1", config: { emails: "ops@example.com" } }]);
+    sendEmailToMultiple.mockImplementation(async ({ recipients }: { recipients: string[] }) =>
+      recipients.includes("ops@example.com")
+        ? { sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: recipients }
+        : { sentCount: recipients.length, failedAddresses: [], errors: {}, skippedAddresses: [] });
+    selectQueue.push([incident], people, []);
+    await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null });
+    expect(sendEmailToMultiple.mock.calls.some(([mail]) => mail.recipients.includes("ops@example.com"))).toBe(true);
+    expect(JSON.stringify(inserted)).not.toContain('"ok":true');
+    sendEmailToMultiple.mockReset().mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+  });
+
   it("sends the re-notify step to policy channels, not the monitor's own channels", async () => {
     mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: 15, autoInvestigateOnOpen: false });
     mockPolicyProviders.mockResolvedValue([slack]);
