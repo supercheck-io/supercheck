@@ -13,19 +13,11 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { getSreIncidentDetailQueryKey } from "@/lib/sre/query-keys";
 import { cn } from "@/lib/utils";
+import { FEEDBACK_DRAFT_PREFIX as DRAFT_PREFIX, clearFeedbackDrafts } from "@/lib/sre/feedback-drafts";
+
+export { clearFeedbackDrafts };
 
 type Verdict = "right" | "wrong";
-
-const DRAFT_PREFIX = "feedback-note-";
-
-/** Drops every unsaved note; called on sign-out so the next user on this browser never sees it. */
-export function clearFeedbackDrafts() {
-  try {
-    Object.keys(sessionStorage)
-      .filter((k) => k.startsWith(DRAFT_PREFIX))
-      .forEach((k) => sessionStorage.removeItem(k));
-  } catch {}
-}
 
 // An unsaved verdict and note, kept per feedback target so they survive the panel remounting (tab switch, refetch).
 const drafts = {
