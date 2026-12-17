@@ -2,7 +2,7 @@
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { DeliveryHistory } from "./delivery-history";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -103,6 +103,8 @@ type SubscribersTabProps = {
 
 export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps) {
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
+  // Whether the last successful load left rows on screen (read by loadSubscribers without re-creating it).
+  const hasRows = useRef(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -145,13 +147,25 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
 
   const loadSubscribers = useCallback(async () => {
     setLoading(true);
-    const result = await getStatusPageSubscribers(statusPageId);
-    if (result.success) {
-      setSubscribers(result.subscribers);
-      setStats(result.stats);
-      setLoadError(null);
-    } else {
-      setLoadError(result.message ?? "Please try again.");
+    let failure: string | null = null;
+    try {
+      const result = await getStatusPageSubscribers(statusPageId);
+      if (result.success) {
+        setSubscribers(result.subscribers);
+        hasRows.current = result.subscribers.length > 0;
+        setStats(result.stats);
+        setLoadError(null);
+      } else {
+        failure = result.message ?? "Please try again.";
+      }
+    } catch {
+      // A rejected action (offline, or a deploy since the page opened) must not strand the spinner.
+      failure = "Please try again.";
+    }
+    if (failure) {
+      setLoadError(failure);
+      // The error panel only replaces an empty table, so tell the user when a refresh leaves stale rows.
+      if (hasRows.current) toast.error("Failed to load subscribers", { description: failure });
     }
     setLoading(false);
   }, [statusPageId]);

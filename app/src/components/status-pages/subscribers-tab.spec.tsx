@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SubscribersTab, getSubscriberStatus } from "./subscribers-tab";
 
 jest.mock("@/components/ui/dropdown-menu", () => ({
@@ -10,6 +10,9 @@ jest.mock("@/components/ui/dropdown-menu", () => ({
     <button role="menuitem" onClick={onSelect}>{children}</button>
   ),
 }));
+
+const toastError = jest.fn();
+jest.mock("sonner", () => ({ toast: { error: (...a: unknown[]) => toastError(...a), success: jest.fn() } }));
 
 const getSubscribers = jest.fn();
 jest.mock("@/actions/get-status-page-subscribers", () => ({
@@ -30,6 +33,7 @@ const subscriber = {
 };
 
 beforeEach(() => {
+  toastError.mockClear();
   getSubscribers.mockResolvedValue({
     success: true,
     subscribers: [subscriber],
@@ -115,6 +119,49 @@ it("shows an error with Retry when the load fails, and recovers on retry", async
   getSubscribers.mockResolvedValueOnce({ success: false, message: "Access denied", subscribers: [], stats: { total: 0, verified: 0, pending: 0, quarantined: 0 } });
   render(<SubscribersTab statusPageId="p1" canUpdate />);
   expect(await screen.findByRole("alert")).toHaveTextContent("Access denied");
+  expect(toastError).not.toHaveBeenCalled(); // the error panel already says it
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByText("https://example.test/hook")).toBeInTheDocument();
+});
+
+it("shows a rejected load as an error with Retry", async () => {
+  getSubscribers.mockRejectedValueOnce(new Error("Failed to find Server Action"));
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Please try again.");
+  expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+});
+
+it("toasts when a refresh fails while rows are shown", async () => {
+  const { deleteSubscriber } = jest.requireMock("@/actions/get-status-page-subscribers") as { deleteSubscriber: jest.Mock };
+  deleteSubscriber.mockResolvedValue({ success: true });
+  getSubscribers
+    .mockResolvedValueOnce({ success: true, subscribers: [subscriber], stats: { total: 1, verified: 0, pending: 1 } })
+    .mockResolvedValueOnce({ success: false, message: "Access denied" });
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith("Failed to load subscribers", { description: "Access denied" }));
+});
+
+it("labels quarantined rows as Quarantined in the table and CSV export", async () => {
+  const d = new Date("2024-01-01");
+  getSubscribers.mockResolvedValue({
+    success: true,
+    subscribers: [{ ...subscriber, verifiedAt: d, quarantinedAt: d }],
+    stats: { total: 1, verified: 0, pending: 0, quarantined: 1 },
+  });
+  const parts: unknown[] = [];
+  const RealBlob = global.Blob;
+  global.Blob = class extends RealBlob { constructor(p?: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(...(p ?? [])); } } as typeof Blob;
+  URL.createObjectURL = jest.fn(() => "blob:x");
+  URL.revokeObjectURL = jest.fn();
+  try {
+    render(<SubscribersTab statusPageId="p1" canUpdate />);
+    await screen.findByText("https://example.test/hook");
+    expect(screen.getAllByText("Quarantined").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole("button", { name: /Export CSV/ })[0]);
+    expect(parts.join("")).toContain(",Quarantined,");
+  } finally {
+    global.Blob = RealBlob;
+  }
 });
