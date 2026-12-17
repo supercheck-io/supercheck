@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { monitorAggregationService, chunkWholePeriods } from "./monitor-aggregation-service";
+import { monitorAggregationService, chunkWholePeriods, hourlyLookbackStart } from "./monitor-aggregation-service";
 import type { SQL } from "drizzle-orm";
 
 const mockOrderBy = jest.fn();
@@ -108,5 +108,21 @@ describe("chunkWholePeriods", () => {
       ["1a", "1b"], ["2a"], ["3a", "3b", "3c"],
     ]);
     expect(chunkWholePeriods([], 5)).toEqual([]);
+  });
+});
+
+describe("hourlyLookbackStart", () => {
+  const now = new Date("2026-10-10T12:00:00Z");
+  const hoursBack = (h: number) => new Date(now.getTime() - h * 3_600_000);
+  const dailyStart = new Date("2026-10-03T00:00:00Z");
+  it("looks back 24h when the previous hour is already aggregated", () => {
+    expect(hourlyLookbackStart(now, hoursBack(1))).toEqual(hoursBack(24));
+  });
+  it("extends back to the newest hourly row after an outage", () => {
+    expect(hourlyLookbackStart(now, hoursBack(72))).toEqual(hoursBack(72));
+  });
+  it("floors at the UTC midnight the daily lookback starts at, also with no hourly rows", () => {
+    expect(hourlyLookbackStart(now, hoursBack(24 * 20))).toEqual(dailyStart);
+    expect(hourlyLookbackStart(now, null)).toEqual(dailyStart);
   });
 });

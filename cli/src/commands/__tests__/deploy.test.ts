@@ -39,6 +39,8 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
 const { deployCommand, deployErrorMessage, verificationLine } = await import('../deploy.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
 const { setOutputFormat } = await import('../../output/formatter.js')
+const { monitorAlertDefaults, normalizeAlertConfig, normalizeLocalAlertConfig } = await import('../../utils/alert-config.js')
+const MONITOR_ALERT_DEFAULTS = monitorAlertDefaults('heartbeat')
 
 beforeEach(() => {
   post.mockClear(); put.mockClear(); record.mockClear(); output.mockClear(); stderr.mockClear()
@@ -78,7 +80,7 @@ describe('deploy heartbeat monitors', () => {
     try {
       await deployCommand.parseAsync(['node', 'deploy', '--force'])
     } finally { Object.assign(definition, { alertConfig: original }) }
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true, warnings: { heartbeat_late: false } } })
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { ...MONITOR_ALERT_DEFAULTS, enabled: true, warnings: { heartbeat_late: false } } })
   })
 
   it('an update that drops a turned-off default-on warning sends it as true (its default)', async () => {
@@ -90,7 +92,7 @@ describe('deploy heartbeat monitors', () => {
     try {
       await deployCommand.parseAsync(['node', 'deploy', '--force'])
     } finally { Object.assign(definition, { alertConfig: original }) }
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true, warnings: { mcp_tools_changed: true } } })
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...local, alertConfig: { ...MONITOR_ALERT_DEFAULTS, enabled: true, warnings: { mcp_tools_changed: true } } })
   })
 
   it('an update treats an undefined alert flag as omitted and sends its default', async () => {
@@ -101,7 +103,31 @@ describe('deploy heartbeat monitors', () => {
     try {
       await deployCommand.parseAsync(['node', 'deploy', '--force'])
     } finally { Object.assign(definition, { alertConfig: original }) }
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, expect.objectContaining({ alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, enabled: true } }))
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, expect.objectContaining({ alertConfig: { ...MONITOR_ALERT_DEFAULTS, enabled: true } }))
+  })
+
+  it('an update sends defaults for omitted thresholds and message, and keeps channels and incident settings as stored', async () => {
+    localId = M1
+    const stored = { enabled: true, failureThreshold: 2, customMessage: 'hi', notificationProviders: [M1], incidentEnabled: true, autoResolveIncident: false, incidentSeverity: 'sev2' }
+    remote = [{ id: M1, type: 'monitor', name: definition.name, raw: { ...definition, alertConfig: stored } }]
+    const original = definition.alertConfig
+    Object.assign(definition, { alertConfig: { enabled: true } })
+    try {
+      await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    } finally { Object.assign(definition, { alertConfig: original }) }
+    const sent = (put.mock.calls.at(-1)?.[1] as { alertConfig: Record<string, unknown> }).alertConfig
+    // Payload carries no provider or incident keys, so the server keeps them (an empty list would also fail its validation).
+    expect(sent).toEqual({ ...MONITOR_ALERT_DEFAULTS, enabled: true })
+    // Plan compares the same pair as equal for the fields it keeps, and as a change for the ones deploy resets.
+    expect(normalizeLocalAlertConfig({ enabled: true }, { ...stored, failureThreshold: 1, customMessage: '' }, 'monitor', 'heartbeat')).toEqual(normalizeAlertConfig({ ...stored, failureThreshold: 1, customMessage: '' }))
+    expect(normalizeLocalAlertConfig({ enabled: true }, stored, 'monitor', 'heartbeat')).not.toEqual(normalizeAlertConfig(stored))
+  })
+
+  it('an MCP monitor defaults an omitted failureThreshold to 2 in plan and deploy', () => {
+    expect(monitorAlertDefaults('mcp_server').failureThreshold).toBe(2)
+    expect(monitorAlertDefaults('http_request').failureThreshold).toBe(1)
+    const remoteAlert = { enabled: true, failureThreshold: 2, incidentEnabled: true, incidentSeverity: 'sev2' }
+    expect(normalizeLocalAlertConfig({ enabled: true }, remoteAlert, 'monitor', 'mcp_server')).toEqual(normalizeAlertConfig(remoteAlert, 'mcp_server'))
   })
 
   it('an update shows no ping URL (it is returned only on create)', async () => {
@@ -110,7 +136,7 @@ describe('deploy heartbeat monitors', () => {
     put.mockResolvedValueOnce({ data: { heartbeat: { pingUrl: PING_URL } } })
     await deployCommand.parseAsync(['node', 'deploy', '--force'])
     // An update sends the default for each alert flag the config omits, so the stored value cannot linger.
-    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...definition, alertConfig: { alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: false, ...definition.alertConfig } })
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, { ...definition, alertConfig: { ...MONITOR_ALERT_DEFAULTS, ...definition.alertConfig } })
     expect(JSON.stringify(output.mock.calls)).not.toContain(TOKEN)
   })
 })

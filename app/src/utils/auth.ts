@@ -4,6 +4,7 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
 import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
+import { assertNewUserAllowedForCreate } from "@/lib/auth/signup-gate";
 import { twoFactorSocialGate } from "@/lib/auth/two-factor-gate";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { v7 as uuidv7 } from "uuid";
@@ -432,6 +433,11 @@ export const auth = betterAuth({
       },
     },
     user: {
+      create: {
+        // Social sign-in has no route of its own, so the registration controls run here for every new user.
+        // Admin-created users are exempt; that endpoint is permission-gated.
+        before: (user, ctx) => assertNewUserAllowedForCreate(user, ctx),
+      },
       delete: {
         // Covers Better Auth's own deletion paths (e.g. admin remove-user); the custom admin route prunes itself.
         // Dynamic import keeps the S3 client out of every module that imports auth.

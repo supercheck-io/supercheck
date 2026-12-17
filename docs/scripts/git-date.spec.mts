@@ -21,7 +21,8 @@ test("bracketed route folders are read literally, not as glob patterns", { skip:
 test("every source path the sitemap dates from exists, so a rename can't silently drop <lastmod>", async () => {
   const { readFileSync, existsSync } = await import("node:fs");
   const sitemap = readFileSync(new URL("../src/app/sitemap.ts", import.meta.url), "utf8");
-  const paths = [...sitemap.matchAll(/gitLastModified\(([^)]*)\)/g)].flatMap(([, args]) => [...args.matchAll(/"([^"]+)"/g)].map(([, p]) => p));
+  const paths = [...sitemap.matchAll(/gitLastModified\(((?:[^()]|\([^()]*\))*)\)/g)].flatMap(([, args]) => [...args.matchAll(/"([^"]+)"/g)].map(([, p]) => p));
   assert.ok(paths.length > 15);
+  assert.ok(paths.includes("src/app/(home)"), "a path with parentheses is read");
   for (const p of paths) assert.ok(existsSync(new URL(`../${p}`, import.meta.url)), `missing ${p}`);
 });
