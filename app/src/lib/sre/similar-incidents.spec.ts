@@ -134,10 +134,25 @@ describe("findOpenSimilarIncidents", () => {
     expect(found.map((i) => i.incidentNumber)).toEqual([47, 40]);
     const sql = new PgDialect().sqlToQuery(whereClauses[0] as never);
     expect(sql.sql).toContain("<>");
-    expect(sql.params).toEqual(expect.arrayContaining([ORG, PROJECT, "resolved", CURRENT, SERVICE, "%checkout%", "%returning%"]));
+    expect(sql.sql).toContain(")::int + (");
+    expect(sql.sql).toContain(") >= 2");
+    expect(sql.params).toEqual(expect.arrayContaining([ORG, PROJECT, "resolved", CURRENT, SERVICE, "(^|[^a-z0-9])checkout([^a-z0-9]|$)", "(^|[^a-z0-9])returning([^a-z0-9]|$)"]));
+  });
+  it("matches whole title tokens in SQL, so \"auth\" does not match \"OAuth\"", async () => {
+    await findOpenSimilarIncidents({ ...scope, title: "Auth API unavailable", primaryServiceId: null });
+    const { sql, params } = render(whereClauses[0]);
+    expect(sql).toContain("~*");
+    const patterns = params.filter((p): p is string => typeof p === "string" && p.startsWith("(^|"));
+    const matches = (title: string) => patterns.filter((p) => new RegExp(p, "i").test(title)).length;
+    expect(matches("OAuth API errors")).toBe(1);
+    expect(matches("Auth API errors")).toBe(2);
   });
   it("skips the query when there is nothing to match on", async () => {
     await expect(findOpenSimilarIncidents({ ...scope, title: "the 404", primaryServiceId: null })).resolves.toEqual([]);
+    expect(whereClauses).toHaveLength(0);
+  });
+  it("skips the query for a one-word title with no service, which can never match", async () => {
+    await expect(findOpenSimilarIncidents({ ...scope, title: "Checkout", primaryServiceId: null })).resolves.toEqual([]);
     expect(whereClauses).toHaveLength(0);
   });
 });
