@@ -1,5 +1,5 @@
 import { notFoundIfDeleting } from "@/lib/deletion/visibility";
-import { and, desc, eq, inArray, isNull, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { liveMonitor } from "@/lib/deletion/visibility";
@@ -27,6 +27,15 @@ import {
 } from "./status-page-system-messages";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Locks status page components in the one order every path uses (the reconcile tick's: never reconciled first, then id),
+ * so two transactions locking overlapping components cannot deadlock. Components come before any SRE incident.
+ */
+export function lockStatusPageComponents(tx: Tx, where: SQL | undefined) {
+  return tx.select({ id: statusPageComponents.id }).from(statusPageComponents).where(where)
+    .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id).for("update");
+}
 
 /**
  * Link an automatic status-page incident to the open SRE incident that was
@@ -284,9 +293,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
     const links = scheduled.length === 0 ? [] : await tx.select().from(incidentComponents)
       .where(inArray(incidentComponents.incidentId, scheduled.map((incident) => incident.id)));
     if (links.length > 0) {
-      await tx.select({ id: statusPageComponents.id }).from(statusPageComponents)
-        .where(inArray(statusPageComponents.id, links.map((link) => link.componentId)))
-        .orderBy(statusPageComponents.id).for("update");
+      await lockStatusPageComponents(tx, inArray(statusPageComponents.id, links.map((link) => link.componentId)));
     }
     for (const incident of scheduled) {
       const now = new Date();

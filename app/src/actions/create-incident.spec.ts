@@ -32,7 +32,8 @@ it("scopes the for-update locks on the status page and SRE incident to the org a
       from: () => ({
         where: (condition: unknown) => {
           wheres.push(condition);
-          return { for: async () => [{ statusPageIncidentId: null }] };
+          const lock = async () => [{ statusPageIncidentId: null }];
+          return { for: lock, orderBy: () => ({ for: lock }) };
         },
       }),
     }),
@@ -53,8 +54,9 @@ it("scopes the for-update locks on the status page and SRE incident to the org a
   } as never);
   expect(result.success).toBe(false);
   const { PgDialect } = jest.requireActual("drizzle-orm/pg-core") as typeof import("drizzle-orm/pg-core");
-  expect(wheres).toHaveLength(2);
-  for (const where of wheres) {
+  // Status page, affected components (not org-scoped: ids and page), then SRE incident.
+  expect(wheres).toHaveLength(3);
+  for (const where of [wheres[0], wheres[2]]) {
     expect(new PgDialect().sqlToQuery(where as never).params).toEqual(expect.arrayContaining(["o", "p"]));
   }
 });
@@ -101,7 +103,7 @@ it("refuses an open post for a resolved SRE incident, checked under its row lock
   (db as unknown as { select: jest.Mock }).select = jest.fn(() => ({ from: () => ({ where: async () => [{ id: uuid(3) }] }) }));
   const insert = jest.fn();
   (db.transaction as jest.Mock).mockImplementation(async (callback) => callback({
-    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ status: "resolved", statusPageIncidentId: null }] }) }) }),
+    select: () => ({ from: () => ({ where: () => { const lock = async () => [{ status: "resolved", statusPageIncidentId: null }]; return { for: lock, orderBy: () => ({ for: lock }) }; } }) }),
     query: { incidents: { findFirst: async () => undefined } },
     insert,
   }));

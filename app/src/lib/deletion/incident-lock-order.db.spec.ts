@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
+import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import * as schema from "@/db/schema";
 
@@ -17,6 +18,7 @@ jest.mock("./queue", () => ({ triggerDeletion: jest.fn(async () => undefined) })
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 import { requestMonitorDeletion } from "./request";
+import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
 import { createStatusPageIncident, updateStatusPageIncident } from "@/lib/status-page-incident-core";
 
 const name = `incident_lock_order_${randomUUID().replaceAll("-", "")}`;
@@ -122,4 +124,17 @@ describe("SRE incident lock order", () => {
     const [post] = await client`SELECT status FROM incidents WHERE id = ${publicIncident.id}`;
     expect(post.status).toBe("resolved");
   }, 60000);
+
+  it("locks components never reconciled first, then oldest reconciled", async () => {
+    const org = randomUUID();
+    const project = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [recent] = await client`INSERT INTO status_page_components (id, status_page_id, name, last_reconciled_at) VALUES (uuidv7(), ${page.id}, 'recent', now()) RETURNING id`;
+    const [old] = await client`INSERT INTO status_page_components (id, status_page_id, name, last_reconciled_at) VALUES (uuidv7(), ${page.id}, 'old', now() - interval '1 hour') RETURNING id`;
+    const [never] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page.id}, 'never') RETURNING id`;
+    const rows = await mockDatabase.transaction((tx) => lockStatusPageComponents(tx, inArray(schema.statusPageComponents.statusPageId, [page.id])));
+    expect(rows.map((row) => row.id)).toEqual([never.id, old.id, recent.id]);
+  });
 });

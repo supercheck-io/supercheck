@@ -18,6 +18,7 @@ import {
 } from "@/lib/status-page-system-messages";
 import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
+import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
 import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
 
 /** A Date, or an ISO 8601 string that carries its own offset or Z: a string without one would be read in the server's zone. */
@@ -167,12 +168,7 @@ export async function insertStatusPageIncident(
       // Lock order everywhere (monitor deletion, public resolve, reconcile): status page, components, SRE incident. The
       // components are locked in the status page tick's order, before the SRE incident they may be resolved under.
       if (validatedData.sreIncidentId && validatedData.affectedComponentIds.length > 0)
-        await tx
-          .select({ id: statusPageComponents.id })
-          .from(statusPageComponents)
-          .where(and(inArray(statusPageComponents.id, validatedData.affectedComponentIds), eq(statusPageComponents.statusPageId, validatedData.statusPageId)))
-          .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id)
-          .for("update");
+        await lockStatusPageComponents(tx, and(inArray(statusPageComponents.id, validatedData.affectedComponentIds), eq(statusPageComponents.statusPageId, validatedData.statusPageId)));
       if (validatedData.sreIncidentId) {
         const [source] = await tx
           .select()

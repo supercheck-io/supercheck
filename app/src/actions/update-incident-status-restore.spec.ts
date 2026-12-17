@@ -33,6 +33,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(async ()
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({
+  ...jest.requireActual("@/lib/status-page-reconciliation"),
   repointSreStatusPageSlot: jest.fn(),
   restoreResolvedIncidentComponents: (...args: unknown[]) => mockRestore(...args),
 }));
