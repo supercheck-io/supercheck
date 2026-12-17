@@ -207,6 +207,16 @@ describe("proxy CORS for the MCP endpoint", () => {
     },
   );
 
+  it("advertises only POST and OPTIONS for /api/mcp, other routes keep the full list", async () => {
+    const mcp = await preflight("/api/mcp", "https://app.example.com");
+    expect(mcp.headers.get("access-control-allow-methods")).toBe("POST, OPTIONS");
+    expect(mcp.headers.get("allow")).toBe("POST, OPTIONS");
+    expect(mcp.headers.get("access-control-allow-headers")).toContain("Mcp-Session-Id");
+    const other = await preflight("/api/tests", "https://app.example.com");
+    expect(other.headers.get("access-control-allow-methods")).toBe("GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    expect(other.headers.get("allow")).toBeNull();
+  });
+
   it("does not advertise an origin that is only in the general CORS list", async () => {
     const response = await preflight("/api/mcp", "https://shared.example.com");
     expect(response.status).toBe(204);
