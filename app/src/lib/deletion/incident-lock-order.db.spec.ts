@@ -18,7 +18,7 @@ jest.mock("./queue", () => ({ triggerDeletion: jest.fn(async () => undefined) })
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 import { requestMonitorDeletion } from "./request";
-import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
+import { lockStatusPageComponents, reconcileStatusPages } from "@/lib/status-page-reconciliation";
 import { createStatusPageIncident, updateStatusPageIncident } from "@/lib/status-page-incident-core";
 
 const name = `incident_lock_order_${randomUUID().replaceAll("-", "")}`;
@@ -125,7 +125,44 @@ describe("SRE incident lock order", () => {
     expect(post.status).toBe("resolved");
   }, 60000);
 
-  it("locks components never reconciled first, then oldest reconciled", async () => {
+  it("the reconcile tick and a resolve of another incident on the same components do not deadlock", async () => {
+    const org = randomUUID();
+    const project = randomUUID();
+    const user = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    // The first component was reconciled long ago, the second never: sorting on that column would put the second first.
+    const [first] = await client`INSERT INTO status_page_components (id, status_page_id, name, status, last_reconciled_at) VALUES (uuidv7(), ${page.id}, 'first', 'major_outage', now() - interval '1 hour') RETURNING id`;
+    const [second] = await client`INSERT INTO status_page_components (id, status_page_id, name, status) VALUES (uuidv7(), ${page.id}, 'second', 'major_outage') RETURNING id`;
+    const [maintenance] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until) VALUES (uuidv7(), ${page.id}, 'Maintenance', 'scheduled', 'none', now() - interval '1 hour', now() + interval '1 hour') RETURNING id`;
+    await client`INSERT INTO incident_components (id, incident_id, component_id, old_status, new_status) VALUES (uuidv7(), ${maintenance.id}, ${first.id}, 'operational', 'under_maintenance')`;
+    const [open] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact) VALUES (uuidv7(), ${page.id}, 'Down', 'investigating', 'major') RETURNING id`;
+    for (const component of [first, second]) {
+      await client`INSERT INTO incident_components (id, incident_id, component_id, old_status, new_status) VALUES (uuidv7(), ${open.id}, ${component.id}, 'operational', 'major_outage')`;
+    }
+    // Widens the window: the tick holds its locks for a while after starting the maintenance post.
+    await client.unsafe(`DROP TRIGGER IF EXISTS slow_incident_update ON incidents`);
+    await client.unsafe(`CREATE OR REPLACE FUNCTION slow_maintenance_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(1); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_maintenance_update BEFORE UPDATE ON incidents FOR EACH ROW WHEN (OLD.name = 'Maintenance') EXECUTE FUNCTION slow_maintenance_update()`);
+
+    const actor = { userId: user, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_admin" } };
+    const tick = reconcileStatusPages();
+    await sleep(400);
+    const resolve = updateStatusPageIncident(actor, {
+      incidentId: open.id, statusPageId: page.id, status: "resolved", body: "Fixed", deliverNotifications: false, restoreComponentStatus: true,
+    });
+    const [ticked, resolved] = await Promise.allSettled([tick, resolve]);
+    await client.unsafe(`DROP TRIGGER slow_maintenance_update ON incidents`);
+
+    expect(ticked).toMatchObject({ status: "fulfilled" });
+    expect(resolved).toMatchObject({ status: "fulfilled", value: { success: true } });
+    const [row] = await client`SELECT status FROM incidents WHERE id = ${open.id}`;
+    expect(row.status).toBe("resolved");
+  }, 60000);
+
+  it("locks components by id, whatever their reconciliation state", async () => {
     const org = randomUUID();
     const project = randomUUID();
     await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
@@ -135,6 +172,6 @@ describe("SRE incident lock order", () => {
     const [old] = await client`INSERT INTO status_page_components (id, status_page_id, name, last_reconciled_at) VALUES (uuidv7(), ${page.id}, 'old', now() - interval '1 hour') RETURNING id`;
     const [never] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page.id}, 'never') RETURNING id`;
     const rows = await mockDatabase.transaction((tx) => lockStatusPageComponents(tx, inArray(schema.statusPageComponents.statusPageId, [page.id])));
-    expect(rows.map((row) => row.id)).toEqual([never.id, old.id, recent.id]);
+    expect(rows.map((row) => row.id)).toEqual([recent.id, old.id, never.id].sort());
   });
 });

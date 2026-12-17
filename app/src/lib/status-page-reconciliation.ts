@@ -29,12 +29,12 @@ import {
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Locks status page components in the one order every path uses (the reconcile tick's: never reconciled first, then id),
- * so two transactions locking overlapping components cannot deadlock. Components come before any SRE incident.
+ * Locks status page components in the one order every path uses: by id, which never changes (a column the tick itself
+ * rewrites would let two transactions sort the same rows differently and deadlock). Components come before any incident.
  */
 export function lockStatusPageComponents(tx: Tx, where: SQL | undefined) {
   return tx.select({ id: statusPageComponents.id }).from(statusPageComponents).where(where)
-    .orderBy(sql`${statusPageComponents.lastReconciledAt} asc nulls first`, statusPageComponents.id).for("update");
+    .orderBy(statusPageComponents.id).for("update");
 }
 
 /**
@@ -287,14 +287,25 @@ export async function reconcileStatusPages(): Promise<boolean> {
         ),
       ),
     });
-    // Components first, then posts: the order manual status updates lock in. One query for every due post keeps
-    // the whole tick in a single ID order, so it cannot deadlock with a manual update.
-    // The loop uses these same links, so it never touches a component it has not locked.
+    // The batch is chosen here, before any post is locked, so everything the tick will touch is locked in one call
+    // (components by id, then posts): manual updates, creates and deletes lock in that order too.
+    // The loop below only writes components linked to the due posts, and the batch is read again after it, so the locked
+    // set is the due posts' links plus this selection; anything newly due after it waits for the next tick.
     const links = scheduled.length === 0 ? [] : await tx.select().from(incidentComponents)
       .where(inArray(incidentComponents.incidentId, scheduled.map((incident) => incident.id)));
-    if (links.length > 0) {
-      await lockStatusPageComponents(tx, inArray(statusPageComponents.id, links.map((link) => link.componentId)));
-    }
+    const selectBatch = () => tx.query.statusPageComponents.findMany({
+      where: sql`${statusPageComponents.lastReconciledAt} is null or ${statusPageComponents.updatedAt} >= ${statusPageComponents.lastReconciledAt} or exists (
+        select 1 from status_page_component_monitors association join monitors monitor on monitor.id = association.monitor_id
+        where association.component_id = ${statusPageComponents.id} and (monitor.last_check_at >= ${statusPageComponents.lastReconciledAt} or monitor.updated_at >= ${statusPageComponents.lastReconciledAt})
+      ) or exists (
+        select 1 from incident_components association join incidents incident on incident.id = association.incident_id
+        where association.component_id = ${statusPageComponents.id} and incident.updated_at >= ${statusPageComponents.lastReconciledAt}
+      )`,
+      orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
+      limit: 1000,
+    });
+    const lockedIds = new Set([...links.map((link) => link.componentId), ...(await selectBatch()).map((component) => component.id)]);
+    if (lockedIds.size > 0) await lockStatusPageComponents(tx, inArray(statusPageComponents.id, [...lockedIds]));
     for (const incident of scheduled) {
       const now = new Date();
       const starting =
@@ -350,20 +361,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
           .values({ incidentId: incident.id, updateId: update.id });
     }
     const reconciledAt = new Date();
-    const components = await tx.query.statusPageComponents.findMany({
-      where: sql`${statusPageComponents.lastReconciledAt} is null or ${statusPageComponents.updatedAt} >= ${statusPageComponents.lastReconciledAt} or exists (
-        select 1 from status_page_component_monitors association join monitors monitor on monitor.id = association.monitor_id
-        where association.component_id = ${statusPageComponents.id} and (monitor.last_check_at >= ${statusPageComponents.lastReconciledAt} or monitor.updated_at >= ${statusPageComponents.lastReconciledAt})
-      ) or exists (
-        select 1 from incident_components association join incidents incident on incident.id = association.incident_id
-        where association.component_id = ${statusPageComponents.id} and incident.updated_at >= ${statusPageComponents.lastReconciledAt}
-      )`,
-      orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
-      limit: 1000,
-    });
-    // The whole batch locked up front, in the shared order, before any per-component write can take a post or SRE
-    // incident lock: a create or resolve holding one component and waiting on an SRE incident cannot then deadlock the tick.
-    if (components.length > 0) await lockStatusPageComponents(tx, inArray(statusPageComponents.id, components.map((component) => component.id)));
+    const components = (await selectBatch()).filter((component) => lockedIds.has(component.id));
     for (const listed of components) {
       // Components without linked checks retain their manual status.
 
