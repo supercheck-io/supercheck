@@ -247,6 +247,15 @@ describe('read-only and operational commands', () => {
       expect(mockPut).not.toHaveBeenCalled()
     })
 
+    it('rejects a bad tag name and reports a rename conflict', async () => {
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', 'ab'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', ' ', '--name', 'smoke2'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
+      mockPut.mockRejectedValueOnce(new ApiRequestError('API request failed: PUT /api/tags/tag-1 → 409', 409, { error: 'exists' }))
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', 'smoke2'])).rejects.toThrow("Tag 'smoke2' already exists")
+      mockPut.mockRejectedValueOnce(new ApiRequestError('boom', 500))
+      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', 'smoke2'])).rejects.toMatchObject({ statusCode: 500 })
+    })
+
     it('reports a duplicate tag as a friendly conflict', async () => {
       mockPost.mockRejectedValueOnce(new ApiRequestError('API request failed: POST /api/tags → 409', 409, { error: 'exists' }))
 
