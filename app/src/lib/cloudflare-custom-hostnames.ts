@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { isCloudHosted } from "@/lib/feature-flags";
@@ -186,7 +186,7 @@ export async function removeCustomHostnameQuietly(hostname: string | null | unde
 
 /**
  * Daily backstop for every best-effort removal and race: deletes custom hostnames that no
- * status page holds, created over an hour ago (a verify in flight registers before it saves).
+ * status page holds as a verified domain, created over an hour ago (a verify in flight registers before it saves).
  * The app owns every custom hostname in the status-page zone; never add one by hand there.
  */
 export async function sweepOrphanCustomHostnames(): Promise<number> {
@@ -200,7 +200,8 @@ export async function sweepOrphanCustomHostnames(): Promise<number> {
       const age = entry.created_at ? Date.now() - Date.parse(entry.created_at) : Infinity;
       if (age < SWEEP_GRACE_MS) continue;
       const holder = await db.query.statusPages.findFirst({
-        where: eq(statusPages.customDomain, entry.hostname),
+        // Only a verified holder keeps the hostname: a released or never-verified page re-registers it on its next verify.
+        where: and(eq(statusPages.customDomain, entry.hostname), eq(statusPages.customDomainVerified, true)),
         columns: { id: true },
       });
       if (!holder) orphans.push(entry);

@@ -371,6 +371,11 @@ export function SettingsTab({
         });
         router.refresh();
       } else {
+        // A held hostname is claimed by adding the TXT record first: show the records and say so.
+        if (submittedDomainChanged && result.message?.includes("already in use")) {
+          setDnsOpen(true);
+          setError("customDomain", { message: "This hostname is held by another status page. Add the TXT record under DNS records, wait for DNS to update, then save again." }, { shouldFocus: true });
+        }
         toast.error("Failed to save settings", {
           description: result.message,
         });

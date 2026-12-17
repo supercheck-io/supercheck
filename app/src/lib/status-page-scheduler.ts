@@ -2,6 +2,7 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { ensureCustomHostname, isCloudflareSaasEnabled, sweepOrphanCustomHostnames } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { statusPages } from "@/db/schema";
 import { checkStatusPageDomain, MISSING_PROOF_CHECKS_BEFORE_RELEASE, type DomainCheckResult } from "./status-page-domain-check";
 import { Queue, Worker } from "bullmq";
@@ -61,10 +62,18 @@ export async function recordDomainCheck(
         or(isNull(statusPages.customDomainLastCheckedAt), lte(statusPages.customDomainLastCheckedAt, new Date(Date.now() - DAILY_CHECK_GAP_MS))),
       ),
     )
-    .returning({ verified: statusPages.customDomainVerified });
+    .returning({ verified: statusPages.customDomainVerified, organizationId: statusPages.organizationId });
   if (!row) return { held: false, released: false };
   if (row.verified) return { held: true, released: false };
   console.warn("Status page custom domain released: no ownership proof", { statusPageId: pageId });
+  await logAuditEvent({
+    organizationId: row.organizationId,
+    action: "status_page_domain_released",
+    resource: "status_page",
+    resourceId: pageId,
+    metadata: { domain, reason: "ownership_proof_missing_7_days" },
+    success: true,
+  });
   return { held: false, released: true };
 }
 

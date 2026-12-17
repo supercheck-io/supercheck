@@ -14,7 +14,8 @@ jest.mock("@/utils/db", () => ({
     return mockDatabase;
   },
 }));
-jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+const logAudit = jest.fn();
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAudit(...a) }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({
   checkFeatureAvailability: jest.fn(async () => ({ available: true })),
 }));
@@ -90,6 +91,7 @@ afterAll(async () => {
 beforeEach(() => {
   proof = "absent";
   proofByPage.clear();
+  logAudit.mockClear();
 });
 
 async function page(values: Partial<typeof schema.statusPages.$inferInsert> = {}) {
@@ -166,6 +168,14 @@ describe("claiming a hostname held by another page", () => {
     expect((await reload(holder.id)).customDomainVerified).toBe(true);
   });
 
+  it("builds the ownership proof from the stored page id, not the raw route param", async () => {
+    const domain = host();
+    await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
+    const claimant = await page();
+    await updateStatusPageSettings(ctx, claimant.id.toUpperCase(), { customDomain: domain });
+    expect(lookupProofs).toHaveBeenLastCalledWith(domain, [claimant.id, expect.any(String)]);
+  });
+
   it("does not take a hostname when the proof lookup is inconclusive", async () => {
     const domain = host();
     await page({ customDomain: domain, customDomainVerified: true, customDomainClaimedAt: new Date() });
@@ -189,6 +199,7 @@ describe("claiming a hostname held by another page", () => {
     proofByPage.set(holder.id, "absent");
     expect((await updateStatusPageSettings(ctx, claimant.id, { customDomain: domain })).ok).toBe(true);
     expect(lookupProofs).toHaveBeenCalledWith(domain, [claimant.id, holder.id]); // one lookup for both pages
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "status_page_domain_released", resourceId: holder.id, organizationId: ctx.organizationId }));
     const released = await reload(holder.id);
     expect(released.customDomain).toBeNull();
     expect(released.customDomainVerified).toBe(false);
@@ -212,6 +223,7 @@ describe("daily domain check", () => {
     }
     expect((await reload(held.id)).customDomainMissingProofChecks).toBe(6);
     expect(await dailyCheck(held.id, domain, "unproven")).toEqual({ held: false, released: true });
+    expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "status_page_domain_released", resourceId: held.id, metadata: expect.objectContaining({ reason: "ownership_proof_missing_7_days" }) }));
     const after = await reload(held.id);
     expect(after.customDomainVerified).toBe(false);
     expect(after.customDomainMissingProofChecks).toBe(0);

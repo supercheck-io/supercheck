@@ -29,6 +29,7 @@ jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
   isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
   sweepOrphanCustomHostnames: () => sweepOrphanCustomHostnames(),
 }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ reconcileStatusPages: jest.fn() }));
 jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
 jest.mock("@/lib/sentry-lazy", () => ({ checkedTick: async (_n: string, _s: unknown, fn: () => Promise<unknown>) => { await fn(); } }));
