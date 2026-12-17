@@ -37,3 +37,20 @@ describe('monitor alert defaults agree between plan and deploy', () => {
     expect(normalizeAlertConfig({ enabled: true, incidentEnabled: false, autoResolveIncident: false })).toEqual({ enabled: true, incidentEnabled: false, autoResolveIncident: false })
   })
 })
+
+describe('MCP monitor failure threshold round-trips', () => {
+  it('keeps a stored 1 (not the MCP default) so pull, plan and deploy agree', () => {
+    const pulled = normalizeAlertConfig({ enabled: true, failureThreshold: 1 }, 'mcp_server')
+    expect(pulled).toEqual({ enabled: true, failureThreshold: 1 })
+    // Plan: local keeps 1, remote keeps 1.
+    expect(normalizeLocalAlertConfig(pulled!, { enabled: true, failureThreshold: 1 }, 'monitor', 'mcp_server')).toEqual(normalizeAlertConfig({ enabled: true, failureThreshold: 1 }, 'mcp_server'))
+    // Deploy sends the explicit 1 over the default 2.
+    expect({ ...monitorAlertDefaults('mcp_server'), ...pulled }.failureThreshold).toBe(1)
+  })
+
+  it('pulls a stored 2 without the key and plans it as equal', () => {
+    const pulled = normalizeAlertConfig({ enabled: true, failureThreshold: 2 }, 'mcp_server')
+    expect(pulled).toEqual({ enabled: true })
+    expect(normalizeLocalAlertConfig(pulled!, { enabled: true, failureThreshold: 2 }, 'monitor', 'mcp_server')).toEqual(normalizeAlertConfig({ enabled: true, failureThreshold: 2 }, 'mcp_server'))
+  })
+})

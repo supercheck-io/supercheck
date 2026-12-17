@@ -127,7 +127,7 @@ describe('deploy heartbeat monitors', () => {
     expect(monitorAlertDefaults('mcp_server').failureThreshold).toBe(2)
     expect(monitorAlertDefaults('http_request').failureThreshold).toBe(1)
     const remoteAlert = { enabled: true, failureThreshold: 2, incidentEnabled: true, incidentSeverity: 'sev2' }
-    expect(normalizeLocalAlertConfig({ enabled: true }, remoteAlert, 'monitor', 'mcp_server')).toEqual(normalizeAlertConfig(remoteAlert))
+    expect(normalizeLocalAlertConfig({ enabled: true }, remoteAlert, 'monitor', 'mcp_server')).toEqual(normalizeAlertConfig(remoteAlert, 'mcp_server'))
   })
 
   it('an update shows no ping URL (it is returned only on create)', async () => {

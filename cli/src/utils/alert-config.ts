@@ -9,12 +9,12 @@ export function warningDefault(kind: string): boolean {
  * Normalize an alertConfig object by removing server defaults.
  * Mirrors the stripping logic in pull.ts buildMonitorDefinitions/buildJobDefinitions.
  */
-export function normalizeAlertConfig(alert: Record<string, unknown>): Record<string, unknown> | undefined {
+export function normalizeAlertConfig(alert: Record<string, unknown>, monitorType?: unknown): Record<string, unknown> | undefined {
   const normalized = { ...alert }
 
   // Remove empty/default values
   if (normalized.customMessage === '' || normalized.customMessage === null) delete normalized.customMessage
-  if (normalized.failureThreshold === 1) delete normalized.failureThreshold
+  if (normalized.failureThreshold === monitorAlertDefaults(monitorType).failureThreshold) delete normalized.failureThreshold
   if (normalized.recoveryThreshold === 1) delete normalized.recoveryThreshold
 
   // Remove flags at their server default: failure and recovery alerts are on unless turned off, the rest are off.
@@ -72,7 +72,7 @@ export function normalizeLocalAlertConfig(alert: Record<string, unknown>, remote
   if (resourceType === 'monitor') {
     const kept = Object.fromEntries(MONITOR_KEEP_STORED.filter((key) => alert[key] === undefined && stored?.[key] !== undefined).map((key) => [key, stored![key]]))
     const defined = Object.fromEntries(Object.entries(alert).filter(([, value]) => value !== undefined))
-    return normalizeAlertConfig({ ...monitorAlertDefaults(monitorType), ...kept, ...defined, enabled: Boolean(alert.enabled) })
+    return normalizeAlertConfig({ ...monitorAlertDefaults(monitorType), ...kept, ...defined, enabled: Boolean(alert.enabled) }, monitorType)
   }
   return normalizeAlertConfig({ ...alert, enabled: Boolean(alert.enabled) })
 }
