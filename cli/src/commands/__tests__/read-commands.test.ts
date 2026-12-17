@@ -224,6 +224,10 @@ describe('read-only and operational commands', () => {
 
       expect(mockGet).not.toHaveBeenCalled()
       expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'smoke2', color: '#00ff00' })
+
+      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'smoke3' } })
+      await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', 'smoke3'])
+      expect(mockPut).toHaveBeenLastCalledWith('/api/tags/tag-1', { name: 'smoke3' })
       expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: 'tag-1', name: 'smoke2', action: 'updated' }))
     })
 

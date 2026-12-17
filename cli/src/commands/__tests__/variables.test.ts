@@ -203,7 +203,7 @@ describe('var command', () => {
 
     await expect(varCommand.parseAsync(['node', 'var', 'set', 'UPLOAD', 'text'])).rejects.toMatchObject({
       exitCode: ExitCode.GeneralError,
-      message: expect.stringContaining('File-type variables cannot be modified'),
+      message: expect.stringContaining('File-type variables hold a file'),
     })
   })
 

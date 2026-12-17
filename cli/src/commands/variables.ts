@@ -110,7 +110,7 @@ varCommand
 
     if (existing) {
       if (existing.type === 'file') {
-        throw new CLIError('File-type variables cannot be modified via the CLI. Delete the variable and recreate it with `var upload`, or use the dashboard.', ExitCode.GeneralError)
+        throw new CLIError('File-type variables hold a file, not a value. Use `var upload <key> <file>` to replace it.', ExitCode.GeneralError)
       }
 
       const { data } = await withSpinner(
