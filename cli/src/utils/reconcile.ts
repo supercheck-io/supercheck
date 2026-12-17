@@ -218,7 +218,7 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       : key === 'config'
       ? stripMaskedConfigFields(localVal, remoteVal, maskedFields)
       : key === 'alertConfig' && (resourceType === 'job' || resourceType === 'monitor') && localVal && typeof localVal === 'object'
-      ? [normalizeLocalAlertConfig(localVal as Record<string, unknown>, remoteVal, resourceType), remoteVal && typeof remoteVal === 'object' ? normalizeAlertConfig(remoteVal as Record<string, unknown>) : remoteVal]
+      ? [normalizeLocalAlertConfig(localVal as Record<string, unknown>, remoteVal, resourceType, local.type ?? remote.type), remoteVal && typeof remoteVal === 'object' ? normalizeAlertConfig(remoteVal as Record<string, unknown>, resourceType === 'monitor' ? local.type ?? remote.type : undefined) : remoteVal]
       : [localVal, remoteVal]
     // The server caches the test's title in a synthetic monitor's config; it is not something the config declares.
     if (resourceType === 'monitor' && key === 'config' && (local.type ?? remote.type) === 'synthetic_test' && comparableLocal && typeof comparableLocal === 'object' && comparableRemote && typeof comparableRemote === 'object' && !('testTitle' in comparableLocal)) {
