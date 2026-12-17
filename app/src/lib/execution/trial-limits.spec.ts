@@ -269,12 +269,13 @@ describe("trial limits", () => {
       expect(params).not.toContain("failed");
     });
 
-    it("does not count failed triage runs", async () => {
+    it("counts only running and completed triage runs, like investigations", async () => {
       const database = selectCount(3) as unknown as { where: jest.Mock };
       await expect(countTrialTriageRuns("org", new Date(Date.now() + 86_400_000), database as never)).resolves.toBe(3);
       const { sql: text, params } = new PgDialect().sqlToQuery(database.where.mock.calls[0][0]);
-      expect(text).toContain('"status" <>');
-      expect(params).toEqual(expect.arrayContaining(["triage", "trial", "failed"]));
+      expect(text).toContain('"status"');
+      expect(params).toEqual(expect.arrayContaining(["triage", "trial", "running", "completed"]));
+      expect(params).not.toContain("failed");
     });
 
     it("counts none when there is no row", async () => {

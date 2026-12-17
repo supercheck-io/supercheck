@@ -52,7 +52,7 @@ const FALLBACK = { raw: 90, aggregated: 365, job: 180 };
 const plus = { plan: "plus", dataRetentionDays: 30, aggregatedDataRetentionDays: 180, jobDataRetentionDays: 120 };
 
 function seed(
-  orgs: Array<{ organizationId: string; subscriptionPlan: string | null; subscriptionStatus?: string | null }>,
+  orgs: Array<{ organizationId: string; subscriptionPlan: string | null; subscriptionStatus?: string | null; polarCustomerId?: string | null; subscriptionId?: string | null }>,
   trialOrgIds: string[],
   plans: Array<Record<string, unknown>> = [plus],
 ) {
@@ -108,12 +108,26 @@ describe("retention of trial organizations", () => {
       expect(result.job.get("billed")).toBe(FALLBACK.job);
     },
   );
-  it.each(["canceled", "none"])("gives a %s organization with no plan the shortest aggregated window and the job default", async (subscriptionStatus) => {
-    seed([{ organizationId: "billed", subscriptionPlan: null, subscriptionStatus }], ["billed"]);
+  it("gives a canceled organization with no plan the shortest aggregated window and the job default", async () => {
+    seed([{ organizationId: "billed", subscriptionPlan: null, subscriptionStatus: "canceled" }], ["billed"]);
     const result = await bySetting();
     expect(result.aggregated.get("billed")).toBe(SHORTEST_AGGREGATED_RETENTION_DAYS);
     expect(result.job.get("billed")).toBe(FALLBACK.job);
   });
+
+  // New organizations default to "none", so that is what a real trial looks like.
+  it("treats the default 'none' status with a Polar customer but no subscription as a trial", async () => {
+    seed([{ organizationId: "trial", subscriptionPlan: null, subscriptionStatus: "none", polarCustomerId: "cus_1", subscriptionId: null }], ["trial"]);
+    expect((await bySetting()).job.get("trial")).toBe(TRIAL_RETENTION.jobDataRetentionDays);
+  });
+
+  it.each([{ subscriptionId: "sub_1", polarCustomerId: "cus_1" }])(
+    "keeps the job default for a 'none' organization that had a subscription %j (revoked, not a trial)",
+    async (ids) => {
+      seed([{ organizationId: "revoked", subscriptionPlan: null, subscriptionStatus: "none", ...ids }], ["revoked"]);
+      expect((await bySetting()).job.get("revoked")).toBe(FALLBACK.job);
+    },
+  );
 
 
   it("uses the plan, not the trial, for an organization that has both", async () => {

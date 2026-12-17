@@ -7,8 +7,8 @@ const definition = {
   template: "sum(rate(http_requests_total{service=\"$service\"}[5m])) by (route)",
   parameterSchema: { service: "string" },
   allowlist: { service: ["checkout"] },
-  maxRows: 100,
-  maxBytes: 1_048_576,
+  maxRows: 10,
+  maxBytes: 256_000,
   maxSeconds: 10,
 };
 
@@ -17,7 +17,15 @@ describe("diagnostic-query", () => {
     const rendered = renderDiagnosticQueryTemplate(definition, { service: "checkout" });
 
     expect(rendered.query).toContain('service="checkout"');
-    expect(rendered.effectiveLimits.maxRows).toBe(100);
+    expect(rendered.effectiveLimits.maxRows).toBe(10);
+  });
+
+  it("clamps a saved query that predates the limits to the agent's effective limits", () => {
+    const rendered = renderDiagnosticQueryTemplate(
+      { ...definition, maxRows: 1000, maxBytes: 5 * 1024 * 1024, maxSeconds: 30 },
+      { service: "checkout" },
+    );
+    expect(rendered.effectiveLimits).toEqual({ maxRows: 10, maxBytes: 256_000, maxSeconds: 15 });
   });
 
   it("rejects parameters outside the allowlist", () => {

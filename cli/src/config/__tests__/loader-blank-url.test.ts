@@ -3,6 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../loader.js'
+import { unknownAlertConfigKeys } from '../schema.js'
+import { logger } from '../../utils/logger.js'
+import { jest } from '@jest/globals'
 
 let dir: string
 let saved: string | undefined
@@ -35,5 +38,27 @@ describe('loadConfig SUPERCHECK_URL', () => {
     process.env.SUPERCHECK_URL = 'https://other.example.com'
     const { config } = await loadConfig({ cwd: dir })
     expect(config.api?.baseUrl).toBe('https://other.example.com')
+  })
+})
+
+describe('unknown alertConfig keys', () => {
+  it('lists them by resource', () => {
+    expect(unknownAlertConfigKeys({
+      monitors: [{ name: 'M', alertConfig: { enabled: true, alertOnFailur: true } }],
+      jobs: [{ name: 'J', alertConfig: { enabled: true } }, { name: 'K', alertConfig: { extra: 1 } }],
+    })).toEqual(['monitor "M": alertConfig.alertOnFailur', 'job "K": alertConfig.extra'])
+  })
+
+  it('warns naming them but still loads the config', async () => {
+    writeFileSync(join(dir, 'supercheck.config.mjs'), `export default {
+  schemaVersion: '1.0',
+  project: { organization: 'o', project: 'p' },
+  monitors: [{ name: 'M', type: 'website', target: 'https://example.com', alertConfig: { enabled: true, legacyKey: 1 } }],
+}\n`)
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {})
+    const { config } = await loadConfig({ cwd: dir })
+    expect(config.monitors?.[0].alertConfig).toMatchObject({ enabled: true, legacyKey: 1 })
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('monitor "M": alertConfig.legacyKey'))
+    warn.mockRestore()
   })
 })

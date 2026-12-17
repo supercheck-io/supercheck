@@ -228,15 +228,20 @@ async function getActiveTrialOrganizationIds(): Promise<Set<string>> {
 }
 
 /**
- * A free trial is an organization with an unexpired entitlement and no billing history at all: no plan and no
- * subscription status. One that subscribed (even if the webhook has not set the plan yet) or whose plan was
- * cleared by a revocation keeps the default retention, so a destructive sweep never shortens it.
+ * A free trial is an organization with an unexpired entitlement and no billing history at all: no plan, and
+ * either no subscription status or the default "none" with no subscription ever bound (cloud signup already links a
+ * Polar customer, so only the subscription id marks billing history). One that
+ * subscribed (even if the webhook has not set the plan yet) or whose plan was cleared by a revocation or
+ * cancellation keeps the default retention, so a destructive sweep never shortens it.
  */
 function isOnFreeTrial(
-  org: { organizationId: string; subscriptionStatus: string | null },
+  org: { organizationId: string; subscriptionStatus: string | null; subscriptionId: string | null },
   activeTrials: Set<string>,
 ): boolean {
-  return !org.subscriptionStatus && activeTrials.has(org.organizationId);
+  const noBilling =
+    !org.subscriptionStatus ||
+    (org.subscriptionStatus === "none" && !org.subscriptionId);
+  return noBilling && activeTrials.has(org.organizationId);
 }
 
 /** Drops settings whose window is not a positive number of days: a 0 or a negative value would delete everything. */
@@ -413,6 +418,7 @@ export async function getOrganizationJobRetentionSettings(
         organizationId: organization.id,
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
+        subscriptionId: organization.subscriptionId,
       })
       .from(organization);
 

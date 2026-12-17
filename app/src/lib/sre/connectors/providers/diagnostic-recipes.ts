@@ -1,7 +1,8 @@
 import type { DiagnosticQueryAdapterRecipe } from "../diagnostic-query-adapters";
+import { DIAGNOSTIC_RECIPE_LIMITS } from "../diagnostic-query-limits";
 
 const SERVICE = { type: "string", maxLength: 100, pattern: "^[a-zA-Z0-9_.:-]+$" } as const;
-const LIMITS = { maxRows: 50, maxBytes: 524_288, maxSeconds: 10 } as const;
+const LIMITS = DIAGNOSTIC_RECIPE_LIMITS;
 
 export const OBSERVABILITY_QUERY_TYPES = {
   jaeger: ["http_get"],
