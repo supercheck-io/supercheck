@@ -278,8 +278,8 @@ function UptimeBar({
           style={{
             top: "100%",
             // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
-            // Kept 100px (half the minimum width) from each edge so the tooltip stays on a 360px screen.
-            [documentLanguage === "ar" ? "right" : "left"]: `clamp(100px, ${(shownDay / data.length) * 100}%, calc(100% - 100px))`,
+            // Kept 140px (half the maximum width) from each edge so the tooltip stays on a 360px screen.
+            [documentLanguage === "ar" ? "right" : "left"]: `clamp(140px, ${(shownDay / data.length) * 100}%, calc(100% - 140px))`,
             transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
             minWidth: "180px",
             maxWidth: "280px",

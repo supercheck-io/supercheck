@@ -347,6 +347,13 @@ describe("public subscribe hardening", () => {
     expect(mockSendEmail).not.toHaveBeenCalled();
   });
 
+  it("tells the visitor to reload when a selected component was deleted while the dialog was open", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.transaction as jest.Mock).mockRejectedValueOnce(new Error("A selected component no longer exists"));
+    const result = await email();
+    expect(result).toEqual({ success: false, message: expect.stringMatching(/Reload the page/) });
+  });
+
   it("removes a newly inserted row when the verification email fails, so an immediate retry is allowed", async () => {
     (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
     (mockDb.insert as jest.Mock).mockReturnValue({

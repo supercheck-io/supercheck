@@ -1,7 +1,8 @@
 /** @jest-environment node */
 const rows: { id: string; status: string }[] = [];
+const mockDbSelect = jest.fn();
 jest.mock("@/utils/db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => rows }) }) }) },
+  db: { select: (...args: unknown[]) => (mockDbSelect(...args), { from: () => ({ where: () => ({ limit: async () => rows }) }) }) },
 }));
 jest.mock("@/db/schema", () => ({ statusPages: {} }));
 jest.mock("drizzle-orm", () => ({ eq: jest.fn() }));
@@ -44,6 +45,7 @@ describe("POST /api/status-pages/check", () => {
   });
 
   it("returns 429 with Retry-After when the caller is over the limit, without querying", async () => {
+    mockDbSelect.mockClear();
     checkStatusPageLookupRateLimit.mockResolvedValueOnce({ allowed: false, resetTime: Date.now() + 20_000 });
     rows.length = 0;
     rows.push({ id: "p1", status: "published" });
@@ -54,5 +56,6 @@ describe("POST /api/status-pages/check", () => {
     expect(res.status).toBe(429);
     expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
     expect(await res.json()).toEqual({ error: "Too many requests" });
+    expect(mockDbSelect).not.toHaveBeenCalled();
   });
 });

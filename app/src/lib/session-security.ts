@@ -255,7 +255,8 @@ export async function checkExistingAccountNoticeRateLimit(
 export async function checkStatusPageLookupRateLimit(
   ip: string,
 ): Promise<{ allowed: boolean; resetTime?: number }> {
-  return checkRateLimit(`status-page-lookup:${ip}`, 30, 60 * 1000);
+  // Without a trusted client IP everyone shares one bucket, so it must be roomy.
+  return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
 }
 
 export async function checkEmailVerificationRateLimit(

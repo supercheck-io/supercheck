@@ -14,12 +14,12 @@ it("fails closed when Redis is unavailable or the limit is reached", async () =>
   (getRedisConnection as jest.Mock).mockResolvedValue({ eval: async () => 0 });
   expect(await allowStatusPageSubscription("203.0.113.5", "page")).toBe(false);
 });
-it("gives visitors with an unknown IP a roomy shared bucket and the page a high ceiling", async () => {
+it("gives visitors with an unknown IP a roomy shared bucket and the page a higher ceiling", async () => {
   const evalMock = jest.fn(async () => 1);
   (getRedisConnection as jest.Mock).mockResolvedValue({ eval: evalMock });
   await allowStatusPageSubscription("203.0.113.5", "page");
   await allowStatusPageSubscription("unknown", "page");
   // eval(script, numKeys, key1, key2, now, member, clientLimit, pageLimit)
-  expect(evalMock.mock.calls[0].slice(-2)).toEqual([5, 1000]);
-  expect(evalMock.mock.calls[1].slice(-2)).toEqual([100, 1000]);
+  expect(evalMock.mock.calls[0].slice(-2)).toEqual([5, 300]);
+  expect(evalMock.mock.calls[1].slice(-2)).toEqual([100, 300]);
 });

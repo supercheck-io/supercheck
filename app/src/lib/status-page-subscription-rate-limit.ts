@@ -7,7 +7,7 @@ import { UNKNOWN_CLIENT_IP } from "./session-security";
 const CLIENT_LIMIT = 5;
 // Without a trusted client IP every visitor shares one bucket, so it must be roomy.
 const UNKNOWN_CLIENT_LIMIT = 100;
-const PAGE_LIMIT = 1000;
+const PAGE_LIMIT = 300;
 
 export async function allowStatusPageSubscription(
   ip: string,

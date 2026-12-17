@@ -344,6 +344,9 @@ async function syncIncidentSubscriptions(params: {
     .onConflictDoNothing();
 }
 
+const SCOPE_GONE_MESSAGE = "A selected component or incident is no longer on this page. Reload the page and choose again.";
+const isScopeGone = (error: unknown) => error instanceof Error && /no longer exists$/.test(error.message);
+
 type ScopeExecutor = Pick<typeof db, "delete" | "select" | "insert">;
 
 /**
@@ -526,6 +529,7 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
     };
   } catch (error) {
     console.error("Error subscribing to status page:", safeErrorLabel(error));
+    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
 
     if (error instanceof z.ZodError) {
       return {
@@ -969,6 +973,7 @@ async function handleWebhookSubscription(
     };
   } catch (error) {
     console.error("Error creating webhook subscription:", safeErrorLabel(error));
+    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
     return {
       success: false,
       message: "Failed to create webhook subscription. Please try again later.",
@@ -1136,6 +1141,7 @@ async function handleSlackSubscription(
     };
   } catch (error) {
     console.error("Error creating Slack subscription:", safeErrorLabel(error));
+    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
     return {
       success: false,
       message: "Failed to create Slack subscription. Please try again later.",

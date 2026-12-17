@@ -99,6 +99,7 @@ describe("when the scope write fails", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     const result = await subscribeToStatusPage({ statusPageId: pageId, subscriptionMode: "email", email: "fail@example.com", ...scoped, selectedComponentIds: [componentId] });
     expect(result.success).toBe(false);
+    // The same request succeeds without the trigger (first test), so the scope write is what failed.
     expect((await subscribers()).filter((s) => s.email === "fail@example.com")).toHaveLength(0);
   });
 
