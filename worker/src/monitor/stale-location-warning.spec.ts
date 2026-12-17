@@ -3,6 +3,7 @@ import type * as schema from '../db/schema';
 import {
   classifyStaleLocations,
   evaluateStaleLocations,
+  expectedSinceByLocation,
 } from './stale-location-warning';
 
 const MIN = 60_000;
@@ -74,6 +75,32 @@ describe('classifyStaleLocations', () => {
   });
 });
 
+describe('expectedSinceByLocation', () => {
+  it('starts at the first cycle after the newest one that lacked the location', () => {
+    const both = ['eu', 'apac'];
+    const since = expectedSinceByLocation(
+      [
+        { scheduledFor: ago(50), expectedLocations: both },
+        { scheduledFor: ago(40), expectedLocations: ['eu'] },
+        { scheduledFor: ago(30), expectedLocations: both },
+        { scheduledFor: ago(20), expectedLocations: both },
+      ],
+      both,
+    );
+    expect(since.get('eu')).toEqual(ago(50));
+    expect(since.get('apac')).toEqual(ago(30));
+  });
+
+  it('has no start for a location no cycle expected', () => {
+    expect(
+      expectedSinceByLocation(
+        [{ scheduledFor: ago(5), expectedLocations: ['eu'] }],
+        ['eu', 'apac'],
+      ).has('apac'),
+    ).toBe(false);
+  });
+});
+
 describe('evaluateStaleLocations', () => {
   const monitorRow = {
     id: 'm1',
@@ -84,7 +111,7 @@ describe('evaluateStaleLocations', () => {
     alertConfig: { enabled: true },
     deletingAt: null,
   };
-  /** select() answers in call order: monitor, newest rows, [cross-check count per stale candidate], dispatch's monitor row. */
+  /** select() answers in call order: monitor, newest rows, cycles, [confirmation per candidate], [delivered stale notice per recovery], dispatch's monitor row. */
   function fakeDb(answers: object[][]) {
     const update = jest.fn(() => ({
       set: jest.fn(() => ({ where: () => Promise.resolve() })),
@@ -95,6 +122,7 @@ describe('evaluateStaleLocations', () => {
       chain.from = () => chain;
       chain.where = () => chain;
       chain.groupBy = () => Promise.resolve(rows);
+      chain.orderBy = () => Promise.resolve(rows);
       chain.limit = () => Promise.resolve(rows);
       chain.then = (res: (v: unknown) => void) => res(rows);
       return chain;
@@ -115,6 +143,12 @@ describe('evaluateStaleLocations', () => {
   });
   afterEach(() => jest.useRealTimers());
 
+  const both = ['eu', 'apac'];
+  const stored = (staleLocations: Record<string, string>) => ({
+    ...monitor,
+    config: { ...config, staleLocations },
+  });
+
   it('stores the stale set and warns once for a silent location', async () => {
     const { db, update } = fakeDb([
       [monitor],
@@ -122,6 +156,7 @@ describe('evaluateStaleLocations', () => {
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(40) },
       ],
+      [],
       [{ n: 4 }, { n: 1 }],
       [monitorRow],
     ]);
@@ -143,6 +178,7 @@ describe('evaluateStaleLocations', () => {
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(40) },
       ],
+      [],
       [{ n: 1 }, { n: 1 }, { n: 1 }],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
@@ -150,13 +186,12 @@ describe('evaluateStaleLocations', () => {
     expect(alerts.sendWarning).not.toHaveBeenCalled();
   });
 
-  it('flags a location already silent past the lookback at release time', async () => {
+  it('flags a location that never reported, 3 intervals after it became expected', async () => {
     const { db } = fakeDb([
       [monitor],
       [{ location: 'eu', lastSeen: ago(1) }],
-      [{ location: 'apac', lastSeen: ago(500) }],
-      [{ n: 3 }],
-      [{ n: 50 }],
+      [{ scheduledFor: ago(100), expectedLocations: both }],
+      [{ n: 5 }],
       [monitorRow],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
@@ -164,45 +199,74 @@ describe('evaluateStaleLocations', () => {
       monitorRow,
       'location_stale',
       expect.stringContaining('apac'),
-      `location_stale:apac:${ago(500).getTime()}`,
+      `location_stale:apac:${ago(100).getTime()}`,
     );
   });
 
-  it('does not flag a location re-added after a long absence (no placeholder rows since)', async () => {
+  it('does not flag a never-reporting location that was only just added', async () => {
     const { db, update } = fakeDb([
       [monitor],
       [{ location: 'eu', lastSeen: ago(1) }],
-      [{ location: 'apac', lastSeen: ago(500) }],
-      [{ n: 0 }],
+      [
+        { scheduledFor: ago(30), expectedLocations: ['eu'] },
+        { scheduledFor: ago(2), expectedLocations: both },
+      ],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('ignores the result a re-added location had before it was removed', async () => {
+    const { db, update } = fakeDb([
+      [monitor],
+      [
+        { location: 'eu', lastSeen: ago(1) },
+        { location: 'apac', lastSeen: ago(60) },
+      ],
+      [
+        { scheduledFor: ago(50), expectedLocations: ['eu'] },
+        { scheduledFor: ago(1), expectedLocations: both },
+      ],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
     expect(update).not.toHaveBeenCalled();
     expect(alerts.sendWarning).not.toHaveBeenCalled();
   });
 
-  it('skips the long-silence fallback for an already flagged location', async () => {
+  it('does not flag a location re-added after the newest cycle was created', async () => {
     const { db, update } = fakeDb([
+      [{ ...monitor, updatedAt: ago(0.3) }],
       [
-        {
-          ...monitor,
-          config: {
-            ...config,
-            staleLocations: { apac: ago(500).toISOString() },
-          },
-        },
+        { location: 'eu', lastSeen: ago(1) },
+        { location: 'apac', lastSeen: ago(60) },
       ],
-      [{ location: 'eu', lastSeen: ago(1) }],
+      [{ scheduledFor: ago(0.5), expectedLocations: ['eu'] }],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
-    expect(db.select).toHaveBeenCalledTimes(2);
     expect(update).not.toHaveBeenCalled();
+    expect(alerts.sendWarning).not.toHaveBeenCalled();
   });
 
-  it('leaves a location with no result ever unflagged', async () => {
+  it('still flags a region left out of every cycle when the config is older than the cycles', async () => {
+    const { db } = fakeDb([
+      [{ ...monitor, updatedAt: ago(200) }],
+      [
+        { location: 'eu', lastSeen: ago(1) },
+        { location: 'apac', lastSeen: ago(60) },
+      ],
+      [{ scheduledFor: ago(0.5), expectedLocations: ['eu'] }],
+      [{ n: 4 }],
+      [monitorRow],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(alerts.sendWarning).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a flagged location flagged without a new result, even when it was re-added', async () => {
     const { db, update } = fakeDb([
-      [monitor],
+      [stored({ apac: ago(500).toISOString() })],
       [{ location: 'eu', lastSeen: ago(1) }],
-      [],
+      [{ scheduledFor: ago(1), expectedLocations: both }],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
     expect(update).not.toHaveBeenCalled();
@@ -211,16 +275,13 @@ describe('evaluateStaleLocations', () => {
   it('sends a recovery notice once the location reports again, and clears the state', async () => {
     const lastSeen = ago(60).toISOString();
     const { db, update } = fakeDb([
-      [
-        {
-          ...monitor,
-          config: { ...config, staleLocations: { apac: lastSeen } },
-        },
-      ],
+      [stored({ apac: lastSeen })],
       [
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(2) },
       ],
+      [],
+      [{ n: 1 }],
       [monitorRow],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
@@ -233,6 +294,21 @@ describe('evaluateStaleLocations', () => {
     );
   });
 
+  it('clears the state without a recovery notice when the stale notice was never delivered', async () => {
+    const { db, update } = fakeDb([
+      [stored({ apac: ago(60).toISOString() })],
+      [
+        { location: 'eu', lastSeen: ago(1) },
+        { location: 'apac', lastSeen: ago(2) },
+      ],
+      [],
+      [{ n: 0 }],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(alerts.sendWarning).not.toHaveBeenCalled();
+  });
+
   it('does nothing when every location is fresh', async () => {
     const { db, update } = fakeDb([
       [monitor],
@@ -240,6 +316,7 @@ describe('evaluateStaleLocations', () => {
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(2) },
       ],
+      [],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
     expect(update).not.toHaveBeenCalled();

@@ -320,11 +320,17 @@ it("ignores a non-array locations value instead of crashing", async () => {
 });
 
 it("flags the locations the worker found silent, and nothing otherwise", () => {
-  const withStale = { ...(monitor as object), config: { staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
+  const withStale = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "asia-pacific"] }, staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
   const { unmount } = render(<MonitorDetailClient monitor={withStale} />);
   expect(screen.getByTestId("stale-locations")).toHaveTextContent("No recent results from asia-pacific");
   unmount();
   render(<MonitorDetailClient monitor={{ ...(monitor as object), config: {}, recentResults: [] } as never} />);
+  expect(screen.queryByTestId("stale-locations")).toBeNull();
+});
+
+it("hides a stale entry for a location that was removed from the config", () => {
+  const removed = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] }, staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
+  render(<MonitorDetailClient monitor={removed} />);
   expect(screen.queryByTestId("stale-locations")).toBeNull();
 });
 

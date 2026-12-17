@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { and, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, max, ne, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../db/schema';
 import { liveMonitor } from '../db/deletion-visibility';
@@ -7,6 +7,7 @@ import {
   dispatchMonitorWarning,
   type WarningSender,
 } from './monitor-warning-dispatch';
+import { warningEpisodeUuid } from './services/monitor-alert.service';
 
 const logger = new Logger('StaleLocationWarning');
 
@@ -17,7 +18,7 @@ const LOOKBACK_INTERVALS = 10;
 
 /**
  * Pure transition. `previous` is the stored stale set (code -> last result time, ISO). A location with
- * no real result at all is never stale (a location just added has nothing to compare with).
+ * no last-seen time is never stale (nothing to compare with).
  */
 export function classifyStaleLocations(
   expected: string[],
@@ -53,6 +54,25 @@ export function classifyStaleLocations(
 }
 
 /**
+ * When each expected location last became expected, from the cycles' own expected sets: the first
+ * cycle after the newest one that lacked it. A location added (or re-added) recently has no history to
+ * compare with, and one that never reports is silent since then.
+ */
+export function expectedSinceByLocation(
+  cycles: { scheduledFor: Date; expectedLocations: string[] }[],
+  expected: string[],
+): Map<string, Date> {
+  const since = new Map<string, Date>();
+  for (const cycle of cycles) {
+    for (const code of expected) {
+      if (!cycle.expectedLocations.includes(code)) since.delete(code);
+      else if (!since.has(code)) since.set(code, cycle.scheduledFor);
+    }
+  }
+  return since;
+}
+
+/**
  * A multi-location monitor stays green while one location is silent, so nothing else shows it.
  * Runs on every evaluated cycle: derives silence from the newest real `monitor_results` row per
  * expected location, keeps the stale set in `config.staleLocations` (shown on the monitor page) and
@@ -69,6 +89,7 @@ export async function evaluateStaleLocations(
       .select({
         type: schema.monitors.type,
         frequencyMinutes: schema.monitors.frequencyMinutes,
+        updatedAt: schema.monitors.updatedAt,
         config: schema.monitors.config,
       })
       .from(schema.monitors)
@@ -89,7 +110,7 @@ export async function evaluateStaleLocations(
         monitor.frequencyMinutes ?? 1,
         monitor.type === 'synthetic_test' ? 5 : 1,
       ) * 60_000;
-    const newestPerLocation = (locations: string[], since?: Date) =>
+    const newestPerLocation = (locations: string[], since: Date) =>
       db
         .select({
           location: schema.monitorResults.location,
@@ -100,44 +121,54 @@ export async function evaluateStaleLocations(
           and(
             eq(schema.monitorResults.monitorId, monitorId),
             inArray(schema.monitorResults.location, locations),
-            since ? gt(schema.monitorResults.checkedAt, since) : undefined,
+            gt(schema.monitorResults.checkedAt, since),
             // Synthetic rows are the closure's placeholders for a missing region, not a result.
             sql`coalesce(${schema.monitorResults.details}->>'synthetic', 'false') <> 'true'`,
           ),
         )
         .groupBy(schema.monitorResults.location);
     // Bounded lookback: a longer silence was flagged when it crossed 3 intervals.
+    const lookbackStart = new Date(
+      Date.now() - LOOKBACK_INTERVALS * intervalMs,
+    );
     const rows = expected.length
-      ? await newestPerLocation(
-          expected,
-          new Date(Date.now() - LOOKBACK_INTERVALS * intervalMs),
-        )
+      ? await newestPerLocation(expected, lookbackStart)
       : [];
     const lastSeen = new Map<string, Date>();
     for (const r of rows)
       if (r.location && r.lastSeen) lastSeen.set(r.location, r.lastSeen);
-    // shortcut: this fallback re-runs each cycle for a never-reporting location, fine until retention is long.
-    // An unflagged location silent for longer than the lookback (already so at release time) still
-    // has an older result: use it. One with no result ever stays unflagged (just added).
-    const unseen = expected.filter((c) => !lastSeen.has(c) && !previous[c]);
-    if (unseen.length)
-      for (const r of await newestPerLocation(unseen)) {
-        if (!r.location || !r.lastSeen) continue;
-        // Only if a cycle already wrote a placeholder for it since: a location re-added after a long
-        // absence has none, and its old result says nothing about now.
-        const [{ n }] = await db
-          .select({ n: count() })
-          .from(schema.monitorResults)
+    // Silence counts from when a location became expected, never from a result that predates it: a
+    // re-added location gets a fresh start, and one that never reports is flagged after 3 intervals.
+    const cycles = expected.length
+      ? await db
+          .select({
+            scheduledFor: schema.monitorCycles.scheduledFor,
+            expectedLocations: schema.monitorCycles.expectedLocations,
+          })
+          .from(schema.monitorCycles)
           .where(
             and(
-              eq(schema.monitorResults.monitorId, monitorId),
-              eq(schema.monitorResults.location, r.location),
-              gt(schema.monitorResults.checkedAt, r.lastSeen),
-              sql`${schema.monitorResults.details}->>'synthetic' = 'true'`,
+              eq(schema.monitorCycles.monitorId, monitorId),
+              gt(schema.monitorCycles.scheduledFor, lookbackStart),
             ),
-          );
-        if (n > 0) lastSeen.set(r.location, r.lastSeen);
-      }
+          )
+          .orderBy(asc(schema.monitorCycles.scheduledFor))
+      : [];
+    const sinceByLocation = expectedSinceByLocation(cycles, expected);
+    // Saved after the newest cycle was created: a location missing from every cycle may have just been
+    // added, and its old result says nothing. A region left out of cycles with no worker stays flaggable.
+    const newestCycle = cycles[cycles.length - 1]?.scheduledFor;
+    const savedSinceCycle =
+      !!newestCycle && !!monitor.updatedAt && monitor.updatedAt > newestCycle;
+    for (const code of expected) {
+      // A flagged location recovers on a real result only.
+      if (previous[code]) continue;
+      const since = sinceByLocation.get(code);
+      const seen = lastSeen.get(code);
+      if (since) {
+        if (!seen || seen < since) lastSeen.set(code, since);
+      } else if (savedSinceCycle) lastSeen.delete(code);
+    }
 
     const classified = classifyStaleLocations(
       expected,
@@ -147,8 +178,10 @@ export async function evaluateStaleLocations(
       Date.now(),
     );
     const { stale, recovered } = classified;
-    // Wall-clock silence alone also fits a resume, a lowered frequency or a re-added location, whose
-    // cycles close on the first arrival: confirm that other locations delivered 3 results meanwhile.
+    // Wall-clock silence alone also fits a resume or a lowered frequency, whose cycles close on the
+    // first arrival: confirm that other locations delivered 3 results meanwhile, counted only inside
+    // the current interval (results from before a frequency change or a pause prove nothing).
+    const confirmFrom = Date.now() - (STALE_INTERVALS + 1) * intervalMs;
     const newlyStale: string[] = [];
     for (const code of classified.newlyStale) {
       // Per-location counts, best one wins: after a resume the fast locations have one result each,
@@ -161,7 +194,10 @@ export async function evaluateStaleLocations(
             eq(schema.monitorResults.monitorId, monitorId),
             ne(schema.monitorResults.location, code),
             inArray(schema.monitorResults.location, expected),
-            gt(schema.monitorResults.checkedAt, new Date(stale[code])),
+            gt(
+              schema.monitorResults.checkedAt,
+              new Date(Math.max(Date.parse(stale[code]), confirmFrom)),
+            ),
             sql`coalesce(${schema.monitorResults.details}->>'synthetic', 'false') <> 'true'`,
           ),
         )
@@ -169,6 +205,26 @@ export async function evaluateStaleLocations(
       const n = Math.max(0, ...others.map((o) => o.n));
       if (n >= STALE_INTERVALS) newlyStale.push(code);
       else delete stale[code];
+    }
+    // A recovery follows a delivered stale notice only: not one held back by maintenance or alert settings.
+    const recoveredToNotify: string[] = [];
+    for (const code of recovered) {
+      const [{ n }] = await db
+        .select({ n: count() })
+        .from(schema.alertHistory)
+        .where(
+          and(
+            eq(schema.alertHistory.monitorId, monitorId),
+            eq(
+              schema.alertHistory.outageKey,
+              warningEpisodeUuid(
+                `location_stale:${code}:${Date.parse(previous[code])}`,
+              ),
+            ),
+            eq(schema.alertHistory.status, 'sent'),
+          ),
+        );
+      if (n > 0) recoveredToNotify.push(code);
     }
     const droppedExpected = Object.keys(previous).filter(
       (c) => !expected.includes(c),
@@ -199,7 +255,7 @@ export async function evaluateStaleLocations(
         `No result from ${code} for over ${STALE_INTERVALS} check intervals; other locations are still reporting.`,
         `location_stale:${code}:${Date.parse(stale[code])}`,
       );
-    for (const code of recovered)
+    for (const code of recoveredToNotify)
       await dispatchMonitorWarning(
         db,
         alerts,

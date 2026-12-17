@@ -934,6 +934,14 @@ export function MonitorDetailClient({
   const rangeErrorTip = historyErrorText && !rangeSummary ? "Couldn't load the totals for this range. Reload the page or switch the range to try again." : undefined;
 
   // Extract SSL certificate info for website monitors
+  // Only locations still configured: a removed one's worker-owned entry can outlive it while no cycle runs (paused).
+  const staleLocationCodes = Object.keys(monitor.config?.staleLocations ?? {}).filter(
+    (code) => {
+      const lc = monitor.config?.locationConfig;
+      return Boolean(lc?.enabled && Array.isArray(lc.locations) && lc.locations.length > 1 && lc.locations.includes(code));
+    },
+  );
+
   const sslCertificateInfo = useMemo(() => {
     if (monitor.type !== "website") {
       return null;
@@ -1320,14 +1328,14 @@ export function MonitorDetailClient({
               </div>
 
               {/* Locations with no result for 3 intervals (worker-owned `staleLocations`); the monitor can still look green */}
-              {Object.keys(monitor.config?.staleLocations ?? {}).length > 0 && (
+              {staleLocationCodes.length > 0 && (
                 <div
                   className="flex items-center px-2 py-2 rounded-md border bg-warning/10 border-warning/30"
                   data-testid="stale-locations"
                 >
                   <AlertCircle className="h-4 w-4 mr-1 text-warning" />
                   <span className="text-xs text-warning">
-                    No recent results from {Object.keys(monitor.config?.staleLocations ?? {}).join(", ")}
+                    No recent results from {staleLocationCodes.join(", ")}
                   </span>
                 </div>
               )}
