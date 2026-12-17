@@ -49,7 +49,7 @@ it("sends the signing secret only in the challenge and stores that same secret i
   const sets: Record<string, unknown>[] = [];
   jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
   await expect(sendWebhookChallenge({ ...params, webhookSecret: "s".repeat(64) })).resolves.toEqual({ verified: true });
-  expect(sendWebhookVerificationChallenge).toHaveBeenCalledWith(params.endpoint, expect.objectContaining({ signingSecret: "s".repeat(64) }));
+  expect(sendWebhookVerificationChallenge).toHaveBeenCalledWith(params.endpoint, expect.objectContaining({ signingSecret: "s".repeat(64) }), undefined);
   expect(sets[0]).not.toHaveProperty("webhookSecretEncrypted"); // not while the challenge is pending
   const stored = sets[1].webhookSecretEncrypted as string;
   expect(stored).not.toContain("s".repeat(64));
@@ -244,4 +244,12 @@ describe("rotate mode", () => {
     await sendWebhookChallenge(rotate);
     expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null });
   });
+});
+
+it("signs only a rotation challenge, with the current secret", async () => {
+  await sendWebhookChallenge({ ...params, rotate: true, webhookSecret: "n".repeat(64), currentSecret: "o".repeat(64) });
+  expect(jest.mocked(sendWebhookVerificationChallenge).mock.calls[0][2]).toBe("o".repeat(64));
+  jest.mocked(sendWebhookVerificationChallenge).mockClear();
+  await sendWebhookChallenge({ ...params, webhookSecret: "n".repeat(64) }); // first subscribe or admin resend of a pending row
+  expect(jest.mocked(sendWebhookVerificationChallenge).mock.calls[0][2]).toBeUndefined();
 });

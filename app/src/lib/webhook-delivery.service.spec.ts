@@ -4,7 +4,7 @@ jest.mock("@/lib/sre/connectors/pinned-fetch", () => ({
 }));
 
 import { fetchPublicEndpoint } from "@/lib/sre/connectors/pinned-fetch";
-import { sendWebhookVerificationChallenge } from "./webhook-delivery.service";
+import { generateWebhookSignature, sendWebhookVerificationChallenge } from "./webhook-delivery.service";
 
 const endpoint = "https://hooks.example.com/supercheck";
 const event = {
@@ -74,4 +74,23 @@ it("rejects unsafe endpoints before making a request", async () => {
     sendWebhookVerificationChallenge("http://127.0.0.1/hook", event),
   ).resolves.toMatchObject({ success: false });
   expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+});
+
+describe("challenge signature", () => {
+  const withSecret = { ...event, signingSecret: "n".repeat(64) };
+  const ok = () => new Response(null, { status: 204, headers: { "x-supercheck-verification": event.token } });
+  const headersSent = () => (jest.mocked(fetchPublicEndpoint).mock.calls[0][1] as { headers: Record<string, string> }).headers;
+
+  it("signs a rotation challenge with the current secret: it verifies the old secret and not the new one", async () => {
+    jest.mocked(fetchPublicEndpoint).mockResolvedValue(ok());
+    await sendWebhookVerificationChallenge(endpoint, withSecret, "o".repeat(64));
+    const body = (jest.mocked(fetchPublicEndpoint).mock.calls[0][1] as { body: string }).body;
+    expect(headersSent()["X-Webhook-Signature"]).toBe(`sha256=${generateWebhookSignature(body, "o".repeat(64))}`);
+    expect(headersSent()["X-Webhook-Signature"]).not.toBe(`sha256=${generateWebhookSignature(body, "n".repeat(64))}`);
+  });
+  it("sends a first-subscribe challenge unsigned", async () => {
+    jest.mocked(fetchPublicEndpoint).mockResolvedValue(ok());
+    await sendWebhookVerificationChallenge(endpoint, withSecret);
+    expect(headersSent()).not.toHaveProperty("X-Webhook-Signature");
+  });
 });

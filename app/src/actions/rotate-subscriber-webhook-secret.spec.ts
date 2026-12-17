@@ -13,6 +13,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
+import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
 import { rotateSubscriberWebhookSecret } from "./get-status-page-subscribers";
 const id = "550e8400-e29b-41d4-a716-446655440000";
 describe("webhook secret rotation", () => {
@@ -23,7 +24,7 @@ describe("webhook secret rotation", () => {
     (requireProjectContext as jest.Mock).mockResolvedValue({ organizationId: "org", project: { id: "project" } });
     (requirePermissions as jest.Mock).mockResolvedValue({ userId: "u1" });
     (getImpersonationState as jest.Mock).mockResolvedValue("none");
-    (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({ id, statusPageId: "page", endpoint: "https://hooks.example.com/in", verifiedAt: new Date(), quarantinedAt: null, updatedAt: new Date(0) });
+    (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({ id, statusPageId: "page", endpoint: "https://hooks.example.com/in", verifiedAt: new Date(), quarantinedAt: null, updatedAt: new Date(0), webhookSecretEncrypted: encryptWebhookSecret("old-secret") });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page" });
     returning.mockResolvedValue([{ id }]);
     set.mockReturnValue({ where: jest.fn().mockReturnValue({ returning }) });
@@ -35,7 +36,7 @@ describe("webhook secret rotation", () => {
     expect(result.success).toBe(true);
     expect(result.webhookSecret).toMatch(/^[a-f0-9]{64}$/);
     expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({
-      subscriberId: id, rotate: true, webhookSecret: result.webhookSecret,
+      subscriberId: id, rotate: true, webhookSecret: result.webhookSecret, currentSecret: "old-secret",
     }));
     expect(db.update).not.toHaveBeenCalled(); // the secret is written only by the challenge's activation
     expect(requirePermissions).toHaveBeenCalledWith({ status_page: ["update"] }, { organizationId: "org", projectId: "project" });

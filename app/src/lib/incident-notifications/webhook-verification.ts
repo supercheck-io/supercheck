@@ -58,6 +58,8 @@ export async function sendWebhookChallenge(params: {
    * The activation matches the challenge token only, so a secret the endpoint received is always the one stored.
    */
   rotate?: boolean;
+  /** Rotation only: the endpoint's current secret, used to sign the challenge that carries the new one. */
+  currentSecret?: string;
   /** Refuse (without sending) when the row was challenged or changed within this window, so repeated clicks cannot flood the endpoint. */
   cooldownMs?: number;
 }): Promise<{ verified: boolean; error?: string }> {
@@ -136,7 +138,7 @@ export async function sendWebhookChallenge(params: {
       statusPageId: params.statusPageId,
       createdAt: now.toISOString(),
       ...(params.webhookSecret ? { signingSecret: params.webhookSecret } : {}),
-    });
+    }, params.rotate ? params.currentSecret : undefined);
     if (!result.success) {
       // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
       if (result.statusCode === undefined) {

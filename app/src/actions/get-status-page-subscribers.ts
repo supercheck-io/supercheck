@@ -2,7 +2,7 @@
 
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
-import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret, hashVerificationToken, resolveWebhookSecret } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
@@ -68,6 +68,9 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
     }
     // The endpoint receives the new secret in a challenge and it is stored only in that challenge's activation
     // write, so the secret shown to the admin is the one stored, and a failed challenge changes nothing.
+    // The challenge is signed with the current secret, so the endpoint accepts a new one only from us.
+    const currentSecret = resolveWebhookSecret(subscriber);
+    if (!currentSecret) return { success: false, message: "The current signing secret could not be read, so it cannot be rotated" };
     const webhookSecret = generateWebhookSecret();
     const challenge = await sendWebhookChallenge({
       subscriberId: subscriber.id,
@@ -76,6 +79,7 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       revealReason: true,
       rotate: true,
       webhookSecret,
+      currentSecret,
     });
     if (!challenge.verified) return { success: false, message: `Rotation failed: ${challenge.error}` };
     await logAuditEvent({
@@ -89,7 +93,7 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
     });
     return { success: true, webhookSecret, message: "Signing secret rotated and sent to the endpoint" };
   } catch (error) {
-    console.error("Error rotating subscriber signing secret:", error);
+    console.error("Error rotating subscriber signing secret:", safeErrorFields(error));
     return { success: false, message: "Failed to rotate signing secret" };
   }
 }
@@ -177,7 +181,7 @@ export async function resendWebhookVerification(subscriberId: string) {
     });
     return { success: true, webhookSecret, message: "Webhook endpoint verified" };
   } catch (error) {
-    console.error("Error resending webhook verification:", error);
+    console.error("Error resending webhook verification:", safeErrorFields(error));
     return { success: false, message: "Failed to resend verification" };
   }
 }

@@ -240,6 +240,8 @@ export async function deliverWebhook(
 export async function sendWebhookVerificationChallenge(
   endpoint: string,
   event: WebhookVerificationEvent,
+  /** The receiver's current secret. A rotation challenge is signed with it so the receiver can tell it is genuine. */
+  signingKey?: string,
 ): Promise<WebhookVerificationResult> {
   const endpointValidation = validateWebhookUrlString(endpoint);
   if (!endpointValidation.valid) {
@@ -250,13 +252,15 @@ export async function sendWebhookVerificationChallenge(
   }
 
   try {
+    const body = JSON.stringify(event);
     const response = await fetchPublicEndpoint(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "User-Agent": "Supercheck/1.0 (Webhook Verification)",
+        ...(signingKey ? { "X-Webhook-Signature": `sha256=${generateWebhookSignature(body, signingKey)}` } : {}),
       },
-      body: JSON.stringify(event),
+      body,
       signal: AbortSignal.timeout(WEBHOOK_CONFIG.TIMEOUT_MS),
     }, 4096);
 
@@ -272,12 +276,12 @@ export async function sendWebhookVerificationChallenge(
       return { success: true, statusCode: response.status };
     }
 
-    const body: unknown = await response.json().catch(() => null);
+    const echoed: unknown = await response.json().catch(() => null);
     if (
-      body &&
-      typeof body === "object" &&
-      "challenge" in body &&
-      body.challenge === event.token
+      echoed &&
+      typeof echoed === "object" &&
+      "challenge" in echoed &&
+      echoed.challenge === event.token
     ) {
       return { success: true, statusCode: response.status };
     }
