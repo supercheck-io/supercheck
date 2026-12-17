@@ -11,7 +11,8 @@ export function useAnalyticsJob() {
   const searchParams = useSearchParams();
   const rawJob = searchParams.get("job");
   // A hand-edited, non-UUID job would make the analytics API answer 400 and leave no job list to fall back on.
-  const jobParam = rawJob && isUuid(rawJob) ? rawJob : null;
+  // Lower-cased so an upper-case id still matches the listed job.
+  const jobParam = rawJob && isUuid(rawJob) ? rawJob.toLowerCase() : null;
 
   const setJob = useCallback(
     (jobId: string) => {

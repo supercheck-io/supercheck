@@ -40,6 +40,7 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await row.getByRole('button', { name: 'Open menu', exact: true }).click();
     await page.getByRole('menuitem', { name: 'View details', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
 
     const persisted = await request.get(`/api/jobs/${created.id}`);
     expect(persisted.status(), await persisted.text()).toBe(200);

@@ -104,12 +104,22 @@ interface K6Run {
     };
 }
 
+// Average run length, as on the job page and the Playwright tab.
+function formatRunDuration(ms: number): string {
+    const seconds = Math.round(ms / 1000);
+    if (seconds < 60) return `${seconds}s`;
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return seconds % 60 ? `${minutes}m ${seconds % 60}s` : `${minutes}m`;
+    return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${Math.floor(minutes / 60)}h`;
+}
+
 interface K6Stats {
     totalRuns: number;
     passedRuns: number;
     notPassedRuns: number;
     inFlightRuns: number;
     passRate: number;
+    avgDurationMs: number;
     avgP95: number;
     avgP99: number;
     avgResponseTime: number;
@@ -596,7 +606,7 @@ export function K6AnalyticsTab({
                             <div className="space-y-2 min-w-0 flex-1">
                                 <p className="text-sm font-medium text-muted-foreground">Total Runs</p>
                                 <div className="text-2xl font-bold tracking-tight truncate">{data.stats.totalRuns}</div>
-                                <p className="text-xs text-muted-foreground">Last {data.period} days</p>
+                                <p className="text-xs text-muted-foreground">Last {data.period} days · avg {formatRunDuration(data.stats.avgDurationMs)}</p>
                             </div>
                             <Activity className="h-4 w-4 text-muted-foreground shrink-0" />
                         </div>
