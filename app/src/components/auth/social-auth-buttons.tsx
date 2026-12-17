@@ -52,6 +52,7 @@ export function SocialAuthButtons({
         provider: "github",
         callbackURL: callbackUrl,
         newUserCallbackURL: newUserCallbackUrl,
+        errorCallbackURL: "/sign-in",
       });
     } catch (err) {
       console.error("GitHub sign in error:", err);
@@ -69,6 +70,7 @@ export function SocialAuthButtons({
         provider: "google",
         callbackURL: callbackUrl,
         newUserCallbackURL: newUserCallbackUrl,
+        errorCallbackURL: "/sign-in",
       });
     } catch (err) {
       console.error("Google sign in error:", err);
