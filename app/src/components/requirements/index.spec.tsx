@@ -149,3 +149,23 @@ it("opens a deep-linked requirement that is beyond the list cap by fetching it o
   expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   search = "";
 });
+
+it("renders a beyond-the-cap deep link from the real detail response shape", () => {
+  search = "id=req-9999";
+  useRequirementsMock.mockReturnValue({
+    ...base,
+    requirements: Array.from({ length: 500 }, (_, i) => ({
+      id: `req-${i}`, title: `Req ${i}`, description: null, priority: "high", tags: [], externalId: null, externalUrl: null, externalProvider: null,
+      createdAt: null, updatedAt: null, coverageStatus: "covered", linkedTestCount: 0, passedTestCount: 0, failedTestCount: 0,
+    })),
+  });
+  // GET /api/requirements/:id: coverage object, tag names, no coverageStatus.
+  requirementById.mockReturnValue({
+    id: "req-9999", title: "Beyond the cap", description: null, priority: "high", tags: ["billing"], externalId: null, externalUrl: null,
+    testIds: [], coverage: { status: "failing", linkedTestCount: 2, passedTestCount: 1, failedTestCount: 1, lastEvaluatedAt: null },
+    createdAt: null, updatedAt: null,
+  });
+  render(<Requirements />);
+  expect(screen.getByText("Failing")).toBeInTheDocument();
+  search = "";
+});

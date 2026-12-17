@@ -10,10 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useProjectContext } from "@/hooks/use-project-context";
+import { useSession } from "@/utils/auth-client";
 import { getSreIncidentDetailQueryKey } from "@/lib/sre/query-keys";
 import { cn } from "@/lib/utils";
 
 type Verdict = "right" | "wrong";
+
+const DRAFT_PREFIX = "feedback-note-";
+
+/** Drops every unsaved note; called on sign-out so the next user on this browser never sees it. */
+export function clearFeedbackDrafts() {
+  try {
+    Object.keys(sessionStorage)
+      .filter((k) => k.startsWith(DRAFT_PREFIX))
+      .forEach((k) => sessionStorage.removeItem(k));
+  } catch {}
+}
 
 // An unsaved verdict and note, kept per feedback target so they survive the panel remounting (tab switch, refetch).
 const drafts = {
@@ -58,7 +70,8 @@ export function InvestigationFeedback({
   const queryClient = useQueryClient();
   const { projectId } = useProjectContext();
   const [saved, setSaved] = useState<{ verdict: Verdict; note: string | null } | null>(initial);
-  const noteId = `feedback-note-${investigationRunId}-${hypothesisKey ?? "run"}`;
+  const userId = useSession().data?.user?.id ?? "anon"; // a shared browser must not show one user's draft to the next
+  const noteId = `${DRAFT_PREFIX}${userId}-${investigationRunId}-${hypothesisKey ?? "run"}`;
   const [draft, setDraftState] = useState<Verdict | null>(() => drafts.get(noteId)?.draft ?? null);
   const [note, setNoteState] = useState(() => drafts.get(noteId)?.note ?? "");
   const [pending, startTransition] = useTransition();

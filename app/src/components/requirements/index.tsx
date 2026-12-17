@@ -89,6 +89,26 @@ const priorityConfig = {
     low: { label: "Low", icon: ArrowDown, color: "text-gray-400", bgColor: "bg-gray-400/10" },
 } as const;
 
+// GET /api/requirements/:id returns the detail DTO (coverage.status, tag names), not the list row shape.
+function detailToListRow(d: ApiRequirement, availableTags: { id: string; name: string; color: string | null }[]): ApiRequirement {
+    const dto = d as unknown as {
+        tags?: (string | { id: string; name: string; color: string | null })[];
+        coverage?: { status: ApiRequirement["coverageStatus"]; linkedTestCount: number; passedTestCount: number; failedTestCount: number } | null;
+    };
+    return {
+        ...d,
+        tags: (dto.tags ?? []).map((t) => {
+            if (typeof t !== "string") return t;
+            const known = availableTags.find((a) => a.name === t);
+            return { id: known?.id ?? t, name: t, color: known?.color ?? null };
+        }),
+        coverageStatus: dto.coverage?.status ?? d.coverageStatus ?? "missing",
+        linkedTestCount: dto.coverage?.linkedTestCount ?? d.linkedTestCount ?? 0,
+        passedTestCount: dto.coverage?.passedTestCount ?? d.passedTestCount ?? 0,
+        failedTestCount: dto.coverage?.failedTestCount ?? d.failedTestCount ?? 0,
+    };
+}
+
 export default function RequirementsPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -132,8 +152,8 @@ export default function RequirementsPage() {
     const needsOwnFetch = !!requirementIdFromUrl && !isLoading && !listedRequirement && requirements.length >= REQUIREMENTS_LIST_CAP;
     const { data: fetchedRequirement } = useRequirement(needsOwnFetch ? requirementIdFromUrl : null, { enabled: needsOwnFetch });
     const selectedRequirement = useMemo(
-        () => listedRequirement ?? (needsOwnFetch && fetchedRequirement ? withTagColors(fetchedRequirement) : null),
-        [listedRequirement, needsOwnFetch, fetchedRequirement, withTagColors]
+        () => listedRequirement ?? (needsOwnFetch && fetchedRequirement ? withTagColors(detailToListRow(fetchedRequirement, availableTags)) : null),
+        [listedRequirement, needsOwnFetch, fetchedRequirement, withTagColors, availableTags]
     );
     const isSheetOpen = !!selectedRequirement;
 

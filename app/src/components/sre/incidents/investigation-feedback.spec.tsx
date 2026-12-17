@@ -9,14 +9,18 @@ jest.mock("@/actions/sre-investigation-feedback", () => ({
   submitSreInvestigationFeedback: (...a: unknown[]) => submit(...a),
 }));
 
+let sessionUser: string | undefined = "user-a";
+jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: sessionUser ? { user: { id: sessionUser } } : null }) }));
+
 import { toast } from "sonner";
-import { InvestigationFeedback } from "./investigation-feedback";
+import { InvestigationFeedback, clearFeedbackDrafts } from "./investigation-feedback";
 
 const props = { incidentId: "i1", investigationRunId: "run-1", label: "Deploy 42 regression" };
 
 beforeEach(() => {
   jest.clearAllMocks();
   sessionStorage.clear();
+  sessionUser = "user-a";
   submit.mockResolvedValue({ success: true });
 });
 
@@ -42,6 +46,18 @@ describe("InvestigationFeedback", () => {
     expect(screen.getByLabelText("Optional one-line note")).toHaveValue("It was DNS");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByLabelText("Optional one-line note")).not.toBeInTheDocument();
+  });
+
+  it("does not show one user's unsaved note to another user, and clears drafts on sign-out", () => {
+    const { unmount } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
+    fireEvent.change(screen.getByLabelText("Optional one-line note"), { target: { value: "A private note" } });
+    unmount();
+    sessionUser = "user-b";
+    render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    expect(screen.queryByLabelText("Optional one-line note")).not.toBeInTheDocument();
+    clearFeedbackDrafts();
+    expect(sessionStorage.length).toBe(0);
   });
 
   it("allows a verdict without a note and targets the whole run when no key is given", async () => {
