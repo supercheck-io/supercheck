@@ -2,6 +2,7 @@ jest.mock("@/utils/db", () => ({ db: {
   query: { statusPageSubscribers: { findFirst: jest.fn() }, statusPages: { findFirst: jest.fn() } },
   update: jest.fn(),
 } }));
+jest.mock("@/lib/pending-webhook-secret", () => ({ ensurePendingWebhookSecret: jest.fn() }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(), getImpersonationState: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
@@ -14,6 +15,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
+import { ensurePendingWebhookSecret } from "@/lib/pending-webhook-secret";
 import { resendWebhookVerification } from "./get-status-page-subscribers";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
@@ -31,6 +33,7 @@ describe("admin resend of webhook verification", () => {
       webhookSecretEncrypted: encryptWebhookSecret(anonymousSecret),
     });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page" });
+    (ensurePendingWebhookSecret as jest.Mock).mockResolvedValue(anonymousSecret);
     (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: true });
   });
 
@@ -40,6 +43,7 @@ describe("admin resend of webhook verification", () => {
     // The same secret goes to the endpoint in the challenge, where it is also stored on activation.
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecret).toBe(result.webhookSecret);
     expect(result.webhookSecret).toBe(anonymousSecret);
+    expect(ensurePendingWebhookSecret).toHaveBeenCalledWith(expect.objectContaining({ id })); // saved before it is sent
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].cooldownMs).toBe(60_000); // repeated clicks cannot flood the endpoint
     expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({

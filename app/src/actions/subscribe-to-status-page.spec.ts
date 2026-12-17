@@ -451,9 +451,10 @@ describe("public subscribe hardening", () => {
     expect(result).not.toHaveProperty("webhookSecret");
     expect(JSON.stringify(result)).not.toContain("test-webhook-secret");
     expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ webhookSecret: "test-webhook-secret" }));
-    // Stored only by the activation write, after the endpoint answered; the claim never writes a secret.
+    // The candidate is saved on the pending row before it is sent, so a retry after a lost response reuses it.
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ verifiedAt: null }));
-    expect(set.mock.calls.every(([v]) => !("webhookSecretEncrypted" in v))).toBe(true);
+    const saveOrder = set.mock.invocationCallOrder[set.mock.calls.findIndex(([v]) => "webhookSecretEncrypted" in v)];
+    expect(saveOrder).toBeLessThan(jest.mocked(sendWebhookChallenge).mock.invocationCallOrder[0]);
   });
 
   it("does not rotate the secret of a webhook row submitted within the cooldown", async () => {

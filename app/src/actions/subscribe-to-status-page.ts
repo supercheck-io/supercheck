@@ -20,7 +20,8 @@ import { EmailService } from "@/lib/email-service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { statusPageEmailLogoUrl } from "@/lib/incident-notifications/status-page-email-logo";
 import { generateWebhookSecret } from "@/lib/webhook-utils";
-import { encryptWebhookSecret, hashVerificationToken, pendingWebhookSecret } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
+import { ensurePendingWebhookSecret } from "@/lib/pending-webhook-secret";
 import { deliverSlackText, escapeSlackText } from "@/lib/slack-delivery.service";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
@@ -848,8 +849,6 @@ async function handleWebhookSubscription(
       // keeps its stored secret, so an anonymous caller can neither learn a new one nor invalidate the owner's.
       const neverVerified =
         !existingSubscriber.verifiedAt && !existingSubscriber.purgeAt && !existingSubscriber.quarantinedAt;
-      // The stored secret goes only to the endpoint in the challenge; the caller never sees it.
-      const rotatedSecret = neverVerified ? pendingWebhookSecret(existingSubscriber) : null;
       const claimedAt = new Date();
       // Anyone can submit this URL, so the cooldown check and the update are one atomic statement. A row that
       // was verified before keeps its verification, quarantine and unsubscribe state until the challenge passes.
@@ -876,6 +875,9 @@ async function handleWebhookSubscription(
       if (claimed.length === 0) {
         return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
       }
+
+      // The stored secret goes only to the endpoint in the challenge; the caller never sees it. A new one is saved first.
+      const rotatedSecret = neverVerified ? await ensurePendingWebhookSecret(existingSubscriber) : null;
 
       const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
         await syncComponentSubscriptions({
