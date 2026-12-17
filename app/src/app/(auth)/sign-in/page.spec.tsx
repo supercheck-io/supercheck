@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { signIn } from "@/utils/auth-client";
 import SignInPage from "./page";
 
@@ -61,6 +61,27 @@ describe("sign-in page CAPTCHA handling", () => {
     fireEvent.change(screen.getByTestId("login-password-input"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByTestId("login-submit-button"));
   }
+
+  it.each([
+    ["error=SIGNUP_DISABLED", /registration is currently disabled/i],
+    ["error=EMAIL_NOT_VERIFIED", /not verified with that provider/i],
+    ["error=SOMETHING_ELSE", /couldn't sign you in with that provider/i],
+  ])("maps %s to our own message", (query, text) => {
+    mockQuery.value = query;
+    render(<SignInPage />);
+    expect(screen.getByTestId("login-error-message")).toHaveTextContent(text);
+  });
+
+  it("shows a verification-link error, not the provider message or the verified banner, for a failed email verification", async () => {
+    mockQuery.value = "verified=true&error=TOKEN_EXPIRED";
+    render(<SignInPage />);
+    expect(screen.getByTestId("login-error-message")).toHaveTextContent(/verification link is invalid or has expired/i);
+    expect(screen.queryByText(/provider/i)).not.toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20)); // the verified banner is set from a deferred effect
+    });
+    expect(screen.queryByTestId("email-verified-alert")).not.toBeInTheDocument();
+  });
 
   it("requests a fresh single-use token for every attempt", async () => {
     mockExecute.mockResolvedValueOnce("tok-1").mockResolvedValueOnce("tok-2");

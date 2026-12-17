@@ -2,9 +2,15 @@
 const limit = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit }) }) }) } }));
 jest.mock("@/db/schema", () => ({ invitation: { id: "id", email: "email", status: "status", expiresAt: "expiresAt" } }));
-jest.mock("drizzle-orm", () => ({ and: jest.fn(), eq: jest.fn(), gt: jest.fn(), sql: jest.fn() }));
+jest.mock("drizzle-orm", () => ({
+  and: jest.fn((...c) => ({ and: c })),
+  eq: jest.fn((col, v) => ({ eq: [col, v] })),
+  gt: jest.fn((col, v) => ({ gt: [col, v] })),
+  sql: jest.fn(() => "lower-email"),
+}));
+import { and, eq, gt } from "drizzle-orm";
 
-import { assertNewUserAllowed } from "./signup-gate";
+import { assertNewUserAllowed, assertNewUserAllowedForCreate } from "./signup-gate";
 
 const ENV = { ...process.env };
 beforeEach(() => {
@@ -63,4 +69,37 @@ it("refuses an unverified provider email only while a registration control is ac
   delete process.env.SIGNUP_ENABLED;
   process.env.ALLOWED_EMAIL_DOMAINS = "a.io";
   await expect(assertNewUserAllowed("x@a.io", { emailVerified: false })).rejects.toEqual(refusal("EMAIL_NOT_VERIFIED"));
+});
+
+it("looks only for a pending, unexpired invitation", async () => {
+  process.env.SIGNUP_ENABLED = "false";
+  limit.mockResolvedValue([{ id: "inv" }]);
+  await assertNewUserAllowed("a@b.co");
+  expect(eq).toHaveBeenCalledWith("status", "pending");
+  expect(gt).toHaveBeenCalledWith("expiresAt", expect.any(Date));
+  expect(and).toHaveBeenCalledWith("lower-email", { eq: ["status", "pending"] }, { gt: ["expiresAt", expect.any(Date)] });
+});
+
+describe("user.create.before hook", () => {
+  beforeEach(() => {
+    process.env.SIGNUP_ENABLED = "false";
+  });
+  const user = { email: "x@a.io", emailVerified: false };
+
+  it.each(["/callback/:id", "/callback/github", "/sign-in/social"])("checks verification and gate on %s", async (path) => {
+    await expect(assertNewUserAllowedForCreate(user, { path })).rejects.toEqual(refusal("EMAIL_NOT_VERIFIED"));
+    await expect(assertNewUserAllowedForCreate({ ...user, emailVerified: true }, { path })).rejects.toEqual(
+      refusal("SIGNUP_DISABLED"),
+    );
+  });
+
+  it("applies the sign-up gate but not the provider check on the email sign-up path", async () => {
+    await expect(assertNewUserAllowedForCreate(user, { path: "/sign-up/email" })).rejects.toEqual(refusal("SIGNUP_DISABLED"));
+    await expect(assertNewUserAllowedForCreate(user, undefined)).rejects.toEqual(refusal("SIGNUP_DISABLED"));
+  });
+
+  it("exempts admin-created users", async () => {
+    await expect(assertNewUserAllowedForCreate(user, { path: "/admin/create-user" })).resolves.toBeUndefined();
+    expect(limit).not.toHaveBeenCalled();
+  });
 });

@@ -4,7 +4,7 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
 import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
-import { assertNewUserAllowed } from "@/lib/auth/signup-gate";
+import { assertNewUserAllowedForCreate } from "@/lib/auth/signup-gate";
 import { twoFactorSocialGate } from "@/lib/auth/two-factor-gate";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { v7 as uuidv7 } from "uuid";
@@ -436,12 +436,7 @@ export const auth = betterAuth({
       create: {
         // Social sign-in has no route of its own, so the registration controls run here for every new user.
         // Admin-created users are exempt; that endpoint is permission-gated and only reachable server-side.
-        before: async (user, ctx) => {
-          if (ctx?.path === "/admin/create-user") return;
-          // ctx.path is the registered endpoint, not request input.
-          const social = ctx?.path?.startsWith("/callback/") || ctx?.path === "/sign-in/social";
-          await assertNewUserAllowed(user.email, social ? { emailVerified: user.emailVerified } : undefined);
-        },
+        before: (user, ctx) => assertNewUserAllowedForCreate(user, ctx),
       },
       delete: {
         // Covers Better Auth's own deletion paths (e.g. admin remove-user); the custom admin route prunes itself.

@@ -53,3 +53,15 @@ export async function assertNewUserAllowed(
     });
   }
 }
+
+/** Better Auth `databaseHooks.user.create.before`: picks the OAuth variant by the registered endpoint path. */
+export async function assertNewUserAllowedForCreate(
+  user: { email?: string | null; emailVerified?: boolean | null },
+  ctx?: { path?: string } | null,
+): Promise<void> {
+  // Admin-created users are exempt; that endpoint is permission-gated and only reachable server-side.
+  if (ctx?.path === "/admin/create-user") return;
+  // ctx.path is the registered endpoint, not request input.
+  const social = ctx?.path?.startsWith("/callback/") || ctx?.path === "/sign-in/social";
+  await assertNewUserAllowed(user.email, social ? { emailVerified: user.emailVerified } : undefined);
+}

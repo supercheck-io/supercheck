@@ -33,6 +33,8 @@ function SignInPageContent() {
   const [error, setError] = useState<string | null>(() => {
     const code = searchParams.get("error");
     if (!code) return null;
+    // Better Auth's email-verification redirect is /sign-in?verified=true&error=TOKEN_EXPIRED (or INVALID_TOKEN etc.).
+    if (searchParams.get("verified") === "true") return "This verification link is invalid or has expired. Please request a new one.";
     if (code === "two_factor") return "We couldn't start two-factor verification. Sign in again.";
     if (code === "SIGNUP_DISABLED") return "New account registration is currently disabled. Please contact your administrator.";
     if (code === "EMAIL_DOMAIN_NOT_ALLOWED") return "Registration is restricted to specific email domains. Please use an allowed email address.";
@@ -117,7 +119,7 @@ function SignInPageContent() {
     }
 
     // Check if user just verified their email
-    if (verified === "true") {
+    if (verified === "true" && !searchParams.get("error")) {
       setTimeout(() => {
         setEmailVerified(true);
         // Clean up the URL without refreshing the page
