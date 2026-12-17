@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { MONITOR_ALERT_DEFAULTS, normalizeAlertConfig, normalizeLocalAlertConfig, warningDefault } from '../alert-config.js'
+import { monitorAlertDefaults, normalizeAlertConfig, normalizeLocalAlertConfig, warningDefault } from '../alert-config.js'
 
 describe('warning toggles round-trip relative to each kind default', () => {
   it('knows which kinds are on when unset', () => {
@@ -26,13 +26,14 @@ describe('alert flags keep values that differ from the server default', () => {
 
 describe('monitor alert defaults agree between plan and deploy', () => {
   it('sending every default compares equal to omitting the fields', () => {
-    const omitted = normalizeLocalAlertConfig({ alertOnSuccess: true }, undefined, 'monitor')
-    const sent = normalizeLocalAlertConfig({ ...MONITOR_ALERT_DEFAULTS, alertOnSuccess: true }, undefined, 'monitor')
-    expect(sent).toEqual(omitted)
-    expect(normalizeLocalAlertConfig({ ...MONITOR_ALERT_DEFAULTS }, undefined, 'monitor')).toEqual(normalizeLocalAlertConfig({}, undefined, 'monitor'))
+    const defaults = monitorAlertDefaults('http_request')
+    expect(normalizeLocalAlertConfig({ ...defaults, alertOnSuccess: true }, undefined, 'monitor', 'http_request')).toEqual(normalizeLocalAlertConfig({ alertOnSuccess: true }, undefined, 'monitor', 'http_request'))
+    expect(normalizeLocalAlertConfig({ ...defaults }, undefined, 'monitor', 'http_request')).toEqual(normalizeLocalAlertConfig({}, undefined, 'monitor', 'http_request'))
   })
 
-  it('a stored non-default value is not a default', () => {
-    expect(normalizeAlertConfig({ enabled: true, failureThreshold: 2, incidentEnabled: true, autoResolveIncident: true })).toEqual({ enabled: true, failureThreshold: 2, incidentEnabled: true, autoResolveIncident: true })
+  it('omitted channels and incident fields keep the stored value, and an explicit opt-out survives', () => {
+    const remote = { enabled: true, notificationProviders: ['a'], incidentEnabled: true, autoResolveIncident: true, incidentSeverity: 'sev3' }
+    expect(normalizeLocalAlertConfig({ enabled: true }, remote, 'monitor', 'http_request')).toEqual(normalizeAlertConfig(remote))
+    expect(normalizeAlertConfig({ enabled: true, incidentEnabled: false, autoResolveIncident: false })).toEqual({ enabled: true, incidentEnabled: false, autoResolveIncident: false })
   })
 })
