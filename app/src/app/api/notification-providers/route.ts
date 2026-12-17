@@ -20,7 +20,7 @@ import {
 } from "@/lib/notification-providers/validation";
 import type { NotificationProviderType } from "@/db/schema";
 import { loadCreators } from "@/lib/creators";
-import { loadProviderHealth } from "@/lib/notification-providers/channel-health";
+import { latestDate, loadIncidentDeliveryLastUsed, loadProviderHealth } from "@/lib/notification-providers/channel-health";
 import { loadChannelUsage } from "@/lib/notification-providers/channel-usage";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -67,6 +67,7 @@ export async function GET() {
     const creatorOf = await loadCreators(providers.map((p) => p.createdByUserId));
 
     const { health: healthMap, lastUsed: lastAlertMap, lastTest } = await loadProviderHealth(providers.map((p) => p.id));
+    const policyLastUsed = await loadIncidentDeliveryLastUsed(targetProjectId, providers.map((p) => p.id));
     const usage = await loadChannelUsage(targetProjectId, providers.map((p) => p.id));
 
     // Enhance providers with last used information (no N+1 queries)
@@ -94,7 +95,7 @@ export async function GET() {
         config: sanitizedConfig,
         maskedFields,
         configUnavailable,
-        lastUsed: lastAlertMap.get(provider.id) || null,
+        lastUsed: latestDate(lastAlertMap.get(provider.id), policyLastUsed.get(provider.id)),
         health: healthMap.get(provider.id) ?? { state: "unknown" as const, at: null },
         lastTest: lastTest.get(provider.id) ?? null,
         usage: usage.get(provider.id) ?? { monitors: 0, jobs: 0, policy: false },

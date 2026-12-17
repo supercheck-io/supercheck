@@ -82,7 +82,11 @@ function handleCors(request: NextRequest): NextResponse | null {
       response.headers.set('Access-Control-Allow-Origin', origin);
       response.headers.set('Access-Control-Allow-Credentials', 'true');
     }
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    response.headers.set(
+      'Access-Control-Allow-Methods',
+      pathname === MCP_RESOURCE_PATH ? 'POST, OPTIONS' : 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
+    );
+    if (pathname === MCP_RESOURCE_PATH) response.headers.set('Allow', 'POST, OPTIONS');
     response.headers.set(
       'Access-Control-Allow-Headers',
       pathname === MCP_RESOURCE_PATH

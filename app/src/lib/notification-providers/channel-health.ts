@@ -38,3 +38,29 @@ export async function loadProviderHealth(
   }
   return { health, lastUsed, lastTest: tests };
 }
+
+/**
+ * Latest reminder, escalation or fallback page sent through each channel. Those deliveries are only recorded as
+ * incident timeline events, so a channel used just by an incident policy has no alert_history row. One query per
+ * project, not per channel; bounded by the project's incident timeline (notification events only).
+ */
+export async function loadIncidentDeliveryLastUsed(projectId: string, providerIds: string[]): Promise<Map<string, Date>> {
+  const out = new Map<string, Date>();
+  if (providerIds.length === 0) return out;
+  const rows = await db.execute<{ provider: string; at: Date | string }>(sql`
+    select c->>'providerId' as provider, max(e.created_at) as at
+    from sre_incidents i
+    join sre_incident_timeline_events e on e.incident_id = i.id and e.event_type = 'notification'
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(e.event_data->'channels') = 'array' then e.event_data->'channels' else '[]'::jsonb end
+    ) c
+    where i.project_id = ${projectId}::uuid
+      and c->>'providerId' = any(array[${sql.join(providerIds.map((id) => sql`${id}`), sql`, `)}]::text[])
+    group by 1`);
+  for (const r of rows) out.set(r.provider, new Date(r.at));
+  return out;
+}
+
+/** The later of two optional dates. */
+export const latestDate = (a?: Date | null, b?: Date | null): Date | null =>
+  a && b ? (a >= b ? a : b) : (a ?? b ?? null);

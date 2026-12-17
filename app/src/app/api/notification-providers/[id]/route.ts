@@ -32,6 +32,7 @@ import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { latestDate, loadIncidentDeliveryLastUsed } from "@/lib/notification-providers/channel-health";
 
 const MAX_BODY_BYTES = 256 * 1024;
 // Name, type and ids only: never the config, which holds secrets.
@@ -97,7 +98,7 @@ export async function GET(
       { canEdit: checkPermissionWithContext("notification", "update", authContext) }
     );
 
-    // Get last used information from alert history
+    // Last used: newest alert delivery or incident-policy page (reminder/escalation)
     const lastAlert = await db
       .select({ sentAt: alertHistory.sentAt })
       .from(alertHistory)
@@ -106,11 +107,13 @@ export async function GET(
       .orderBy(sql`${alertHistory.sentAt} desc nulls last`)
       .limit(1);
 
+    const policyLastUsed = (await loadIncidentDeliveryLastUsed(project.id, [provider.id])).get(provider.id);
+
     const enhancedProvider = {
       ...provider,
       config: sanitizedConfig,
       maskedFields,
-      lastUsed: lastAlert[0]?.sentAt || null,
+      lastUsed: latestDate(lastAlert[0]?.sentAt, policyLastUsed),
     };
 
     return NextResponse.json(enhancedProvider);
