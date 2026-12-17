@@ -1,6 +1,10 @@
 import { describeNotificationEvent } from "./incident-notification-event";
 
 describe("describeNotificationEvent", () => {
+  it("describes a plain delivery to the incident channels", () => {
+    expect(describeNotificationEvent({ kind: "delivery", channels: [{ providerId: "p", type: "slack", ok: true }] })).toEqual({ title: "Channels notified", body: "Sent to 1 channel", warning: false });
+  });
+
   it("names reminders with counts, never addresses", () => {
     expect(describeNotificationEvent({ kind: "reminder", n: 2, of: 3, channels: [{ providerId: "p", type: "slack", ok: true }, { providerId: "q", type: "email", ok: false }], emailed: 1 })).toEqual({
       title: "Reminder 2 of 3 sent",

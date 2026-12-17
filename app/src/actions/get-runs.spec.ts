@@ -41,6 +41,11 @@ describe("run history authorization", () => {
     jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, jobType: null, testTitle: "Rates", metadata: { testId: "t1", testType } }]) } as never);
     expect((await getRun("run"))?.jobType).toBe(jobType);
   });
+  it("counts the tests the run executed, not the job's current links", async () => {
+    jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, jobId: "job", metadata: { testStatuses: { a: "passed", b: "failed" } } }]) } as never);
+    expect(await getRun("run")).toMatchObject({ testCount: 2 });
+  });
+
   it("counts an unsaved playground test and gives it a title", async () => {
     jest.mocked(db.select).mockReturnValue({ from: jest.fn().mockReturnThis(), leftJoin: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn(async () => [{ ...run, testTitle: null, metadata: { testId: "unsaved" } }]) } as never);
     expect(await getRun("run")).toMatchObject({ jobName: "Playground test", testCount: 1 });

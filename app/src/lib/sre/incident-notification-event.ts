@@ -83,5 +83,9 @@ export function describeNotificationEvent(
     const reached = reachedText(data, refs);
     return { title: "Sent to incident channels", body: `The alert reached none of the check's own channels, so the incident went to ${reached ?? "the project's incident channels"}.`, warning: false };
   }
+  if (data.kind === "delivery") {
+    const reached = reachedText(data, refs);
+    return { title: "Channels notified", body: reached ? `Sent to ${reached}` : null, warning: false };
+  }
   return { title: "Notification", body: null, warning: false };
 }

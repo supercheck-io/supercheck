@@ -60,7 +60,7 @@ import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { K6Logo } from "@/components/logo/k6-logo";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
-import { useRequirements, useRequirementMutations, REQUIREMENT_LINKED_TESTS_QUERY_KEY } from "@/hooks/use-requirements";
+import { useRequirements, useRequirement, useRequirementMutations, type Requirement as ApiRequirement, REQUIREMENT_LINKED_TESTS_QUERY_KEY } from "@/hooks/use-requirements";
 import { useTags } from "@/hooks/use-tags";
 import { useRequirementPermissions } from "@/hooks/use-rbac-permissions";
 
@@ -89,6 +89,26 @@ const priorityConfig = {
     low: { label: "Low", icon: ArrowDown, color: "text-gray-400", bgColor: "bg-gray-400/10" },
 } as const;
 
+// GET /api/requirements/:id returns the detail DTO (coverage.status, tag names), not the list row shape.
+function detailToListRow(d: ApiRequirement, availableTags: { id: string; name: string; color: string | null }[]): ApiRequirement {
+    const dto = d as unknown as {
+        tags?: (string | { id: string; name: string; color: string | null })[];
+        coverage?: { status: ApiRequirement["coverageStatus"]; linkedTestCount: number; passedTestCount: number; failedTestCount: number } | null;
+    };
+    return {
+        ...d,
+        tags: (dto.tags ?? []).map((t) => {
+            if (typeof t !== "string") return t;
+            const known = availableTags.find((a) => a.name === t);
+            return { id: known?.id ?? t, name: t, color: known?.color ?? null };
+        }),
+        coverageStatus: dto.coverage?.status ?? d.coverageStatus ?? "missing",
+        linkedTestCount: dto.coverage?.linkedTestCount ?? d.linkedTestCount ?? 0,
+        passedTestCount: dto.coverage?.passedTestCount ?? d.passedTestCount ?? 0,
+        failedTestCount: dto.coverage?.failedTestCount ?? d.failedTestCount ?? 0,
+    };
+}
+
 export default function RequirementsPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
@@ -111,26 +131,30 @@ export default function RequirementsPage() {
     // Fetch available tags for coloring (used for fallback if tag doesn't have color)
     const { tags: availableTags } = useTags();
 
-    // Transform to UI format - tags now come as proper objects from API
-    const requirements = useMemo<Requirement[]>(() => {
-        if (!rawRequirements) return [];
-        return rawRequirements.map((r) => ({
-            ...r,
-            // Tags are now proper objects from the API
-            // Apply "ai" tag special color if needed
-            tags: (r.tags || []).map((tag) => ({
-                ...tag,
-                color: tag.name === "ai" ? "#a855f7" : (tag.color || availableTags.find(t => t.id === tag.id)?.color || null),
-            })),
-        }));
-    }, [rawRequirements, availableTags]);
+    // Transform to UI format - tags now come as proper objects from the API
+    const withTagColors = useCallback((r: ApiRequirement) => ({
+        ...r,
+        // Apply "ai" tag special color if needed
+        tags: (r.tags || []).map((tag) => ({
+            ...tag,
+            color: tag.name === "ai" ? "#a855f7" : (tag.color || availableTags.find(t => t.id === tag.id)?.color || null),
+        })),
+    }), [availableTags]);
+    const requirements = useMemo<Requirement[]>(
+        () => (rawRequirements ?? []).map(withTagColors),
+        [rawRequirements, withTagColors]
+    );
 
     // URL-based selected requirement
     const requirementIdFromUrl = searchParams.get("id");
-    const selectedRequirement = useMemo(() => {
-        if (!requirementIdFromUrl || requirements.length === 0) return null;
-        return requirements.find((r) => r.id === requirementIdFromUrl) || null;
-    }, [requirementIdFromUrl, requirements]);
+    const listedRequirement = requirementIdFromUrl ? requirements.find((r) => r.id === requirementIdFromUrl) : undefined;
+    // A deep link to a requirement beyond the list cap is not in the list: fetch it on its own.
+    const needsOwnFetch = !!requirementIdFromUrl && !isLoading && !listedRequirement && requirements.length >= REQUIREMENTS_LIST_CAP;
+    const { data: fetchedRequirement } = useRequirement(needsOwnFetch ? requirementIdFromUrl : null, { enabled: needsOwnFetch });
+    const selectedRequirement = useMemo(
+        () => listedRequirement ?? (needsOwnFetch && fetchedRequirement ? withTagColors(detailToListRow(fetchedRequirement, availableTags)) : null),
+        [listedRequirement, needsOwnFetch, fetchedRequirement, withTagColors, availableTags]
+    );
     const isSheetOpen = !!selectedRequirement;
 
     // Fetch linked tests for selected requirement

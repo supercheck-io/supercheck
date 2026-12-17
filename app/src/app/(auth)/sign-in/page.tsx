@@ -29,9 +29,19 @@ function SignInPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   // The GitHub/Google two-factor gate sends people back here if the code prompt could not start.
-  const [error, setError] = useState<string | null>(() =>
-    searchParams.get("error") === "two_factor" ? "We couldn't start two-factor verification. Sign in again." : null,
-  );
+  // A refused GitHub/Google sign-up returns here with an error code; the text is always our own.
+  const [error, setError] = useState<string | null>(() => {
+    const code = searchParams.get("error");
+    if (!code) return null;
+    // Better Auth's email-verification redirect is /sign-in?verified=true&error=TOKEN_EXPIRED (or INVALID_TOKEN etc.).
+    if (searchParams.get("verified") === "true") return "This verification link is invalid or has expired. Please request a new one.";
+    if (code === "two_factor") return "We couldn't start two-factor verification. Sign in again.";
+    if (code === "SIGNUP_DISABLED") return "New account registration is currently disabled. Please contact your administrator.";
+    if (code === "EMAIL_DOMAIN_NOT_ALLOWED") return "Registration is restricted to specific email domains. Please use an allowed email address.";
+    if (code === "EMAIL_NOT_VERIFIED") return "Your email address is not verified with that provider. Verify it there and try again.";
+    return "We couldn't sign you in with that provider. Please try again.";
+  });
+
   const [isLoading, setIsLoading] = useState(false);
   const [inviteData, setInviteData] = useState<InviteData | null>(null);
   const [isFromNotification, setIsFromNotification] = useState(false);
@@ -109,7 +119,7 @@ function SignInPageContent() {
     }
 
     // Check if user just verified their email
-    if (verified === "true") {
+    if (verified === "true" && !searchParams.get("error")) {
       setTimeout(() => {
         setEmailVerified(true);
         // Clean up the URL without refreshing the page

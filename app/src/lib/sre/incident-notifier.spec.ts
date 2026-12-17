@@ -705,6 +705,8 @@ describe("watchers, policy and fallback", () => {
     await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null });
     expect(mockPolicyProviders).toHaveBeenCalledWith("org-1", "project-1", ["p9"]);
     expect(fetchPublicEndpoint).toHaveBeenCalledTimes(1);
+    // Recorded, so a channel used only by the policy shows "Last used".
+    expect(inserted).toEqual([expect.objectContaining({ eventType: "notification", eventData: { kind: "delivery", channels: [{ providerId: "p9", type: "slack", ok: true }] } })]);
   });
 
   it("sends the re-notify step to policy channels, not the monitor's own channels", async () => {
