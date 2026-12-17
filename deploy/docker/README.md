@@ -81,7 +81,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` (+ optional `SMTP_USER`/`SMTP_PASSWORD`) | Email notifications (disabled if SMTP_HOST not set) | `SMTP_PORT` `587` |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | Optional display name for the From address (default `Supercheck`) and a Reply-To address on every email | - |
 | `AI_PROVIDER` | AI provider (`openai`, `azure`, `anthropic`, `gemini`, `google-vertex`, `bedrock`, `openrouter`, `deepseek`) | `openai` |
-| `AI_MODEL` | AI model name | `gpt-6-luna` |
+| `AI_MODEL` | AI model name; empty uses the provider default | `gpt-6-luna` (OpenAI) |
 | `OPENAI_API_KEY` | AI features (for default OpenAI provider) | - |
 | `DEEPSEEK_API_KEY` | API key required when `AI_PROVIDER=deepseek` | - |
 | `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Start the `monitor-control` profile (`COMPOSE_PROFILES`) first | `false` |
