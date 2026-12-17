@@ -12403,6 +12403,27 @@ components:
           type:
             - string
             - "null"
+        externalProvider:
+          type:
+            - string
+            - "null"
+        sourceDocumentId:
+          type:
+            - string
+            - "null"
+          format: uuid
+        sourceDocumentName:
+          type:
+            - string
+            - "null"
+        sourceSection:
+          type:
+            - string
+            - "null"
+        createdBy:
+          type:
+            - string
+            - "null"
         testIds:
           type: array
           items:

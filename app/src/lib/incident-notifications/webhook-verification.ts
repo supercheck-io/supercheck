@@ -1,5 +1,6 @@
 import { and, count, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
@@ -7,8 +8,10 @@ import {
   generateWebhookVerificationToken,
   hashWebhookVerificationToken,
 } from "@/lib/webhook-utils";
+import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
 import { sendWebhookVerificationChallenge } from "@/lib/webhook-delivery.service";
 
+const WEBHOOK_ROTATION_COOLDOWN_MS = 60 * 1000;
 const WEBHOOK_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Coarse, non-leaky failure category for authenticated owners; never echoes addresses or resolver text. */
@@ -45,8 +48,19 @@ export async function sendWebhookChallenge(params: {
    * exactly as it was. Used to save the new subscription scope together with the activation.
    */
   onActivate?: (executor: PlanLimitTransaction) => Promise<void>;
-  /** Stored with the activation in one write, so the row never becomes verified with the secret it had while pending. */
-  webhookSecretEncrypted?: string;
+  /**
+   * New signing secret. It is sent only inside the challenge request, so only the endpoint receives it, and the
+   * encrypted copy is stored in the activation write: the row never becomes verified with a secret anyone else saw.
+   */
+  webhookSecret?: string;
+  /**
+   * Re-key a verified, active endpoint. The row stays verified and keeps delivering throughout, so a delivery
+   * that bumps updatedAt cannot race the activation, and no plan-limit check runs (the subscriber count is unchanged).
+   * The activation matches the challenge token only, so a secret the endpoint received is always the one stored.
+   */
+  rotate?: boolean;
+  /** Rotation only: the endpoint's current secret, used to sign the challenge that carries the new one. */
+  currentSecret?: string;
   /** Refuse (without sending) when the row was challenged or changed within this window, so repeated clicks cannot flood the endpoint. */
   cooldownMs?: number;
 }): Promise<{ verified: boolean; error?: string }> {
@@ -58,17 +72,30 @@ export async function sendWebhookChallenge(params: {
     .set({
       webhookVerificationTokenHash: tokenHash,
       webhookVerificationExpiresAt: new Date(
-        now.getTime() + WEBHOOK_VERIFICATION_TTL_MS,
+        now.getTime() + (params.rotate ? WEBHOOK_ROTATION_COOLDOWN_MS : WEBHOOK_VERIFICATION_TTL_MS),
       ),
-      ...(params.resume ? {} : { verifiedAt: null }),
-      updatedAt: now,
+      ...(params.resume || params.rotate ? {} : { verifiedAt: null }),
+      // A rotation leaves the version marker alone: deliveries bump it and must not invalidate the challenge.
+      ...(params.rotate ? {} : { updatedAt: now }),
     })
     .where(and(
       eq(statusPageSubscribers.id, params.subscriberId),
       eq(statusPageSubscribers.statusPageId, params.statusPageId),
       eq(statusPageSubscribers.endpoint, params.endpoint),
       eq(statusPageSubscribers.mode, "webhook"),
-      ...(params.resume
+      ...(params.rotate
+        ? [
+            isNull(statusPageSubscribers.purgeAt),
+            isNotNull(statusPageSubscribers.verifiedAt),
+            isNull(statusPageSubscribers.quarantinedAt),
+            // The expiry doubles as cooldown and single-flight guard: a rotation attempt, failed or not, keeps the
+            // row closed to the next one for a minute, so repeated clicks cannot flood the endpoint.
+            or(
+              isNull(statusPageSubscribers.webhookVerificationExpiresAt),
+              lt(statusPageSubscribers.webhookVerificationExpiresAt, now),
+            ),
+          ]
+        : params.resume
         ? (params.expectedUpdatedAt ? [eq(statusPageSubscribers.updatedAt, params.expectedUpdatedAt)] : [])
         : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
       ...(params.cooldownMs
@@ -84,15 +111,19 @@ export async function sendWebhookChallenge(params: {
       verified: false,
       error: params.cooldownMs
         ? "A challenge was sent recently or the subscriber changed. Please wait a minute and try again."
-        : "Subscriber is no longer pending verification.",
+        : params.rotate
+          ? "A rotation is already in progress or the endpoint is no longer active. Please try again shortly."
+          : "Subscriber is no longer pending verification.",
     };
   }
 
   // A failed resume must not leave a live challenge on a row that stays quarantined or unsubscribed.
   const abandon = async () => {
-    if (!params.resume) return;
+    if (!params.resume && !params.rotate) return;
     await db.update(statusPageSubscribers)
-      .set({ webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null })
+      .set(params.rotate
+        ? { webhookVerificationTokenHash: null }
+        : { webhookVerificationTokenHash: null, webhookVerificationExpiresAt: null })
       .where(and(
         eq(statusPageSubscribers.id, params.subscriberId),
         eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
@@ -102,12 +133,15 @@ export async function sendWebhookChallenge(params: {
   // Every exit but a successful activation (failed echo, throw, missing page) abandons the pending challenge.
   let succeeded = false;
   try {
+    // Encrypt first: a key failure aborts before the secret leaves the server.
+    const encryptedSecret = params.webhookSecret ? encryptWebhookSecret(params.webhookSecret) : null;
     const result = await sendWebhookVerificationChallenge(params.endpoint, {
       type: "supercheck.webhook.verification",
       token,
       statusPageId: params.statusPageId,
       createdAt: now.toISOString(),
-    });
+      ...(params.webhookSecret ? { signingSecret: params.webhookSecret } : {}),
+    }, params.rotate ? params.currentSecret : undefined);
     if (!result.success) {
       // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
       if (result.statusCode === undefined) {
@@ -130,12 +164,11 @@ export async function sendWebhookChallenge(params: {
       const rows = await executor
         .update(statusPageSubscribers)
         .set({
-          verifiedAt: new Date(),
+          ...(params.rotate ? {} : { verifiedAt: new Date(), webhookVerificationExpiresAt: null }),
           webhookVerificationTokenHash: null,
-          webhookVerificationExpiresAt: null,
-          webhookFailures: 0,
+          ...(params.rotate ? {} : { webhookFailures: 0 }),
           ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
-          ...(params.webhookSecretEncrypted ? { webhookSecretEncrypted: params.webhookSecretEncrypted } : {}),
+          ...(encryptedSecret ? { webhookSecretEncrypted: encryptedSecret } : {}),
           updatedAt: new Date(),
         })
         .where(and(
@@ -143,7 +176,9 @@ export async function sendWebhookChallenge(params: {
           eq(statusPageSubscribers.webhookVerificationTokenHash, tokenHash),
           // Resume clears purge and quarantine, so any write since the challenge began (unsubscribe, removal,
           // retirement) bumps updatedAt and must win over the echo.
-          ...(params.resume
+          ...(params.rotate
+            ? [isNull(statusPageSubscribers.purgeAt)]
+            : params.resume
             ? [eq(statusPageSubscribers.updatedAt, now)]
             : [isNull(statusPageSubscribers.purgeAt), isNull(statusPageSubscribers.verifiedAt)]),
         ))
@@ -159,7 +194,7 @@ export async function sendWebhookChallenge(params: {
 
     // Ownership checks perform network I/O outside the plan lock. Only the
     // current challenge may activate, and activation shares email/Slack limits.
-    const activated = page.organizationId
+    const activated = page.organizationId && !params.rotate
       ? await insertWithinPlanLimit({
           organizationId: page.organizationId,
           resource: "subscribers",
@@ -192,6 +227,6 @@ export async function sendWebhookChallenge(params: {
     succeeded = true;
     return { verified: true };
   } finally {
-    if (!succeeded) await abandon().catch((error) => console.warn("Could not clear pending webhook challenge:", error));
+    if (!succeeded) await abandon().catch((error) => console.warn("Could not clear pending webhook challenge:", safeErrorFields(error)));
   }
 }

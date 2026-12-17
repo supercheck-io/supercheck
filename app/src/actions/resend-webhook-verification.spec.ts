@@ -2,6 +2,7 @@ jest.mock("@/utils/db", () => ({ db: {
   query: { statusPageSubscribers: { findFirst: jest.fn() }, statusPages: { findFirst: jest.fn() } },
   update: jest.fn(),
 } }));
+jest.mock("@/lib/pending-webhook-secret", () => ({ ensurePendingWebhookSecret: jest.fn() }));
 jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ requirePermissions: jest.fn(), getImpersonationState: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
@@ -13,7 +14,8 @@ import { requireProjectContext } from "@/lib/project-context";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
-import { encryptWebhookSecret, resolveWebhookSecret } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
+import { ensurePendingWebhookSecret } from "@/lib/pending-webhook-secret";
 import { resendWebhookVerification } from "./get-status-page-subscribers";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
@@ -31,15 +33,17 @@ describe("admin resend of webhook verification", () => {
       webhookSecretEncrypted: encryptWebhookSecret(anonymousSecret),
     });
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page" });
+    (ensurePendingWebhookSecret as jest.Mock).mockResolvedValue(anonymousSecret);
     (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: true });
   });
 
-  it("replaces the secret an anonymous resubmit learned in the verifying write, and shows the new one only to the admin", async () => {
+  it("retries a pending row with the secret stored at signup, so a receiver that already took it stays in step", async () => {
     const result = await resendWebhookVerification(id);
     expect(result).toMatchObject({ success: true });
-    const stored = (sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecretEncrypted;
-    expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe(result.webhookSecret);
-    expect(result.webhookSecret).not.toBe(anonymousSecret);
+    // The same secret goes to the endpoint in the challenge, where it is also stored on activation.
+    expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecret).toBe(result.webhookSecret);
+    expect(result.webhookSecret).toBe(anonymousSecret);
+    expect(ensurePendingWebhookSecret).toHaveBeenCalledWith(expect.objectContaining({ id })); // saved before it is sent
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].cooldownMs).toBe(60_000); // repeated clicks cannot flood the endpoint
     expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({

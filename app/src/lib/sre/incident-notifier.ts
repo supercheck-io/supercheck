@@ -847,6 +847,8 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const channelResults = providers.map((provider, index) => ({ providerId: provider.id, type: provider.type, ok: delivered[index] === true }));
     if (addPolicyFallback && input.report) input.report.fallback = fallbackProviders.length > 0 && channelResults.some((c) => c.ok && fallbackProviders.some((f) => f.id === c.providerId)) ? "policy_channels" : "none";
     if (addPolicyFallback) await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok && fallbackProviders.some((f) => f.id === c.providerId)));
+    // Reminders and escalations record their own row; this one lets a channel used only by the policy show "Last used".
+    else if (input.event !== "unacknowledged" && input.event !== "escalated") await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok), "delivery");
     // Keep the claim once anything went out (participant emails): a retry would email those people again.
     if (sent === 0 && delivered.length > 0 && !delivered.some((result) => result !== null)) await releaseEvent(input, claim);
 
@@ -944,11 +946,11 @@ async function fallbackChannelIds(incidentId: string, since: Date | null): Promi
 }
 
 /** Notes which policy channels got an opening page as a fallback: provider ids and types only. */
-async function recordFallbackTimeline(incidentId: string, channels: Array<{ providerId: string; type: string; ok: boolean }>) {
+async function recordFallbackTimeline(incidentId: string, channels: Array<{ providerId: string; type: string; ok: boolean }>, kind: "fallback" | "delivery" = "fallback") {
   if (channels.length === 0) return;
   await db
     .insert(sreIncidentTimelineEvents)
-    .values({ incidentId, eventType: "notification", actorType: "system", eventData: { kind: "fallback", channels } })
+    .values({ incidentId, eventType: "notification", actorType: "system", eventData: { kind, channels } })
     .catch((error: unknown) => logger.warn({ incidentId, error: error instanceof Error ? error.message : "insert failed" }, "Incident fallback timeline write failed"));
 }
 

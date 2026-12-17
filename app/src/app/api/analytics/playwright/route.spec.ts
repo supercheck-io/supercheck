@@ -62,6 +62,13 @@ describe("playwright analytics run errors", () => {
     expect(body.frequencyData[0]).toEqual(expect.objectContaining({ total: 4, passed: 3, failed: 0, cancelled: 1 }));
   });
 
+  it("reports p95 duration from the period aggregate, not the 100 listed runs", async () => {
+    queue.length = 0;
+    queue.push([], [run({ durationMs: 10 })], [{ totalRuns: 500, p95DurationMs: "4200" }], []);
+    const body = await (await GET(new NextRequest("http://localhost/api/analytics/playwright"))).json();
+    expect(body.stats.p95DurationMs).toBe(4200);
+  });
+
   it("still truncates the text to 200 characters", async () => {
     expect((await errorsFor([run({ errorDetails: "x".repeat(300), hasReport: true })]))[0]).toHaveLength(200);
   });
