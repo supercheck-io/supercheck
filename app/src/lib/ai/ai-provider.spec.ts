@@ -26,6 +26,13 @@ describe("getProviderGenerationOptions", () => {
     });
   });
 
+  it("treats an empty AI_MODEL (the Compose default) as unset", () => {
+    process.env.AI_MODEL = "";
+    expect(getActualModelName()).toBe("gpt-6-luna");
+    process.env.AI_PROVIDER = "openrouter";
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
+  });
+
   it("defaults to Luna Responses and omits temperature", () => {
     expect(getActualModelName()).toBe("gpt-6-luna");
     expect(getProviderModel()).toMatchObject({ modelId: "gpt-6-luna", provider: "openai.responses" });
