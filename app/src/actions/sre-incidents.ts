@@ -352,6 +352,8 @@ export type SreIncidentAnalytics = {
   }>;
 };
 
+const INCOMPLETE_RUN_CODES = new Set(["step_limit_exceeded", "unreadable_output"]);
+
 function readStructuredSnapshot(
   snapshot: Record<string, unknown> | null,
 ): NonNullable<SreIncidentDetail["latestInvestigation"]>["structured"] {
@@ -1196,9 +1198,13 @@ export async function getSreIncidentDetails(
               id: latestInvestigation.id,
               modelId: latestInvestigation.modelId,
               status: latestInvestigation.status,
+              // A step-limited or unreadable run is stored as failed but keeps its partial report; show it with the reason.
               summary:
                 ["failed", "aborted", "timed_out"].includes(latestInvestigation.status)
-                  ? typeof latestInvestigation.agentStateSnapshot?.error === "string"
+                  ? INCOMPLETE_RUN_CODES.has(String(latestInvestigation.agentStateSnapshot?.errorCode)) &&
+                    typeof latestInvestigation.agentStateSnapshot?.summary === "string"
+                    ? `${latestInvestigation.agentStateSnapshot.summary}\n\n${latestInvestigation.agentStateSnapshot.error}`
+                  : typeof latestInvestigation.agentStateSnapshot?.error === "string"
                     ? latestInvestigation.agentStateSnapshot.error
                     : "SRE investigation did not complete. Please try again."
                   : typeof latestInvestigation.agentStateSnapshot?.summary === "string"
@@ -1206,7 +1212,8 @@ export async function getSreIncidentDetails(
                     : latestInvestigation.rootCauseHypothesis,
               completedAt: latestInvestigation.completedAt,
               createdAt: latestInvestigation.createdAt,
-              structured: readStructuredSnapshot(latestInvestigation.agentStateSnapshot),
+              // A failed run's partial conclusion is in the summary above, not shown as a conclusion.
+              structured: latestInvestigation.status === "completed" ? readStructuredSnapshot(latestInvestigation.agentStateSnapshot) : null,
               hypotheses: readStoredHypotheses(latestInvestigation.hypotheses),
               steps: readStoredSteps(latestInvestigation.steps),
               myFeedback,

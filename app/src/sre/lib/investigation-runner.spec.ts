@@ -337,7 +337,7 @@ describe("completeSreIncidentInvestigation", () => {
     const result = await completeSreIncidentInvestigation("run-1", incident, input);
 
     expect(result.success).toBe(false);
-    expect(mockConsume).not.toHaveBeenCalled();
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
   });
 
   it("persists a sanitized timeout in the run and timeline without charging", async () => {
@@ -350,7 +350,7 @@ describe("completeSreIncidentInvestigation", () => {
     const result = await completeSreIncidentInvestigation("run-1", incident, input);
     const error = "Investigation timed out before completing. Try again with a narrower scope.";
     expect(result).toMatchObject({ success: false, status: 502, error });
-    expect(mockConsume).not.toHaveBeenCalled();
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed",
       agentStateSnapshot: expect.objectContaining({ errorCode: "timed_out", error }),
     }));
@@ -373,7 +373,7 @@ describe("completeSreIncidentInvestigation", () => {
     );
     const result = await completeSreIncidentInvestigation("run-1", incident, input);
     expect(result).toMatchObject({ success: false, status: 502 });
-    expect(mockConsume).not.toHaveBeenCalled();
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed",
       promptTokens: 900, completionTokens: 1200, totalTokens: 2100,
       agentStateSnapshot: expect.objectContaining({ errorCode, error: expect.any(String) }),
@@ -446,13 +446,13 @@ describe("executeSreIncidentInvestigation structured output", () => {
       stepLimitReached: true,
     });
     const result = await executeSreIncidentInvestigation("run-1", incident, input);
-    expect(result).toMatchObject({ success: true, summary: expect.stringMatching(/^Partial: step limit reached\. /) });
+    expect(result).toMatchObject({ success: true, billable: false, summary: expect.stringMatching(/^Partial: step limit reached\. /) });
     expect(set).toHaveBeenCalledWith(
       expect.objectContaining({
-        status: "completed",
+        status: "failed",
         confidenceScore: null,
         rootCauseHypothesis: expect.stringMatching(/^Partial: step limit reached\. /),
-        agentStateSnapshot: expect.objectContaining({ stepLimitReached: true }),
+        agentStateSnapshot: expect.objectContaining({ stepLimitReached: true, errorCode: "step_limit_exceeded", error: expect.stringContaining("partial result") }),
       }),
     );
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
@@ -472,7 +472,7 @@ describe("executeSreIncidentInvestigation structured output", () => {
   it("degrades to a summary-only report when the output fails validation", async () => {
     (runSreAgent as jest.Mock).mockResolvedValue(agentResult("Probably the database, hard to say."));
     const result = await executeSreIncidentInvestigation("run-1", incident, input);
-    expect(result).toMatchObject({ success: true, summary: "Probably the database, hard to say." });
+    expect(result).toMatchObject({ success: true, billable: true, summary: "Probably the database, hard to say." });
     expect(set).toHaveBeenCalledWith(
       expect.objectContaining({ status: "completed", confidenceScore: null, hypotheses: null }),
     );
@@ -482,9 +482,26 @@ describe("executeSreIncidentInvestigation structured output", () => {
   it("does not surface unvalidated JSON as the report or overwrite the incident conclusion", async () => {
     (runSreAgent as jest.Mock).mockResolvedValue(agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'));
     const result = await executeSreIncidentInvestigation("run-1", incident, input);
-    expect(result).toMatchObject({ success: true, summary: expect.stringContaining("could not be validated") });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ hypotheses: null, confidenceScore: null }));
+    expect(result).toMatchObject({ success: true, billable: false, summary: expect.stringContaining("could not be validated") });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({
+      status: "failed",
+      hypotheses: null,
+      confidenceScore: null,
+      agentStateSnapshot: expect.objectContaining({ errorCode: "unreadable_output" }),
+    }));
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
+  });
+
+  it("does not meter a step-limited or unreadable run, but meters a complete one", async () => {
+    const agent = (text: string) => ({ text, modelId: "test-model", finishReason: "stop", usage: {} });
+    (runSreAgent as jest.Mock).mockResolvedValueOnce({ ...agent("not json at all"), stepLimitReached: true });
+    await completeSreIncidentInvestigation("run-1", incident, input);
+    (runSreAgent as jest.Mock).mockResolvedValueOnce(agent('{"outcome":"identified","confidence":9}'));
+    await completeSreIncidentInvestigation("run-1", incident, input);
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
+    (runSreAgent as jest.Mock).mockResolvedValueOnce(agent("Probably the database, hard to say."));
+    await completeSreIncidentInvestigation("run-1", incident, input);
+    expect(consumeSreInvestigationCredit).toHaveBeenCalledTimes(1);
   });
 
   it("records a sanitized live step trace through onStepFinish", async () => {

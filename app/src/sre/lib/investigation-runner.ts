@@ -83,6 +83,8 @@ export type RunSreIncidentInvestigationResult =
       summary: string;
       modelId: string;
       finishReason: string;
+      /** False when the run ended incomplete (step limit, unreadable output): it is recorded as failed and never metered. */
+      billable: boolean;
     }
   | {
       success: false;
@@ -425,6 +427,11 @@ export async function executeSreIncidentInvestigation(
       : unreadable
         ? "The investigation finished, but its result could not be validated. Run it again for a structured report."
         : result.text);
+    // An incomplete run keeps its partial report for responders but is recorded as failed, so it is not metered.
+    const incompleteCode = unreadable ? "unreadable_output" : partial ? "step_limit_exceeded" : null;
+    const incompleteMessage = unreadable
+      ? "The investigation finished, but its result could not be read. Run it again for a structured report. This run does not count as a completed investigation."
+      : "Investigation reached its step limit before completing. The partial result is shown. This run does not count as a completed investigation.";
     const headline = (structured?.conclusion ? partialPrefix + structured.conclusion : reportText).slice(0, 2000);
     const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
@@ -432,7 +439,7 @@ export async function executeSreIncidentInvestigation(
       const completed = await tx
         .update(sreInvestigationRuns)
         .set({
-          status: "completed",
+          status: incompleteCode ? "failed" : "completed",
           modelId: result.modelId,
           promptTokens: result.usage.inputTokens,
           completionTokens: result.usage.outputTokens,
@@ -444,6 +451,7 @@ export async function executeSreIncidentInvestigation(
           agentStateSnapshot: {
             mode: "sre_investigation_api",
             summary: reportText,
+            ...(incompleteCode ? { error: incompleteMessage, errorCode: incompleteCode } : {}),
             structured: structured
               ? {
                   outcome: structured.outcome,
@@ -489,9 +497,10 @@ export async function executeSreIncidentInvestigation(
         incidentId: incident.id,
         eventType: "ai_finding",
         eventData: {
-          type: "sre_investigation",
+          type: incompleteCode ? "sre_investigation_failed" : "sre_investigation",
           investigationRunId: investigationRunId,
           summary: reportText,
+          ...(incompleteCode ? { error: incompleteMessage, errorCode: incompleteCode } : {}),
           modelId: result.modelId,
           finishReason: result.finishReason,
           liveConnectorsEnabled,
@@ -521,6 +530,7 @@ export async function executeSreIncidentInvestigation(
       summary: reportText,
       modelId: result.modelId,
       finishReason: result.finishReason,
+      billable: incompleteCode === null,
     };
   } catch (error) {
     // Provider errors can embed credentials or raw evidence. Persist only a
@@ -610,7 +620,7 @@ export async function completeSreIncidentInvestigation(
     incident,
     input,
   );
-  if (!execResult.success) {
+  if (!execResult.success || !execResult.billable) {
     return execResult;
   }
 

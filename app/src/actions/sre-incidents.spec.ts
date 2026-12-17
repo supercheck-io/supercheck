@@ -84,6 +84,26 @@ describe("getSreIncidentDetails investigation summary", () => {
     }
   });
 
+  it.each(["step_limit_exceeded", "unreadable_output"])("shows the partial report with the reason for a %s run", async (errorCode) => {
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([{
+        id: "run-1", status: "failed", rootCauseHypothesis: "Partial: step limit reached. Cause",
+        agentStateSnapshot: {
+          summary: "Partial: step limit reached. Cause", error: "Not counted", errorCode,
+          structured: { outcome: "identified", confidence: 0.8, conclusion: "Cause", nextChecks: [], topEvidenceIds: [], downgraded: false },
+        },
+      }]))
+      .mockReturnValue(selectRows([]));
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.detail.latestInvestigation?.summary).toBe("Partial: step limit reached. Cause\n\nNot counted");
+      expect(result.detail.latestInvestigation?.structured).toBeNull();
+    }
+  });
+
   it("returns the triage finding when no full investigation exists", async () => {
     (db.select as jest.Mock)
       .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
