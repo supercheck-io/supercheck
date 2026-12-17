@@ -29,6 +29,8 @@ export async function ensurePendingWebhookSecret(subscriber: PendingRow): Promis
     .where(and(
       eq(statusPageSubscribers.id, subscriber.id),
       isNull(statusPageSubscribers.verifiedAt),
+      isNull(statusPageSubscribers.purgeAt),
+      isNull(statusPageSubscribers.quarantinedAt),
       subscriber.webhookSecretEncrypted === null ? isNull(column) : eq(column, subscriber.webhookSecretEncrypted),
     ))
     .returning({ id: statusPageSubscribers.id });
