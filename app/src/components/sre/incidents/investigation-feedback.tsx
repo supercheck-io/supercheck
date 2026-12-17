@@ -67,13 +67,27 @@ export function InvestigationFeedback({
   const [draft, setDraftState] = useState<Verdict | null>(() => drafts.get(noteId)?.draft ?? null);
   const [note, setNoteState] = useState(() => drafts.get(noteId)?.note ?? "");
   const [pending, startTransition] = useTransition();
+  // The session resolves after first render: when the key changes from "anon" to the user's, pick up their stored draft.
+  const [loadedKey, setLoadedKey] = useState(noteId);
+  if (loadedKey !== noteId) {
+    setLoadedKey(noteId);
+    const stored = drafts.get(noteId);
+    if (stored) {
+      setDraftState(stored.draft);
+      setNoteState(stored.note);
+    }
+  }
+  // Nothing is stored under "anon", so a draft never outlives or crosses a session.
+  const persist = userId !== "anon";
   const setDraft = (next: Verdict | null, nextNote = note) => {
-    if (next) drafts.set(noteId, { draft: next, note: nextNote });
-    else drafts.delete(noteId);
+    if (persist) {
+      if (next) drafts.set(noteId, { draft: next, note: nextNote });
+      else drafts.delete(noteId);
+    }
     setDraftState(next);
   };
   const setNote = (next: string) => {
-    if (draft) drafts.set(noteId, { draft, note: next });
+    if (persist && draft) drafts.set(noteId, { draft, note: next });
     setNoteState(next);
   };
 

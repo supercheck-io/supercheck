@@ -58,6 +58,7 @@ import {
   restCreateRequirementSchema,
   restTestIdsSchema,
   restUpdateRequirementSchema,
+  getRequirementDto,
   updateRequirementWithRelations,
   syncRequirementTestsRecord,
   unlinkTestsRecord,
@@ -313,6 +314,22 @@ describe("requirements service", () => {
     const result = await unlinkTestsRecord(ctx, R, [T1]);
     expect(result).toEqual(expect.objectContaining({ success: false, code: "not_found" }));
     expect(db.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("getRequirementDto", () => {
+  it("returns the source, provider and creator fields the detail sheet shows", async () => {
+    mockSelectQueue.push([
+      {
+        id: R, title: "t", description: null, priority: "high", externalId: "E-1", externalUrl: "https://x.test/1",
+        externalProvider: "Jira", sourceDocumentId: "d1", sourceDocumentName: "Spec.pdf", sourceSection: "3.2", createdBy: "ai",
+        createdAt: null, updatedAt: null, coverageStatus: null,
+      },
+    ]);
+    mockSelectQueue.push([], []);
+    await expect(getRequirementDto(ctx, R)).resolves.toMatchObject({
+      externalProvider: "Jira", sourceDocumentId: "d1", sourceDocumentName: "Spec.pdf", sourceSection: "3.2", createdBy: "ai",
+    });
   });
 });
 

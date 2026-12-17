@@ -48,6 +48,19 @@ describe("InvestigationFeedback", () => {
     expect(screen.queryByLabelText("Optional one-line note")).not.toBeInTheDocument();
   });
 
+  it("restores the draft when the session resolves after the first render", () => {
+    const { unmount } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
+    fireEvent.change(screen.getByLabelText("Optional one-line note"), { target: { value: "It was DNS" } });
+    unmount();
+    sessionUser = undefined; // session still loading on remount
+    const { rerender } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    expect(screen.queryByLabelText("Optional one-line note")).not.toBeInTheDocument();
+    sessionUser = "user-a";
+    rerender(<InvestigationFeedback {...props} hypothesisKey="h1" />);
+    expect(screen.getByLabelText("Optional one-line note")).toHaveValue("It was DNS");
+  });
+
   it("does not show one user's unsaved note to another user, and clears drafts on sign-out", () => {
     const { unmount } = render(<InvestigationFeedback {...props} hypothesisKey="h1" />);
     fireEvent.click(screen.getByRole("button", { name: "Wrong: Deploy 42 regression" }));
