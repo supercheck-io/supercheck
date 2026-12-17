@@ -76,3 +76,18 @@ it("each channel carries its newest test result and what sends to it", async () 
   expect(byId(OTHER).lastTest).toBeNull();
   expect(byId(OTHER).usage).toEqual({ monitors: 0, jobs: 0, policy: true });
 });
+
+it("last used is the newer of the alert delivery and an incident-policy page", async () => {
+  const alertAt = new Date(Date.now() - 60 * 60_000);
+  const pagedAt = new Date(Date.now() - 60_000);
+  queue.push(
+    [{ id: PROVIDER, type: "webhook", config: {}, projectId: "proj-1" }],
+    [{ provider: PROVIDER, status: "sent", sentAt: alertAt, responseStatus: 200, terminal: false }],
+    [],
+    [],
+    [],
+    [{ provider: PROVIDER, at: pagedAt }],
+  );
+  const [row] = await (await GET()).json();
+  expect(row.lastUsed).toBe(pagedAt.toISOString());
+});

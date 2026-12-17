@@ -67,8 +67,8 @@ export async function GET() {
     const creatorOf = await loadCreators(providers.map((p) => p.createdByUserId));
 
     const { health: healthMap, lastUsed: lastAlertMap, lastTest } = await loadProviderHealth(providers.map((p) => p.id));
-    const policyLastUsed = await loadIncidentDeliveryLastUsed(targetProjectId, providers.map((p) => p.id));
     const usage = await loadChannelUsage(targetProjectId, providers.map((p) => p.id));
+    const policyLastUsed = await loadIncidentDeliveryLastUsed(targetProjectId, providers.map((p) => p.id));
 
     // Enhance providers with last used information (no N+1 queries)
     const enhancedProviders = providers.map((provider) => {
