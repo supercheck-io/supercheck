@@ -91,11 +91,14 @@ it("reads the newest reminder/escalation page per channel, scoped to the project
   const olderOk = ago(30);
   await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-a", ok: true }] }, olderOk);
   await event(inc, "notification", { kind: "escalation", channels: [{ providerId: "ch-a", ok: false }, { providerId: "ch-b", ok: true }] }, newest);
+  const noOkAt = ago(5);
+  await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-e" }] }, noOkAt); // no ok field counts as sent
   await event(inc, "note", { channels: [{ providerId: "ch-c" }] }, ago(1)); // not a notification
   await event(inc, "notification", { kind: "reminder", channels: "bad" }, ago(1)); // malformed rows must not break the query
   await event(otherInc, "notification", { kind: "reminder", channels: [{ providerId: "ch-d", ok: true }] }, ago(1)); // other project
 
-  const found = await loadIncidentDeliveryLastUsed(project, ["ch-a", "ch-b", "ch-c", "ch-d"]);
+  const found = await loadIncidentDeliveryLastUsed(project, ["ch-a", "ch-b", "ch-c", "ch-d", "ch-e"]);
+  expect(found.get("ch-e")?.toISOString()).toBe(noOkAt);
   expect(found.get("ch-a")?.toISOString()).toBe(olderOk); // the newer ch-a page failed, so it is not a use
   expect(found.get("ch-b")?.toISOString()).toBe(newest);
   expect(found.has("ch-c")).toBe(false);
