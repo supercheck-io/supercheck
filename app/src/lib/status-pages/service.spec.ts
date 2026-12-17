@@ -99,6 +99,8 @@ jest.mock("@/lib/incident-notifications/retire-orphaned-subscribers", () => ({
 }));
 const removeCustomHostnameQuietly = jest.fn();
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({ removeCustomHostnameQuietly: (...a: unknown[]) => removeCustomHostnameQuietly(...a) }));
+const lookupStatusPageDomainProof = jest.fn(async () => "absent");
+jest.mock("@/lib/status-page-domain-check", () => ({ lookupStatusPageDomainProof: (...a: unknown[]) => lookupStatusPageDomainProof(...(a as [])) }));
 jest.mock("@/lib/asset-proxy", () => ({ generateProxyUrl: (v: string | null) => v }));
 
 import {
@@ -347,7 +349,7 @@ describe("status page service", () => {
       pageFindFirst.mockResolvedValueOnce({ id: pageId, customDomain: null }).mockResolvedValueOnce(undefined);
       await updateStatusPageSettings(ctx, pageId, { customDomain: "status.acme.com" });
       const sets = update.mock.results.map((r) => (r.value as { set: jest.Mock }).set.mock.calls[0]?.[0]);
-      expect(sets[0]).toEqual({ customDomain: null });
+      expect(sets[0]).toEqual({ customDomain: null, customDomainVerified: false, customDomainClaimedAt: null, customDomainMissingProofChecks: 0 });
     });
 
     it("maps a unique-violation to conflict", async () => {

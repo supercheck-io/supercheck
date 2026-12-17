@@ -7,22 +7,51 @@ import {
 import { getStatusPageDomainOwnershipRecord } from "./status-page-domain-guidance";
 import { getStatusPageDomainVerificationTargets } from "./status-page-domain";
 
-export type DomainCheckResult = "valid" | "invalid" | "unavailable";
+/** "unproven": the resolver answered and the page's ownership TXT record is not there. */
+export type DomainCheckResult = "valid" | "invalid" | "unproven" | "unavailable";
+
+/** Consecutive daily checks without ownership proof before a verified domain is released. */
+export const MISSING_PROOF_CHECKS_BEFORE_RELEASE = 7;
+
+/**
+ * Ownership TXT lookup. "absent" is a definitive answer (records without a match, or no such
+ * record or name); timeouts and resolver errors are "unknown" and never count against the owner.
+ */
+export async function lookupStatusPageDomainProof(
+  domain: string,
+  pageId: string,
+): Promise<"present" | "absent" | "unknown"> {
+  const ownership = getStatusPageDomainOwnershipRecord(domain, pageId);
+  try {
+    const records = await resolveTxt(ownership.name);
+    return records.some((record) => record.join("") === ownership.value)
+      ? "present"
+      : "absent";
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    return code === "ENODATA" || code === "ENOTFOUND" ? "absent" : "unknown";
+  }
+}
 
 /**
  * DNS failures never detach a verified custom domain. A published page keeps
  * its hostname until an operator changes it; a failed lookup only means the
  * hostname is not resolving right now, which is recoverable by fixing DNS.
  *
- * The result is still classified for logging and tests: "invalid" is a
- * successful lookup whose records point elsewhere, while "unavailable" means
- * the resolver could not answer (ENOTFOUND, ENODATA, EAI_AGAIN, timeouts).
+ * The result is classified for logging and the proof counter: "unproven" means
+ * the ownership TXT record is gone (the scheduler releases the domain after
+ * several consecutive days), "invalid" is a successful lookup whose CNAME
+ * points elsewhere, and "unavailable" means the resolver could not answer
+ * (ENOTFOUND, ENODATA, EAI_AGAIN, timeouts) and counts for nothing.
  */
 export async function checkStatusPageDomain(
   domain: string,
   pageId: string,
 ): Promise<DomainCheckResult> {
   const normalize = (value: string) => value.toLowerCase().replace(/\.$/, "");
+  const proof = await lookupStatusPageDomainProof(domain, pageId);
+  if (proof === "absent") return "unproven";
+  if (proof === "unknown") return "unavailable";
   try {
     const targets = getStatusPageDomainVerificationTargets().map(normalize);
     const cnames = await resolveCname(domain);
@@ -30,10 +59,6 @@ export async function checkStatusPageDomain(
       targets.includes(normalize(cname)),
     );
     if (!matched.length) return "invalid";
-    const ownership = getStatusPageDomainOwnershipRecord(domain, pageId);
-    const records = await resolveTxt(ownership.name);
-    if (!records.some((record) => record.join("") === ownership.value))
-      return "invalid";
     const addresses = await Promise.allSettled(
       matched.flatMap((target) => [resolve4(target), resolve6(target)]),
     );

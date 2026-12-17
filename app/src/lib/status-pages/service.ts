@@ -8,12 +8,13 @@
  * lives here so both paths behave identically.
  */
 import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
+import { lookupStatusPageDomainProof } from "@/lib/status-page-domain-check";
 import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { HEX_COLOR_REGEX, normalizeHexColor } from "@/lib/status-page-branding";
-import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { isDeletingError } from "@/lib/deletion/errors";
 import { db } from "@/utils/db";
 import {
@@ -503,6 +504,8 @@ export async function updateStatusPageSettings(
     // If custom domain is being changed, reset verification status
     if (settings.customDomain !== undefined && settings.customDomain !== statusPage.customDomain) {
       updatePayload.customDomainVerified = false;
+      updatePayload.customDomainClaimedAt = settings.customDomain ? new Date() : null;
+      updatePayload.customDomainMissingProofChecks = 0;
 
       if (settings.customDomain) {
         // Only a changed value must be a full hostname, so an older one-word domain never blocks other saves.
@@ -540,23 +543,32 @@ export async function updateStatusPageSettings(
       updatePayload.supportUrl = normalizeStatusPageSupportContact(settings.supportUrl);
     }
 
-    // The stale-claim release, the uniqueness check and the update commit together, so a
+    // A claimant whose ownership TXT record (bound to its page id) resolves may take a hostname
+    // from any holder: the holder can no longer be the zone's owner, or it is the same owner.
+    // The DNS lookup runs before the transaction so no row lock waits on the network.
+    const takeover = claimDomain ? (await lookupStatusPageDomainProof(claimDomain, statusPageId)) === "present" : false;
+
+    // The release, the uniqueness check and the update commit together, so a
     // conflict or a failed update never leaves the previous owner's domain released.
     await db.transaction(async (tx) => {
       if (claimDomain) {
-        // An unverified claim must not block the real owner forever: release
-        // reservations untouched for UNVERIFIED_DOMAIN_TTL_MS. shortcut: updatedAt
-        // is the only timestamp without a migration, so any edit by the squatter
-        // renews the claim; add a dedicated reserved-at column to harden this.
+        // An unverified claim must not block the real owner forever: release it once
+        // UNVERIFIED_DOMAIN_TTL_MS has passed since it was made (claimed_at, not edits;
+        // rows from before the column fall back to updated_at).
         await tx
           .update(statusPages)
-          .set({ customDomain: null })
+          .set({ customDomain: null, customDomainVerified: false, customDomainClaimedAt: null, customDomainMissingProofChecks: 0 })
           .where(
             and(
               eq(statusPages.customDomain, claimDomain),
               ne(statusPages.id, statusPageId),
-              eq(statusPages.customDomainVerified, false),
-              lt(statusPages.updatedAt, new Date(Date.now() - UNVERIFIED_DOMAIN_TTL_MS))
+              or(
+                takeover ? sql`true` : undefined,
+                and(
+                  eq(statusPages.customDomainVerified, false),
+                  sql`coalesce(${statusPages.customDomainClaimedAt}, ${statusPages.updatedAt}) < ${new Date(Date.now() - UNVERIFIED_DOMAIN_TTL_MS).toISOString()}::timestamptz`
+                )
+              )
             )
           );
 

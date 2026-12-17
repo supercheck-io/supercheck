@@ -171,6 +171,7 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           .set({
             customDomainVerified: true,
             customDomainLastCheckedAt: new Date(),
+            customDomainMissingProofChecks: 0,
             updatedAt: new Date(),
           })
           .where(

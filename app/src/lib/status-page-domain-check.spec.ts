@@ -32,9 +32,27 @@ it("retains verified domains only with matching CNAME and ownership TXT", async 
   );
   (resolveTxt as jest.Mock).mockResolvedValue([["unrelated"]]);
   expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-    "invalid",
+    "unproven",
   );
 });
+
+it("counts a missing TXT record as lost proof even when the CNAME points elsewhere", async () => {
+  (resolveCname as jest.Mock).mockResolvedValue(["other.example.com."]);
+  (resolveTxt as jest.Mock).mockRejectedValue({ code: "ENODATA" });
+  expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+    "unproven",
+  );
+});
+
+it.each(["EAI_AGAIN", "ETIMEOUT", "ESERVFAIL"])(
+  "never counts a TXT resolver failure (%s) as lost proof",
+  async (code) => {
+    (resolveTxt as jest.Mock).mockRejectedValue({ code });
+    expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+      "unavailable",
+    );
+  },
+);
 
 it("treats a CNAME pointing elsewhere as a definitive mismatch", async () => {
   (resolveCname as jest.Mock).mockResolvedValue(["other.example.com."]);

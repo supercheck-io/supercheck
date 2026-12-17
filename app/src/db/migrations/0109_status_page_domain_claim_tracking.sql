@@ -1,0 +1,2 @@
+ALTER TABLE "status_pages" ADD COLUMN "custom_domain_claimed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "status_pages" ADD COLUMN "custom_domain_missing_proof_checks" integer DEFAULT 0 NOT NULL;
