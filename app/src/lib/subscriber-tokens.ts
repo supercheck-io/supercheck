@@ -3,6 +3,7 @@ import { eq, type SQL } from "drizzle-orm";
 import { statusPageSubscribers } from "@/db/schema";
 import { deriveSigningKey, deriveVerificationKeys } from "@/lib/security/secret-crypto";
 import { decryptValue, encryptValue } from "@/lib/encryption";
+import { generateWebhookSecret } from "@/lib/webhook-utils";
 
 /**
  * Status page subscriber secrets.
@@ -60,4 +61,18 @@ export function resolveWebhookSecret(subscriber: { webhookSecretEncrypted: strin
   return subscriber.webhookSecretEncrypted
     ? decryptValue(subscriber.webhookSecretEncrypted, WEBHOOK_SECRET_CONTEXT)
     : null;
+}
+
+/**
+ * Secret for a challenge to a pending subscription: the one stored at signup, so a retried challenge hands the
+ * endpoint the same secret it may already hold. A new one is minted only when none can be read.
+ */
+export function pendingWebhookSecret(subscriber: { webhookSecretEncrypted: string | null }): string {
+  try {
+    const stored = resolveWebhookSecret(subscriber);
+    if (stored) return stored;
+  } catch {
+    // unreadable ciphertext: fall through to a fresh secret
+  }
+  return generateWebhookSecret();
 }

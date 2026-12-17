@@ -46,7 +46,7 @@ jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
 import { eq, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
-import { hashVerificationToken } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret, hashVerificationToken } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
@@ -431,7 +431,17 @@ describe("public subscribe hardening", () => {
     expect(sent.logoUrl).toEqual(expect.stringContaining("status-pages/acme/logo/logo.png"));
   });
 
-  it("sends a new signing secret only to the endpoint when a never-verified webhook row is re-subscribed", async () => {
+  it("re-sends the secret stored at signup, not a new one, when a never-verified webhook row is re-subscribed", async () => {
+    row({ mode: "webhook", endpoint: "https://example.com/webhooks/status", webhookSecretEncrypted: encryptWebhookSecret("stored-secret") });
+    const result = await subscribeToStatusPage({
+      statusPageId: pageId, subscriptionMode: "webhook", endpoint: "https://example.com/webhooks/status",
+      subscribeToAllComponents: true, subscribeToAllIncidents: false,
+    });
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ webhookSecret: "stored-secret" }));
+  });
+
+  it("sends a signing secret only to the endpoint when a never-verified webhook row is re-subscribed", async () => {
     row({ mode: "webhook", endpoint: "https://example.com/webhooks/status" });
     const result = await subscribeToStatusPage({
       statusPageId: pageId, subscriptionMode: "webhook", endpoint: "https://example.com/webhooks/status",

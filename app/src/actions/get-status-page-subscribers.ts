@@ -2,7 +2,7 @@
 
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
-import { encryptWebhookSecret, hashVerificationToken, resolveWebhookSecret } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret, hashVerificationToken, pendingWebhookSecret, resolveWebhookSecret } from "@/lib/subscriber-tokens";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { eq, and, isNull, lt, or } from "drizzle-orm";
 import { requireProjectContext } from "@/lib/project-context";
@@ -158,7 +158,7 @@ export async function resendWebhookVerification(subscriberId: string) {
           : "Webhook endpoints cannot be verified while impersonating a user",
       };
     }
-    const webhookSecret = generateWebhookSecret();
+    const webhookSecret = pendingWebhookSecret(subscriber);
     const challenge = await sendWebhookChallenge({
       subscriberId: subscriber.id,
       endpoint: subscriber.endpoint,

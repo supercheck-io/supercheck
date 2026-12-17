@@ -34,12 +34,12 @@ describe("admin resend of webhook verification", () => {
     (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: true });
   });
 
-  it("replaces the secret an anonymous resubmit learned in the verifying write, and shows the new one only to the admin", async () => {
+  it("retries a pending row with the secret stored at signup, so a receiver that already took it stays in step", async () => {
     const result = await resendWebhookVerification(id);
     expect(result).toMatchObject({ success: true });
     // The same secret goes to the endpoint in the challenge, where it is also stored on activation.
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecret).toBe(result.webhookSecret);
-    expect(result.webhookSecret).not.toBe(anonymousSecret);
+    expect(result.webhookSecret).toBe(anonymousSecret);
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].cooldownMs).toBe(60_000); // repeated clicks cannot flood the endpoint
     expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({

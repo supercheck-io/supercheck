@@ -1,5 +1,6 @@
 import { and, count, eq, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { statusPageSubscribers, statusPages } from "@/db/schema";
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit, type PlanLimitTransaction } from "@/lib/middleware/plan-limit-lock";
@@ -224,6 +225,6 @@ export async function sendWebhookChallenge(params: {
     succeeded = true;
     return { verified: true };
   } finally {
-    if (!succeeded) await abandon().catch((error) => console.warn("Could not clear pending webhook challenge:", error));
+    if (!succeeded) await abandon().catch((error) => console.warn("Could not clear pending webhook challenge:", safeErrorFields(error)));
   }
 }
