@@ -23,3 +23,11 @@ it("gives visitors with an unknown IP a roomy shared bucket and the page a highe
   expect(evalMock.mock.calls[0].slice(-2)).toEqual([5, 300]);
   expect(evalMock.mock.calls[1].slice(-2)).toEqual([100, 300]);
 });
+it("keys a page UUID case-insensitively so changing its casing does not bypass the caps", async () => {
+  const evalMock = jest.fn(async () => 1);
+  (getRedisConnection as jest.Mock).mockResolvedValue({ eval: evalMock });
+  const id = "ABCDEF00-0000-4000-8000-000000000001";
+  await allowStatusPageSubscription("203.0.113.5", id);
+  await allowStatusPageSubscription("203.0.113.5", id.toLowerCase());
+  expect(evalMock.mock.calls[0].slice(2, 4)).toEqual(evalMock.mock.calls[1].slice(2, 4));
+});

@@ -362,7 +362,7 @@ async function replaceScope(
   const write = async (tx: ScopeExecutor) => {
     await syncComponentSubscriptions({
       executor: tx,
-      strict: Boolean(executor),
+      strict: true,
       subscriberId,
       statusPageId,
       subscribeToAllComponents: data.subscribeToAllComponents,
@@ -370,7 +370,7 @@ async function replaceScope(
     });
     await syncIncidentSubscriptions({
       executor: tx,
-      strict: Boolean(executor),
+      strict: true,
       subscriberId,
       statusPageId,
       subscribeToAllIncidents: data.subscribeToAllIncidents,
@@ -887,26 +887,8 @@ async function handleWebhookSubscription(
       // The stored secret goes only to the endpoint in the challenge; the caller never sees it. A new one is saved first.
       const rotatedSecret = neverVerified ? await ensurePendingWebhookSecret(existingSubscriber) : null;
 
-      const syncSelections = async (executor?: Pick<typeof db, "delete" | "select" | "insert">) => {
-        await syncComponentSubscriptions({
-          executor,
-          strict: Boolean(executor),
-          subscriberId: existingSubscriber.id,
-          statusPageId: statusPage.id as string,
-          subscribeToAllComponents: data.subscribeToAllComponents,
-          selectedComponentIds: data.selectedComponentIds,
-        });
-        await syncIncidentSubscriptions({
-          executor,
-          strict: Boolean(executor),
-          subscriberId: existingSubscriber.id,
-          statusPageId: statusPage.id as string,
-          subscribeToAllIncidents: data.subscribeToAllIncidents,
-          selectedIncidentIds: data.selectedIncidentIds,
-        });
-      };
       // A never-verified row delivers nothing yet; for any other row the saved selection changes only after the proof.
-      if (neverVerified) await syncSelections();
+      if (neverVerified) await replaceScope(existingSubscriber.id, statusPage.id as string, data);
 
       const challenge = await sendWebhookChallenge({
         subscriberId: existingSubscriber.id,
@@ -916,7 +898,7 @@ async function handleWebhookSubscription(
         expectedUpdatedAt: claimedAt,
         ...(rotatedSecret ? { webhookSecret: rotatedSecret } : {}),
         // Activation and the new scope commit together: a retired row has no scope rows, which means "all events".
-        onActivate: neverVerified ? undefined : (executor) => syncSelections(executor),
+        onActivate: neverVerified ? undefined : (executor) => replaceScope(existingSubscriber.id, statusPage.id as string, data, executor),
       });
       return {
         success: true,

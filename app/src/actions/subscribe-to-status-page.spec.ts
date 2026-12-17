@@ -206,6 +206,30 @@ describe("subscribeToStatusPage", () => {
       expect(executor.insert).not.toHaveBeenCalled();
     });
 
+    it("rewrites a never-verified row's scope in one transaction", async () => {
+      existing({ verifiedAt: null });
+      (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "x" });
+      (mockDb.transaction as jest.Mock).mockClear();
+      await subscribe();
+      expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes the scope strictly: a component deleted after the pre-check aborts instead of saving an empty (all) scope", async () => {
+      existing({ verifiedAt: null });
+      const wanted = "00000000-0000-4000-8000-0000000000aa";
+      (mockDb.select as jest.Mock)
+        .mockReturnValueOnce({ from: () => ({ where: async () => [{ id: wanted }] }) }) // pre-check
+        .mockReturnValueOnce({ from: () => ({ where: async () => [] }) }); // deleted before the write
+      (mockDb.insert as jest.Mock).mockClear();
+      const result = await subscribeToStatusPage({
+        statusPageId: "00000000-0000-4000-8000-000000000123", subscriptionMode: "webhook", endpoint,
+        subscribeToAllComponents: false, selectedComponentIds: [wanted], subscribeToAllIncidents: false,
+      } as never);
+      expect(result.success).toBe(false);
+      expect(mockDb.insert).not.toHaveBeenCalled();
+      expect(sendWebhookChallenge).not.toHaveBeenCalled();
+    });
+
     it("claims the row at a known version and hands it to the challenge", async () => {
       existing({ quarantinedAt: new Date() });
       (sendWebhookChallenge as jest.Mock).mockResolvedValue({ verified: false, error: "x" });
@@ -352,6 +376,17 @@ describe("public subscribe hardening", () => {
     (mockDb.transaction as jest.Mock).mockRejectedValueOnce(new Error("A selected component no longer exists"));
     const result = await email();
     expect(result).toEqual({ success: false, message: expect.stringMatching(/Reload the page/) });
+  });
+
+  it("rejects a component deleted before the write, before any row is saved", async () => {
+    (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+    (mockDb.select as jest.Mock).mockReturnValueOnce({ from: () => ({ where: async () => [] }) });
+    const result = await subscribeToStatusPage({
+      statusPageId: pageId, subscriptionMode: "email", email: "a@example.com",
+      subscribeToAllComponents: false, selectedComponentIds: ["00000000-0000-4000-8000-0000000000aa"], subscribeToAllIncidents: false,
+    } as never);
+    expect(result).toEqual({ success: false, message: "A selected component is unavailable." });
+    expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
   it("removes a newly inserted row when the verification email fails, so an immediate retry is allowed", async () => {

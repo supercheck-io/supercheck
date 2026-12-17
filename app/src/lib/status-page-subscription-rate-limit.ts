@@ -13,6 +13,8 @@ export async function allowStatusPageSubscription(
   ip: string,
   pageId: string,
 ): Promise<boolean> {
+  // UUIDs match case-insensitively in Postgres, so the key must too or casing bypasses the caps.
+  const page = pageId.toLowerCase();
   try {
     const redis = await getRedisConnection();
     const client = createHash("sha256").update(ip).digest("hex");
@@ -32,8 +34,8 @@ export async function allowStatusPageSubscription(
       return 1
     `,
       2,
-      `supercheck:status-subscribe:client:${pageId}:${client}`,
-      `supercheck:status-subscribe:page:${pageId}`,
+      `supercheck:status-subscribe:client:${page}:${client}`,
+      `supercheck:status-subscribe:page:${page}`,
       now,
       randomUUID(),
       ip === UNKNOWN_CLIENT_IP ? UNKNOWN_CLIENT_LIMIT : CLIENT_LIMIT,
