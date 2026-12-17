@@ -412,51 +412,6 @@ function convertRoleToUnified(roleString: string | null): Role {
   }
 }
 
-/**
- * Get user's role for a specific project (takes into account project-specific assignments)
- */
-export async function getUserProjectRole(
-  userId: string,
-  organizationId: string,
-  projectId: string
-): Promise<Role> {
-  try {
-    // Get user's organization role first
-    const orgRole = await getUserOrgRole(userId, organizationId);
-    if (!orgRole) {
-      return Role.PROJECT_VIEWER;
-    }
-
-    // Project-limited roles: effective role is the lower of org role and project assignment
-    if (orgRole === Role.PROJECT_ADMIN || orgRole === Role.PROJECT_EDITOR) {
-      const { projectMembers } = await import("@/db/schema");
-
-      const assignment = await db
-        .select({ role: projectMembers.role })
-        .from(projectMembers)
-        .where(
-          and(
-            eq(projectMembers.userId, userId),
-            eq(projectMembers.projectId, projectId)
-          )
-        )
-        .limit(1);
-
-      // Unassigned project-limited members keep the lowest role here; access itself is denied elsewhere.
-      return resolveEffectiveProjectRole(orgRole, assignment[0]?.role) ?? Role.PROJECT_VIEWER;
-    }
-
-    // For other roles (ORG_OWNER, ORG_ADMIN, PROJECT_VIEWER) - use their org role
-    return orgRole;
-  } catch (error) {
-    // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation
-    if (!isDynamicServerUsageError(error)) {
-      console.error("Error getting user project role:", safeErrorFields(error));
-    }
-    return Role.PROJECT_VIEWER;
-  }
-}
-
 // Memoized per page render (React.cache): the layout, page and their helpers ask for these several
 // times. Each render gets its own scope, so nothing is shared between requests or users. Route
 // handlers and server actions have no render scope, so they still call through every time.
