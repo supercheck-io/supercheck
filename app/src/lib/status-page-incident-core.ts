@@ -164,6 +164,7 @@ export async function insertStatusPageIncident(
             "This incident already has a public incident on this status page.",
           );
       }
+      // Lock order (shared with monitor deletion and SRE incident resolution): status page, SRE incident, components.
       if (validatedData.sreIncidentId) {
         const [source] = await tx
           .select()

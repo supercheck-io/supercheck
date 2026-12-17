@@ -1,0 +1,87 @@
+/** @jest-environment node */
+// Needs TEST_DATABASE_URL (npm run test:db). Real migrations, real Postgres, two real connections.
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { promisify } from "node:util";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
+jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn(async () => true), removeScheduledMonitor: jest.fn() }));
+jest.mock("./queue", () => ({ triggerDeletion: jest.fn(async () => undefined) }));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/utils/auth", () => ({ auth: {} }));
+import { requestMonitorDeletion } from "./request";
+import { createStatusPageIncident } from "@/lib/status-page-incident-core";
+
+const name = `incident_lock_order_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${name}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${name}`;
+  const appRoot = path.resolve(__dirname, "../../..");
+  await promisify(execFile)(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 8, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+}, 100000);
+
+afterAll(async () => {
+  await client?.end({ timeout: 5 });
+  await maintenance?.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+  await maintenance?.end({ timeout: 5 });
+});
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("SRE incident lock order", () => {
+  it("deleting a monitor and posting a public incident for its SRE incident at the same moment do not deadlock", async () => {
+    const org = randomUUID();
+    const project = randomUUID();
+    const user = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [monitor] = await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES (uuidv7(), ${org}, ${project}, 'M', 'http_request', 'https://example.com') RETURNING id`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page.id}, 'C') RETURNING id`;
+    await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${component.id}, ${monitor.id})`;
+    const [alert] = await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at) VALUES (uuidv7(), ${org}, ${project}, ${randomUUID().replaceAll("-", "")}, 'monitor', ${monitor.id}, 'down', now()) RETURNING id`;
+    const [incident] = await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title) VALUES (uuidv7(), ${org}, ${project}, 1, 'down') RETURNING id`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (uuidv7(), ${incident.id}, ${alert.id}, 'trigger')`;
+    // Widens the window: a component update holds its row lock for a while before the transaction moves on.
+    await client.unsafe(`CREATE FUNCTION slow_component_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.6); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_component_update BEFORE UPDATE ON status_page_components FOR EACH ROW EXECUTE FUNCTION slow_component_update()`);
+
+    const actor = { userId: user, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_admin" } };
+    // The deletion starts first and sits inside its component update; the post starts while it is there.
+    const deletion = requestMonitorDeletion({ id: monitor.id, projectId: project, organizationId: org, userId: user });
+    await sleep(250);
+    const post = createStatusPageIncident(actor, {
+      statusPageId: page.id, name: "Down", status: "investigating", impact: "major", sreIncidentId: incident.id,
+      affectedComponentIds: [component.id], componentStatus: "major_outage", deliverNotifications: false,
+    });
+    const [deleted, posted] = await Promise.allSettled([deletion, post]);
+
+    expect(deleted).toMatchObject({ status: "fulfilled", value: { status: "requested" } });
+    // Either order is fine; a deadlock would fail one side with something else.
+    expect(posted.status).toBe("fulfilled");
+    const result = (posted as PromiseFulfilledResult<Awaited<typeof post>>).value;
+    if (!result.success) expect(result.message).toMatch(/resolved/);
+    const [row] = await client`SELECT status FROM sre_incidents WHERE id = ${incident.id}`;
+    expect(row.status).toBe("resolved");
+  }, 60000);
+});

@@ -64,6 +64,9 @@ export async function requestMonitorDeletion(scope: Scope) {
     if (current.deletingAt) return { status: "already" };
     await tx.update(monitors).set({ deletingAt: new Date() }).where(eq(monitors.id, scope.id));
     const flagged = { name: current.name, type: current.type, target: current.target };
+    // Lock order, shared with public incident creation and SRE incident resolution: status page, then SRE incident,
+    // then status page components. The SRE incidents are resolved (and so locked) before the components below.
+    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     // Public status pages stop showing it at once (indexed by monitor_id); the purge removes the rest. Its components
     // are marked changed first, so the next status page tick recalculates them and ends their automatic outage.
     // Locked first, in the order the status page tick locks them, so the two cannot deadlock.
@@ -75,7 +78,6 @@ export async function requestMonitorDeletion(scope: Scope) {
     // Same for the links to shared tags and channels, so a deleting monitor never blocks deleting them.
     await tx.delete(monitorTags).where(eq(monitorTags.monitorId, scope.id));
     await tx.delete(monitorNotificationSettings).where(eq(monitorNotificationSettings.monitorId, scope.id));
-    await resolveIncidentsOfDeletedSource(tx, { organizationId: scope.organizationId, projectId: scope.projectId, sourceType: "monitor", sourceId: scope.id, targetName: current.name });
     const deletionId = await insertDeletionJob(tx, { scope: "monitor", targetId: scope.id, organizationId: scope.organizationId, requestedByUserId: scope.userId });
     return { status: "requested", data: { ...flagged, deletionId } };
   });
