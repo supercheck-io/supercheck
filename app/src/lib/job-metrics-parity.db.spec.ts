@@ -22,12 +22,14 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 import { loadJobRunSummary } from "./job-run-summary";
 import { GET as playwrightAnalytics } from "@/app/api/analytics/playwright/route";
+import { GET as k6Analytics } from "@/app/api/analytics/k6/route";
 
 const execFileAsync = promisify(execFile);
 const name = `job_parity_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
 let jobId: string;
+let k6JobId: string;
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600_000);
 
@@ -80,6 +82,31 @@ beforeAll(async () => {
       trigger: "manual",
     });
   }
+
+  // k6 job: the second run errored before k6 started, so it has a parent run but no k6_performance_runs row.
+  const [k6Job] = await mockDatabase
+    .insert(schema.jobs)
+    .values([{ organizationId: org.id, projectId: project.id, name: "Load", jobType: "k6" }])
+    .returning();
+  k6JobId = k6Job.id;
+  const k6Seeds: Array<{ status: schema.TestRunStatus; at: Date; durationMs: number; hasK6Row: boolean }> = [
+    { status: "passed", at: hoursAgo(30), durationMs: 10_000, hasK6Row: true },
+    { status: "error", at: hoursAgo(20), durationMs: 2_000, hasK6Row: false },
+    { status: "passed", at: hoursAgo(10), durationMs: 30_000, hasK6Row: true },
+    { status: "failed", at: hoursAgo(5), durationMs: 20_000, hasK6Row: true },
+  ];
+  for (const seed of k6Seeds) {
+    const [run] = await mockDatabase
+      .insert(schema.runs)
+      .values({ jobId: k6JobId, projectId: project.id, status: seed.status, startedAt: seed.at, completedAt: seed.at, createdAt: seed.at, durationMs: seed.durationMs, trigger: "manual" })
+      .returning();
+    if (seed.hasK6Row) {
+      await mockDatabase.insert(schema.k6PerformanceRuns).values({
+        jobId: k6JobId, runId: run.id, organizationId: org.id, projectId: project.id,
+        status: seed.status, startedAt: seed.at, completedAt: seed.at, durationMs: seed.durationMs, p95ResponseTimeMs: 100,
+      });
+    }
+  }
 }, 100000);
 
 afterAll(async () => {
@@ -100,4 +127,21 @@ it("shows the same pass rate and average duration on the job page and the Playwr
   // 10s, 20s and 30s: the zero-length error and the cancelled and blocked runs are not averaged.
   expect(stats.avgDurationMs).toBe(Math.round(summary.avgDurationMs ?? 0));
   expect(stats.avgDurationMs).toBe(20_000);
+});
+
+it("shows the same pass rate and average duration on the job page and the k6 tab, counting a run that errored before k6 started", async () => {
+  const summary = await loadJobRunSummary(k6JobId, mockProjectId);
+  const res = await k6Analytics(new NextRequest(`http://localhost/api/analytics/k6?jobId=${k6JobId}&period=30`));
+  const { stats } = await res.json();
+
+  // 4 finished parent runs (2 passed); counting k6 rows alone would give 2 of 3.
+  expect(summary.finished30d).toBe(4);
+  expect(stats.passRate).toBe(50);
+  expect(stats.passRate).toBe(Math.round((summary.passed30d / summary.finished30d) * 1000) / 10);
+  expect(stats.avgDurationMs).toBe(Math.round(summary.avgDurationMs ?? 0));
+  expect(stats.avgDurationMs).toBe(15_500);
+  // The tiles add up: the run with no k6 row is counted too.
+  expect(stats).toEqual(expect.objectContaining({ totalRuns: 4, passedRuns: 2, notPassedRuns: 2, cancelledRuns: 0, inFlightRuns: 0 }));
+  // k6-specific metrics stay on the k6 rows.
+  expect(stats.avgP95).toBe(100);
 });

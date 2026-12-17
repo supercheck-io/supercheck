@@ -3,10 +3,11 @@ import { RunsViewTabs } from "./runs-view-tabs";
 
 let mockProjectId = "project-a";
 let mockView = "k6";
+const replace = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: jest.fn() }),
+  useRouter: () => ({ replace }),
   usePathname: () => "/runs",
-  useSearchParams: () => new URLSearchParams({ view: mockView }),
+  useSearchParams: () => new URLSearchParams({ view: mockView, job: "job-1" }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: mockProjectId } }) }));
 jest.mock("@/components/runs", () => ({ Runs: () => null }));
@@ -55,6 +56,13 @@ describe("RunsViewTabs", () => {
     expect(within(screen.getByRole("tab", { name: "Performance (k6)" })).getByText("Performance")).toBeInTheDocument();
     expect(within(screen.getByRole("tab", { name: "Browser (Playwright)" })).getByText("Browser")).toBeInTheDocument();
   });
+});
+
+it("drops the job param when switching tabs, since a job belongs to one view", () => {
+  mockView = "all";
+  render(<RunsViewTabs />);
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Performance (k6)" }));
+  expect(replace).toHaveBeenLastCalledWith("/runs?view=k6", { scroll: false });
 });
 
 describe.each(["k6", "playwright"])("%s project switching", (view) => {

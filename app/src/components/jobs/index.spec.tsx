@@ -110,6 +110,17 @@ describe("?job= deep link", () => {
     expect(screen.getByRole("link", { name: /Open job details/ })).toHaveAttribute("href", "/jobs/old-job");
   });
 
+  it.each([
+    [{ enabled: true }, "Alerts on"],
+    [{ enabled: false }, "Alerts off"],
+    [undefined, "Alerts off"],
+  ])("shows the alerts badge text for %j", (alertConfig, text) => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [], alertConfig }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    render(<Jobs />);
+    expect(screen.getByTestId("job-alerts-badge")).toHaveTextContent(text);
+  });
+
   it("does not fetch a job that is already in the list", () => {
     useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
     useJobMock.mockReturnValue({ data: undefined, error: null });

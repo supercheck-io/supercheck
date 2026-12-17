@@ -11,7 +11,7 @@ const ORIGINS: Array<{ prefix: string; label: string; listLabel: string; crumb: 
   { prefix: "/requirements", label: "Back to requirement", listLabel: "Back to requirements", crumb: "Requirements" },
 ];
 
-/** Accepts only a same-origin relative path ("/x"); anything else (scheme, "//host", backslash, control chars) is null. */
+/** Accepts only a same-origin relative path ("/x"); anything else (scheme, "//host", backslash, control chars, a run page) is null. */
 export function sanitizeFrom(raw: unknown): string | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
   if (typeof value !== "string" || value.length > 512) return null;
@@ -22,6 +22,8 @@ export function sanitizeFrom(raw: unknown): string | null {
     const url = new URL(value, "http://internal.invalid");
     // Dot segments can normalise to "//host" ("/.//host"), which a hard navigation treats as another site.
     if (url.origin !== "http://internal.invalid" || url.pathname.startsWith("//")) return null;
+    // A run page is never a Back target (it would chain run to run).
+    if (url.pathname.startsWith("/runs/")) return null;
     return url.pathname + url.search + url.hash;
   } catch {
     return null;
@@ -34,7 +36,6 @@ export function getBackTarget(rawFrom: unknown): typeof DEFAULT_BACK {
   const path = from.split(/[?#]/)[0];
   const origin = ORIGINS.find((o) => path === o.prefix || path.startsWith(`${o.prefix}/`));
   if (origin) return { href: from, label: path === origin.prefix ? origin.listLabel : origin.label, crumb: origin.crumb, crumbHref: origin.prefix };
-  if (path.startsWith("/runs/")) return DEFAULT_BACK; // a run page is never its own Back target
   if (path === "/runs") return { ...DEFAULT_BACK, href: from };
   return { ...DEFAULT_BACK, href: from, label: "Back" };
 }

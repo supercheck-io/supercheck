@@ -73,6 +73,7 @@ describe("runHref", () => {
     expect(runHref("r1")).toBe("/runs/r1");
     expect(runHref("r1", "/jobs/j1")).toBe("/runs/r1?from=%2Fjobs%2Fj1");
     expect(runHref("r1", "//evil.com")).toBe("/runs/r1");
+    expect(runHref("r1", "/runs/r2")).toBe("/runs/r1");
   });
 });
 
