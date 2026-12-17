@@ -36,7 +36,7 @@ let proof: "present" | "absent" | "unknown" = "absent";
 const proofByPage = new Map<string, "present" | "absent" | "unknown">();
 const lookupProof = jest.fn(async (_domain: unknown, pageId: unknown) => proofByPage.get(pageId as string) ?? proof);
 jest.mock("@/lib/status-page-domain-check", () => ({
-  lookupStatusPageDomainProof: (...a: unknown[]) => lookupProof(...a),
+  lookupStatusPageDomainProof: (d: unknown, id: unknown) => lookupProof(d, id),
   MISSING_PROOF_CHECKS_BEFORE_RELEASE: 7,
 }));
 jest.mock("bullmq", () => ({ Queue: jest.fn(), Worker: jest.fn() }));
