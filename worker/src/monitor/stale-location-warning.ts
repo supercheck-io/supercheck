@@ -89,31 +89,39 @@ export async function evaluateStaleLocations(
         monitor.frequencyMinutes ?? 1,
         monitor.type === 'synthetic_test' ? 5 : 1,
       ) * 60_000;
+    const newestPerLocation = (locations: string[], since?: Date) =>
+      db
+        .select({
+          location: schema.monitorResults.location,
+          lastSeen: max(schema.monitorResults.checkedAt),
+        })
+        .from(schema.monitorResults)
+        .where(
+          and(
+            eq(schema.monitorResults.monitorId, monitorId),
+            inArray(schema.monitorResults.location, locations),
+            since ? gt(schema.monitorResults.checkedAt, since) : undefined,
+            // Synthetic rows are the closure's placeholders for a missing region, not a result.
+            sql`coalesce(${schema.monitorResults.details}->>'synthetic', 'false') <> 'true'`,
+          ),
+        )
+        .groupBy(schema.monitorResults.location);
+    // Bounded lookback: a longer silence was flagged when it crossed 3 intervals.
     const rows = expected.length
-      ? await db
-          .select({
-            location: schema.monitorResults.location,
-            lastSeen: max(schema.monitorResults.checkedAt),
-          })
-          .from(schema.monitorResults)
-          .where(
-            and(
-              eq(schema.monitorResults.monitorId, monitorId),
-              inArray(schema.monitorResults.location, expected),
-              // Bounded lookback: a longer silence was flagged when it crossed 3 intervals.
-              gt(
-                schema.monitorResults.checkedAt,
-                new Date(Date.now() - LOOKBACK_INTERVALS * intervalMs),
-              ),
-              // Synthetic rows are the closure's placeholders for a missing region, not a result.
-              sql`coalesce(${schema.monitorResults.details}->>'synthetic', 'false') <> 'true'`,
-            ),
-          )
-          .groupBy(schema.monitorResults.location)
+      ? await newestPerLocation(
+          expected,
+          new Date(Date.now() - LOOKBACK_INTERVALS * intervalMs),
+        )
       : [];
     const lastSeen = new Map<string, Date>();
     for (const r of rows)
       if (r.location && r.lastSeen) lastSeen.set(r.location, r.lastSeen);
+    // An unflagged location silent for longer than the lookback (already so at release time) still
+    // has an older result: use it. One with no result ever stays unflagged (just added).
+    const unseen = expected.filter((c) => !lastSeen.has(c) && !previous[c]);
+    if (unseen.length)
+      for (const r of await newestPerLocation(unseen))
+        if (r.location && r.lastSeen) lastSeen.set(r.location, r.lastSeen);
 
     const classified = classifyStaleLocations(
       expected,
@@ -127,7 +135,9 @@ export async function evaluateStaleLocations(
     // cycles close on the first arrival: confirm that other locations delivered 3 results meanwhile.
     const newlyStale: string[] = [];
     for (const code of classified.newlyStale) {
-      const [{ n }] = await db
+      // Per-location counts, best one wins: after a resume the fast locations have one result each,
+      // which is one check, not three.
+      const others = await db
         .select({ n: count() })
         .from(schema.monitorResults)
         .where(
@@ -138,7 +148,9 @@ export async function evaluateStaleLocations(
             gt(schema.monitorResults.checkedAt, new Date(stale[code])),
             sql`coalesce(${schema.monitorResults.details}->>'synthetic', 'false') <> 'true'`,
           ),
-        );
+        )
+        .groupBy(schema.monitorResults.location);
+      const n = Math.max(0, ...others.map((o) => o.n));
       if (n >= STALE_INTERVALS) newlyStale.push(code);
       else delete stale[code];
     }

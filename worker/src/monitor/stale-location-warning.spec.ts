@@ -122,7 +122,7 @@ describe('evaluateStaleLocations', () => {
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(40) },
       ],
-      [{ n: 4 }],
+      [{ n: 4 }, { n: 1 }],
       [monitorRow],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
@@ -143,11 +143,38 @@ describe('evaluateStaleLocations', () => {
         { location: 'eu', lastSeen: ago(1) },
         { location: 'apac', lastSeen: ago(40) },
       ],
-      [{ n: 1 }],
+      [{ n: 1 }, { n: 1 }, { n: 1 }],
     ]);
     await evaluateStaleLocations(db, alerts, 'm1');
     expect(update).not.toHaveBeenCalled();
     expect(alerts.sendWarning).not.toHaveBeenCalled();
+  });
+
+  it('flags a location already silent past the lookback at release time', async () => {
+    const { db } = fakeDb([
+      [monitor],
+      [{ location: 'eu', lastSeen: ago(1) }],
+      [{ location: 'apac', lastSeen: ago(500) }],
+      [{ n: 50 }],
+      [monitorRow],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(alerts.sendWarning).toHaveBeenCalledWith(
+      monitorRow,
+      'location_stale',
+      expect.stringContaining('apac'),
+      `location_stale:apac:${ago(500).getTime()}`,
+    );
+  });
+
+  it('leaves a location with no result ever unflagged', async () => {
+    const { db, update } = fakeDb([
+      [monitor],
+      [{ location: 'eu', lastSeen: ago(1) }],
+      [],
+    ]);
+    await evaluateStaleLocations(db, alerts, 'm1');
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('sends a recovery notice once the location reports again, and clears the state', async () => {
