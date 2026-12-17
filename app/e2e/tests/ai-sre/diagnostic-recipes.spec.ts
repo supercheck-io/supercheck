@@ -160,7 +160,7 @@ test.describe("AI SRE saved queries @aisre @diagnostics @critical", () => {
         name: queryName,
         queryType: "http_get",
         status: "active",
-        maxRows: 100,
+        maxRows: 10,
       });
 
       // Connectors and saved queries now share the Integrations tab, so scope
