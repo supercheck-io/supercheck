@@ -35,7 +35,7 @@ describe("webhook secret rotation", () => {
     expect(result.success).toBe(true);
     expect(result.webhookSecret).toMatch(/^[a-f0-9]{64}$/);
     expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({
-      subscriberId: id, resume: true, webhookSecret: result.webhookSecret, expectedUpdatedAt: new Date(0), cooldownMs: 60_000,
+      subscriberId: id, rotate: true, webhookSecret: result.webhookSecret,
     }));
     expect(db.update).not.toHaveBeenCalled(); // the secret is written only by the challenge's activation
     expect(requirePermissions).toHaveBeenCalledWith({ status_page: ["update"] }, { organizationId: "org", projectId: "project" });

@@ -74,10 +74,8 @@ export async function rotateSubscriberWebhookSecret(subscriberId: string) {
       endpoint: subscriber.endpoint ?? "",
       statusPageId: subscriber.statusPageId,
       revealReason: true,
-      resume: true,
-      expectedUpdatedAt: subscriber.updatedAt ?? undefined,
+      rotate: true,
       webhookSecret,
-      cooldownMs: WEBHOOK_RESEND_COOLDOWN_MS,
     });
     if (!challenge.verified) return { success: false, message: `Rotation failed: ${challenge.error}` };
     await logAuditEvent({

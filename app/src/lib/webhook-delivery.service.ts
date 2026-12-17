@@ -47,7 +47,7 @@ export type WebhookVerificationEvent = {
   token: string;
   statusPageId: string;
   createdAt: string;
-  /** Signing secret, present only for a never-verified subscription; it reaches the endpoint and nobody else. */
+  /** Signing secret, present for a new subscription, a rotation or a resent challenge; it reaches the endpoint and nobody else. */
   signingSecret?: string;
 };
 

@@ -48,8 +48,18 @@ it("explains that a webhook stays pending until it proves ownership", async () =
   await waitFor(() =>
     expect(screen.getByText(/verification challenge/i)).toBeInTheDocument(),
   );
-  // The secret is delivered to the endpoint, never rendered here.
-  expect(screen.getByText(/sent to your endpoint/i)).toBeInTheDocument();
+  // The challenge failed, so no secret reached the endpoint; the dialog must not claim one did.
+  expect(screen.queryByText(/sent to your endpoint/i)).not.toBeInTheDocument();
+  expect(screen.queryByText("Copy secret")).not.toBeInTheDocument();
+});
+
+it("says the secret went to the endpoint only after the challenge verified", async () => {
+  jest.mocked(subscribeToStatusPage).mockResolvedValue({ success: true, message: "ok", requiresVerification: false });
+  render(<SubscribeDialog {...props} allowEmailSubscribers={false} allowWebhookSubscribers />);
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "https://hooks.example.com/supercheck" } });
+  fireEvent.click(screen.getByRole("button", { name: /subscribe via webhook/i }));
+  expect(await screen.findByText(/sent to your endpoint/i)).toBeInTheDocument();
   expect(screen.queryByText("Copy secret")).not.toBeInTheDocument();
 });
 

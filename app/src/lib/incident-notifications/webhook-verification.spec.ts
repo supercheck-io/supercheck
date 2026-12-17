@@ -187,3 +187,61 @@ it("without a cooldown, the claim does not depend on when the row last changed",
   const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
   expect(sql).not.toContain('"updated_at"');
 });
+
+describe("rotate mode", () => {
+  const capture = () => {
+    const sets: Record<string, unknown>[] = [];
+    const wheres: unknown[] = [];
+    jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: (w: unknown) => { wheres.push(w); return { returning: returned }; } }; } } as never);
+    return { sets, wheres };
+  };
+  const rotate = { ...params, rotate: true, webhookSecret: "r".repeat(64) };
+
+  it("neither claims nor activates on updated_at, so a delivery during the challenge cannot strand the new secret", async () => {
+    const { sets, wheres } = capture();
+    await expect(sendWebhookChallenge(rotate)).resolves.toEqual({ verified: true });
+    for (const w of wheres) expect(new PgDialect().sqlToQuery(w as never).sql).not.toContain('"updated_at"');
+    expect(sets[0]).not.toHaveProperty("verifiedAt");
+    expect(sets[0]).not.toHaveProperty("updatedAt");
+    expect(resolveWebhookSecret({ webhookSecretEncrypted: sets[1].webhookSecretEncrypted as string })).toBe("r".repeat(64));
+  });
+  it("activates outside the plan-limit lock", async () => {
+    capture();
+    await sendWebhookChallenge(rotate);
+    expect(insertWithinPlanLimit).not.toHaveBeenCalled();
+  });
+  it("claims only a verified, active, unquarantined row with no live rotation", async () => {
+    const { wheres } = capture();
+    returned.mockResolvedValue([]);
+    await expect(sendWebhookChallenge(rotate)).resolves.toMatchObject({ verified: false, error: expect.stringContaining("rotation") });
+    const { sql } = new PgDialect().sqlToQuery(wheres[0] as never);
+    expect(sql).toMatch(/"purge_at" is null/);
+    expect(sql).toMatch(/"verified_at" is not null/);
+    expect(sql).toMatch(/"quarantined_at" is null/);
+    expect(sql).toMatch(/"webhook_verification_expires_at" is null or .*"webhook_verification_expires_at" < \$/);
+    expect(sendWebhookVerificationChallenge).not.toHaveBeenCalled();
+  });
+  it("activation matches the challenge token and an unpurged row, and keeps the claim expiry as the cooldown", async () => {
+    const { sets, wheres } = capture();
+    await sendWebhookChallenge(rotate);
+    const { sql } = new PgDialect().sqlToQuery(wheres[1] as never);
+    expect(sql).toMatch(/"webhook_verification_token_hash" = \$/);
+    expect(sql).toMatch(/"purge_at" is null/);
+    expect(sql).not.toContain('"verified_at"');
+    expect(sets[1]).not.toHaveProperty("verifiedAt");
+    expect(sets[1]).not.toHaveProperty("webhookVerificationExpiresAt");
+    expect(sets[1].webhookVerificationTokenHash).toBeNull();
+  });
+  it("reports a superseded rotation and does not clear the cooldown", async () => {
+    const { sets } = capture();
+    returned.mockResolvedValueOnce([{ id: "subscriber" }]).mockResolvedValueOnce([]);
+    await expect(sendWebhookChallenge(rotate)).resolves.toMatchObject({ verified: false, error: expect.stringMatching(/superseded/) });
+    expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null });
+  });
+  it("removes its pending token when the endpoint does not confirm", async () => {
+    const { sets } = capture();
+    jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 500, error: "No echo" });
+    await sendWebhookChallenge(rotate);
+    expect(sets.at(-1)).toEqual({ webhookVerificationTokenHash: null });
+  });
+});

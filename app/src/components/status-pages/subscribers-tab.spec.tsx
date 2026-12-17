@@ -40,8 +40,26 @@ beforeEach(() => {
 it("shows delete, resend and rotate actions to users who can update", async () => {
   render(<SubscribersTab statusPageId="p1" canUpdate />);
   expect(await screen.findByRole("menuitem", { name: "Delete" })).toBeInTheDocument();
-  expect(screen.getByRole("menuitem", { name: "Rotate signing secret" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Rotate signing secret" })).not.toBeInTheDocument(); // pending: nothing to rotate yet
   expect(screen.getByRole("menuitem", { name: "Resend challenge" })).toBeInTheDocument();
+});
+it("offers rotation only for a verified, not quarantined endpoint", async () => {
+  getSubscribers.mockResolvedValue({
+    success: true,
+    subscribers: [{ ...subscriber, verifiedAt: new Date("2024-01-02"), quarantinedAt: null }],
+    stats: { total: 1, verified: 1, pending: 0 },
+  });
+  const { unmount } = render(<SubscribersTab statusPageId="p1" canUpdate />);
+  expect(await screen.findByRole("menuitem", { name: "Rotate signing secret" })).toBeInTheDocument();
+  unmount();
+  getSubscribers.mockResolvedValue({
+    success: true,
+    subscribers: [{ ...subscriber, verifiedAt: new Date("2024-01-02"), quarantinedAt: new Date("2024-02-01") }],
+    stats: { total: 1, verified: 1, pending: 0 },
+  });
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  await screen.findByRole("menuitem", { name: "Delete" });
+  expect(screen.queryByRole("menuitem", { name: "Rotate signing secret" })).not.toBeInTheDocument();
 });
 
 it("shows the replacement signing secret once after a resent challenge verifies", async () => {

@@ -256,7 +256,7 @@ Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.
 
 If the endpoint never answers, visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status.
 
-Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with the `signingSecret` from the verification request. Rotating it in **Subscribers** sends the new `signingSecret` to the endpoint in a verification request and shows it once to the admin; the old secret stays in use if the endpoint does not answer. Pending webhooks cannot be rotated. Delivery is at least once, so deduplicate by `incident_update_id`.
+Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with the `signingSecret` from the verification request. Rotating it in **Subscribers** sends the new `signingSecret` to the endpoint in a verification request and shows it once to the admin; Supercheck keeps signing with the old secret if the endpoint does not confirm, so keep accepting it until a delivery verifies with the new one. Pending webhooks cannot be rotated. Delivery is at least once, so deduplicate by `incident_update_id`.
 
 ```ts title="verify-signature.ts"
 import { createHmac, timingSafeEqual } from "node:crypto";

@@ -427,7 +427,7 @@ export function SubscribeDialog({
                     ? t.webhookVerificationPending
                     : t.webhookReceiveNotifications}
             </p>
-            {mode === "webhook" && (
+            {mode === "webhook" && !webhookVerificationPending && (
               <p className="text-sm text-muted-foreground">
                 {t.webhookSecretDescription}
               </p>
