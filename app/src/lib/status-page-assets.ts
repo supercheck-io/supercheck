@@ -43,6 +43,9 @@ export const LOGO_KEEP = 3;
 /** A logo removed this soon after upload has rarely reached a subscriber email, so it is deleted at once (accepted tradeoff). */
 export const LOGO_RECENT_MS = 15 * 60 * 1000;
 
+/** An upload still between its S3 write and its database write is not yet referenced; trimming never touches logos this young. */
+export const LOGO_INFLIGHT_MS = 5 * 60 * 1000;
+
 /**
  * Best-effort logo retention. `current` is the logo just uploaded (never deleted): older logos beyond the newest
  * LOGO_KEEP go. `removed` is the logo a reset just unreferenced: it goes only if it was uploaded within LOGO_RECENT_MS.
@@ -61,7 +64,7 @@ export async function pruneStatusPageLogosQuietly(statusPageId: string, { curren
     const currentKey = strip(current);
     const removedKey = strip(removed);
     const doomed = new Set<string>();
-    if (currentKey) objects.slice(LOGO_KEEP).forEach((o) => o.key !== currentKey && doomed.add(o.key));
+    if (currentKey) objects.slice(LOGO_KEEP).forEach((o) => o.key !== currentKey && Date.now() - o.lastModified.getTime() >= LOGO_INFLIGHT_MS && doomed.add(o.key));
     const gone = objects.find((o) => o.key === removedKey);
     if (gone && Date.now() - gone.lastModified.getTime() < LOGO_RECENT_MS) doomed.add(gone.key);
     // Re-read right before deleting: a racing upload may have made an older or "removed" key the live logo.

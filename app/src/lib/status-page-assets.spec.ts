@@ -85,6 +85,13 @@ describe("pruneStatusPageLogosQuietly", () => {
     expect(deleteObjectsBatch).toHaveBeenCalledWith("status-bucket", [`${P}b.png`, `${P}a.png`]);
   });
 
+  it("never trims a logo uploaded moments ago, so an in-flight upload cannot lose its object", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("d", 0), at("c", 1000), at("b", 2000), at("inflight", 60_000), at("old", DAY)]);
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { current: `status-bucket/${P}d.png` });
+    expect(deleteObjectsBatch).toHaveBeenCalledWith("status-bucket", [`${P}old.png`]);
+  });
+
   it("never deletes the current logo even if clock skew ranks it old", async () => {
     listObjectsNewestFirst.mockResolvedValue([at("b", 0), at("c", DAY), at("d", 2 * DAY), at("cur", 3 * DAY)]);
     const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
