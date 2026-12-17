@@ -104,3 +104,10 @@ describe("password reset", () => {
     expect(body).not.toMatch(/await\s/);
   });
 });
+
+it("runs the registration controls only when a user is created, never on sign-in of an existing user", () => {
+  const hooks = property("databaseHooks").getText(source);
+  expect(hooks).toMatch(/user:\s*\{\s*create:\s*\{[\s\S]*?assertNewUserAllowed\(user\.email\)/);
+  // Super-admin user creation is exempt.
+  expect(hooks).toContain('"/admin/create-user"');
+});

@@ -29,9 +29,15 @@ function SignInPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   // The GitHub/Google two-factor gate sends people back here if the code prompt could not start.
-  const [error, setError] = useState<string | null>(() =>
-    searchParams.get("error") === "two_factor" ? "We couldn't start two-factor verification. Sign in again." : null,
-  );
+  // A refused GitHub/Google sign-up (registration closed or domain not allowed) returns here with its reason.
+  const [error, setError] = useState<string | null>(() => {
+    const code = searchParams.get("error");
+    if (code === "two_factor") return "We couldn't start two-factor verification. Sign in again.";
+    if (code === "SIGNUP_DISABLED" || code === "EMAIL_DOMAIN_NOT_ALLOWED") {
+      return searchParams.get("error_description") ?? "Registration is not available for this account.";
+    }
+    return null;
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [inviteData, setInviteData] = useState<InviteData | null>(null);
   const [isFromNotification, setIsFromNotification] = useState(false);
