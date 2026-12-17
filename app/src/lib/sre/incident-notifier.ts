@@ -718,9 +718,11 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     if (directEmails.length > 0) {
       attempted += 1;
       try {
-        await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
-        sent += 1;
-        emailed += directEmails.length;
+        const accepted = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
+        if (accepted > 0) {
+          sent += 1;
+          emailed += accepted;
+        } else await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
       } catch (error) {
         await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
         logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to participants failed");
@@ -877,9 +879,10 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         if (emails.length > 0) {
           attempted += 1;
           await sendEmail(emails, message)
-            .then(() => {
+            .then(async (accepted) => {
+              if (accepted === 0) return releaseRecipients(input, claimedAdmins);
               sent += 1;
-              emailed += emails.length;
+              emailed += accepted;
               if (addPolicyFallback && input.report && input.report.fallback !== "policy_channels") input.report.fallback = "admins";
             })
             .catch(async (error: unknown) => {

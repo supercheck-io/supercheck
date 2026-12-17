@@ -709,6 +709,21 @@ describe("watchers, policy and fallback", () => {
     expect(inserted).toEqual([expect.objectContaining({ eventType: "notification", eventData: { kind: "delivery", channels: [{ providerId: "p9", type: "slack", ok: true }] } })]);
   });
 
+  afterEach(() => {
+    sendEmailToMultiple.mockReset().mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
+  });
+
+  it("does not report participant or admin email as sent when every address was skipped", async () => {
+    sendEmailToMultiple.mockResolvedValue({ sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: ["x"] });
+    mockAdmins.mockResolvedValue([{ id: "admin", name: "Ops", email: "ops@example.com" }]);
+    selectQueue.push([{ ...incident, assigneeUserId: null }], people, []);
+    const report: { fallback?: string } = {};
+    const ok = await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null, actorUserId: null, report } as never);
+    expect(sendEmailToMultiple).toHaveBeenCalled();
+    expect(ok).toBe(false);
+    expect(report.fallback).not.toBe("admins");
+  });
+
   it("does not record an email channel as delivered when every address was skipped", async () => {
     mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false });
     mockPolicyProviders.mockResolvedValue([{ id: "p9", type: "email", projectId: "project-1", config: { emails: "ops@example.com" } }]);
@@ -720,7 +735,6 @@ describe("watchers, policy and fallback", () => {
     await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null });
     expect(sendEmailToMultiple.mock.calls.some(([mail]) => mail.recipients.includes("ops@example.com"))).toBe(true);
     expect(JSON.stringify(inserted)).not.toContain('"ok":true');
-    sendEmailToMultiple.mockReset().mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
   });
 
   it("sends the re-notify step to policy channels, not the monitor's own channels", async () => {
