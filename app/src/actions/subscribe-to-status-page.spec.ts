@@ -104,6 +104,10 @@ describe("subscribeToStatusPage", () => {
     expect(result.success).toBe(true);
     expect(result.message).toContain("Webhook subscription verified");
     expect(mockDb.insert).toHaveBeenCalled();
+    // The secret goes only to the endpoint, inside the challenge; the anonymous caller never sees it.
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(JSON.stringify(result)).not.toContain("test-webhook-secret");
+    expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ webhookSecret: "test-webhook-secret" }));
   });
 
   it("blocks explicit incident-interest subscriptions when incident subscribers are disabled", async () => {
@@ -427,14 +431,19 @@ describe("public subscribe hardening", () => {
     expect(sent.logoUrl).toEqual(expect.stringContaining("status-pages/acme/logo/logo.png"));
   });
 
-  it("rotates the signing secret and returns it when an existing webhook row is re-subscribed", async () => {
+  it("sends a new signing secret only to the endpoint when a never-verified webhook row is re-subscribed", async () => {
     row({ mode: "webhook", endpoint: "https://example.com/webhooks/status" });
     const result = await subscribeToStatusPage({
       statusPageId: pageId, subscriptionMode: "webhook", endpoint: "https://example.com/webhooks/status",
       subscribeToAllComponents: true, subscribeToAllIncidents: false,
     });
-    expect(result).toMatchObject({ success: true, webhookSecret: "test-webhook-secret" });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ webhookSecretEncrypted: expect.any(String), verifiedAt: null }));
+    expect(result.success).toBe(true);
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(JSON.stringify(result)).not.toContain("test-webhook-secret");
+    expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.objectContaining({ webhookSecret: "test-webhook-secret" }));
+    // Stored only by the activation write, after the endpoint answered; the claim never writes a secret.
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ verifiedAt: null }));
+    expect(set.mock.calls.every(([v]) => !("webhookSecretEncrypted" in v))).toBe(true);
   });
 
   it("does not rotate the secret of a webhook row submitted within the cooldown", async () => {
@@ -445,7 +454,8 @@ describe("public subscribe hardening", () => {
       subscribeToAllComponents: true, subscribeToAllIncidents: false,
     });
     expect(result.success).toBe(false);
-    expect(result.webhookSecret).toBeUndefined();
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(sendWebhookChallenge).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -458,7 +468,8 @@ describe("public subscribe hardening", () => {
       subscribeToAllComponents: true, subscribeToAllIncidents: false,
     });
     expect(result.success).toBe(true);
-    expect(result.webhookSecret).toBeUndefined();
+    expect(result).not.toHaveProperty("webhookSecret");
+    expect(sendWebhookChallenge).toHaveBeenCalledWith(expect.not.objectContaining({ webhookSecret: expect.anything() }));
     const written = set.mock.calls[0][0];
     expect(written).not.toHaveProperty("webhookSecretEncrypted");
     expect(written).not.toHaveProperty("verifiedAt");

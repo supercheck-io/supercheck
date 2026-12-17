@@ -125,7 +125,6 @@ export function SubscribeDialog({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [webhookVerificationPending, setWebhookVerificationPending] =
     useState(false);
 
@@ -221,7 +220,6 @@ export function SubscribeDialog({
     setIsSuccess(false);
     setScoped(false);
     setSelectedComponentIds([]);
-    setWebhookSecret(null);
     setWebhookVerificationPending(false);
   };
 
@@ -297,7 +295,6 @@ export function SubscribeDialog({
       });
 
       if (result.success) {
-        setWebhookSecret(result.webhookSecret ?? null);
         setWebhookVerificationPending(result.requiresVerification === true);
         setIsSuccess(true);
         toast.success(t.toastWebhookSuccess, {
@@ -430,36 +427,10 @@ export function SubscribeDialog({
                     ? t.webhookVerificationPending
                     : t.webhookReceiveNotifications}
             </p>
-            {webhookSecret && (
-              <div className="space-y-2 text-start">
-                <Label htmlFor="webhook-signing-secret">
-                  {t.webhookSigningSecret}
-                </Label>
-                <p className="text-sm text-muted-foreground">
-                  {t.webhookSecretDescription}
-                </p>
-                <Input
-                  id="webhook-signing-secret"
-                  value={webhookSecret}
-                  readOnly
-                  className="font-mono"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(webhookSecret);
-                      toast.success(t.secretCopied);
-                    } catch {
-                      toast.error(t.toastFailedToCopy);
-                    }
-                  }}
-                >
-                  <Copy className="h-4 w-4 me-2" />
-                  {t.copySecret}
-                </Button>
-              </div>
+            {mode === "webhook" && (
+              <p className="text-sm text-muted-foreground">
+                {t.webhookSecretDescription}
+              </p>
             )}
           </div>
         ) : (

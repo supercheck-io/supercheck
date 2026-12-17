@@ -47,6 +47,8 @@ export type WebhookVerificationEvent = {
   token: string;
   statusPageId: string;
   createdAt: string;
+  /** Signing secret, present only for a never-verified subscription; it reaches the endpoint and nobody else. */
+  signingSecret?: string;
 };
 
 export type WebhookVerificationResult = {

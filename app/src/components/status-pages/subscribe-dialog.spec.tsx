@@ -30,7 +30,6 @@ it("explains that a webhook stays pending until it proves ownership", async () =
     success: true,
     message: "pending",
     requiresVerification: true,
-    webhookSecret: "secret",
   });
   render(
     <SubscribeDialog
@@ -49,6 +48,9 @@ it("explains that a webhook stays pending until it proves ownership", async () =
   await waitFor(() =>
     expect(screen.getByText(/verification challenge/i)).toBeInTheDocument(),
   );
+  // The secret is delivered to the endpoint, never rendered here.
+  expect(screen.getByText(/sent to your endpoint/i)).toBeInTheDocument();
+  expect(screen.queryByText("Copy secret")).not.toBeInTheDocument();
 });
 
 it("starts on a feed when page subscriptions are disabled", () => {

@@ -250,13 +250,13 @@ Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable *
 </Tab>
 <Tab value="Webhook">
 
-A new webhook stays **Pending** until the endpoint proves it owns the URL. The same URL is refused if resubmitted within 5 minutes. Resubmitting a never-verified URL returns a new signing secret, so use the latest.
+A new webhook stays **Pending** until the endpoint proves it owns the URL. The same URL is refused if resubmitted within 5 minutes.
 
-Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**. When a resent challenge verifies the endpoint, Supercheck replaces its signing secret and shows the new one once; give it to the endpoint's owner.
+Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. A new subscription also carries `signingSecret`, the secret for signing deliveries. It is sent only to your endpoint, never shown in the browser, and saved only when the endpoint answers; store it when you receive it. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**. A challenge resent from **Subscribers** carries a fresh `signingSecret` as well, and shows it once to the admin.
 
 If the endpoint never answers, visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status.
 
-Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with a secret shown once after subscribing. Rotate it in **Subscribers**. Delivery is at least once, so deduplicate by `incident_update_id`.
+Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with the `signingSecret` from the verification request. A secret rotated in **Subscribers** is shown once to the admin, who passes it to the endpoint's owner. Delivery is at least once, so deduplicate by `incident_update_id`.
 
 ```ts title="verify-signature.ts"
 import { createHmac, timingSafeEqual } from "node:crypto";

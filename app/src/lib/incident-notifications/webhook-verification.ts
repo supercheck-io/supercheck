@@ -7,6 +7,7 @@ import {
   generateWebhookVerificationToken,
   hashWebhookVerificationToken,
 } from "@/lib/webhook-utils";
+import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
 import { sendWebhookVerificationChallenge } from "@/lib/webhook-delivery.service";
 
 const WEBHOOK_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -45,8 +46,11 @@ export async function sendWebhookChallenge(params: {
    * exactly as it was. Used to save the new subscription scope together with the activation.
    */
   onActivate?: (executor: PlanLimitTransaction) => Promise<void>;
-  /** Stored with the activation in one write, so the row never becomes verified with the secret it had while pending. */
-  webhookSecretEncrypted?: string;
+  /**
+   * New signing secret. It is sent only inside the challenge request, so only the endpoint receives it, and the
+   * encrypted copy is stored in the activation write: the row never becomes verified with a secret anyone else saw.
+   */
+  webhookSecret?: string;
   /** Refuse (without sending) when the row was challenged or changed within this window, so repeated clicks cannot flood the endpoint. */
   cooldownMs?: number;
 }): Promise<{ verified: boolean; error?: string }> {
@@ -107,6 +111,7 @@ export async function sendWebhookChallenge(params: {
       token,
       statusPageId: params.statusPageId,
       createdAt: now.toISOString(),
+      ...(params.webhookSecret ? { signingSecret: params.webhookSecret } : {}),
     });
     if (!result.success) {
       // Anonymous subscribers see this text, so network/DNS/SSRF-policy detail stays in the server log.
@@ -135,7 +140,7 @@ export async function sendWebhookChallenge(params: {
           webhookVerificationExpiresAt: null,
           webhookFailures: 0,
           ...(params.resume ? { purgeAt: null, quarantinedAt: null } : {}),
-          ...(params.webhookSecretEncrypted ? { webhookSecretEncrypted: params.webhookSecretEncrypted } : {}),
+          ...(params.webhookSecret ? { webhookSecretEncrypted: encryptWebhookSecret(params.webhookSecret) } : {}),
           updatedAt: new Date(),
         })
         .where(and(

@@ -120,8 +120,7 @@ export async function resendWebhookVerification(subscriberId: string) {
     if (subscriber.verifiedAt)
       return { success: false, message: "Subscriber is already verified" };
 
-    // Anyone can submit a pending endpoint anonymously and receive its secret, so verification replaces it in
-    // the same write and only this admin sees the new one. Like rotation, an impersonating admin must not mint it.
+    // Verification sends a fresh secret to the endpoint in the challenge and stores it in the same write; only this admin also sees it. Like rotation, an impersonating admin must not mint it.
     const impersonation = await getImpersonationState();
     if (impersonation !== "none") {
       const unknown = impersonation === "unknown"; // lookup failed: still refuse, but do not claim impersonation
@@ -147,7 +146,7 @@ export async function resendWebhookVerification(subscriberId: string) {
       endpoint: subscriber.endpoint,
       statusPageId: subscriber.statusPageId,
       revealReason: true,
-      webhookSecretEncrypted: encryptWebhookSecret(webhookSecret),
+      webhookSecret,
       cooldownMs: WEBHOOK_RESEND_COOLDOWN_MS,
     });
     if (!challenge.verified)

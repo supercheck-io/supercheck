@@ -8,6 +8,7 @@ import { db } from "@/utils/db";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { sendWebhookVerificationChallenge } from "@/lib/webhook-delivery.service";
+import { resolveWebhookSecret } from "@/lib/subscriber-tokens";
 import { sendWebhookChallenge } from "./webhook-verification";
 
 const params = { subscriberId: "subscriber", endpoint: "https://hooks.example.com", statusPageId: "page" };
@@ -44,12 +45,22 @@ it("activates the current successful challenge", async () => {
   await expect(sendWebhookChallenge(params)).resolves.toEqual({ verified: true });
   expect(db.update).toHaveBeenCalledTimes(2);
 });
-it("stores a replacement signing secret in the activation write itself", async () => {
+it("sends the signing secret only in the challenge and stores that same secret in the activation write", async () => {
   const sets: Record<string, unknown>[] = [];
   jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
-  await expect(sendWebhookChallenge({ ...params, webhookSecretEncrypted: "enc:v1:new" })).resolves.toEqual({ verified: true });
+  await expect(sendWebhookChallenge({ ...params, webhookSecret: "s".repeat(64) })).resolves.toEqual({ verified: true });
+  expect(sendWebhookVerificationChallenge).toHaveBeenCalledWith(params.endpoint, expect.objectContaining({ signingSecret: "s".repeat(64) }));
   expect(sets[0]).not.toHaveProperty("webhookSecretEncrypted"); // not while the challenge is pending
-  expect(sets[1]).toMatchObject({ verifiedAt: expect.any(Date), webhookSecretEncrypted: "enc:v1:new" });
+  const stored = sets[1].webhookSecretEncrypted as string;
+  expect(stored).not.toContain("s".repeat(64));
+  expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe("s".repeat(64));
+});
+it("sends no secret and leaves the stored one alone when none is supplied", async () => {
+  const sets: Record<string, unknown>[] = [];
+  jest.mocked(db.update).mockReturnValue({ set: (v: Record<string, unknown>) => { sets.push(v); return { where: () => ({ returning: returned }) }; } } as never);
+  await sendWebhookChallenge(params);
+  expect(jest.mocked(sendWebhookVerificationChallenge).mock.calls[0][1]).not.toHaveProperty("signingSecret");
+  expect(sets[1]).not.toHaveProperty("webhookSecretEncrypted");
 });
 it("does not activate on an unsuccessful ownership check", async () => {
   jest.mocked(sendWebhookVerificationChallenge).mockResolvedValue({ success: false, statusCode: 200, error: "No echo" });

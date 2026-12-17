@@ -13,7 +13,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requirePermissions, getImpersonationState } from "@/lib/rbac/middleware";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
-import { encryptWebhookSecret, resolveWebhookSecret } from "@/lib/subscriber-tokens";
+import { encryptWebhookSecret } from "@/lib/subscriber-tokens";
 import { resendWebhookVerification } from "./get-status-page-subscribers";
 
 const id = "550e8400-e29b-41d4-a716-446655440000";
@@ -37,8 +37,8 @@ describe("admin resend of webhook verification", () => {
   it("replaces the secret an anonymous resubmit learned in the verifying write, and shows the new one only to the admin", async () => {
     const result = await resendWebhookVerification(id);
     expect(result).toMatchObject({ success: true });
-    const stored = (sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecretEncrypted;
-    expect(resolveWebhookSecret({ webhookSecretEncrypted: stored })).toBe(result.webhookSecret);
+    // The same secret goes to the endpoint in the challenge, where it is also stored on activation.
+    expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].webhookSecret).toBe(result.webhookSecret);
     expect(result.webhookSecret).not.toBe(anonymousSecret);
     expect((sendWebhookChallenge as jest.Mock).mock.calls[0][0].cooldownMs).toBe(60_000); // repeated clicks cannot flood the endpoint
     expect(db.update).not.toHaveBeenCalled(); // no second write that could fail after verification
