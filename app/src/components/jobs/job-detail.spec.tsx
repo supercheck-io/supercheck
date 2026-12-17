@@ -90,6 +90,14 @@ describe("JobDetail header", () => {
     expect(screen.getByText("2 tests")).toBeInTheDocument();
   });
 
+  it("links to the job's trends on the Runs tab that matches its type", () => {
+    const { unmount } = render(<JobDetail initialJob={job} summary={summary} />);
+    expect(screen.getByRole("link", { name: "View trends" })).toHaveAttribute("href", `/runs?view=playwright&job=${job.id}`);
+    unmount();
+    render(<JobDetail initialJob={{ ...job, jobType: "k6" }} summary={summary} />);
+    expect(screen.getByRole("link", { name: "View trends" })).toHaveAttribute("href", `/runs?view=k6&job=${job.id}`);
+  });
+
   it("labels a k6 job and an unscheduled one without a next run", () => {
     render(<JobDetail initialJob={{ ...job, jobType: "k6", cronSchedule: null, tests: [job.tests![0]] }} summary={summary} />);
     expect(screen.getByTestId("job-type-badge")).toHaveTextContent("k6");

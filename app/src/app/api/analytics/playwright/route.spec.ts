@@ -51,7 +51,7 @@ describe("playwright analytics run errors", () => {
   it("keeps cancelled runs in the list and totals but out of the failed counts and pass rate", async () => {
     wheres.length = 0;
     queue.length = 0;
-    queue.push([], [], [{ totalRuns: 4, passedRuns: 3, notPassedRuns: 0, inFlightRuns: 0, cancelledRuns: 1 }], [{ date: "2026-03-01", count: 4, passed: 3, failed: 0, cancelled: 1 }]);
+    queue.push([], [], [{ totalRuns: 4, passedRuns: 3, finishedRuns: 3, notPassedRuns: 0, inFlightRuns: 0, cancelledRuns: 1 }], [{ date: "2026-03-01", count: 4, passed: 3, failed: 0, cancelled: 1 }]);
     const body = await (await GET(new NextRequest("http://localhost/api/analytics/playwright"))).json();
     // No query filters cancellations out, so the recent-runs list and totalRuns still include them.
     for (const w of wheres.slice(1)) expect(new PgDialect().sqlToQuery(w as SQL).params).not.toContain("Cancellation requested by user");

@@ -3,6 +3,7 @@ import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { runs } from "@/db/schema";
 import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { finishedRunSql } from "@/lib/run-metrics";
 import { db } from "@/utils/db";
 
 /** A finished run in the 30-day chart. "failed" covers failed and errored runs. */
@@ -30,7 +31,7 @@ const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 const cancelled = sql<boolean>`coalesce(${runs.errorDetails} = ${RUN_CANCELLATION_MARKER}, false)`;
 // A finished run counts toward pass rate and duration: passed, failed or error, but not a user cancellation.
-const finished = sql`${runs.status} in ('passed', 'failed', 'error') and not ${cancelled}`;
+const finished = finishedRunSql(runs.status);
 const runTime = sql`coalesce(${runs.startedAt}, ${runs.createdAt})`;
 
 /** 30-day summary of one job's runs, scoped to its project. Callers check access to the job first. */

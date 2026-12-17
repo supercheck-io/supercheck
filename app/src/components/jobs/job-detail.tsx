@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, Cell, Tooltip, XAxis, YAxis } from "recharts";
-import { Bell, BellOff, CalendarClock, ListChecks, Timer } from "lucide-react";
+import { Bell, BellOff, CalendarClock, ListChecks, Timer, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
@@ -275,6 +276,12 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
         actions={
           <>
             <RunButton job={job} />
+            <Button variant="outline" size="sm" className="h-7" asChild data-testid="view-trends">
+              <Link href={`/runs?view=${isK6 ? "k6" : "playwright"}&job=${job.id}`}>
+                <TrendingUp className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                View trends
+              </Link>
+            </Button>
             <EditJobButton jobId={job.id} />
             <DeleteJobButton job={job} onDeleted={() => router.push("/jobs")} />
           </>

@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, jobs, runs } from "@/db/schema";
 import { runCancelledSql } from "@/lib/run-status-filter";
+import { finishedRunSql, passRateOfFinished } from "@/lib/run-metrics";
 import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
 import {
   IN_FLIGHT_RUN_STATUSES,
   NOT_PASSED_RUN_STATUSES,
-  passRatePercent,
 } from "@/lib/dashboard/run-outcomes";
 import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
@@ -134,6 +134,7 @@ export async function GET(request: NextRequest) {
           avgRequestRate: avg(k6PerformanceRuns.requestRate),
           totalRequests: sql<number>`SUM(${k6PerformanceRuns.totalRequests})`,
           passedRuns: sql<number>`SUM(CASE WHEN ${k6PerformanceRuns.status} = 'passed' THEN 1 ELSE 0 END)`,
+          finishedRuns: sql<number>`SUM(CASE WHEN ${finishedRunSql(k6PerformanceRuns.status)} THEN 1 ELSE 0 END)`,
           // A user cancellation is a k6 'error' whose parent run carries the cancellation marker: not a failure.
           notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
           cancelledRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND ${runCancelledSql} THEN 1 ELSE 0 END)`,
@@ -148,7 +149,8 @@ export async function GET(request: NextRequest) {
     const stats = aggregateStats[0];
     const totalRuns = Number(stats?.totalRuns) || 0;
     const passedRuns = Number(stats?.passedRuns) || 0;
-    const passRate = passRatePercent(passedRuns, totalRuns, (Number(stats?.inFlightRuns) || 0) + (Number(stats?.cancelledRuns) || 0));
+    // Over finished runs only, like the job page (lib/run-metrics.ts).
+    const passRate = passRateOfFinished(passedRuns, Number(stats?.finishedRuns) || 0);
 
     // If comparison is requested, fetch both runs
     let comparisonData = null;
