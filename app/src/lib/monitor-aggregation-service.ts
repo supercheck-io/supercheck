@@ -48,8 +48,9 @@ import { monitorCyclePolicy } from "@/lib/monitor-cycles";
  * Aggregation configuration
  */
 export const AGGREGATION_CONFIG = {
-  // How many hours back to look for hourly aggregation (catch up on missed runs)
-  HOURLY_LOOKBACK_HOURS: 24,
+  // How many hours back to look for hourly aggregation (catch up on missed runs). Matches the daily
+  // lookback so an outage never leaves a day with daily rows but no hourly rows (or the reverse).
+  HOURLY_LOOKBACK_HOURS: 24 * 7,
 
   // How many days back to look for daily aggregation (catch up on missed runs)
   DAILY_LOOKBACK_DAYS: 7,

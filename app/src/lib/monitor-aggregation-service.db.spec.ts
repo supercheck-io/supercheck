@@ -590,3 +590,27 @@ it("counts a heartbeat outage in uptime: one up per ping window, one down per mi
   // Response time is the run duration, and only rows that measured one count.
   expect(window).toMatchObject({ totalChecks: 4, uptimePercentage: 50, avgResponseMs: 4200 });
 });
+
+it("keeps hourly and daily counts equal for every day after a 3-day aggregator gap", async () => {
+  const today = new Date(); today.setUTCHours(0, 0, 0, 0);
+  const dayStart = (back: number) => new Date(today.getTime() - back * 24 * 3_600_000);
+  const rows = [3, 2, 1].flatMap((back, i) => Array.from({ length: 6 + i }, (_, n) => ({
+    monitorId, checkedAt: new Date(dayStart(back).getTime() + (n * 3 + 1) * 3_600_000), location: "local",
+    status: n % 3 === 0 ? ("down" as const) : ("up" as const), isUp: n % 3 !== 0, responseTimeMs: n % 3 === 0 ? null : 10,
+  })));
+  await mockDatabase.insert(schema.monitorResults).values(rows);
+  // First aggregation after the gap: every day above is older than the previous hourly lookback.
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  expect((await monitorAggregationService.runDailyAggregation()).errors).toEqual([]);
+  for (const back of [3, 2, 1]) {
+    const from = dayStart(back), to = dayStart(back - 1);
+    const hourly = await monitorAggregationService.getAggregatedMetrics(monitorId, "hourly", from, to, null);
+    const daily = await monitorAggregationService.getAggregatedMetrics(monitorId, "daily", from, to, null);
+    expect(daily.totalChecks).toBe(6 + (3 - back));
+    expect(hourly).toMatchObject({ totalChecks: daily.totalChecks, successfulChecks: daily.successfulChecks });
+  }
+  // Re-running is an idempotent recompute: nothing double counts.
+  expect((await monitorAggregationService.runHourlyAggregation()).errors).toEqual([]);
+  const again = await monitorAggregationService.getAggregatedMetrics(monitorId, "hourly", dayStart(3), today, null);
+  expect(again.totalChecks).toBe(6 + 7 + 8);
+});
