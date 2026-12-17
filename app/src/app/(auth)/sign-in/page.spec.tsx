@@ -83,6 +83,13 @@ describe("sign-in page CAPTCHA handling", () => {
     expect(screen.queryByTestId("email-verified-alert")).not.toBeInTheDocument();
   });
 
+  it("still shows the verified banner after a successful email verification", async () => {
+    mockQuery.value = "verified=true";
+    render(<SignInPage />);
+    expect(await screen.findByTestId("email-verified-alert")).toBeInTheDocument();
+    expect(screen.queryByTestId("login-error-message")).not.toBeInTheDocument();
+  });
+
   it("requests a fresh single-use token for every attempt", async () => {
     mockExecute.mockResolvedValueOnce("tok-1").mockResolvedValueOnce("tok-2");
     mockSignIn.mockResolvedValue({ error: { message: "Invalid email or password" } });
