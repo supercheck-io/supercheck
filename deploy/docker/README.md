@@ -80,11 +80,11 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google social sign-in | - |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` (+ optional `SMTP_USER`/`SMTP_PASSWORD`) | Email notifications (disabled if SMTP_HOST not set) | `SMTP_PORT` `587` |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | Optional display name for the From address (default `Supercheck`) and a Reply-To address on every email | - |
-| `AI_PROVIDER` | AI provider (`openai`, `azure`, `anthropic`, `gemini`, `google-vertex`, `bedrock`, `openrouter`, `deepseek`, `ovhcloud`) | `openai` |
+| `AI_PROVIDER` | AI provider (`openai`, `azure`, `anthropic`, `gemini`, `google-vertex`, `bedrock`, `openrouter`, `deepseek`, `nebius`) | `openai` |
 | `AI_MODEL` | AI model name | `gpt-6-luna` |
 | `OPENAI_API_KEY` | AI features (for default OpenAI provider) | - |
 | `DEEPSEEK_API_KEY` | API key required when `AI_PROVIDER=deepseek` | - |
-| `OVH_AI_ENDPOINTS_ACCESS_TOKEN` | Access token required when `AI_PROVIDER=ovhcloud` (set `AI_MODEL=DeepSeek-V4.1-Flash-1017`) | - |
+| `NEBIUS_API_KEY` | API key required when `AI_PROVIDER=nebius`; set `AI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017-fast`, the only model accepted | - |
 | `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Start the `monitor-control` profile (`COMPOSE_PROFILES`) first | `false` |
 | `MISSING_CYCLE_DEADLINE_SECONDS` | App-side: seconds a run waits before silent regions count as failed (two check timeouts are added) | `300` |
 | `COMPOSE_PROFILES` | Optional profiles started by `docker compose up`: `https`, `private-agent`, `monitor-control` | - |
@@ -98,7 +98,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
 
-OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash hosted by OVHcloud in the EU instead, set `AI_PROVIDER=ovhcloud`, `AI_MODEL=DeepSeek-V4.1-Flash-1017`, and `OVH_AI_ENDPOINTS_ACCESS_TOKEN`. This sends the same data to OVHcloud AI Endpoints. Provider selection applies to the entire installation.
+OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash in the Nebius EU region instead, set `AI_PROVIDER=nebius`, `AI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017-fast`, and `NEBIUS_API_KEY`. Any other `AI_MODEL` is rejected so requests are never routed outside the EU. This sends the same data to Nebius Token Factory. Provider selection applies to the entire installation.
 
 ---
 

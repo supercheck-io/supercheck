@@ -116,7 +116,7 @@ Whenever you add or change functionality, check its test coverage before declari
 ## Environment
 
 - `process.env.SELF_HOSTED === "true"` gates self-hosted behavior; test both modes when behavior differs.
-- `AI_PROVIDER` selects the AI provider (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, OVHcloud); see `app/src/lib/ai/`.
+- `AI_PROVIDER` selects the AI provider (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, Nebius); see `app/src/lib/ai/`.
 - `DATABASE_URL` and `REDIS_URL` configure Postgres and Redis.
 
 ## Critical gotchas

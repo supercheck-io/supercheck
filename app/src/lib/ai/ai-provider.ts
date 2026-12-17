@@ -44,8 +44,21 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
-const OVHCLOUD_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1";
-const OVHCLOUD_DEFAULT_MODEL = "DeepSeek-V4.1-Flash-1017";
+const NEBIUS_BASE_URL = "https://api.tokenfactory.nebius.com/v1/";
+const NEBIUS_DEFAULT_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast";
+// Only models Nebius lists in its EU region (eu-south1). The plain
+// "deepseek-ai/DeepSeek-V4.1-Flash-1017" runs in the US and must never be used.
+const NEBIUS_EU_MODELS: readonly string[] = [NEBIUS_DEFAULT_MODEL];
+
+function getNebiusModelName(): string {
+  const model = process.env.AI_MODEL?.trim() || NEBIUS_DEFAULT_MODEL;
+  if (!NEBIUS_EU_MODELS.includes(model)) {
+    throw new Error(
+      `AI_MODEL '${model}' is not allowed for the nebius provider because it may be processed outside the EU. Set AI_MODEL to one of: ${NEBIUS_EU_MODELS.join(", ")}.`
+    );
+  }
+  return model;
+}
 
 // Supported AI providers
 export const AI_PROVIDERS = [
@@ -57,7 +70,7 @@ export const AI_PROVIDERS = [
   "bedrock",
   "openrouter",
   "deepseek",
-  "ovhcloud",
+  "nebius",
 ] as const;
 export type AIProvider = (typeof AI_PROVIDERS)[number];
 
@@ -103,12 +116,13 @@ export function validateAIConfiguration(): void {
       }
       break;
     }
-    case "ovhcloud": {
-      if (!process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN?.trim()) {
+    case "nebius": {
+      if (!process.env.NEBIUS_API_KEY?.trim()) {
         throw new Error(
-          "OVHcloud AI Endpoints token is not configured. Please set OVH_AI_ENDPOINTS_ACCESS_TOKEN environment variable."
+          "Nebius API key is not configured. Please set NEBIUS_API_KEY environment variable."
         );
       }
+      getNebiusModelName();
       break;
     }
     case "azure": {
@@ -264,8 +278,8 @@ export function getActualModelName(): string {
       return modelName || "anthropic/claude-3.5-haiku";
     case "deepseek":
       return modelName || "deepseek-flash";
-    case "ovhcloud":
-      return modelName || OVHCLOUD_DEFAULT_MODEL;
+    case "nebius":
+      return modelName?.trim() || NEBIUS_DEFAULT_MODEL;
     case "openai":
     default:
       return modelName || DEFAULT_OPENAI_MODEL;
@@ -274,8 +288,8 @@ export function getActualModelName(): string {
 
 /**
  * Factory method that returns the appropriate AI model based on AI_PROVIDER env var.
- * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, OVHcloud.
- * DeepSeek and OVHcloud initialization errors fail closed to avoid switching data processors.
+ * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek, Nebius.
+ * DeepSeek and Nebius initialization errors fail closed to avoid switching data processors.
  */
 export function getProviderModel(): LanguageModel {
   const provider = getAIProvider();
@@ -367,15 +381,14 @@ export function getProviderModel(): LanguageModel {
         return deepseek.chat(modelName || "deepseek-flash");
       }
 
-      case "ovhcloud": {
+      case "nebius": {
         validateAIConfiguration();
-        const ovhcloud = createOpenAI({
-          apiKey: process.env.OVH_AI_ENDPOINTS_ACCESS_TOKEN!.trim(),
-          baseURL: OVHCLOUD_BASE_URL,
-          name: "ovhcloud",
+        const nebius = createOpenAI({
+          apiKey: process.env.NEBIUS_API_KEY!.trim(),
+          baseURL: NEBIUS_BASE_URL,
+          name: "nebius",
           // Disable thinking so tool loops do not need reasoning content this
-          // adapter does not replay. Chat Completions is stateless; the
-          // stateful Responses API is deliberately not used.
+          // adapter does not replay (Chat Completions accepts reasoning_effort).
           fetch: (url, init) => fetch(url, {
             ...init,
             body: JSON.stringify({
@@ -384,7 +397,7 @@ export function getProviderModel(): LanguageModel {
             }),
           }),
         });
-        return ovhcloud.chat(modelName || OVHCLOUD_DEFAULT_MODEL);
+        return nebius.chat(getNebiusModelName());
       }
 
       case "openai":
@@ -396,7 +409,7 @@ export function getProviderModel(): LanguageModel {
       }
     }
   } catch (error) {
-    if (provider === "deepseek" || provider === "ovhcloud") throw error;
+    if (provider === "deepseek" || provider === "nebius") throw error;
     console.error(`[AI Provider] Error initializing ${provider}:`, error);
     // Fallback to OpenAI on initialization error
     console.log(`[AI Provider] Falling back to OpenAI ${DEFAULT_OPENAI_MODEL}`);

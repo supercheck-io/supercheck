@@ -177,7 +177,7 @@ x-common-env: &common-env # Database Configuration
   # ==========================================================================
   # --------------------------------------------------------------------------
   # AI Model Configuration
-  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek, ovhcloud
+  # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek, nebius
   # --------------------------------------------------------------------------
   AI_PROVIDER: ${AI_PROVIDER:-openai}
   AI_MODEL: ${AI_MODEL:-gpt-6-luna}
@@ -192,8 +192,8 @@ x-common-env: &common-env # Database Configuration
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   # DeepSeek V4.1 Flash (opt-in): AI_PROVIDER=deepseek, AI_MODEL=deepseek-flash
   DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-  # OVHcloud AI Endpoints (opt-in): AI_PROVIDER=ovhcloud, AI_MODEL=DeepSeek-V4.1-Flash-1017
-  OVH_AI_ENDPOINTS_ACCESS_TOKEN: ${OVH_AI_ENDPOINTS_ACCESS_TOKEN:-}
+  # Nebius Token Factory (opt-in): AI_PROVIDER=nebius, AI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017-fast (the only allowed model)
+  NEBIUS_API_KEY: ${NEBIUS_API_KEY:-}
 
   # --------------------------------------------------------------------------
   # Provider B: Azure OpenAI

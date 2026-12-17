@@ -186,10 +186,10 @@ S3_ENDPOINT=http://rustfs:9000
 # AI_MODEL=deepseek-flash
 # DEEPSEEK_API_KEY=your-deepseek-api-key
 
-# OVHcloud AI Endpoints (optional; DeepSeek V4.1 Flash hosted in the EU)
-# AI_PROVIDER=ovhcloud
-# AI_MODEL=DeepSeek-V4.1-Flash-1017
-# OVH_AI_ENDPOINTS_ACCESS_TOKEN=your-ovhcloud-access-token
+# Nebius Token Factory (optional; DeepSeek V4.1 Flash in the Nebius EU region)
+# AI_PROVIDER=nebius
+# AI_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017-fast
+# NEBIUS_API_KEY=your-nebius-api-key
 
 # OpenRouter (400+ models)
 # AI_PROVIDER=openrouter
