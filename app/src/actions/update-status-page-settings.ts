@@ -8,7 +8,7 @@ import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-c
 import { requirePermissions } from "@/lib/rbac/middleware";
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { deleteStatusPageImagesQuietly } from "@/lib/status-page-assets";
+import { deleteStatusPageImagesQuietly, pruneStatusPageLogosQuietly } from "@/lib/status-page-assets";
 import {
   statusPageSettingsFieldsSchema,
   updateStatusPageSettings as updateStatusPageSettingsService,
@@ -131,7 +131,9 @@ export async function resetBrandingToDefaults(statusPageId: string) {
       );
 
     // Only the images this reset unreferenced: a prefix delete could take an upload that landed after the UPDATE.
-    await deleteStatusPageImagesQuietly(statusPageId, [statusPage.faviconLogo, statusPage.heroCover]); // not the logo: sent emails still link to it
+    await deleteStatusPageImagesQuietly(statusPageId, [statusPage.faviconLogo, statusPage.heroCover]);
+    // The logo stays (sent emails link to it) unless it was uploaded moments ago.
+    await pruneStatusPageLogosQuietly(statusPageId, { removed: statusPage.transactionalLogo });
 
     // Log audit event
     await logAuditEvent({

@@ -37,3 +37,37 @@ export async function deleteStatusPageImagesQuietly(statusPageId: string, refere
     s3?.destroy();
   }
 }
+
+/** Old logos stay because sent emails link to them, so keep only the newest few; older ones go on the next upload. */
+export const LOGO_KEEP = 3;
+/** A logo removed this soon after upload has rarely reached a subscriber email, so it is deleted at once (accepted tradeoff). */
+export const LOGO_RECENT_MS = 15 * 60 * 1000;
+
+/**
+ * Best-effort logo retention. `current` is the logo just uploaded (never deleted): older logos beyond the newest
+ * LOGO_KEEP go. `removed` is the logo a reset just unreferenced: it goes only if it was uploaded within LOGO_RECENT_MS.
+ * Only keys under the page's own logo prefix are ever touched.
+ */
+export async function pruneStatusPageLogosQuietly(statusPageId: string, { current, removed }: { current?: string | null; removed?: string | null }): Promise<void> {
+  let s3: { destroy(): void } | undefined;
+  try {
+    const { createS3CleanupService } = await import("@/lib/s3-cleanup");
+    const service = createS3CleanupService();
+    s3 = service;
+    const bucket = service.bucket("statusBucketName");
+    const prefix = `status-pages/${statusPageId}/logo/`;
+    const strip = (ref?: string | null) => (ref?.startsWith(`${bucket}/${prefix}`) ? ref.slice(bucket.length + 1) : undefined);
+    const objects = await service.listObjectsNewestFirst(bucket, prefix);
+    const currentKey = strip(current);
+    const removedKey = strip(removed);
+    const doomed = new Set<string>();
+    if (currentKey) objects.slice(LOGO_KEEP).forEach((o) => o.key !== currentKey && doomed.add(o.key));
+    const gone = objects.find((o) => o.key === removedKey);
+    if (gone && Date.now() - gone.lastModified.getTime() < LOGO_RECENT_MS) doomed.add(gone.key);
+    if (doomed.size) await service.deleteObjectsBatch(bucket, [...doomed]);
+  } catch (error) {
+    console.error("[STATUS_PAGE] Could not prune logos of status page %s:", statusPageId, error instanceof Error ? error.message : error);
+  } finally {
+    s3?.destroy();
+  }
+}

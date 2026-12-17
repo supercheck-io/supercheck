@@ -60,3 +60,57 @@ describe("storage setup failures", () => {
     log.mockRestore();
   });
 });
+
+describe("pruneStatusPageLogosQuietly", () => {
+  const listObjectsNewestFirst = jest.fn();
+  const deleteObjectsBatch = jest.fn();
+  const P = "status-pages/page-1/logo/";
+  const at = (name: string, ageMs: number) => ({ key: `${P}${name}.png`, lastModified: new Date(Date.now() - ageMs) });
+  const DAY = 86_400_000;
+  beforeEach(() => {
+    jest.resetModules();
+    jest.doMock("@/lib/s3-cleanup", () => ({
+      createS3CleanupService: () => ({ bucket: () => "status-bucket", listObjectsNewestFirst, deleteObjectsBatch, destroy }),
+    }));
+  });
+
+  it("on upload keeps the newest 3 logos and deletes older ones", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("e", 0), at("d", DAY), at("c", 2 * DAY), at("b", 3 * DAY), at("a", 4 * DAY)]);
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { current: `status-bucket/${P}e.png` });
+    expect(listObjectsNewestFirst).toHaveBeenCalledWith("status-bucket", P);
+    expect(deleteObjectsBatch).toHaveBeenCalledWith("status-bucket", [`${P}b.png`, `${P}a.png`]);
+  });
+
+  it("never deletes the current logo even if clock skew ranks it old", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("b", 0), at("c", DAY), at("d", 2 * DAY), at("cur", 3 * DAY)]);
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { current: `status-bucket/${P}cur.png` });
+    expect(deleteObjectsBatch).not.toHaveBeenCalled();
+  });
+
+  it("on reset deletes a logo uploaded moments ago, but keeps an older one", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("new", 60_000), at("old", DAY)]);
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { removed: `status-bucket/${P}new.png` });
+    expect(deleteObjectsBatch).toHaveBeenCalledWith("status-bucket", [`${P}new.png`]);
+    deleteObjectsBatch.mockClear();
+    await pruneStatusPageLogosQuietly("page-1", { removed: `status-bucket/${P}old.png` });
+    expect(deleteObjectsBatch).not.toHaveBeenCalled();
+  });
+
+  it("ignores references outside the page's own logo prefix", async () => {
+    listObjectsNewestFirst.mockResolvedValue([at("new", 0)]);
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await pruneStatusPageLogosQuietly("page-1", { removed: "status-bucket/status-pages/other/logo/new.png" });
+    expect(deleteObjectsBatch).not.toHaveBeenCalled();
+  });
+
+  it("never throws when listing fails", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    listObjectsNewestFirst.mockRejectedValue(new Error("s3 down"));
+    const { pruneStatusPageLogosQuietly } = await import("./status-page-assets");
+    await expect(pruneStatusPageLogosQuietly("page-1", { current: `status-bucket/${P}e.png` })).resolves.toBeUndefined();
+    log.mockRestore();
+  });
+});
