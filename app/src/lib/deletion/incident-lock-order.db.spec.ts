@@ -162,6 +162,39 @@ describe("SRE incident lock order", () => {
     expect(row.status).toBe("resolved");
   }, 60000);
 
+  it("the reconcile tick opening an automatic incident and a scheduled post on the same page and component do not deadlock", async () => {
+    const org = randomUUID();
+    const project = randomUUID();
+    const user = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [monitor] = await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status, last_check_at) VALUES (uuidv7(), ${org}, ${project}, 'M', 'http_request', 'https://example.com', 'down', now()) RETURNING id`;
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain, status) VALUES (uuidv7(), ${org}, ${project}, 'S', ${`s${randomUUID().slice(0, 8)}`}, 'published') RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name, auto_create_incidents) VALUES (uuidv7(), ${page.id}, 'C', true) RETURNING id`;
+    await client`INSERT INTO status_page_component_monitors (component_id, monitor_id) VALUES (${component.id}, ${monitor.id})`;
+    // Widens the window: the tick's component update holds the component while the post create holds the page.
+    await client.unsafe(`DROP TRIGGER IF EXISTS slow_maintenance_update ON incidents`);
+    await client.unsafe(`CREATE OR REPLACE FUNCTION slow_component_tick() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_component_tick BEFORE UPDATE ON status_page_components FOR EACH ROW EXECUTE FUNCTION slow_component_tick()`);
+
+    const actor = { userId: user, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_admin" } };
+    const tick = reconcileStatusPages();
+    await sleep(300);
+    const post = createStatusPageIncident(actor, {
+      statusPageId: page.id, name: "Maintenance", status: "scheduled", impact: "none", affectedComponentIds: [component.id],
+      componentStatus: "under_maintenance", deliverNotifications: false,
+      scheduledFor: new Date(Date.now() + 3600_000), scheduledUntil: new Date(Date.now() + 7200_000),
+    });
+    const [ticked, posted] = await Promise.allSettled([tick, post]);
+    await client.unsafe(`DROP TRIGGER slow_component_tick ON status_page_components`);
+
+    expect(ticked).toMatchObject({ status: "fulfilled" });
+    expect(posted).toMatchObject({ status: "fulfilled", value: { success: true } });
+    const [auto] = await client`SELECT count(*)::int AS n FROM incidents WHERE status_page_id = ${page.id} AND source_component_id = ${component.id}`;
+    expect(auto.n).toBe(1);
+  }, 60000);
+
   it("locks components by id, whatever their reconciliation state", async () => {
     const org = randomUUID();
     const project = randomUUID();

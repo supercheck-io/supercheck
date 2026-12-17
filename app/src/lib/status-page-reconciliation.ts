@@ -305,7 +305,15 @@ export async function reconcileStatusPages(): Promise<boolean> {
       limit: 1000,
     });
     const lockedIds = new Set([...links.map((link) => link.componentId), ...(await selectBatch()).map((component) => component.id)]);
-    if (lockedIds.size > 0) await lockStatusPageComponents(tx, inArray(statusPageComponents.id, [...lockedIds]));
+    if (lockedIds.size > 0) {
+      // Page, components, SRE incident everywhere: the automatic incident inserted below takes its page's key share
+      // lock, which a post create holding the page waits on while it waits for these components. Taking the same lock
+      // first (by id) leaves no cycle; page reads and most edits still run beside it.
+      await tx.select({ id: statusPages.id }).from(statusPages)
+        .where(inArray(statusPages.id, tx.select({ id: statusPageComponents.statusPageId }).from(statusPageComponents).where(inArray(statusPageComponents.id, [...lockedIds]))))
+        .orderBy(statusPages.id).for("key share");
+      await lockStatusPageComponents(tx, inArray(statusPageComponents.id, [...lockedIds]));
+    }
     for (const incident of scheduled) {
       const now = new Date();
       const starting =

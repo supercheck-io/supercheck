@@ -340,7 +340,6 @@ it("skips a due post resolved after the tick listed it, so subscribers get one e
   }).returning();
   // Resolve the post on another connection right after the tick lists it, as a window cancel or delete would.
   const original = mockDatabase.transaction.bind(mockDatabase);
-  let edited = false;
   const spy = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce(((run: Parameters<typeof original>[0]) => original(async (tx) => {
     const findMany = tx.query.incidents.findMany.bind(tx.query.incidents);
     tx.query.incidents.findMany = (async (...args: Parameters<typeof findMany>) => {
