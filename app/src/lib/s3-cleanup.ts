@@ -260,6 +260,18 @@ export class S3CleanupService {
     }
   }
 
+  /** Keys under a prefix with their last-modified time, newest first. */
+  async listObjectsNewestFirst(bucketName: string, prefix: string): Promise<Array<{ key: string; lastModified: Date }>> {
+    const out: Array<{ key: string; lastModified: Date }> = [];
+    let continuationToken: string | undefined;
+    do {
+      const response = await this.s3Client.send(new ListObjectsV2Command({ Bucket: bucketName, Prefix: prefix, ContinuationToken: continuationToken }));
+      for (const obj of response.Contents ?? []) if (obj.Key && obj.LastModified) out.push({ key: obj.Key, lastModified: obj.LastModified });
+      continuationToken = response.NextContinuationToken;
+    } while (continuationToken);
+    return out.sort((a, b) => b.lastModified.getTime() - a.lastModified.getTime());
+  }
+
   /** Configured bucket name (for callers that delete by prefix). */
   bucket(name: "statusBucketName" | "requirementsBucketName" | "projectDataFilesBucketName" | "testBucketName" | "jobBucketName" | "k6TestBucketName" | "k6JobBucketName"): string {
     return this.config[name];
