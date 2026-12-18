@@ -115,6 +115,9 @@ export function normalizeSupportContact(value: string): string {
   return trimmed
 }
 
+/** The server stores #rgb as #rrggbb; expand locally so a short colour never shows as a diff. */
+const expandShortHex = (v: string): string => (/^#[0-9a-f]{3}$/.test(v) ? `#${[...v.slice(1)].map((c) => c + c).join('')}` : v)
+
 /**
  * Normalize a locally authored definition so it compares equal to `statusPageToDefinition` output, applying the
  * same trimming/lowercasing the server does to avoid permanent diffs.
@@ -126,7 +129,7 @@ export function normalizeLocalStatusPage(definition: Rec): Rec {
   if (typeof def.supportUrl === 'string') def.supportUrl = normalizeSupportContact(def.supportUrl)
   if (def.branding && typeof def.branding === 'object') {
     def.branding = Object.fromEntries(
-      Object.entries(def.branding as Rec).map(([key, value]) => [key, typeof value === 'string' ? value.toLowerCase() : value]),
+      Object.entries(def.branding as Rec).map(([key, value]) => [key, typeof value === 'string' ? expandShortHex(value.toLowerCase()) : value]),
     )
   }
   if (Array.isArray(def.components)) {

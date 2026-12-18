@@ -8,7 +8,8 @@ import { variableKeyError } from '../utils/variable-validation.js'
 export const tagDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
   id: z.string().guid().optional(),
-  name: z.string().min(1).max(20),
+  // 100 is the column limit; new tags get the stricter API rules below.
+  name: z.string().min(1).max(100),
   color: z.string().optional(),
 }).strict()
   .superRefine((tag, ctx) => {
