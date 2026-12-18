@@ -74,7 +74,7 @@ export function scrubPath(pathname: string): string {
   return pathname
     .split("/")
     .map((segment) => {
-      let decoded = segment;
+      let decoded: string;
       try {
         decoded = decodeURIComponent(segment);
       } catch {
