@@ -26,4 +26,15 @@ describe("ParallelThreads", () => {
     expect(useExecutions).toHaveBeenCalled();
     expect(screen.getByText("PARALLEL")).toBeInTheDocument();
   });
+
+  it("draws empty bars when capacity is 0", () => {
+    jest.mocked(useMediaQuery).mockReturnValue(true);
+    jest.mocked(useExecutions).mockReturnValue({
+      runningCount: 0, queuedCount: 0, runningCapacity: 0, queuedCapacity: 0, loading: false,
+    } as ReturnType<typeof useExecutions>);
+    const { container } = render(<ParallelThreads />);
+    const bars = container.querySelectorAll<HTMLElement>(".bg-blue-500, .bg-amber-600");
+    expect(bars).toHaveLength(2);
+    bars.forEach((bar) => expect(bar.style.width).toBe("0%"));
+  });
 });
