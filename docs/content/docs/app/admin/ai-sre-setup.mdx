@@ -110,7 +110,7 @@ Saved queries are named templates for read-only questions your team repeats, suc
 |---|---|
 | **Connector** | Each query is tied to one enabled connector. Names are unique per connector among active queries |
 | **Validation** | Parameters and allowlist are validated |
-| **Limits** | **Max rows** (100, up to 1,000), **Max bytes** (1 MB, up to 5 MB) and **Max seconds** (10, up to 30) cap each run. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
+| **Limits** | **Max rows** (default 10, up to 10), **Max bytes** (default 256,000, up to 256,000) and **Max seconds** (default 10, up to 15) cap each run. Saved queries above these limits still run, cut to the limits. For logs, **Max rows** counts evidence items after [repeated lines are grouped](/docs/app/investigate/connectors#log-grouping), not raw lines |
 | **Query types** | Depend on the connector, such as PromQL, LogQL, TraceQL and HTTP GET |
 | **Disabling** | Stops future executions. Evidence already collected stays |
 

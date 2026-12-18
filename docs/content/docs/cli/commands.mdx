@@ -33,6 +33,7 @@ Minimum versions (`supercheck --version`):
 - **0.6.0:** heartbeat and MCP monitors, `--preset ai-endpoint`, agent tests, `notification test`, `incident` and `maintenance`.
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
+- **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
 
 ## Common tasks
 
@@ -221,8 +222,8 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the config schema | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules) and check the config's monitors offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck config validate` | Validate the config schema, monitor settings and status page definitions: duplicate component names and a published page without components | `--offline` |
+| `supercheck validate` | Validate local scripts (Playground rules), the config's monitors offline (target, timeout against interval, status codes, headers, locations, alert thresholds and unknown config keys) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
 `--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and monitor problems in `details.problems` on error. `config print` redacts webhook URLs and config headers.

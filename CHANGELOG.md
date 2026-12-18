@@ -8,26 +8,45 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-19
+
+This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.
+
+### Added
+
+- **Silent locations.** A monitor checked from several locations now shows a warning on its page when one location has returned no result for three check intervals while the others keep reporting. The new **Location silent** alert notifies you once, and again when the location reports back. Turn it on or off in the monitor's alert settings.
+
+### Changed
+
+- **Jobs.** Selecting a job in the list opens a side panel with its summary, an **Open job details** button and whether alerts are on. Closing the panel takes you back. The job page links to **View trends**, and the analytics job picker is kept in the page address, with an **Open job** link.
+- **Back navigation on runs.** **Back**, the report's back link and the breadcrumb on a run page return you to the page where you opened the run, such as the job. After you delete a run you return there too.
+- **Job and analytics numbers.** The job page and the Playwright and k6 analytics tabs use the same rule for pass rate and average duration, and cancelled runs are left out.
+- **Status page subdomain check.** The public subdomain lookup returns only the page's status, no longer its ID, and asks an address that sends too many lookups to wait before trying again.
+- **Status page subscriptions.** Visitors on a shared network can subscribe more often before the limit applies. A new subscriber and its component or incident choices are saved together, so a failed save no longer leaves a subscriber for every notification, and a component deleted while the dialog is open asks the visitor to reload.
+- **Status page appearance.** Incident pages use the page's custom colours, the status badge text keeps readable contrast, feed labels follow the page language, and the unsubscribe and verify pages use the page language and text direction. The incident subscriptions switch is disabled with a hint while page subscriptions are off.
+- **Status pages.** Public status and incident pages refresh every minute while the tab is visible, and at once when a visitor returns or reconnects. Maintenance windows show **Under Maintenance** instead of an impact level, incident severities have distinct colours and labels, and resolved incidents show how long they lasted. Runs of days without incidents in **Past incidents** collapse into one row, the subscribe dialog shows fewer choices, and new email subscribers get the page logo in their first verification email.
+- **Custom domains.** An unverified claim on a custom domain expires 7 days after it was made. The owner of a domain can take it over from another status page by adding the ownership record shown in the status page settings. A verified domain whose ownership record has been missing for 7 days in a row is released, so its next owner can claim it.
+- **Saved diagnostic queries.** AI SRE saved queries are checked when you save them against the limits agents apply: 10 rows, 256 KB and 15 seconds. Existing queries over the limits still run, cut to the limits.
+- **Plan page.** The plan page shows your trial or subscription status as a coloured badge, and its buttons match the pricing page.
+- **Longer names in the dashboard.** Dashboard forms accept the same lengths as the API and CLI, so anything created from the CLI can be edited in the dashboard.
+- **MCP.** `get_monitor` and `list_monitors` return `silentLocations`, `list_deployments` accepts up to 200 results, and `update_incident` no longer offers `resolved` (use `resolve_incident`).
+- **Sign-in.** Sign-in shows clearer messages for common provider errors and expired verification links.
+
 ### Fixed
 
-- List endpoints return 400 instead of 500 for page or limit values too large to be a whole number.
 - Two notification channels added to a monitor at the same moment can no longer go past the channel limit.
 - **Heartbeat monitors.** After a missed heartbeat and a recovery, the next missed ping now alerts on time, including for cron schedules with uneven gaps.
 - **Job alerts.** When an older run passes after a newer run has failed, the job's incident stays open and no success alert is sent.
 - **AI endpoint monitors.** A timeout above 300 seconds saved by an older version is now capped, so slow checks no longer show up as missing results.
 - Blocked runs now show when they were blocked.
-- **Requirements.** Users who can't upload or delete requirement documents, or delete requirements, no longer see those buttons. If tags fail to save, the form now says so instead of reporting success.
+- **Requirements.** Users who can't upload or delete requirement documents, or delete requirements, no longer see those buttons. If tags fail to save, the form now says so instead of reporting success. Opening a link to a requirement far down the list works, and deleting a requirement from its side panel asks for confirmation once.
 - The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
-- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret and shows the new one once, so a secret handed out before verification stops working.
-- Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
-- AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
-- Invitation resends are limited reliably, including when the rate limiter is unavailable.
-- Webhook test logs and audit entries no longer include the full webhook URL.
+- Resending the webhook verification challenge from **Subscribers** now carries the subscriber's stored signing secret to its endpoint and shows it once to the admin. A new secret is issued only when the stored one cannot be read.
+- **AI Fix** only runs on reports from your active organization.
+- Resending an invitation is limited to a few times in a row, even under load.
 - Re-subscribing a quarantined or unsubscribed webhook endpoint no longer changes it until the endpoint passes the verification challenge.
-- Status page viewers now see only the scheme and host of webhook subscriber URLs; editors and admins still see the full URL.
-- The k6 analytics API returns 400 instead of 500 for malformed ids.
 - **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
 - **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
@@ -35,15 +54,34 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **MCP connectors.** A tool discovery that no Private Agent picks up in time is cancelled instead of running later.
 - **Maintenance windows.** Editing a window's title or description now updates its status page post.
 - **Test tags.** Adding a tag with an invalid ID returns a clear error.
-- **Status page uptime.** A day when a component's monitors were only in maintenance now shows as no data instead of 100% when the component uses the weighted average method.
+- **Status page uptime.** A day when a component's monitors were only in maintenance now shows as no data instead of 100% when the component uses the weighted average method. Monitor history also matches the monitor page and status pages for days when the uptime calculation fell behind.
 - **Dashboard uptime.** The dashboard's uptime and 30-day trend now count one check per cycle, judged by the monitor's region rule, so they match the monitor page and status pages. A maintenance-only day shows no data instead of 100%.
 - **Cancelled runs.** Runs you cancel no longer count as failures in the dashboard or the Playwright and k6 analytics, and they are left out of the pass rate. They still count in total runs.
-- **Status page images.** Images are now removed from storage when you replace them, reset a status page's branding, or delete the status page.
+- **Status page images.** Images are now removed when you replace them, reset a status page's branding, or delete the status page. Old logos are trimmed to the newest three.
 - **Monitor alerts.** A late result from a region that missed the deadline no longer hides the failure alert of a single-location monitor, a missed check inside a maintenance window no longer sends a recovery alert, and pausing a monitor stops its pending alert.
-- **Duplicate monitor results.** A check delivered to two workers at once is now recorded and alerted on once.
+- **Duplicate monitor results.** A check is recorded and alerted on once, even when it is delivered twice.
 - **Incident resolution with recovery alerts off.** When a monitor or job has recovery alerts off and its incident resolves itself, the channels that got the failure alert are now told it resolved.
-- **Reopening a public incident.** Posting an update that moves a resolved status page incident back to an open status now says it reopened the incident (API, CLI and audit log).
+- **Reopening a public incident.** Posting an update that moves a resolved status page incident back to an open status now says it reopened the incident, in the dashboard, API, CLI and audit log.
 - **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
+- **Deleting a monitor.** Deleting a monitor while a status page incident is posted for it no longer fails with "Could not delete. Please try again."
+- **Notification channels.** **Last used** also counts incident reminder, escalation and fallback pages. An email channel whose addresses are all undeliverable is no longer reported as delivered.
+- **Run test count.** **Tests Executed** shows the tests the run actually executed.
+- **Playwright analytics.** The p95 duration is calculated over every run in the period, not only the runs listed.
+- **Investigation feedback.** An unsaved verdict and note stay when the panel reloads.
+- **Similar incidents.** The duplicate warning for an open incident matches whole words and needs two shared title words.
+- **Live run updates.** A run page stops reconnecting after repeated failures and refreshes once.
+- **Subscribers.** If **Subscribers** fails to load, it shows an error with **Retry** instead of empty stats. Quarantined subscribers also sort and export as quarantined.
+- **Status page accessibility.** Screen readers read each day's date, uptime and incidents, and the tooltip shows on focus or tap. The playground on a small screen says it needs a wider screen.
+- **Status page feeds.** An incident opened more than 90 days ago and resolved inside the window is listed on the day it was resolved.
+- **Header bars.** The **Running** and **Queued** bars show empty when capacity is 0.
+
+### Security
+
+- **Webhook subscriber URLs.** Status page viewers now see only the beginning of a webhook subscriber URL (for example `https://example.com/…`), since the path or query may carry a token. Editors and admins still see the full URL.
+- **Webhook URLs in logs.** Webhook test logs and audit entries no longer include the full webhook URL.
+- **Secret rotation audit.** Rotating a subscriber's webhook signing secret is recorded in the audit log.
+- **Webhook signing secret.** When a visitor subscribes a webhook, the signing secret is sent only to the subscriber's endpoint and is no longer returned to the browser.
+- **Project access.** Project admins and project editors can no longer see or open projects they are not assigned to. Project viewers, organization admins and owners are unchanged.
 
 ## [1.8.0] - 2026-12-11
 
@@ -63,7 +101,6 @@ This release adds two-factor authentication, deploy tracking, status page incide
 
 ### Changed
 
-- **Status page subdomain check.** The public subdomain lookup returns only the page status, no longer its ID, and answers `429` with `Retry-After` when one address sends too many lookups.
 - **Monitor response time.** For a monitor checked from several locations, **Current** shows the average of the latest check in each location, and a tooltip lists them.
 - **CLI logout.** `supercheck logout` revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken.
 - **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and a well-formed ID that does not exist answers `404`.
@@ -300,7 +337,8 @@ This release adds an MCP server and brings requirements and status pages to the 
 - **Runs and reports.** Test runs with reports and results.
 - **Teams.** Projects, members and sign-in.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/supercheck-io/supercheck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/supercheck-io/supercheck/compare/v1.5.0...v1.6.0

@@ -810,7 +810,7 @@ function DashboardOverview({
 
         <ChartCard
           title="Uptime Trend"
-          description="Daily share of passed region checks, last 30 days. A monitor's own page counts one check per cycle, so its figure can differ (days without checks are left blank)"
+          description="Daily share of passed checks, last 30 days. Counts one check per cycle, like the monitor page; days without checks are left blank"
           icon={<TrendingUp className={mutedIcon} />}
         >
           {monitors.total > 0 && chartData.hasUptimeData ? (
