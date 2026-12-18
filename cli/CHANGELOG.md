@@ -10,7 +10,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 - **Tag validation.** `tag create`, `tag update` and the config `tags` schema reject names outside 3–20 letters, numbers, underscores and hyphens, and colours that are not `#RRGGBB`, matching the API.
 - **Variable config validation.** The config `variables` schema checks the API key rules, reserved names, value length and description limit. File variables are managed with `var upload` and skipped by `pull`.
-- **Status page branding and timezone.** Config branding colours accept `#RGB` as well as `#RRGGBB`, and `timezone` must be an IANA time zone.
+- **Status page branding and timezone.** Config branding colours accept `#RGB` as well as `#RRGGBB` without showing a change on every `diff`, and `timezone` must be an IANA time zone.
 - **Job config limits.** Config jobs cap `description` at 2000 characters and `tests` at 50, matching the API.
 - **JSON validation output.** `validate --json` and `config validate --json` include config `warnings` on success and list monitor problems in `details.problems` on failure.
 - **Duplicate config warnings.** The unknown `alertConfig` key warning prints once per run in `validate`, `config validate`, `diff` and `deploy --dry-run`.
