@@ -23,6 +23,11 @@ const enterpriseHref = mailtoHref(
     'Hi, I would like to discuss Supercheck Cloud Enterprise. My team size, expected usage and locations are:\n',
 );
 
+const managedTestingHref = mailtoHref(
+    'Supercheck managed testing enquiry',
+    'Hi, I would like to discuss managed testing. Our app, what we want covered and our release schedule are:\n',
+);
+
 const fmt = (value: number | string) => Number(value).toLocaleString("en-US");
 const usd = (cents: number) => `$${fmt(cents / 100)}`;
 const minutes = (n: number) => (n === 1 ? '1 minute' : `${fmt(n)} minutes`);
@@ -344,7 +349,19 @@ export default function PricingPage() {
                     <a href="#overage" className="underline underline-offset-4 hover:text-fd-foreground">overage rates</a>.
                 </p>
 
-                <section aria-labelledby="trial-heading" className="mt-12 rounded-xl border border-fd-border p-6 sm:p-8">
+                <section aria-labelledby="managed-testing-heading" className="mt-12 flex flex-col gap-4 rounded-xl border border-fd-border p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+                    <div className="max-w-2xl">
+                        <h2 id="managed-testing-heading" className="text-lg font-semibold">Want us to write and run your tests?</h2>
+                        <p className="mt-1 text-sm text-fd-muted-foreground">
+                            Managed testing: our team writes your Playwright tests and monitors and runs them in Supercheck for you.
+                        </p>
+                    </div>
+                    <a href={managedTestingHref} className={`w-full shrink-0 sm:w-auto ${secondaryButton}`}>
+                        Talk to us
+                    </a>
+                </section>
+
+                <section aria-labelledby="trial-heading" className="mt-6 rounded-xl border border-fd-border p-6 sm:p-8">
                     <h2 id="trial-heading" className="text-lg font-semibold">{trial.durationDays}-day free trial, no card required</h2>
                     <p className="mt-1 text-sm text-fd-muted-foreground">
                         Custom domains are on paid plans.
