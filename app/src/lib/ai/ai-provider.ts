@@ -46,24 +46,32 @@ function getOpenAIModel(model: string): LanguageModel {
 
 export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 
-// OpenRouter routing sent with every request: only these providers (each
-// serves the default model with zero data retention and tool calling) and no
-// data collection. Fallbacks stay on so a failed endpoint retries within this
-// list only. 4-bit quantizations are excluded; "unknown" stays because these
-// providers do not publish theirs. ZDR-only must also be set on the OpenRouter account.
-const OPENROUTER_PROVIDER_ROUTING = {
+// OpenRouter privacy routing sent with every request: zero data retention, no data
+// collection. ZDR-only must also be set on the OpenRouter account.
+const OPENROUTER_PRIVACY_ROUTING = { zdr: true, data_collection: "deny" } as const;
+
+// Every model outside the vendors below (DeepSeek, Qwen, Kimi, GLM, MiniMax and any other lab or
+// derived copy) is limited to these US/EU hosts, each zero-retention with tool calling, so a
+// request never reaches a China-hosted endpoint. Fallbacks stay on so a failed endpoint retries
+// within this list only. 4-bit quantizations are excluded; "unknown" stays because these hosts
+// do not publish theirs.
+const OPENROUTER_DEEPSEEK_ROUTING = {
+  ...OPENROUTER_PRIVACY_ROUTING,
   only: ["deepinfra", "fireworks", "together", "baseten"],
-  zdr: true,
-  data_collection: "deny",
   allow_fallbacks: true,
   quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
 } as const;
 
-/** Extra request body for OpenRouter. DeepSeek thinking is on by default, so switch it off for deepseek/* only. */
+// First-party vendors whose models route normally (still zero-retention): their own or US/EU hosts.
+const OPEN_ROUTED_VENDOR = /^(anthropic|openai|google|x-ai|mistralai|cohere|amazon|microsoft|meta-llama)\//i;
+const CHINA_LAB_MODEL = /deepseek|qwen|moonshot|kimi|z-ai|glm|minimax/i;
+
+/** Extra request body for OpenRouter. Listed vendors get privacy routing only; every other model also the host allowlist, and DeepSeek thinking off. */
 export function getOpenRouterRequestBody(model: string) {
-  return model.startsWith("deepseek/")
-    ? { provider: OPENROUTER_PROVIDER_ROUTING, reasoning: { enabled: false } }
-    : { provider: OPENROUTER_PROVIDER_ROUTING };
+  if (OPEN_ROUTED_VENDOR.test(model) && !CHINA_LAB_MODEL.test(model)) return { provider: OPENROUTER_PRIVACY_ROUTING };
+  return /deepseek/i.test(model)
+    ? { provider: OPENROUTER_DEEPSEEK_ROUTING, reasoning: { enabled: false } }
+    : { provider: OPENROUTER_DEEPSEEK_ROUTING };
 }
 
 // Supported AI providers
@@ -205,7 +213,8 @@ export function validateAIConfiguration(): void {
       }
       // :online and the auto router send prompts outside the zero-retention routing.
       const routedModel = process.env.AI_MODEL?.trim() ?? "";
-      if (routedModel.includes(":online") || routedModel.startsWith("openrouter/")) {
+      const lowered = routedModel.toLowerCase();
+      if (lowered.includes(":online") || lowered.startsWith("openrouter/")) {
         throw new Error(
           `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1214.`
         );
