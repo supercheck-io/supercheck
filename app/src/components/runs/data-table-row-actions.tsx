@@ -34,6 +34,7 @@ import { deleteRun } from "@/actions/delete-run";
 
 import { TestRun } from "./schema";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { currentPageFrom, runHref } from "@/lib/run-navigation";
 
 interface DataTableRowActionsProps<TData> {
   row: Row<TData>;
@@ -65,7 +66,7 @@ export function DataTableRowActions<TData>({
 
   const handleViewRun = (e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent row click event
-    router.push(`/runs/${run.id}`);
+    router.push(runHref(run.id, currentPageFrom()));
   };
 
   const handleDeleteRun = async () => {

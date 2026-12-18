@@ -10,19 +10,39 @@ jest.mock("next/navigation", () => ({
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
-jest.mock("@/components/runs/run-details", () => ({ RunDetails: () => null }));
-jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: () => null }));
+const mockRunDetails = jest.fn((_props: unknown) => null);
+const mockBreadcrumbs = jest.fn((_props: unknown) => null);
+jest.mock("@/components/runs/run-details", () => ({ RunDetails: (p: unknown) => mockRunDetails(p) }));
+jest.mock("@/components/page-breadcrumbs", () => ({ PageBreadcrumbs: (p: unknown) => mockBreadcrumbs(p) }));
 
 const RUN_ID = "018f0000-0000-7000-8000-000000000001";
 
 // SC-374: the run page shows only the active project's runs; alert links use /notification-run instead.
 it("loads the run within the active project", async () => {
   mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: null, jobName: "Nightly" });
-  await RunPage({ params: Promise.resolve({ id: RUN_ID }) });
+  await RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) });
   expect(mockGetRun).toHaveBeenCalledWith(RUN_ID, { projectId: "p-active" });
 });
 
 it("renders not found when the run is in another project", async () => {
   mockGetRun.mockResolvedValue(null);
-  await expect(RunPage({ params: Promise.resolve({ id: RUN_ID }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  await expect(RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
+});
+
+async function renderTree(from?: string) {
+  mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: "job-1", jobName: "Nightly" });
+  const tree = await RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({ from }) });
+  // Resolve the function components in the returned tree so the props passed down are recorded.
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  renderToStaticMarkup(tree);
+}
+
+it("sends Back to the job the run was opened from", async () => {
+  await renderTree("/jobs/job-1");
+  expect(mockRunDetails.mock.calls.at(-1)?.[0]).toMatchObject({ back: { href: "/jobs/job-1", label: "Back to job" } });
+});
+
+it("falls back to the runs list for an unsafe from", async () => {
+  await renderTree("//evil.com");
+  expect(mockRunDetails.mock.calls.at(-1)?.[0]).toMatchObject({ back: { href: "/runs", label: "Back to runs" } });
 });

@@ -329,9 +329,9 @@ export function PlaywrightAnalyticsTab({
                     <CardContent className="p-4">
                         <div className="flex items-start justify-between">
                             <div className="space-y-2 min-w-0 flex-1">
-                                <p className="text-sm font-medium text-muted-foreground">Avg Duration</p>
+                                <p className="text-sm font-medium text-muted-foreground">Average duration</p>
                                 <div className="text-2xl font-bold tracking-tight truncate">{formatDuration(data.stats.avgDurationMs)}</div>
-                                <p className="text-xs text-muted-foreground">Per run average</p>
+                                <p className="text-xs text-muted-foreground">Finished runs</p>
                             </div>
                             <Timer className="h-4 w-4 text-muted-foreground shrink-0" />
                         </div>

@@ -3,11 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { k6PerformanceRuns, jobs, runs } from "@/db/schema";
 import { runCancelledSql } from "@/lib/run-status-filter";
+import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql } from "@/lib/run-metrics";
 import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
 import {
   IN_FLIGHT_RUN_STATUSES,
   NOT_PASSED_RUN_STATUSES,
-  passRatePercent,
 } from "@/lib/dashboard/run-outcomes";
 import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
     }
 
     // OPTIMIZED: Execute all independent queries in parallel using Promise.all
-    const [k6Jobs, historicalRuns, aggregateStats] = await Promise.all([
+    const [k6Jobs, historicalRuns, aggregateStats, parentStats] = await Promise.all([
       // 1. Fetch K6 jobs
       dbInstance
         .select({
@@ -127,28 +127,49 @@ export async function GET(request: NextRequest) {
       // 3. Calculate aggregate stats
       dbInstance
         .select({
-          totalRuns: count(),
           avgP95: avg(k6PerformanceRuns.p95ResponseTimeMs),
           avgP99: avg(k6PerformanceRuns.p99ResponseTimeMs),
           avgResponseTime: avg(k6PerformanceRuns.avgResponseTimeMs),
           avgRequestRate: avg(k6PerformanceRuns.requestRate),
           totalRequests: sql<number>`SUM(${k6PerformanceRuns.totalRequests})`,
-          passedRuns: sql<number>`SUM(CASE WHEN ${k6PerformanceRuns.status} = 'passed' THEN 1 ELSE 0 END)`,
-          // A user cancellation is a k6 'error' whose parent run carries the cancellation marker: not a failure.
-          notPassedRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND NOT ${runCancelledSql} THEN 1 ELSE 0 END)`,
-          cancelledRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...NOT_PASSED_RUN_STATUSES])} AND ${runCancelledSql} THEN 1 ELSE 0 END)`,
-          inFlightRuns: sql<number>`SUM(CASE WHEN ${inArray(k6PerformanceRuns.status, [...IN_FLIGHT_RUN_STATUSES])} THEN 1 ELSE 0 END)`,
         })
         .from(k6PerformanceRuns)
-        .leftJoin(jobs, eq(k6PerformanceRuns.jobId, jobs.id))
-        .leftJoin(runs, eq(k6PerformanceRuns.runId, runs.id))
-        .where(and(...baseConditions))
+        .where(and(...baseConditions)),
+
+      // 4. Run counts, pass rate and average duration come from the parent runs, like the job page and the Playwright tab:
+      // a run that failed before k6 started has no k6 row but still counts.
+      dbInstance
+        .select({
+          totalRuns: count(),
+          passedRuns: sql<number>`count(*) filter (where ${runs.status} = 'passed')`,
+          notPassedRuns: sql<number>`count(*) filter (where ${inArray(runs.status, [...NOT_PASSED_RUN_STATUSES])} and not ${runCancelledSql})`,
+          cancelledRuns: sql<number>`count(*) filter (where ${runCancelledSql})`,
+          inFlightRuns: sql<number>`count(*) filter (where ${inArray(runs.status, [...IN_FLIGHT_RUN_STATUSES])})`,
+          finishedRuns: sql<number>`count(*) filter (where ${finishedRunSql(runs.status)})`,
+          avgDurationMs: avgFinishedDurationSql(runs.status, runs.durationMs),
+        })
+        .from(runs)
+        .innerJoin(jobs, eq(runs.jobId, jobs.id))
+        .where(
+          and(
+            runInLastDaysSql(periodDays),
+            eq(runs.projectId, targetProjectId),
+            sql`${runs.completedAt} IS NOT NULL`,
+            liveRunOfLiveJob(runs.jobId),
+            eq(jobs.jobType, 'k6'),
+            eq(jobs.organizationId, organizationId),
+            ...(jobId ? [eq(runs.jobId, jobId)] : [])
+          )
+        ),
     ]);
 
     const stats = aggregateStats[0];
-    const totalRuns = Number(stats?.totalRuns) || 0;
-    const passedRuns = Number(stats?.passedRuns) || 0;
-    const passRate = passRatePercent(passedRuns, totalRuns, (Number(stats?.inFlightRuns) || 0) + (Number(stats?.cancelledRuns) || 0));
+    const parent = parentStats[0];
+    const totalRuns = Number(parent?.totalRuns) || 0;
+    const passedRuns = Number(parent?.passedRuns) || 0;
+    // Over finished parent runs, like the job page (lib/run-metrics.ts).
+    const passRate = passRateOfFinished(passedRuns, Number(parent?.finishedRuns) || 0);
+    const avgDurationMs = Math.round(Number(parent?.avgDurationMs) || 0);
 
     // If comparison is requested, fetch both runs
     let comparisonData = null;
@@ -351,10 +372,11 @@ export async function GET(request: NextRequest) {
       stats: {
         totalRuns,
         passedRuns,
-        notPassedRuns: Number(stats?.notPassedRuns) || 0,
-        inFlightRuns: Number(stats?.inFlightRuns) || 0,
-        cancelledRuns: Number(stats?.cancelledRuns) || 0,
+        notPassedRuns: Number(parent?.notPassedRuns) || 0,
+        inFlightRuns: Number(parent?.inFlightRuns) || 0,
+        cancelledRuns: Number(parent?.cancelledRuns) || 0,
         passRate,
+        avgDurationMs,
         avgP95: Math.round(Number(stats?.avgP95) || 0),
         avgP99: Math.round(Number(stats?.avgP99) || 0),
         avgResponseTime: Math.round(Number(stats?.avgResponseTime) || 0),

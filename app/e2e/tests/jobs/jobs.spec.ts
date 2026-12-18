@@ -18,17 +18,27 @@ test.describe('Jobs UI lifecycle @jobs', () => {
     await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
     const row = page.getByRole('row').filter({ hasText: created.name });
     await expect(row).toHaveCount(1);
-    // The row menu's Summary opens the job summary sheet on the list.
-    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Summary', exact: true }).click();
+    // A row click opens the summary sheet on the list; Escape closes it.
+    await row.getByText(created.name, { exact: true }).click();
     const summary = page.getByRole('dialog');
     await expect(summary).toBeVisible();
     await expect(summary.getByText(created.name, { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(summary).toBeHidden();
 
-    // Like the Runs table, clicking the row opens the job's page.
-    await row.getByText(created.name, { exact: true }).click();
+    // The row menu's Quick view opens the same sheet; "Open job details" goes to the job's page.
+    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Quick view', exact: true }).click();
+    await expect(summary).toBeVisible();
+    await summary.getByRole('link', { name: /Open job details/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
+    await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
+
+    // The row menu's View details goes straight to the job's page.
+    await page.goto('/jobs');
+    await waitForHydration(page);
+    await row.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'View details', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${created.id}$`));
     await expect(page.getByRole('heading', { level: 1, name: created.name })).toBeVisible();
 

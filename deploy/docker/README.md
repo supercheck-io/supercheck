@@ -81,7 +81,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` (+ optional `SMTP_USER`/`SMTP_PASSWORD`) | Email notifications (disabled if SMTP_HOST not set) | `SMTP_PORT` `587` |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | Optional display name for the From address (default `Supercheck`) and a Reply-To address on every email | - |
 | `AI_PROVIDER` | AI provider (`openai`, `azure`, `anthropic`, `gemini`, `google-vertex`, `bedrock`, `openrouter`, `deepseek`) | `openai` |
-| `AI_MODEL` | AI model name | `gpt-6-luna` |
+| `AI_MODEL` | AI model name; empty uses the provider default | `gpt-6-luna` (OpenAI) |
 | `OPENAI_API_KEY` | AI features (for default OpenAI provider) | - |
 | `DEEPSEEK_API_KEY` | API key required when `AI_PROVIDER=deepseek` | - |
 | `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Start the `monitor-control` profile (`COMPOSE_PROFILES`) first | `false` |
@@ -97,7 +97,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
 
-OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. Provider selection applies to the entire installation.
+OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied and go only to DeepInfra, Fireworks, Together and BaseTen, so other models work only if one of them serves it. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
 
 ---
 

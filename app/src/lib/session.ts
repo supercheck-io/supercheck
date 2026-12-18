@@ -214,47 +214,9 @@ export async function getActiveProject(): Promise<ProjectWithRole | null> {
     const activeOrg = await getActiveOrganization();
     if (!activeOrg) return null;
 
-    // Get the user's default project or first project
-    const projectData = await db
-      .select({
-        id: projects.id,
-        name: projects.name,
-        slug: projects.slug,
-        description: projects.description,
-        organizationId: projects.organizationId,
-        isDefault: projects.isDefault,
-        status: projects.status,
-        createdAt: projects.createdAt,
-      })
-      .from(projects)
-      .where(
-        and(
-          eq(projects.organizationId, activeOrg.id),
-          eq(projects.status, "active")
-        )
-      )
-      .orderBy(projects.isDefault, projects.createdAt)
-      .limit(1);
-
-    if (projectData.length === 0) return null;
-
-    const project = projectData[0];
-
-    // Get the user's project-specific role (considers project assignments)
-    const role = await getUserProjectRole(user.id, activeOrg.id, project.id);
-
-    return {
-      id: project.id,
-      name: project.name,
-      slug: project.slug || undefined,
-      description: project.description || undefined,
-      organizationId: project.organizationId,
-      isDefault: project.isDefault,
-      status: project.status as "active" | "archived" | "deleted",
-      createdAt: project.createdAt || new Date(),
-      role,
-      isActive: true,
-    };
+    // The user's default project, or their first assigned one
+    const [project] = await getUserProjects(user.id, activeOrg.id);
+    return project ? { ...project, isActive: true } : null;
   } catch (error) {
     // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation
     if (!isDynamicServerUsageError(error)) {
@@ -361,11 +323,12 @@ export async function getUserProjects(
     );
 
     // Return projects with correct role for each
-    return projectsData.map((project) => {
-      const projectRole =
-        resolveEffectiveProjectRole(orgRole, projectRolesMap.get(project.id)) ?? Role.PROJECT_VIEWER;
+    return projectsData.flatMap((project) => {
+      const projectRole = resolveEffectiveProjectRole(orgRole, projectRolesMap.get(project.id));
+      // A project-limited member does not see projects they are not assigned to.
+      if (!projectRole) return [];
 
-      return {
+      return [{
         id: project.id,
         name: project.name,
         slug: project.slug || undefined,
@@ -376,7 +339,7 @@ export async function getUserProjects(
         createdAt: project.createdAt || new Date(),
         role: projectRole,
         isActive: false,
-      };
+      }];
     });
   } catch (error) {
     // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation
@@ -410,18 +373,18 @@ export async function getSelectableProjects(userId: string): Promise<ProjectWith
     .leftJoin(projectMembers, and(eq(projectMembers.projectId, projects.id), eq(projectMembers.userId, userId)))
     .where(and(inArray(projects.organizationId, selectable.map(org => org.id)), eq(projects.status, "active")))
     .orderBy(desc(projects.isDefault), asc(projects.createdAt), asc(projects.id));
-  return rows.map(project => {
+  return rows.flatMap(project => {
     const org = orgsById.get(project.organizationId)!;
-    // Existing RBAC: assignments grant writes; all other active team projects
-    // remain selectable with read-only viewer access.
-    const role = resolveEffectiveProjectRole(org.role, project.projectRole) ?? Role.PROJECT_VIEWER;
-    return {
+    // Project-limited members see only assigned projects; org-wide roles see all of their team's.
+    const role = resolveEffectiveProjectRole(org.role, project.projectRole);
+    if (!role) return [];
+    return [{
       id: project.id, name: project.name, slug: project.slug || undefined,
       description: project.description || undefined, organizationId: project.organizationId,
       organizationName: org.name, isDefault: project.isDefault,
       status: project.status as ProjectWithRole["status"], createdAt: project.createdAt || new Date(),
       role, isActive: false,
-    };
+    }];
   });
 }
 
@@ -446,50 +409,6 @@ function convertRoleToUnified(roleString: string | null): Role {
       return Role.SUPER_ADMIN;
     default:
       return Role.PROJECT_VIEWER;
-  }
-}
-
-/**
- * Get user's role for a specific project (takes into account project-specific assignments)
- */
-export async function getUserProjectRole(
-  userId: string,
-  organizationId: string,
-  projectId: string
-): Promise<Role> {
-  try {
-    // Get user's organization role first
-    const orgRole = await getUserOrgRole(userId, organizationId);
-    if (!orgRole) {
-      return Role.PROJECT_VIEWER;
-    }
-
-    // Project-limited roles: effective role is the lower of org role and project assignment
-    if (orgRole === Role.PROJECT_ADMIN || orgRole === Role.PROJECT_EDITOR) {
-      const { projectMembers } = await import("@/db/schema");
-
-      const assignment = await db
-        .select({ role: projectMembers.role })
-        .from(projectMembers)
-        .where(
-          and(
-            eq(projectMembers.userId, userId),
-            eq(projectMembers.projectId, projectId)
-          )
-        )
-        .limit(1);
-
-      return resolveEffectiveProjectRole(orgRole, assignment[0]?.role) ?? Role.PROJECT_VIEWER;
-    }
-
-    // For other roles (ORG_OWNER, ORG_ADMIN, PROJECT_VIEWER) - use their org role
-    return orgRole;
-  } catch (error) {
-    // DYNAMIC_SERVER_USAGE errors are expected during Next.js static generation
-    if (!isDynamicServerUsageError(error)) {
-      console.error("Error getting user project role:", safeErrorFields(error));
-    }
-    return Role.PROJECT_VIEWER;
   }
 }
 

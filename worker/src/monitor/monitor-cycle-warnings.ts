@@ -4,6 +4,7 @@ import type { MonitorConfig } from '../db/schema/types';
 import { evaluateAgentRunWarning } from './agent-run-warning';
 import { evaluateAiEndpointWarnings } from './ai-endpoint-warnings';
 import { evaluateMcpCycle, type McpToolsInput } from './mcp-cycle-evaluation';
+import { evaluateStaleLocations } from './stale-location-warning';
 import type { WarningSender } from './monitor-warning-dispatch';
 
 type CycleResult = {
@@ -29,6 +30,8 @@ export async function evaluateCycleWarnings(
   /** The cycle's up rows once every location reported (control-plane path): MCP tools and the AI served model. */
   tools?: McpToolsInput,
 ): Promise<void> {
+  if (monitor.config?.locationConfig?.enabled || monitor.config?.staleLocations)
+    await evaluateStaleLocations(db, alerts, monitor.id);
   if (monitor.type === 'mcp_server')
     await evaluateMcpCycle(
       db,

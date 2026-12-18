@@ -9,7 +9,7 @@ describe("withOptionalArguments", () => {
   });
   const tools = () => ({ a: { description: "A", inputSchema: {}, execute: jest.fn() }, b: { description: "B", inputSchema: {}, strict: true } }) as never;
 
-  it.each(["openai", "azure"])("marks every tool non-strict on %s and keeps the rest of it", (provider) => {
+  it.each(["openai", " openai ", "azure"])("marks every tool non-strict on %s and keeps the rest of it", (provider) => {
     process.env.AI_PROVIDER = provider;
     const input = tools() as Record<string, { execute?: unknown }>;
     const result = withOptionalArguments(input as never) as Record<string, { strict?: boolean; description: string; execute?: unknown }>;

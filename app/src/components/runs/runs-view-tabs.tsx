@@ -35,6 +35,7 @@ export function RunsViewTabs() {
   const handleViewChange = (value: string) => {
     const next = parseRunsView(value);
     const params = new URLSearchParams(searchParams.toString());
+    params.delete("job"); // a job belongs to one view
     if (next === "all") params.delete("view");
     else params.set("view", next satisfies RunsView);
     const query = params.toString();

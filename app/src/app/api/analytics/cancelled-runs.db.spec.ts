@@ -81,10 +81,10 @@ it("Playwright analytics: a cancelled run counts in the total, not as a failure 
   expect(stats).toEqual(expect.objectContaining({ totalRuns: 3, passedRuns: 1, notPassedRuns: 1, cancelledRuns: 1, passRate: 50 }));
 });
 
-it("k6 analytics: same rule, and a cancelled parent of a passed k6 row stays a pass", async () => {
+it("k6 analytics: counts and rate follow the parent runs, like the job page", async () => {
   const { stats } = await (await k6Analytics(new NextRequest("http://localhost/api/analytics/k6"))).json();
-  // passed (2: one with a cancelled parent), failed 1, cancelled 1; 2 of 3 finished runs passed
-  expect(stats).toEqual(expect.objectContaining({ totalRuns: 4, passedRuns: 2, notPassedRuns: 1, cancelledRuns: 1 }));
+  // Parent runs: passed 1, failed 1, cancelled 2 (one of them has a passed k6 row, but the run was cancelled).
+  expect(stats).toEqual(expect.objectContaining({ totalRuns: 4, passedRuns: 1, notPassedRuns: 1, cancelledRuns: 2 }));
   expect(stats.passedRuns + stats.notPassedRuns + stats.inFlightRuns + stats.cancelledRuns).toBe(stats.totalRuns);
-  expect(stats.passRate).toBe(66.7);
+  expect(stats.passRate).toBe(50);
 });

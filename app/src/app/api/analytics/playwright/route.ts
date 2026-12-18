@@ -1,16 +1,15 @@
 import { runCancelledSql } from "@/lib/run-status-filter";
+import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql, runTimeSql } from "@/lib/run-metrics";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from '@/lib/uuid';
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { jobs, runs } from "@/db/schema";
-import { eq, and, desc, gte, count, sql, avg, inArray } from "drizzle-orm";
+import { eq, and, desc, count, sql, inArray } from "drizzle-orm";
 import {
   IN_FLIGHT_RUN_STATUSES,
   NOT_PASSED_RUN_STATUSES,
-  passRatePercent,
 } from "@/lib/dashboard/run-outcomes";
-import { subDays } from "date-fns";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { publicRunFailureReason } from '@/lib/run-failure-reason';
 import { runHasReportSql } from '@/lib/run-report';
@@ -51,13 +50,11 @@ export async function GET(request: NextRequest) {
     const validPeriods = [30, 60, 90];
     const periodDays = validPeriods.includes(period) ? period : 30;
     
-    const now = new Date();
-    const startDate = subDays(now, periodDays);
     const dbInstance = db;
 
     // Build conditions for runs query
     const baseRunConditions = [
-      gte(runs.startedAt, startDate),
+      runInLastDaysSql(periodDays),
       eq(runs.projectId, targetProjectId),
       sql`${runs.completedAt} IS NOT NULL`,
       // Runs of a job being deleted are gone at once.
@@ -113,14 +110,16 @@ export async function GET(request: NextRequest) {
             eq(jobs.organizationId, context.organizationId)
           )
         )
-        .orderBy(desc(runs.startedAt))
+        .orderBy(desc(runTimeSql))
         .limit(100),
 
       // 3. Calculate aggregate stats
       dbInstance
         .select({
           totalRuns: count(),
-          avgDurationMs: avg(runs.durationMs),
+          // Same rule as the job page: finished runs only (see lib/run-metrics.ts).
+          avgDurationMs: avgFinishedDurationSql(runs.status, runs.durationMs),
+          finishedRuns: sql<number>`SUM(CASE WHEN ${finishedRunSql(runs.status)} THEN 1 ELSE 0 END)`,
           // Over every run in the period like the other tiles, not just the 100 listed below.
           p95DurationMs: sql<number | null>`percentile_disc(0.95) WITHIN GROUP (ORDER BY ${runs.durationMs}) FILTER (WHERE ${runs.durationMs} > 0)`,
           passedRuns: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
@@ -142,7 +141,7 @@ export async function GET(request: NextRequest) {
       // 4. Calculate runs per day
       dbInstance
         .select({
-          date: sql<string>`DATE(${runs.startedAt})`,
+          date: sql<string>`DATE(${runTimeSql})`,
           count: count(),
           passed: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           // every terminal non-passed outcome (failed, error, blocked)
@@ -158,8 +157,8 @@ export async function GET(request: NextRequest) {
             eq(jobs.organizationId, context.organizationId)
           )
         )
-        .groupBy(sql`DATE(${runs.startedAt})`)
-        .orderBy(sql`DATE(${runs.startedAt})`)
+        .groupBy(sql`DATE(${runTimeSql})`)
+        .orderBy(sql`DATE(${runTimeSql})`)
     ]);
 
     const stats = aggregateStats[0];
@@ -167,8 +166,8 @@ export async function GET(request: NextRequest) {
     const passedRuns = Number(stats?.passedRuns) || 0;
     const notPassedRuns = Number(stats?.notPassedRuns) || 0;
     const inFlightRuns = Number(stats?.inFlightRuns) || 0;
-    const passRate = // A user cancellation is not an outcome: it stays in the totals but out of the pass rate, like in-flight runs.
-    passRatePercent(passedRuns, totalRuns, inFlightRuns + (Number(stats?.cancelledRuns) || 0));
+    // Over finished runs only, like the job page: blocked, cancelled and in-flight runs stay in the totals but out of the rate.
+    const passRate = passRateOfFinished(passedRuns, Number(stats?.finishedRuns) || 0);
     const avgDurationMs = Math.round(Number(stats?.avgDurationMs) || 0);
 
     const p95DurationMs = Math.round(Number(stats?.p95DurationMs) || 0);

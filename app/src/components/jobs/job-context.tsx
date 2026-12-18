@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
+import { currentPageFrom, runHref } from "@/lib/run-navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { jobStatuses } from "./data";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
@@ -319,7 +320,7 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
               description: (
                 <>
                   {jobName}: {toastMessage}{" "}
-                  <Link href={`/runs/${runId}`} className="underline font-medium">
+                  <Link href={runHref(runId, currentPageFrom())} className="underline font-medium">
                     View Run Report
                   </Link>
                 </>
@@ -575,7 +576,7 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
               {success
                 ? "All tests executed successfully."
                 : "One or more tests did not complete successfully."}{" "}
-              <Link href={`/runs/${runId}`} className="underline font-medium">
+              <Link href={runHref(runId, currentPageFrom())} className="underline font-medium">
                 View Run Report
               </Link>
             </>

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bar, BarChart, Cell, Tooltip, XAxis, YAxis } from "recharts";
-import { Bell, BellOff, CalendarClock, ListChecks, Timer } from "lucide-react";
+import { Bell, BellOff, CalendarClock, ListChecks, Timer, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
@@ -34,6 +35,7 @@ import type { JobChartRun, JobRunSummary } from "@/lib/job-run-summary";
 import { RunButton } from "./columns";
 import { DeleteJobButton, EditJobButton } from "./data-table-row-actions";
 import { toLocalJob } from "./to-local-job";
+import { runHref } from "@/lib/run-navigation";
 
 export type { JobChartRun, JobRunSummary };
 // Below lg the page scrolls, so Run history pages by a fixed size instead of fitting the window.
@@ -67,7 +69,7 @@ const chartConfig = {
   failed: { label: "Failed", color: "var(--failure)" },
 };
 
-function RunsChart({ runs }: { runs: JobChartRun[] }) {
+function RunsChart({ runs, jobId }: { runs: JobChartRun[]; jobId: string }) {
   const router = useRouter();
   return (
     <Card className="min-w-0 shadow-none">
@@ -122,7 +124,7 @@ function RunsChart({ runs }: { runs: JobChartRun[] }) {
                 radius={[2, 2, 0, 0]}
                 className="cursor-pointer"
                 onClick={(data: { payload?: JobChartRun }) => {
-                  if (data.payload?.id) router.push(`/runs/${data.payload.id}`);
+                  if (data.payload?.id) router.push(runHref(data.payload.id, `/jobs/${jobId}`));
                 }}
               >
                 {runs.map((run) => (
@@ -274,6 +276,12 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
         actions={
           <>
             <RunButton job={job} />
+            <Button variant="outline" size="sm" className="h-7" asChild data-testid="view-trends">
+              <Link href={`/runs?view=${isK6 ? "k6" : "playwright"}&job=${job.id}`}>
+                <TrendingUp className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                View trends
+              </Link>
+            </Button>
             <EditJobButton jobId={job.id} />
             <DeleteJobButton job={job} onDeleted={() => router.push("/jobs")} />
           </>
@@ -309,7 +317,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
         <MetricCard
           testId="metric-last-result"
           title="Last result"
-          href={lastRun ? `/runs/${lastRun.id}` : undefined}
+          href={lastRun ? runHref(lastRun.id, `/jobs/${job.id}`) : undefined}
           value={lastRun ? STATUS_LABEL[lastRun.status] ?? lastRun.status : undefined}
           emptyMessage="Not run yet"
           caption={
@@ -330,7 +338,7 @@ export function JobDetail({ initialJob, summary }: { initialJob: ApiJob; summary
 
       <div className="grid gap-4 lg:grid-cols-3 lg:gap-3">
         <div className="min-w-0 lg:col-span-2">
-          <RunsChart runs={summary.chart} />
+          <RunsChart runs={summary.chart} jobId={job.id} />
         </div>
         <TestsCard tests={tests.map((t) => ({ id: t.id, name: t.name, type: t.type }))} />
       </div>

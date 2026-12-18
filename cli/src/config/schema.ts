@@ -51,6 +51,17 @@ export const alertConfigSchema = z.object({
   warnings: z.record(z.string(), z.boolean()).optional(),
 }).passthrough()
 
+/** Keys of monitor/job alertConfig blocks the schema does not know. They are kept (so pulled configs work) but never reach a known field. */
+export function unknownAlertConfigKeys(config: { monitors?: Array<{ name: string; alertConfig?: object }>; jobs?: Array<{ name: string; alertConfig?: object }> }): string[] {
+  const known = new Set(Object.keys(alertConfigSchema.shape))
+  return [
+    ...(config.monitors ?? []).map((item) => ['monitor', item] as const),
+    ...(config.jobs ?? []).map((item) => ['job', item] as const),
+  ].flatMap(([kind, item]) =>
+    Object.keys(item.alertConfig ?? {}).filter((key) => !known.has(key)).map((key) => `${kind} "${item.name}": alertConfig.${key}`),
+  )
+}
+
 // --- Playwright & k6 ---
 
 export const playwrightTestConfigSchema = z.object({

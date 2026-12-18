@@ -42,10 +42,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { useJobContext } from "./job-context";
+import { closeJobSheet, openJobSheet, resetJobSheetHistory } from "./job-sheet-history";
 import { formatDistanceToNow } from "date-fns";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { ACTION_ICON } from "@/lib/action-icons";
-import { Bell, BellOff, CheckCircle, Copy, ExternalLink } from "lucide-react";
+import { TableBadge } from "@/components/ui/table-badge";
+import { ArrowRight, Bell, BellOff, Copy } from "lucide-react";
 import { UrlTriggerTooltip } from "./url-trigger-tooltip";
 import { JobTestDataTable } from "./job-test-data-table";
 import { createJobTestColumns } from "./job-test-columns";
@@ -107,7 +109,7 @@ export default function Jobs() {
     const params = new URLSearchParams(searchParams);
     params.delete('job');
     const newUrl = params.toString() ? `/jobs?${params.toString()}` : '/jobs';
-    router.push(newUrl, { scroll: false });
+    closeJobSheet(router, newUrl);
   };
 
   // Transform jobs data with memoization to match local Job schema
@@ -126,6 +128,11 @@ export default function Jobs() {
     return linkedJob ? toLocalJob(linkedJob) : null;
   }, [jobIdFromUrl, jobs, selectedJobOverride, linkedJob]);
   const isSheetOpen = !!selectedJob;
+  useEffect(() => {
+    if (!jobIdFromUrl) resetJobSheetHistory();
+  }, [jobIdFromUrl]);
+  // Leaving the list with the sheet open (e.g. to the job page) must not make a later close go Back.
+  useEffect(() => resetJobSheetHistory, []);
 
   // Handle invalid job ID in URL: only a 404 strips it, other failures keep the link
   useEffect(() => {
@@ -336,8 +343,9 @@ export default function Jobs() {
           data={jobs}
           columns={columns}
           isLoading={isLoading}
-          // Like the Runs table: the row opens the job's page; the row menu's Summary opens the sheet here.
-          onRowClick={(row) => router.push(`/jobs/${row.original.id}`)}
+          // The row opens the summary sheet (like Requirements); the sheet's "Open job details" and the row menu's
+          // "View details" go to the job page. The sheet is a URL param, so browser Back closes it.
+          onRowClick={(row) => openJobSheet(router, row.original.id)}
           meta={{
             // The row action has already deleted the job; deleting again would 404 and toast a failure.
             onDeleteJob: (jobId: string) => {
@@ -360,43 +368,16 @@ export default function Jobs() {
                   <div className="min-w-48 flex-1 space-y-1.5">
                     <FormSheetTitle>Job summary</FormSheetTitle>
                     <FormSheetDescription>Settings, schedule, linked tests and the CI/CD trigger. Open the job for its runs.</FormSheetDescription>
+                    <TableBadge tone={selectedJob.alertConfig?.enabled ? "success" : "neutral"} className="gap-1.5" data-testid="job-alerts-badge">
+                      {selectedJob.alertConfig?.enabled ? <Bell className="h-3 w-3" aria-hidden="true" /> : <BellOff className="h-3 w-3" aria-hidden="true" />}
+                      {selectedJob.alertConfig?.enabled ? "Alerts on" : "Alerts off"}
+                    </TableBadge>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {/* Alert Status Icon */}
-                    <div className="relative group">
-                      <div
-                        className={`flex items-center justify-center h-10 w-10 rounded-full ${selectedJob.alertConfig?.enabled
-                          ? 'bg-success/10'
-                          : 'bg-gray-100 dark:bg-gray-700/30'
-                          }`}
-                      >
-                        {selectedJob.alertConfig?.enabled ? (
-                          <Bell className="h-5 w-5 text-success" />
-                        ) : (
-                          <BellOff className="h-5 w-5 text-gray-600 dark:text-gray-400" />
-                        )}
-                      </div>
-                      <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                        {selectedJob.alertConfig?.enabled ? "Alerts enabled" : "Alerts disabled"}
-                      </div>
-                    </div>
-                    {selectedJob.alertConfig?.enabled && (
-                      <div className="flex items-center space-x-1 text-xs text-muted-foreground">
-                        {selectedJob.alertConfig.alertOnSuccess && (
-                          <div className="relative group">
-                            <CheckCircle className="h-4 w-4 text-success" />
-                            <div className="absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 px-2 py-1 text-xs text-white bg-gray-900 rounded opacity-0 group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-10">
-                              Job success alert
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    <Button variant="outline" size="sm" asChild data-testid="open-job-page">
+                    <Button size="sm" asChild data-testid="open-job-page">
                       <Link href={`/jobs/${selectedJob.id}`}>
-                        <ExternalLink className={`h-4 w-4 mr-2 ${ACTION_ICON.open}`} />
-                        Open job
+                        Open job details
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
                       </Link>
                     </Button>
 

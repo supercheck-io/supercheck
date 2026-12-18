@@ -4,12 +4,14 @@ import { requireProjectContext } from "@/lib/project-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
+import { getBackTarget } from "@/lib/run-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type Params = {
   params: Promise<{
     id: string;
   }>;
+  searchParams: Promise<{ from?: string | string[] }>;
 };
 
 function DetailSkeleton() {
@@ -25,8 +27,9 @@ function DetailSkeleton() {
   );
 }
 
-export default async function RunPage({ params }: Params) {
+export default async function RunPage({ params, searchParams }: Params) {
   const { id } = await params;
+  const back = getBackTarget((await searchParams).from);
 
   let run;
   try {
@@ -48,10 +51,10 @@ export default async function RunPage({ params }: Params) {
 
   const breadcrumbs = [
     { label: "Home", href: "/" },
-    { label: "Runs", href: "/runs" },
+    { label: back.crumb, href: back.crumbHref },
     {
       label: jobLabel,
-      href: run.jobId ? `/jobs/${run.jobId}` : "/runs",
+      href: run.jobId ? `/jobs/${run.jobId}` : back.crumbHref,
     },
     { label: "Report", isCurrentPage: true },
   ];
@@ -61,7 +64,7 @@ export default async function RunPage({ params }: Params) {
       <PageBreadcrumbs items={breadcrumbs} />
       <div className="m-4 flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<DetailSkeleton />}>
-          <RunDetails key={run.id} run={run} />
+          <RunDetails key={run.id} run={run} back={back} />
         </Suspense>
       </div>
     </div>

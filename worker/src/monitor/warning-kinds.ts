@@ -49,6 +49,19 @@ export const WARNING_KINDS = {
     help: 'An agent test run failed before the failure threshold; no incident.',
     defaultOn: true,
   },
+  location_stale: {
+    monitorTypes: [
+      'http_request',
+      'website',
+      'ping_host',
+      'port_check',
+      'synthetic_test',
+      'mcp_server',
+    ],
+    label: 'Location silent',
+    help: 'Notify when a location has not reported a result for 3 check intervals while other locations keep reporting, and again when it reports.',
+    defaultOn: true,
+  },
 } as const;
 
 export type WarningKind = keyof typeof WARNING_KINDS;
@@ -73,6 +86,8 @@ export function warningTitle(kind: WarningKind, monitorName: string): string {
       return `High token use - ${monitorName}`;
     case 'agent_run_failed':
       return `Agent run failed - ${monitorName}`;
+    case 'location_stale':
+      return `Location silent - ${monitorName}`;
   }
 }
 

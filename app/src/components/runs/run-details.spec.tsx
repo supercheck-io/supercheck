@@ -42,10 +42,11 @@ function mockFetch(role: string, cancel: CancelResponse) {
   }) as unknown as typeof fetch;
 }
 
-function renderRun(status: string, errorDetails?: string) {
+function renderRun(status: string, errorDetails?: string, back?: { href: string; label: string }) {
   render(
     <RunDetails
       run={{ id: "run-1", jobId: "job-1", jobName: "Checkout", jobType: "playwright", status, errorDetails, testCount: 3 }}
+      back={back}
     />
   );
 }
@@ -237,5 +238,19 @@ describe("RunDetails cancel run", () => {
     );
 
     expect(await screen.findByTestId("report-viewer")).toBeEmptyDOMElement();
+  });
+});
+
+describe("RunDetails back link", () => {
+  it("goes to the runs list by default", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("passed");
+    expect(await screen.findByRole("link", { name: "Back to runs" })).toHaveAttribute("href", "/runs");
+  });
+
+  it("goes to where the run was opened from", async () => {
+    mockFetch("project_admin", { ok: true, body: { success: true } });
+    renderRun("passed", undefined, { href: "/jobs/job-1", label: "Back to job" });
+    expect(await screen.findByRole("link", { name: "Back to job" })).toHaveAttribute("href", "/jobs/job-1");
   });
 });

@@ -12,6 +12,7 @@ import { canCancelRuns, canDeleteRuns } from "@/lib/rbac/client-permissions";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { useRuns } from "@/hooks/use-runs";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { runHref } from "@/lib/run-navigation";
 import { ListCapNote, ListErrorState } from "@/components/shared/list-states";
 
 // GET /api/runs returns at most this many rows and the list has no pagination.
@@ -131,8 +132,8 @@ export function Runs({ jobId, pageSize, emptyState }: RunsProps = {}) {
 
   const handleRowClick = useCallback((row: Row<TestRun>) => {
     const run = row.original;
-    router.push(`/runs/${run.id}`);
-  }, [router]);
+    router.push(runHref(run.id, jobId ? `/jobs/${jobId}` : null));
+  }, [router, jobId]);
 
   // Refresh data after a run is deleted or cancelled
   const handleRunsChanged = useCallback(() => {
