@@ -239,7 +239,8 @@ export function IncidentFormDialog({
   useEffect(() => {
     if (open) {
       reset({
-        name: sreIncident?.title.slice(0, INCIDENT_TITLE_MAX_LENGTH) ?? "",
+        // Cut on the UTF-16 limit, minus a trailing half emoji.
+        name: sreIncident?.title.slice(0, INCIDENT_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "") ?? "",
         sreIncidentId: sreIncident?.id ?? "",
         scheduledFor: "",
         scheduledUntil: "",
