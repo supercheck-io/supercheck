@@ -19,6 +19,7 @@ import {
 } from "@/lib/status-page-translations";
 import { SupportContactButton } from "./support-contact-button";
 import { StatusPageBranding } from "./status-page-branding";
+import { BRANDED_CSS, brandedPageProps, resolveBranding, type BrandingInput } from "@/lib/status-page-branding";
 import { SubscribeDialog } from "./subscribe-dialog";
 import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
@@ -84,6 +85,8 @@ type PublicIncidentDetailProps = {
   language?: string;
   /** The status page's time zone; times show in it, with the zone named. */
   timeZone?: string | null;
+  /** The owner's page colours, so the incident reads like the page it belongs to. */
+  branding?: BrandingInput;
 };
 
 export function PublicIncidentDetail({
@@ -100,6 +103,7 @@ export function PublicIncidentDetail({
   customDomainRoutePrefix = "",
   language = "en",
   timeZone,
+  branding,
 }: PublicIncidentDetailProps) {
   useStatusPageFavicon(faviconLogo);
   useAutoRefresh(isPublicView);
@@ -146,14 +150,17 @@ export function PublicIncidentDetail({
     ? incident.updates
     : [{ id: "initial", status: incident.status, body: t.incidentReported, createdAt: incident.createdAt }];
 
+  const brandedPage = branding ? resolveBranding(branding).page : null;
+
   return (
-    <div dir={documentLanguage === "ar" ? "rtl" : "ltr"} lang={documentLanguage} className="min-h-screen bg-gray-50 dark:bg-gray-950">
+    <div dir={documentLanguage === "ar" ? "rtl" : "ltr"} lang={documentLanguage} className="min-h-screen bg-gray-50 dark:bg-gray-950" {...brandedPageProps(brandedPage)}>
+      {brandedPage && <style>{BRANDED_CSS}</style>}
       <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
         {/* Page bar */}
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <Link
             href={statusPageHref}
-            className="inline-flex min-w-0 items-center gap-2 text-sm font-medium text-gray-600 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+            className="sp-muted inline-flex min-w-0 items-center gap-2 text-sm font-medium text-gray-600 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
           >
             <ArrowLeft className="h-4 w-4 flex-shrink-0 rtl:rotate-180" />
             {transactionalLogo ? (
@@ -196,21 +203,21 @@ export function PublicIncidentDetail({
         </div>
 
         {/* Summary */}
-        <div className="relative overflow-hidden rounded-xl border bg-white p-5 ps-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6 sm:ps-7">
+        <div className="sp-card sp-border relative overflow-hidden rounded-xl border bg-white p-5 ps-6 shadow-sm dark:border-gray-800 dark:bg-gray-900 sm:p-6 sm:ps-7">
           <span aria-hidden="true" className={cn("absolute inset-y-0 start-0 w-1", INCIDENT_EDGE[incidentSeverityKey(incident)])} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className={cn("font-medium", INCIDENT_LABEL[incidentSeverityKey(incident)])}>
               {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
             </span>
-            <span className="inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
+            <span className="sp-muted inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(incident.status))} />
               {formatStatus(incident.status)}
             </span>
           </div>
-          <h1 dir="auto" className="mt-3 break-words text-start text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+          <h1 dir="auto" className="sp-fg mt-3 break-words text-start text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
             {incident.name}
           </h1>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-gray-500 dark:text-gray-400">
+          <div className="sp-muted mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-gray-500 dark:text-gray-400">
             {incident.scheduledFor && incident.scheduledUntil ? (
               // Maintenance: the window already says when it started and ended; the timeline has the rest.
               <span className="inline-flex items-center gap-1.5">
@@ -242,26 +249,26 @@ export function PublicIncidentDetail({
         </div>
 
         {/* Timeline */}
-        <ol className="mt-8 ms-2 border-s border-gray-200 dark:border-gray-800">
+        <ol className="sp-border mt-8 ms-2 border-s border-gray-200 dark:border-gray-800">
           {timeline.map((update) => (
             <li key={update.id} className="relative pb-6 ps-6 last:pb-0">
               <span
                 aria-hidden="true"
                 className={cn(
-                  "absolute -start-[6px] top-1.5 h-[11px] w-[11px] rounded-full ring-4 ring-gray-50 dark:ring-gray-950",
+                  "sp-ring absolute -start-[6px] top-1.5 h-[11px] w-[11px] rounded-full ring-4 ring-gray-50 dark:ring-gray-950",
                   incidentStatusDot(update.status),
                 )}
               />
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                <span className="sp-fg text-sm font-medium text-gray-900 dark:text-gray-100">
                   {formatStatus(update.status)}
                 </span>
-                <time className="text-xs text-gray-500 dark:text-gray-400">
+                <time className="sp-muted text-xs text-gray-500 dark:text-gray-400">
                   {formatTime(update.createdAt)}
                 </time>
               </div>
-              <div className="mt-2 rounded-lg border bg-white px-4 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
-                <p dir="auto" className="whitespace-pre-wrap break-words text-start text-sm leading-relaxed text-gray-700 dark:text-gray-300">
+              <div className="sp-card sp-border mt-2 rounded-lg border bg-white px-4 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-900">
+                <p dir="auto" className="sp-fg whitespace-pre-wrap break-words text-start text-sm leading-relaxed text-gray-700 dark:text-gray-300">
                   {update.body}
                 </p>
               </div>
@@ -270,7 +277,7 @@ export function PublicIncidentDetail({
         </ol>
 
         {!hideBranding && (
-          <div className="mt-10 border-t pt-6 dark:border-gray-800">
+          <div className="sp-border mt-10 border-t pt-6 dark:border-gray-800">
             <StatusPageBranding poweredByLabel={t.poweredBy} className="justify-center" />
           </div>
         )}

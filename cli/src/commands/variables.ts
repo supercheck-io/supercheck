@@ -110,7 +110,7 @@ varCommand
 
     if (existing) {
       if (existing.type === 'file') {
-        throw new CLIError('File-type variables cannot be modified via the CLI. Delete the variable and recreate it with `var upload`, or use the dashboard.', ExitCode.GeneralError)
+        throw new CLIError('File-type variables hold a file, not a value. Use `var upload <key> <file>` to replace it.', ExitCode.GeneralError)
       }
 
       const { data } = await withSpinner(
@@ -190,7 +190,7 @@ async function getProjectId(client: ReturnType<typeof createAuthenticatedClient>
 
 varCommand
   .command('upload <key> <file>')
-  .description('Create a file variable from a local file (.csv, .json, .txt, .tsv, .xml, .yaml, .yml; max 5 MB)')
+  .description('Create a file variable from a local file, or replace the one with the same key (.csv, .json, .txt, .tsv, .xml, .yaml, .yml; max 5 MB)')
   .option('--description <description>', 'Variable description')
   .action(async (key: string, file: string, options: { description?: string }) => {
     assertVariableKey(key)
@@ -207,12 +207,21 @@ varCommand
     if (options.description !== undefined) form.set('description', options.description)
     form.set('file', new File([await readFile(file)], basename(file)))
     const projectId = await getProjectId(client)
+    const { data: variables } = await withSpinner('Checking existing variables', () => client.get<Variable[]>('/api/variables'))
+    const existing = variables.find((v) => v.key === key)
+    if (existing && existing.type !== 'file') {
+      throw new CLIError(`Variable "${key}" is not a file variable. Delete it first, or pick another key.`, ExitCode.GeneralError)
+    }
+    const base = `/api/projects/${encodeURIComponent(projectId)}/variables`
     const { data } = await withSpinner(
       'Uploading file variable',
-      () => client.post<{ data?: Record<string, unknown> }>(`/api/projects/${encodeURIComponent(projectId)}/variables`, form),
+      () => existing
+        ? client.put<{ data?: Record<string, unknown> }>(`${base}/${encodeURIComponent(existing.id)}`, form)
+        : client.post<{ data?: Record<string, unknown> }>(base, form),
     )
-    logger.success(`File variable "${key}" created`)
-    outputMutation({ ...(data.data ?? data), key, action: 'created' })
+    const action = existing ? 'updated' : 'created'
+    logger.success(`File variable "${key}" ${action}`)
+    outputMutation({ ...(data.data ?? data), ...(existing && { id: existing.id }), key, action })
   })
 
 varCommand

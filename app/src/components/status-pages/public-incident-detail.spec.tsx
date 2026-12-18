@@ -52,3 +52,22 @@ it("labels maintenance as maintenance, not as an impact level or a fix being mon
   expect(screen.getByText("Under Maintenance")).toBeInTheDocument();
   expect(screen.queryByText("Monitoring")).toBeNull();
 });
+
+describe("page branding", () => {
+  const incident = { id: "b1", name: "Login errors", status: "investigating" as const, impact: "major" as const, createdAt: new Date(), resolvedAt: null, updates: [] };
+
+  it("takes the owner's custom background and text colours, like the page", () => {
+    const { container } = render(<PublicIncidentDetail incident={incident} idOrSubdomain="page" branding={{ cssBodyBackgroundColor: "#101820", cssFontColor: "#f2f2f2" }} />);
+    const root = container.firstChild as HTMLElement;
+    expect(root).toHaveAttribute("data-sp-branded");
+    expect(root.style.backgroundColor).toBe("rgb(16, 24, 32)");
+    expect(root.style.getPropertyValue("--sp-fg")).toBe("#f2f2f2");
+    expect(container.querySelector("style")?.textContent).toContain("[data-sp-branded] .sp-fg");
+  });
+
+  it("keeps the light and dark theme when the owner set no custom background", () => {
+    const { container } = render(<PublicIncidentDetail incident={incident} idOrSubdomain="page" branding={{ cssBodyBackgroundColor: "#ffffff" }} />);
+    expect(container.firstChild).not.toHaveAttribute("data-sp-branded");
+    expect(container.querySelector("style")).toBeNull();
+  });
+});

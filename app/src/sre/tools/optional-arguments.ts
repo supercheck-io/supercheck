@@ -8,7 +8,7 @@ import type { ToolSet } from "ai";
  */
 export function withOptionalArguments<T extends ToolSet>(tools: T): T {
   // Same default as getAIProvider; read directly so the many specs that mock ai-provider need no change.
-  const provider = (process.env.AI_PROVIDER || "openai").toLowerCase();
+  const provider = (process.env.AI_PROVIDER?.trim() || "openai").toLowerCase();
   if (provider !== "openai" && provider !== "azure") return tools;
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, strict: false }])) as T;
 }
