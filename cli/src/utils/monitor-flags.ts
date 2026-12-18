@@ -129,5 +129,5 @@ export function validateSslAlertFlag(options: MonitorFlagOptions, effective: { s
   if (options.sslAlert !== true) return
   if (type !== undefined && type !== 'website') fail('--ssl-alert applies only to website monitors.')
   if (!effective.sslCheck) fail('--ssl-alert needs the SSL certificate check on: pass --ssl-check (or --ssl-warning-days).')
-  if (!effective.alerts) fail('--ssl-alert needs alerts on: pass --alerts (or --notify with a provider ID).')
+  if (!effective.alerts) fail('--ssl-alert needs alerts on: pass --alerts.')
 }
