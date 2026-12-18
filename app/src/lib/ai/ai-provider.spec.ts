@@ -157,7 +157,7 @@ describe("getProviderGenerationOptions", () => {
     expect(() => getProviderModel()).toThrow("OPENROUTER_API_KEY");
   });
 
-  it.each(["deepseek/deepseek-v4.1-flash-1214:online", "openrouter/auto", "openrouter/other-router"])("rejects OpenRouter model %s that bypasses routing", (model) => {
+  it.each(["deepseek/deepseek-v4.1-flash-1214:online", "openrouter/auto", "openrouter/other-router", "OpenRouter/auto", "deepseek/deepseek-v4.1-flash-1214:Online"])("rejects OpenRouter model %s that bypasses routing", (model) => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENROUTER_API_KEY = "sk-or-test";
     process.env.AI_MODEL = model;
@@ -170,6 +170,10 @@ describe("getProviderGenerationOptions", () => {
     expect(getOpenRouterRequestBody("openai/gpt-6-luna")).toEqual({ provider: { zdr: true, data_collection: "deny" } });
     expect(getOpenRouterRequestBody("anthropic/claude-sonnet-5.5").provider).not.toHaveProperty("only");
     expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").provider).toMatchObject({ only: ["deepinfra", "fireworks", "together", "baseten"] });
+    // Case variants, derived copies and other China-lab models still get the host allowlist.
+    for (const id of ["DeepSeek/deepseek-v4.1-flash-1214", "tngtech/deepseek-r1t-chimera", "qwen/qwen3-coder", "moonshotai/kimi-k2", "z-ai/glm-4.6", "minimax/minimax-m2"]) {
+      expect(getOpenRouterRequestBody(id).provider).toHaveProperty("only");
+    }
     expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").reasoning).toEqual({ enabled: false });
   });
 

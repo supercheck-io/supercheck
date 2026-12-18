@@ -50,7 +50,8 @@ export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 // collection. ZDR-only must also be set on the OpenRouter account.
 const OPENROUTER_PRIVACY_ROUTING = { zdr: true, data_collection: "deny" } as const;
 
-// DeepSeek models are also limited to these US/EU hosts (each serves the default model
+// Models from China-based labs (DeepSeek, Qwen, Kimi, GLM, MiniMax), matched anywhere in the id
+// and in any case so renamed or derived copies count too, are also limited to these US/EU hosts (each serves the default model
 // with zero data retention and tool calling), so requests never reach a China-hosted
 // endpoint. Fallbacks stay on so a failed endpoint retries within this list only.
 // 4-bit quantizations are excluded; "unknown" stays because these hosts do not publish theirs.
@@ -61,11 +62,14 @@ const OPENROUTER_DEEPSEEK_ROUTING = {
   quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
 } as const;
 
-/** Extra request body for OpenRouter. DeepSeek models get the host allowlist and thinking off; other models only the privacy routing. */
+const CHINA_LAB_MODEL = /deepseek|qwen|moonshot|kimi|z-ai|glm|minimax/i;
+
+/** Extra request body for OpenRouter. China-lab models get the host allowlist (DeepSeek also thinking off); other models only the privacy routing. */
 export function getOpenRouterRequestBody(model: string) {
-  return model.startsWith("deepseek/")
+  if (!CHINA_LAB_MODEL.test(model)) return { provider: OPENROUTER_PRIVACY_ROUTING };
+  return /deepseek/i.test(model)
     ? { provider: OPENROUTER_DEEPSEEK_ROUTING, reasoning: { enabled: false } }
-    : { provider: OPENROUTER_PRIVACY_ROUTING };
+    : { provider: OPENROUTER_DEEPSEEK_ROUTING };
 }
 
 // Supported AI providers
@@ -207,7 +211,8 @@ export function validateAIConfiguration(): void {
       }
       // :online and the auto router send prompts outside the zero-retention routing.
       const routedModel = process.env.AI_MODEL?.trim() ?? "";
-      if (routedModel.includes(":online") || routedModel.startsWith("openrouter/")) {
+      const lowered = routedModel.toLowerCase();
+      if (lowered.includes(":online") || lowered.startsWith("openrouter/")) {
         throw new Error(
           `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1214.`
         );
