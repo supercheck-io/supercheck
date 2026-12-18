@@ -14,6 +14,7 @@ import catalog from "@/lib/billing/plan-catalog.json";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { TableBadge } from "@/components/ui/table-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { TrialCard } from "@/components/billing/trial-card";
@@ -372,7 +373,24 @@ export default function SubscribePage() {
             {activeOrganization?.name || "Your organization"}
           </h2>
           {activeOrganization && (
-            <span className="rounded-md bg-muted px-2.5 py-1 text-xs font-medium">
+            <TableBadge
+              tone={
+                // Same order as the label below.
+                billingNeedsAttention || overdue
+                  ? "danger"
+                  : trialEnded
+                    ? "warning"
+                    : trialActive
+                      ? "info"
+                      : expired
+                        ? "warning"
+                        : hasCurrentSubscription
+                          ? access?.status === "canceled"
+                            ? "warning"
+                            : "success"
+                          : "neutral"
+              }
+            >
               {billingNeedsAttention
                 ? "Billing needs attention"
                 : overdue
@@ -388,7 +406,7 @@ export default function SubscribePage() {
                             ? "Cancellation scheduled"
                             : "Active"
                           : "Not subscribed"}
-            </span>
+            </TableBadge>
           )}
         </div>
         {organizationLoading && (
@@ -490,7 +508,7 @@ export default function SubscribePage() {
         )}
         {trialActive && (
           <div className="border-t pt-4">
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline">
               <Link
                 href="/"
                 onClick={async (event) => {
@@ -499,7 +517,7 @@ export default function SubscribePage() {
                 }}
               >
                 Continue with your trial
-                <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                <ArrowRight aria-hidden="true" className={`h-4 w-4 ${ACTION_ICON.open}`} />
               </Link>
             </Button>
           </div>
