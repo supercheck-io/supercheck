@@ -37,6 +37,10 @@ import {
 } from "@/actions/create-incident";
 import { getSreIncidents } from "@/actions/sre-incidents";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
+import {
+  INCIDENT_MESSAGE_MAX_LENGTH,
+  INCIDENT_TITLE_MAX_LENGTH,
+} from "@/lib/validations/incident-status";
 import { toast } from "sonner";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -83,11 +87,14 @@ const incidentFormSchema = z
     scheduledFor: z.string(),
     scheduledUntil: z.string(),
     deliverNotifications: z.boolean(),
-    name: z.string().min(1, "Title is required").max(200, "Title is too long"),
+    name: z
+      .string()
+      .min(1, "Title is required")
+      .max(INCIDENT_TITLE_MAX_LENGTH, "Title is too long"),
     body: z
       .string()
       .min(1, "Message is required")
-      .max(5000, "Message is too long"),
+      .max(INCIDENT_MESSAGE_MAX_LENGTH, "Message is too long"),
     status: z.enum([
       "investigating",
       "identified",
@@ -232,7 +239,8 @@ export function IncidentFormDialog({
   useEffect(() => {
     if (open) {
       reset({
-        name: sreIncident?.title.slice(0, 200) ?? "",
+        // Cut on the UTF-16 limit, minus a trailing half emoji.
+        name: sreIncident?.title.slice(0, INCIDENT_TITLE_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "") ?? "",
         sreIncidentId: sreIncident?.id ?? "",
         scheduledFor: "",
         scheduledUntil: "",

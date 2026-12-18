@@ -71,7 +71,7 @@ const testCaseSchema = testsInsertSchema
     title: z
       .string()
       .min(1, "Title is required")
-      .max(100, "Title must be less than 100 characters"),
+      .max(255, "Title must be 255 characters or fewer"),
     description: z
       .string()
       .nullable()
@@ -835,7 +835,8 @@ export function TestForm({
             type="text"
             value={testCase.title}
             onChange={(e) =>
-              setTestCase({ ...testCase, title: e.target.value.slice(0, 255) })
+              // Count code points like the API, so an emoji is never cut in half.
+              setTestCase({ ...testCase, title: [...e.target.value].slice(0, 255).join("") })
             }
             placeholder="Enter test title"
             className={cn("h-10 text-muted-foreground")}
@@ -849,12 +850,12 @@ export function TestForm({
           <p
             className={cn(
               "text-xs ml-auto",
-              testCase.title.length > 240
+              [...testCase.title].length > 240
                 ? "text-orange-500"
                 : "text-muted-foreground"
             )}
           >
-            {testCase.title.length}/255
+            {[...testCase.title].length}/255
           </p>
         </div>
       </div>

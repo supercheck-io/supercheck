@@ -25,6 +25,9 @@ import {
   updateIncidentStatus,
   type UpdateIncidentStatusData,
 } from "@/actions/update-incident-status";
+import {
+  INCIDENT_MESSAGE_MAX_LENGTH,
+} from "@/lib/validations/incident-status";
 import { toast } from "sonner";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -67,8 +70,8 @@ export const incidentUpdateFormSchema = z
     ]),
     body: z
       .string()
-      .min(10, "Message must be at least 10 characters")
-      .max(5000, "Message is too long"),
+      .min(1, "Message is required")
+      .max(INCIDENT_MESSAGE_MAX_LENGTH, "Message is too long"),
     restoreComponentStatus: z.boolean(),
     maintenanceNotifications: z.boolean(),
     scheduledFor: z.string(),
@@ -215,7 +218,7 @@ export function IncidentUpdateDialog({
       const result = await updateIncidentStatus(updateData);
 
       if (result.success) {
-        toast.success("Incident updated");
+        toast.success(result.reopened ? "Incident reopened" : "Incident updated");
         onSuccess();
         onOpenChange(false);
       } else {

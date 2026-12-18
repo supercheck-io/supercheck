@@ -395,6 +395,30 @@ describe("MCP tools", () => {
     expect(res.structuredContent.tests).toMatchObject([{ title: "Login", name: "Login" }]);
   });
 
+  it("list_monitors and get_monitor return silentLocations from config.staleLocations, empty when none", async () => {
+    queue.push([{ id: id(1), name: "M", type: "http_request", target: "https://x.test", status: "up", lastCheckAt: null, config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east", "asia-pacific"] }, staleLocations: { "eu-central": "2026-12-17T08:00:00Z", "us-east": "2026-12-17T08:05:00Z" }, headers: { Authorization: "Bearer SECRET" } }, alertConfig: null }]);
+    const list = await handlers.get("list_monitors")!({ limit: 5 });
+    expect((list.structuredContent.monitors as unknown[])[0]).toMatchObject({ silentLocations: ["eu-central", "us-east"] });
+    expect(JSON.stringify(list)).not.toContain("SECRET");
+
+    queue.push([{ id: id(1), name: "M", description: null, type: "http_request", target: "https://x.test", status: "up", enabled: true, frequencyMinutes: 5, lastCheckAt: null, config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] }, staleLocations: { "eu-central": "2026-12-17T08:00:00Z", "removed-region": "2026-12-17T08:00:00Z" }, headers: { Authorization: "Bearer SECRET" } } }]);
+    const one = await handlers.get("get_monitor")!({ id: id(1) });
+    expect(one.structuredContent.monitor).toMatchObject({ silentLocations: ["eu-central"] });
+    expect(JSON.stringify(one)).not.toContain("SECRET");
+
+    queue.push([{ id: id(2), name: "N", type: "http_request", target: "https://x.test", status: "up", lastCheckAt: null, config: null, alertConfig: null }]);
+    const none = await handlers.get("list_monitors")!({ limit: 5 });
+    expect((none.structuredContent.monitors as unknown[])[0]).toMatchObject({ silentLocations: [] });
+    queue.push([{ id: id(2), name: "N", description: null, type: "http_request", target: "https://x.test", status: "up", enabled: true, frequencyMinutes: 5, lastCheckAt: null, config: null }]);
+    const noneOne = await handlers.get("get_monitor")!({ id: id(2) });
+    expect(noneOne.structuredContent.monitor).toMatchObject({ silentLocations: [] });
+  });
+
+  it("list_deployments accepts limits up to 200, matching the API", () => {
+    expect(schemas.get("list_deployments")!.limit.safeParse(200).success).toBe(true);
+    expect(schemas.get("list_deployments")!.limit.safeParse(201).success).toBe(false);
+  });
+
   it("list_monitors returns alert thresholds and the SSL alert flag", async () => {
     queue.push([{ id: id(1), name: "M", type: "website", target: "https://x.test", status: "up", lastCheckAt: null, alertConfig: { failureThreshold: 3, recoveryThreshold: 2, alertOnSslExpiration: true } }, { id: id(2), name: "N", type: "ping_host", target: "x.test", status: "up", lastCheckAt: null, alertConfig: null }]);
     const res = await handlers.get("list_monitors")!({ limit: 5 });

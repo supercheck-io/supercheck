@@ -226,7 +226,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | `supercheck validate` | Validate local scripts (Playground rules), the config's monitors offline (target, timeout against interval, status codes, headers, locations, alert thresholds and unknown config keys) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and monitor problems in `details.problems` on error. `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
@@ -438,7 +438,7 @@ config: {
 |---|---|---|
 | `--ssl-check` / `--no-ssl-check` | `website` | Check the SSL certificate. Needs an `https://` URL |
 | `--ssl-warning-days <days>` | `website` | Warn this many days before the certificate expires (1-365). Turns the check on |
-| `--ssl-alert` / `--no-ssl-alert` | all but heartbeat | Alert when the certificate is about to expire (needs the SSL check and alerts on) |
+| `--ssl-alert` / `--no-ssl-alert` | `website` | Alert when the certificate is about to expire (needs the SSL check and alerts on; rejected with exit `3` naming the missing flag) |
 | `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, given headers are added or replaced |
 | `--body <text>` / `--body-file <path>` | `http_request` | Request body (up to 512 KiB) |
 | `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
@@ -504,6 +504,8 @@ supercheck var upload TEST_DATA ./users.csv
 | `tag create <name>` | Create a tag (3-20 characters: letters, numbers, underscores, hyphens) | `--color` (for example `"#3B82F6"`; the server picks one if omitted) |
 | `tag update <id>` | Rename a tag or change its color | `--name`, `--color` (pass at least one) |
 | `tag delete <id>` | Delete | `--force` |
+
+`tag update` and `tag delete` print the canonical tag ID, including with `--json`.
 
 ## Notification providers
 
@@ -610,7 +612,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 
 Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
-`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
+`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. A number that does not exist in the project fails with `NOT_FOUND` (exit `4`). Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
 
 ### Incidents
 

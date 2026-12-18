@@ -807,6 +807,8 @@ const Playground: React.FC<PlaygroundProps> = ({
         mergedValidationData.title.trim() === ""
       ) {
         newErrors.title = "Title is required";
+      } else if ([...mergedValidationData.title].length > 255) {
+        newErrors.title = "Title must be 255 characters or fewer";
       }
 
       // Validate description - make it mandatory
