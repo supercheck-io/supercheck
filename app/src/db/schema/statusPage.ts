@@ -101,6 +101,10 @@ export const statusPages = pgTable(
     customDomain: varchar("custom_domain", { length: 255 }),
     customDomainVerified: boolean("custom_domain_verified").default(false),
     customDomainLastCheckedAt: timestamp("custom_domain_last_checked_at", { withTimezone: true }),
+    // When this page took the hostname; an unverified claim expires from here, not from later edits.
+    customDomainClaimedAt: timestamp("custom_domain_claimed_at", { withTimezone: true }),
+    // Consecutive daily checks that found no ownership TXT proof; verification is cleared after several.
+    customDomainMissingProofChecks: integer("custom_domain_missing_proof_checks").default(0).notNull(),
     theme: jsonb("theme").$type<Record<string, unknown>>().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow(),
