@@ -219,7 +219,7 @@ export const rolePermissions = {
  * 
  * - SUPER_ADMIN, ORG_OWNER, ORG_ADMIN: Full org-wide access
  * - PROJECT_VIEWER: Read-only access to all projects (intentionally included)
- * - PROJECT_ADMIN, PROJECT_EDITOR: Limited to assigned projects only
+ * - PROJECT_ADMIN, PROJECT_EDITOR: Limited to assigned projects only (unassigned ones are hidden)
  * 
  * Note: PROJECT_VIEWER having org-wide access is intentional - they are granted
  * read-only visibility across all projects to enable monitoring/oversight roles.

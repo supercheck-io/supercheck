@@ -319,6 +319,21 @@ it("ignores a non-array locations value instead of crashing", async () => {
   expect(() => render(<MonitorDetailClient monitor={bad} />)).not.toThrow();
 });
 
+it("flags the locations the worker found silent, and nothing otherwise", () => {
+  const withStale = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "asia-pacific"] }, staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
+  const { unmount } = render(<MonitorDetailClient monitor={withStale} />);
+  expect(screen.getByTestId("stale-locations")).toHaveTextContent("No recent results from asia-pacific");
+  unmount();
+  render(<MonitorDetailClient monitor={{ ...(monitor as object), config: {}, recentResults: [] } as never} />);
+  expect(screen.queryByTestId("stale-locations")).toBeNull();
+});
+
+it("hides a stale entry for a location that was removed from the config", () => {
+  const removed = { ...(monitor as object), config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] }, staleLocations: { "asia-pacific": "2026-12-17T08:00:00Z" } }, recentResults: [] } as never;
+  render(<MonitorDetailClient monitor={removed} />);
+  expect(screen.queryByTestId("stale-locations")).toBeNull();
+});
+
 describe("AI endpoint monitor", () => {
   const ai = { firstTokenMs: 420, totalMs: 900, servedModel: "gpt-4o-mini-2024-07-18", promptTokens: 15, completionTokens: 6, totalTokens: 1234 };
   const result = (details: object) => ({

@@ -271,6 +271,7 @@ function normalizeMonitorConfig(config: Record<string, unknown>): Record<string,
   delete normalized.aggregatedAlertState
   delete normalized.aiEndpointState
   delete normalized.mcpState
+  delete normalized.staleLocations
   for (const key of UNEVALUATED_MONITOR_CONFIG_KEYS) delete normalized[key]
   // Same as pull: unknown keys never reach a local config, so they must not show up as a diff either.
   for (const key of Object.keys(normalized)) if (!MONITOR_CONFIG_KEYS.has(key)) delete normalized[key]

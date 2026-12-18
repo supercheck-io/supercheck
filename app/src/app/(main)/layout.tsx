@@ -131,7 +131,7 @@ export default async function MainLayout({
     const trialPromise = !initialIsSelfHosted && !initialSubscriptionStatus.isActive
       ? getTrialSummary(org.id).catch(() => undefined)
       : Promise.resolve(undefined);
-    // getCurrentProjectContext can write (default project membership), so it only runs once a
+    // getCurrentProjectContext can update the session's active project, so it only runs once a
     // signed-in user with an organization is known.
     const projectsPromise = getSelectableProjects(user.id);
     const currentProjectPromise = getCurrentProjectContext();

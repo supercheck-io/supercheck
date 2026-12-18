@@ -8,6 +8,7 @@ import { diagnosticQueries, externalConnectors } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext, type ProjectAuthContext, type ProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { isDiagnosticQueryTypeCompatible } from "@/lib/sre/connectors/diagnostic-query-adapters";
 import { diagnosticQueryPatternDeadline, isAzureMetricsTemplate, validateDiagnosticQueryParameterSchema, validateTemplateFreeTextPositions, validateTemplatePlaceholderCoverage } from "@/lib/sre/connectors/diagnostic-query";
 import { db } from "@/utils/db";
@@ -27,9 +28,9 @@ const createDiagnosticQuerySchema = z.object({
   template: z.string().trim().min(1, "Template is required").max(5000),
   parameterSchema: parameterSchemaJson.default({}),
   allowlist: flatJsonSchema.refine((value) => Object.keys(value).length > 0, "Allowlist is required"),
-  maxRows: z.number().int().min(1).max(1000).default(100),
-  maxBytes: z.number().int().min(1024).max(5 * 1024 * 1024).default(1024 * 1024),
-  maxSeconds: z.number().int().min(1).max(30).default(10),
+  maxRows: z.number().int().min(1).max(DIAGNOSTIC_QUERY_LIMITS.maxRows).default(DIAGNOSTIC_QUERY_LIMITS.maxRows),
+  maxBytes: z.number().int().min(1024).max(DIAGNOSTIC_QUERY_LIMITS.maxBytes).default(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+  maxSeconds: z.number().int().min(1).max(DIAGNOSTIC_QUERY_LIMITS.maxSeconds).default(10),
 });
 
 const disableDiagnosticQuerySchema = z.object({ id: z.string().guid() });

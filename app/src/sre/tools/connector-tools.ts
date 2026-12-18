@@ -61,6 +61,7 @@ const logger = createLogger({ module: "sre-connector-tools" }) as {
   warn: (data: unknown, msg?: string) => void;
 };
 import { flatCredentialFields } from "@/lib/sre/connectors/providers/provider-credentials";
+import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { describeMcpToolsForModel } from "@/lib/sre/connectors/providers/mcp";
 import { privateAgentEvidenceTitle } from "@/lib/sre/connectors/providers/knowledge-shared";
 import { db } from "@/utils/db";
@@ -70,7 +71,7 @@ import {
   McpToolCallRejectedError,
 } from "./mcp-tools";
 
-const MAX_TOOL_ROWS = 10;
+const MAX_TOOL_ROWS = DIAGNOSTIC_QUERY_LIMITS.maxRows;
 const MAX_TIME_WINDOW_MINUTES = 6 * 60;
 // An anchored window may look back to an older incident's start, but not through unbounded history.
 const MAX_END_AT_LOOKBACK_MS = 30 * 24 * 60 * 60_000;
@@ -146,8 +147,8 @@ const connectorSearchInputSchema = z.object({
       "Optional ISO 8601 end of the time window, for example a few minutes after the incident's startedAt. Defaults to now; a future time is treated as now; the window must start within the last 30 days. The window still ends here and spans at most timeWindowMinutes, capped by the connector.",
     ),
   maxRows: z.number().int().min(1).max(MAX_TOOL_ROWS).optional().default(5),
-  maxBytes: z.number().int().min(1024).max(256_000).optional().default(256_000),
-  maxSeconds: z.number().int().min(1).max(15).optional().default(15),
+  maxBytes: z.number().int().min(1024).max(DIAGNOSTIC_QUERY_LIMITS.maxBytes).optional().default(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+  maxSeconds: z.number().int().min(1).max(DIAGNOSTIC_QUERY_LIMITS.maxSeconds).optional().default(DIAGNOSTIC_QUERY_LIMITS.maxSeconds),
   stage: z.enum(STAGED_EVIDENCE_STAGES).optional(),
 });
 
@@ -870,8 +871,8 @@ export async function searchIncidentLiveConnectorEvidence(
     },
     budget: {
       maxRows: Math.min(outputLimits.maxRows, input.maxRows, MAX_TOOL_ROWS),
-      maxBytes: Math.min(outputLimits.maxBytes, input.maxBytes, 256_000),
-      maxSeconds: Math.min(outputLimits.maxSeconds, input.maxSeconds, 15),
+      maxBytes: Math.min(outputLimits.maxBytes, input.maxBytes, DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+      maxSeconds: Math.min(outputLimits.maxSeconds, input.maxSeconds, DIAGNOSTIC_QUERY_LIMITS.maxSeconds),
       maxCost: 0,
     },
     filters: input.namespace ? { namespace: input.namespace } : undefined,
@@ -1309,9 +1310,9 @@ export async function listIncidentDiagnosticQueries(
       connectorName: row.connectorName,
       connectorType: row.connectorType,
       limits: {
-        maxRows: row.maxRows,
-        maxBytes: row.maxBytes,
-        maxSeconds: row.maxSeconds,
+        maxRows: Math.min(row.maxRows, DIAGNOSTIC_QUERY_LIMITS.maxRows),
+        maxBytes: Math.min(row.maxBytes, DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+        maxSeconds: Math.min(row.maxSeconds, DIAGNOSTIC_QUERY_LIMITS.maxSeconds),
       },
     })),
   };

@@ -1,4 +1,5 @@
 import type { DiagnosticQueryType } from "./diagnostic-query";
+import { DIAGNOSTIC_RECIPE_LIMITS } from "./diagnostic-query-limits";
 import {
   OBSERVABILITY_QUERY_TYPES,
   observabilityDiagnosticRecipes,
@@ -51,7 +52,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       window: { type: "duration", default: "5m" },
     },
     allowlist: { service: [], window: ["1m", "5m", "15m"] },
-    limits: { maxRows: 50, maxBytes: 262_144, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "prometheus-latency-p95",
@@ -65,7 +66,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       window: { type: "duration", default: "5m" },
     },
     allowlist: { service: [], window: ["1m", "5m", "15m"] },
-    limits: { maxRows: 100, maxBytes: 524_288, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "loki-service-errors",
@@ -79,7 +80,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       pattern: { type: "string", enum: ["error", "timeout", "deadline"], default: "error" },
     },
     allowlist: { service: [], pattern: ["error", "timeout", "deadline"] },
-    limits: { maxRows: 100, maxBytes: 524_288, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "tempo-service-error-traces",
@@ -92,7 +93,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       service: { type: "string", maxLength: 100, pattern: "^[a-zA-Z0-9_.:-]+$" },
     },
     allowlist: { service: [] },
-    limits: { maxRows: 50, maxBytes: 524_288, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "tempo-slow-service-traces",
@@ -106,7 +107,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       min_duration: { type: "duration", default: "1s" },
     },
     allowlist: { service: [], min_duration: ["500ms", "1s", "5s"] },
-    limits: { maxRows: 50, maxBytes: 524_288, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "cloudwatch-active-alarms",
@@ -120,7 +121,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       state: { type: "string", enum: ["ALARM", "OK", "INSUFFICIENT_DATA"], default: "ALARM" },
     },
     allowlist: { alarm_prefix: [], state: ["ALARM", "OK", "INSUFFICIENT_DATA"] },
-    limits: { maxRows: 50, maxBytes: 262_144, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "cloudwatch-metric-data",
@@ -147,7 +148,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       stat: ["Average", "Sum", "Maximum", "Minimum", "p95"],
       period: [60, 300],
     },
-    limits: { maxRows: 50, maxBytes: 262_144, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   {
     id: "elasticsearch-service-errors",
@@ -162,7 +163,7 @@ export const diagnosticQueryAdapterRecipes: DiagnosticQueryAdapterRecipe[] = [
       pattern: { type: "string", enum: ["error", "exception", "timeout"], default: "error" },
     },
     allowlist: { service: [], pattern: ["error", "exception", "timeout"] },
-    limits: { maxRows: 100, maxBytes: 524_288, maxSeconds: 10 },
+    limits: DIAGNOSTIC_RECIPE_LIMITS,
   },
   ...observabilityDiagnosticRecipes,
 ];

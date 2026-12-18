@@ -219,6 +219,8 @@ export type MonitorConfig = {
   mcp?: McpMonitorConfig;
   /** Worker-owned; clients cannot write it. */
   mcpState?: McpMonitorState;
+  /** Locations silent for 3 intervals: code -> last result time (ISO). Worker-owned. */
+  staleLocations?: Record<string, string>;
   port?: number;
   protocol?: "tcp" | "udp";
   expectClosed?: boolean; // When true, monitor passes if port is closed (connection refused)

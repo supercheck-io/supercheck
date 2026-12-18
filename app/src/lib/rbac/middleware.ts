@@ -184,9 +184,12 @@ export async function hasPermission(
       context?.assignedProjectIds ||
       (await getUserAssignedProjects(effectiveUserId));
 
+    const cappedRole = await capRoleToProjectMembership(effectiveUserId, userRole, context?.projectId);
+    if (!cappedRole) return false;
+
     const permissionContext: PermissionContext = {
       userId: effectiveUserId,
-      role: await capRoleToProjectMembership(effectiveUserId, userRole, context?.projectId),
+      role: cappedRole,
       organizationId: context?.organizationId,
       projectId: context?.projectId,
       assignedProjectIds: assignedProjects,
@@ -204,21 +207,21 @@ export async function hasPermission(
 
 /**
  * Apply the lower-of-two rule to a project-scoped permission check: a project-limited
- * org role is capped by the user's project_members role for that project. With no row,
- * the role is unchanged (checkPermission already limits unassigned projects to view).
+ * org role is capped by the user's project_members role for that project. With no row the
+ * member has no access to that project at all: null, and the caller denies.
  */
 async function capRoleToProjectMembership(
   userId: string,
   role: Role,
   projectId: string | undefined,
-): Promise<Role> {
+): Promise<Role | null> {
   if (!projectId || (role !== Role.PROJECT_ADMIN && role !== Role.PROJECT_EDITOR)) return role;
   const [row] = await db
     .select({ role: projectMembers.role })
     .from(projectMembers)
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
     .limit(1);
-  return row ? (resolveEffectiveProjectRole(role, row.role) ?? role) : role;
+  return resolveEffectiveProjectRole(role, row?.role);
 }
 
 /**
@@ -254,9 +257,12 @@ export async function hasPermissionForUser(
     const assignedProjects =
       context?.assignedProjectIds || (await getUserAssignedProjects(userId));
 
+    const cappedRole = await capRoleToProjectMembership(userId, userRole, context?.projectId);
+    if (!cappedRole) return false;
+
     const permissionContext: PermissionContext = {
       userId,
-      role: await capRoleToProjectMembership(userId, userRole, context?.projectId),
+      role: cappedRole,
       organizationId: context?.organizationId,
       projectId: context?.projectId,
       assignedProjectIds: assignedProjects,
@@ -333,8 +339,9 @@ export interface ProjectPermissionContext {
  * Role resolution follows the same logic as requireProjectContext() in project-context.ts:
  *   - SUPER_ADMIN: full access
  *   - ORG_OWNER / ORG_ADMIN: org-level role used directly
- *   - Regular org member: project-level role from projectMembers table, or
- *     degraded to project_viewer if not assigned to the specific project
+ *   - Regular org member: the lower of the org role and the projectMembers role. A project-limited
+ *     member (project_editor/project_admin) with no projectMembers row gets null (no access);
+ *     only an org-wide project_viewer keeps viewer on unassigned projects.
  *
  * @returns Context for checkPermissionWithContext(), or null if project doesn't
  *          exist or user isn't an organization member (and not a super admin).
@@ -394,8 +401,9 @@ export async function resolveProjectPermissionContext(
     )
     .limit(1);
 
-  const effectiveRole =
-    resolveEffectiveProjectRole(orgRole, projectMember?.role) ?? Role.PROJECT_VIEWER;
+  // A project-limited member without an assignment has no access to this project.
+  const effectiveRole = resolveEffectiveProjectRole(orgRole, projectMember?.role);
+  if (!effectiveRole) return null;
 
   return {
     userId,

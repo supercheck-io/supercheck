@@ -56,8 +56,8 @@ describe("SRE diagnostic query actions", () => {
       template: "up",
       parameterSchema: {},
       allowlist: { metrics: ["up"] },
-      maxRows: 100,
-      maxBytes: 1_048_576,
+      maxRows: 10,
+      maxBytes: 256_000,
       maxSeconds: 10,
     });
 
@@ -83,8 +83,8 @@ describe("SRE diagnostic query actions", () => {
       template: "q=$term",
       parameterSchema: { term: { type: "string", pattern: "^[a-z()]+$", allowParens: true } },
       allowlist: { paths: ["/_search"] },
-      maxRows: 100,
-      maxBytes: 1_048_576,
+      maxRows: 10,
+      maxBytes: 256_000,
       maxSeconds: 10,
     });
 
@@ -107,8 +107,8 @@ describe("SRE diagnostic query actions", () => {
       template: "logs: AppTraces | where Name == $term",
       parameterSchema: { term: { type: "string", pattern: "^[a-z()]+$", allowParens: true } },
       allowlist: { paths: ["/query"] },
-      maxRows: 100,
-      maxBytes: 1_048_576,
+      maxRows: 10,
+      maxBytes: 256_000,
       maxSeconds: 10,
     });
 

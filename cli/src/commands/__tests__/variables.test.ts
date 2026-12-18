@@ -203,7 +203,7 @@ describe('var command', () => {
 
     await expect(varCommand.parseAsync(['node', 'var', 'set', 'UPLOAD', 'text'])).rejects.toMatchObject({
       exitCode: ExitCode.GeneralError,
-      message: expect.stringContaining('File-type variables cannot be modified'),
+      message: expect.stringContaining('File-type variables hold a file'),
     })
   })
 
@@ -349,18 +349,47 @@ describe('var command', () => {
       const dir = await mkdtemp(join(tmpdir(), 'var-'))
       const file = join(dir, 'users.csv')
       await writeFile(file, 'a,b\n1,2\n')
-      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } }).mockResolvedValueOnce({ data: variables })
       mockPost.mockResolvedValueOnce({ data: { success: true, data: { id: 'var-9' } } })
 
       await varCommand.parseAsync(['node', 'var', 'upload', 'USERS', file, '--description', 'seed'])
 
       expect(mockGet).toHaveBeenCalledWith('/api/context')
+      expect(mockPut).not.toHaveBeenCalled()
       const [path, form] = mockPost.mock.calls[0] as [string, FormData]
       expect(path).toBe('/api/projects/proj-1/variables')
       expect(form.get('key')).toBe('USERS')
       expect(form.get('description')).toBe('seed')
       expect((form.get('file') as File).name).toBe('users.csv')
       expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: 'var-9', key: 'USERS', action: 'created' }))
+    })
+
+    it('replaces an existing file variable with the same key via PUT', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'var-'))
+      const file = join(dir, 'users.csv')
+      await writeFile(file, 'a,b\n1,2\n')
+      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } }).mockResolvedValueOnce({ data: variables })
+      mockPut.mockResolvedValueOnce({ data: { success: true, data: { id: 'var-3' } } })
+
+      await varCommand.parseAsync(['node', 'var', 'upload', 'UPLOAD', file])
+
+      const [path, form] = mockPut.mock.calls[0] as [string, FormData]
+      expect(path).toBe('/api/projects/proj-1/variables/var-3')
+      expect(form.get('key')).toBe('UPLOAD')
+      expect((form.get('file') as File).name).toBe('users.csv')
+      expect(mockPost).not.toHaveBeenCalled()
+      expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: 'var-3', key: 'UPLOAD', action: 'updated' }))
+    })
+
+    it('refuses to upload over a non-file variable with the same key', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'var-'))
+      const file = join(dir, 'users.csv')
+      await writeFile(file, 'a\n')
+      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } }).mockResolvedValueOnce({ data: variables })
+
+      await expect(varCommand.parseAsync(['node', 'var', 'upload', 'BASE_URL', file])).rejects.toMatchObject({ exitCode: ExitCode.GeneralError })
+      expect(mockPut).not.toHaveBeenCalled()
+      expect(mockPost).not.toHaveBeenCalled()
     })
 
     it('downloads a file variable to --out', async () => {
@@ -491,7 +520,7 @@ describe('var command', () => {
     it('uploads without a description and accepts an unwrapped response', async () => {
       const file = join(await mkdtemp(join(tmpdir(), 'var-')), 'users.csv')
       await writeFile(file, 'a\n')
-      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } })
+      mockGet.mockResolvedValueOnce({ data: { project: { id: 'proj-1' } } }).mockResolvedValueOnce({ data: variables })
       mockPost.mockResolvedValueOnce({ data: { id: 'var-10' } })
       await varCommand.parseAsync(['node', 'var', 'upload', 'USERS', file])
       const [, form] = mockPost.mock.calls[0] as [string, FormData]

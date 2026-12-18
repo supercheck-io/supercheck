@@ -228,15 +228,41 @@ async function getActiveTrialOrganizationIds(): Promise<Set<string>> {
 }
 
 /**
- * A free trial is an organization with an unexpired entitlement and no billing history at all: no plan and no
- * subscription status. One that subscribed (even if the webhook has not set the plan yet) or whose plan was
- * cleared by a revocation keeps the default retention, so a destructive sweep never shortens it.
+ * A free trial is an organization with an unexpired entitlement and no billing history at all: no plan, and
+ * either no subscription status or the default "none" with no subscription ever bound (cloud signup already links a
+ * Polar customer, so only the subscription id marks billing history). One that
+ * subscribed (even if the webhook has not set the plan yet) or whose plan was cleared by a revocation or
+ * cancellation keeps the default retention, so a destructive sweep never shortens it.
  */
 function isOnFreeTrial(
-  org: { organizationId: string; subscriptionStatus: string | null },
+  org: { organizationId: string; subscriptionStatus: string | null; subscriptionId: string | null; polarRetiredSubscriptionIds?: string[] | null },
   activeTrials: Set<string>,
 ): boolean {
-  return !org.subscriptionStatus && activeTrials.has(org.organizationId);
+  // A bound or retired (revoked before activation) subscription id is billing history whatever the status says.
+  const noBilling =
+    (!org.subscriptionStatus || org.subscriptionStatus === "none") &&
+    !org.subscriptionId &&
+    !org.polarRetiredSubscriptionIds?.length;
+  return noBilling && activeTrials.has(org.organizationId);
+}
+
+/**
+ * Re-checks, in every batch query, that the billing state the retention was read from still holds, so a plan
+ * recorded while a sweep runs stops that organization's deletion before the next batch.
+ * shortcut: a plan recorded between a batch's select and its deletion (milliseconds) still loses that batch; lock
+ * the organization row against the billing webhook if that ever matters.
+ */
+export function retentionStillApplies(org: { organizationId: string; plan: string; trial?: boolean }): SQL | undefined {
+  if (org.plan === "unlimited") return undefined; // self-hosted: no billing
+  const plan = org.plan === "fallback" ? null : org.plan;
+  const samePlan = sql`exists (select 1 from ${organization} where ${organization.id} = ${org.organizationId}
+    and ${organization.subscriptionPlan} is not distinct from ${plan})`;
+  if (!org.trial) return samePlan;
+  return sql`${samePlan} and exists (select 1 from ${organization} where ${organization.id} = ${org.organizationId}
+      and coalesce(${organization.subscriptionStatus}, 'none') = 'none' and ${organization.subscriptionId} is null
+      and jsonb_array_length(${organization.polarRetiredSubscriptionIds}) = 0)
+    and exists (select 1 from ${executionEntitlements} where ${executionEntitlements.organizationId} = ${org.organizationId}
+      and ${executionEntitlements.expiresAt} > now())`;
 }
 
 /** Drops settings whose window is not a positive number of days: a 0 or a negative value would delete everything. */
@@ -382,6 +408,7 @@ export async function getOrganizationJobRetentionSettings(
     organizationId: string;
     jobRetentionDays: number;
     plan: string;
+    trial?: boolean;
   }>
 > {
   try {
@@ -413,6 +440,8 @@ export async function getOrganizationJobRetentionSettings(
         organizationId: organization.id,
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
+        subscriptionId: organization.subscriptionId,
+        polarRetiredSubscriptionIds: organization.polarRetiredSubscriptionIds,
       })
       .from(organization);
 
@@ -433,6 +462,7 @@ export async function getOrganizationJobRetentionSettings(
           ? TRIAL_RETENTION.jobDataRetentionDays
           : fallbackJobRetentionDays,
       plan: org.subscriptionPlan || "fallback",
+      trial: !org.subscriptionPlan && isOnFreeTrial(org, trialOrganizations),
     })), (row) => row.jobRetentionDays, "job_runs");
   } catch (error) {
     console.warn(
@@ -1575,7 +1605,8 @@ export class JobRunsCleanupStrategy implements ICleanupStrategy {
             const condition = and(
               sql`${runs.jobId} in (select ${jobs.id} from ${jobs} where ${jobs.organizationId} = ${orgRetention.organizationId})`,
               inArray(runs.status, TERMINAL_RUN_STATUSES),
-              lt(runs.createdAt, new Date(Date.now() - orgRetention.jobRetentionDays * 86400000))
+              lt(runs.createdAt, new Date(Date.now() - orgRetention.jobRetentionDays * 86400000)),
+              retentionStillApplies(orgRetention),
             )!;
             const stoppedAt = await this.cleanupRuns(condition, dryRun, index < ordered.length - 1 ? Math.min(JOB_RUNS_PER_ORG_CAP, budgetLeft) : budgetLeft, result, undefined, context.signal);
             if (stoppedAt) capped.push({ id: orgRetention.organizationId, condition, cursor: stoppedAt });

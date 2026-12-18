@@ -253,6 +253,8 @@ export type MonitorConfig = {
     validTo?: string;
     warnedAt: string;
   };
+  /** Locations silent for 3 intervals: code -> last result time (ISO); worker-owned. */
+  staleLocations?: Record<string, string>;
   sslCertificate?: MonitorResultDetails['sslCertificate'];
   sslCheckOnStatusChange?: boolean;
   checkExpiration?: boolean;

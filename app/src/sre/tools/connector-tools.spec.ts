@@ -773,8 +773,8 @@ describe("Copilot connector service scope", () => {
                     connectorName: "Metrics",
                     connectorType: "prometheus",
                     queryType: "promql",
-                    maxRows: 5,
-                    maxBytes: 1024,
+                    maxRows: 1000,
+                    maxBytes: 5_000_000,
                     maxSeconds: 5,
                   },
                 ],
@@ -784,8 +784,13 @@ describe("Copilot connector service scope", () => {
         }),
       });
     const result = await listIncidentDiagnosticQueries(scope);
+    // A query saved before the limits were lowered is listed as it will run, not as stored.
     expect(result.queries).toEqual([
-      expect.objectContaining({ id: "query", connectorId }),
+      expect.objectContaining({
+        id: "query",
+        connectorId,
+        limits: { maxRows: 10, maxBytes: 256_000, maxSeconds: 5 },
+      }),
     ]);
   });
 

@@ -102,8 +102,25 @@ describe("requireProjectContext", () => {
     });
   });
 
-  it.each(["project_admin", "project_editor", "project_viewer"])(
-    "degrades unassigned organization role %s to project viewer",
+  it.each(["project_admin", "project_editor"])(
+    "denies unassigned project-limited organization role %s",
+    async (organizationRole) => {
+      mockGetUnifiedAuthContext.mockResolvedValue({
+        isValid: true,
+        userId: "user-1",
+        projectId: "project-a",
+        projectName: "Project A",
+        organizationId: "org-1",
+        organizationRole,
+        projectRole: null,
+      });
+
+      await expect(requireProjectContext()).rejects.toThrow("Access denied");
+    },
+  );
+
+  it.each(["project_viewer"])(
+    "keeps org-wide read-only organization role %s as project viewer on any project",
     async (organizationRole) => {
       mockGetUnifiedAuthContext.mockResolvedValue({
         isValid: true,
@@ -199,6 +216,15 @@ describe("default project recovery", () => {
   it("recovers a stale project using the selected organization's default", async () => {
     expect(await getCurrentProjectContext()).toMatchObject({ id: "project-b", organizationId: "org-b" });
     expect(set).toHaveBeenCalledWith({ activeOrganizationId: "org-b", activeProjectId: "project-b" });
+  });
+
+  it("grants nothing to a member with no usable project: no assignment is created", async () => {
+    (getUserProjects as jest.Mock).mockResolvedValue([]);
+    const insert = jest.fn();
+    (db as unknown as { insert: jest.Mock }).insert = insert;
+    expect(await getCurrentProjectContext()).toBeNull();
+    expect(insert).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
   });
 
   it("returns no stale project when a newer selection wins the conditional update", async () => {
