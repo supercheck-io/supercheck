@@ -1,0 +1,38 @@
+/**
+ * Browser funnel analytics (PostHog), Supercheck Cloud only. Nothing loads until `startAnalytics` gets a
+ * config with a key, which the server gives only to the cloud app host with POSTHOG_KEY set; until then and
+ * on self-hosted installs `track` does nothing. See ./posthog-privacy for what may be sent.
+ */
+import type { PostHog } from "posthog-js";
+import { posthogConfig, type FunnelEvent, type FunnelProperties } from "./posthog-privacy";
+import type { AnalyticsBrowserConfig } from "./config";
+
+let client: Promise<PostHog | null> | null = null;
+
+export function startAnalytics(config: AnalyticsBrowserConfig): void {
+  if (client || !config.key || typeof window === "undefined") return;
+  const key = config.key;
+  client = import("posthog-js")
+    .then(({ default: posthog }) => {
+      posthog.init(key, posthogConfig(config.host));
+      return posthog;
+    })
+    .catch(() => null);
+}
+
+/**
+ * Sends one funnel event. Best effort: never throws and never waits on the network. `leaving` sends it at once
+ * by beacon, for an event fired just before the page navigates away.
+ */
+export function track(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): void {
+  void client
+    ?.then((posthog) =>
+      posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined),
+    )
+    .catch(() => undefined);
+}
+
+/** Tests only. */
+export function resetAnalyticsForTest(): void {
+  client = null;
+}

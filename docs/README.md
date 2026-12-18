@@ -48,3 +48,7 @@ Cloudflare Pages remains the production host. Its `/api/proxy` Function supports
 the API playground; the static Docker preview does not provide that proxy.
 Use the Cloudflare deployment to test playground requests. `npm start` (Next.js
 server mode) is incompatible with this site's `output: 'export'` configuration.
+
+## Product analytics
+
+The site sends PostHog page views and funnel events only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time (for example in the Cloudflare Pages build settings). `NEXT_PUBLIC_POSTHOG_HOST` is optional and defaults to `https://eu.i.posthog.com`. Without the key, the site loads no analytics code. It runs cookieless, so the PostHog project needs Settings > Web analytics > Cookieless tracking turned on.

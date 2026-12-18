@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
+import { track } from "@/lib/analytics/track";
 import { TrialCard } from "@/components/billing/trial-card";
 import { PricingTierCard } from "@/components/billing/pricing-tier-card";
 import { PricingFaqs } from "@/components/billing/pricing-faqs";
@@ -288,6 +289,7 @@ export default function SubscribePage() {
       }
       const checkoutData = await checkoutRes.json();
       if (checkoutData?.url) {
+        track("checkout_started", { plan: planSlug }, true);
         window.location.href = checkoutData.url;
       } else {
         throw new Error("No checkout URL returned");

@@ -12,7 +12,7 @@ export type SentryBrowserConfig = {
 };
 
 /** True unless the request comes from a host other than the main app (status subdomain or custom domain). */
-function isMainAppHost(headers: Headers): boolean {
+export function isMainAppHost(headers: Headers): boolean {
   const env = process.env;
   const appUrl = env.APP_URL || env.NEXT_PUBLIC_APP_URL || env.BETTER_AUTH_URL;
   if (!appUrl) return true;

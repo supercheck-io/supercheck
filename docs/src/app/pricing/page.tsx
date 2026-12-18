@@ -9,6 +9,7 @@ import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
 import { VendorComparison } from '../../components/pricing/vendor-comparison';
 import { SIGN_UP_URL, UPDATES_FORM_URL } from '../../lib/site-nav';
+import { TrackOnMount } from '../../components/site-analytics';
 
 const CONTACT_EMAIL = 'hello@supercheck.io';
 
@@ -269,6 +270,7 @@ function CheckIcon() {
 export default function PricingPage() {
     return (
         <div className="min-h-screen bg-fd-background">
+            <TrackOnMount event="pricing_viewed" />
             <script
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd).replace(/</g, '\\u003c') }}

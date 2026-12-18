@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useSaveAttribution, useSavePersona } from "@/hooks/use-project-setup";
 import { HEARD_ABOUT_OPTIONS, attributionFromQuery } from "@/lib/attribution";
+import { track } from "@/lib/analytics/track";
 import { NAV } from "@/lib/nav-areas";
 import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
 import { ADMIN_TYPES, TYPE_TONE } from "@/lib/type-tones";
@@ -83,15 +84,20 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   useEffect(() => {
     // Wait for the config: until it loads, a self-hosted install looks like the cloud.
     if (sentTags.current || mode === "change" || !configLoaded || isSelfHosted) return;
-    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
-    if (!attribution?.source) return;
     sentTags.current = true;
-    sendAttribution({ attribution });
+    // The welcome step is the first page every new account reaches. The analytics event reads the same
+    // sanitized tags from this page's URL (see posthog-privacy), so PostHog and user_attribution agree.
+    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
+    track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost });
+    if (attribution?.source) sendAttribution({ attribution });
   }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 
   const submit = (value: UserPersona | null) => {
     // The answer does not depend on the persona save.
-    if (heardAbout) saveAttribution.mutate({ heardAbout });
+    if (heardAbout) {
+      saveAttribution.mutate({ heardAbout });
+      track("heard_about_answered", { answer: heardAbout });
+    }
     save.mutate(value, {
       onSuccess: () => {
         onDone();
