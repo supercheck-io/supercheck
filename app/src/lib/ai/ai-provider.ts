@@ -44,16 +44,40 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
+export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
+
+// OpenRouter routing sent with every request: only these providers (each
+// serves the default model with zero data retention and tool calling) and no
+// data collection. Fallbacks stay on so a failed endpoint retries within this
+// list only. 4-bit quantizations are excluded; "unknown" stays because these
+// providers do not publish theirs. ZDR-only must also be set on the OpenRouter account.
+const OPENROUTER_PROVIDER_ROUTING = {
+  only: ["deepinfra", "fireworks", "together", "baseten"],
+  zdr: true,
+  data_collection: "deny",
+  allow_fallbacks: true,
+  quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
+} as const;
+
+/** Extra request body for OpenRouter. DeepSeek thinking is on by default, so switch it off for deepseek/* only. */
+export function getOpenRouterRequestBody(model: string) {
+  return model.startsWith("deepseek/")
+    ? { provider: OPENROUTER_PROVIDER_ROUTING, reasoning: { enabled: false } }
+    : { provider: OPENROUTER_PROVIDER_ROUTING };
+}
+
 // Supported AI providers
-export type AIProvider =
-  | "openai"
-  | "azure"
-  | "anthropic"
-  | "gemini"
-  | "google-vertex"
-  | "bedrock"
-  | "openrouter"
-  | "deepseek";
+export const AI_PROVIDERS = [
+  "openai",
+  "azure",
+  "anthropic",
+  "gemini",
+  "google-vertex",
+  "bedrock",
+  "openrouter",
+  "deepseek",
+] as const;
+export type AIProvider = (typeof AI_PROVIDERS)[number];
 
 /**
  * Configuration for AI service requests
@@ -179,6 +203,13 @@ export function validateAIConfiguration(): void {
           "OpenRouter API key is not configured. Please set OPENROUTER_API_KEY environment variable. Get your key from https://openrouter.ai/keys"
         );
       }
+      // :online and the auto router send prompts outside the zero-retention routing.
+      const routedModel = process.env.AI_MODEL?.trim() ?? "";
+      if (routedModel.includes(":online") || routedModel.startsWith("openrouter/")) {
+        throw new Error(
+          `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1214.`
+        );
+      }
       break;
     }
 
@@ -208,7 +239,23 @@ export function validateAIConfiguration(): void {
  * Get the current AI provider from environment
  */
 export function getAIProvider(): AIProvider {
-  return (process.env.AI_PROVIDER || "openai").toLowerCase() as AIProvider;
+  const provider = (process.env.AI_PROVIDER?.trim() || "openai").toLowerCase();
+  if (!(AI_PROVIDERS as readonly string[]).includes(provider)) {
+    // Never fall through to OpenAI: that would silently switch the data processor.
+    throw new Error(
+      `Unknown AI_PROVIDER '${provider}'. Valid providers: ${AI_PROVIDERS.join(", ")}.`
+    );
+  }
+  return provider as AIProvider;
+}
+
+/** Label-only lookup for logging and metrics; never throws. Real calls validate first. */
+function getAIProviderForLabel(): AIProvider {
+  try {
+    return getAIProvider();
+  } catch {
+    return "openai";
+  }
 }
 
 /**
@@ -216,8 +263,8 @@ export function getAIProvider(): AIProvider {
  * Used for accurate logging and metrics.
  */
 export function getActualModelName(): string {
-  const provider = getAIProvider();
-  const modelName = process.env.AI_MODEL;
+  const provider = getAIProviderForLabel();
+  const modelName = process.env.AI_MODEL?.trim() || undefined;
 
   switch (provider) {
     case "azure":
@@ -231,7 +278,7 @@ export function getActualModelName(): string {
     case "bedrock":
       return modelName || "anthropic.claude-3-5-haiku-20241022-v1:0";
     case "openrouter":
-      return modelName || "anthropic/claude-3.5-haiku";
+      return modelName || OPENROUTER_DEFAULT_MODEL;
     case "deepseek":
       return modelName || "deepseek-flash";
     case "openai":
@@ -243,11 +290,11 @@ export function getActualModelName(): string {
 /**
  * Factory method that returns the appropriate AI model based on AI_PROVIDER env var.
  * Supports: OpenAI, Azure OpenAI, Anthropic, Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek.
- * DeepSeek initialization errors fail closed to avoid switching data processors.
+ * DeepSeek and OpenRouter initialization errors fail closed to avoid switching data processors.
  */
 export function getProviderModel(): LanguageModel {
   const provider = getAIProvider();
-  const modelName = process.env.AI_MODEL;
+  const modelName = process.env.AI_MODEL?.trim() || undefined;
 
   try {
     switch (provider) {
@@ -306,12 +353,14 @@ export function getProviderModel(): LanguageModel {
       }
 
       case "openrouter": {
-        // OpenRouter - unified gateway to 400+ models
-        // OPENROUTER_API_KEY is read automatically from env
+        // OpenRouter - unified gateway to 400+ models. Fails closed: a config
+        // error must not move prompts to another processor.
+        validateAIConfiguration();
+        const model = modelName || OPENROUTER_DEFAULT_MODEL;
         const openrouter = createOpenRouter({
-          apiKey: process.env.OPENROUTER_API_KEY!,
+          apiKey: process.env.OPENROUTER_API_KEY!.trim(),
+          extraBody: getOpenRouterRequestBody(model),
         });
-        const model = modelName || "anthropic/claude-3.5-haiku";
         console.log(`[AI Provider] Initializing OpenRouter with model: ${model}`);
         return openrouter(model) as unknown as LanguageModel;
       }
@@ -339,17 +388,12 @@ export function getProviderModel(): LanguageModel {
       default: {
         // OPENAI_API_KEY is read automatically from env
         const model = modelName || DEFAULT_OPENAI_MODEL;
-        if (provider !== "openai") {
-          console.warn(
-            `[AI Provider] Unknown provider '${provider}', falling back to OpenAI`
-          );
-        }
         console.log(`[AI Provider] Initializing OpenAI with model: ${model}`);
         return getOpenAIModel(model);
       }
     }
   } catch (error) {
-    if (provider === "deepseek") throw error;
+    if (provider === "deepseek" || provider === "openrouter") throw error;
     console.error(`[AI Provider] Error initializing ${provider}:`, error);
     // Fallback to OpenAI on initialization error
     console.log(`[AI Provider] Falling back to OpenAI ${DEFAULT_OPENAI_MODEL}`);
@@ -395,7 +439,7 @@ export function getServiceConfiguration(): AIServiceConfig {
 export function getProviderGenerationOptions(
   options: AIGenerationOptions = {}
 ): AIGenerationOptions {
-  const provider = getAIProvider();
+  const provider = getAIProviderForLabel();
 
   if (provider === "azure" && process.env.AZURE_INCLUDE_TEMPERATURE !== "true") {
     return {};

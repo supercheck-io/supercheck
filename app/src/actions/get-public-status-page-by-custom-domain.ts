@@ -58,12 +58,9 @@ export async function getPublicStatusPageByCustomDomain(hostname: string) {
         cssBlues: true,
         cssReds: true,
         cssBorderColor: true,
-        cssGraphColor: true,
-        cssLinkColor: true,
         cssNoData: true,
         faviconLogo: true,
         transactionalLogo: true,
-        heroCover: true,
         customDomain: true,
         customDomainVerified: true,
         // Subscriber settings
@@ -90,7 +87,6 @@ export async function getPublicStatusPageByCustomDomain(hostname: string) {
     // Generate proxy URLs for logo assets
     const faviconUrl = generateProxyUrl(statusPage.faviconLogo);
     const logoUrl = generateProxyUrl(statusPage.transactionalLogo);
-    const coverUrl = generateProxyUrl(statusPage.heroCover);
 
     return {
       success: true,
@@ -98,7 +94,6 @@ export async function getPublicStatusPageByCustomDomain(hostname: string) {
         ...statusPage,
         faviconLogo: faviconUrl,
         transactionalLogo: logoUrl,
-        heroCover: coverUrl,
       },
     };
   } catch (error) {

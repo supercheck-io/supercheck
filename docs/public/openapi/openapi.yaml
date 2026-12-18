@@ -4544,7 +4544,7 @@ paths:
     get:
       operationId: checkStatusPageSubdomain
       summary: Verify that a status page subdomain is published
-      description: Verify that a status page subdomain is published and return its ID.
+      description: Verify that a status page subdomain is published and return its status.
       tags:
         - Status Pages
       security: []
@@ -4563,20 +4563,19 @@ paths:
               schema:
                 type: object
                 properties:
-                  id:
-                    type: string
-                    format: uuid
                   status:
                     type: string
         "400":
           description: Subdomain parameter is required
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          description: Too many lookups from this address; see Retry-After
     post:
       operationId: checkStatusPageSubdomainPost
       summary: Verify that a status page subdomain is published (POST)
-      description: Verify that a status page subdomain is published and return its ID.
-        Public endpoint (no authentication required).
+      description: Verify that a status page subdomain is published and return its
+        status. Public endpoint (no authentication required).
       tags:
         - Status Pages
       security: []
@@ -4599,9 +4598,6 @@ paths:
               schema:
                 type: object
                 properties:
-                  id:
-                    type: string
-                    format: uuid
                   status:
                     type: string
         "400":
@@ -4610,6 +4606,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many lookups from this address; see Retry-After
         "500":
           description: Internal server error
   /api/status-pages/{id}:

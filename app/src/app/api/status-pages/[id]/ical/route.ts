@@ -10,6 +10,7 @@
 
 import { getPublicStatusPageUrl } from "@/lib/domain-utils";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
+import { getTranslations, translateIncidentImpact, translateIncidentStatus } from "@/lib/status-page-translations";
 import { db } from "@/utils/db";
 import { statusPages, incidents } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
@@ -132,6 +133,7 @@ export async function GET(
         status: true,
         allowRssFeed: true,
         pageDescription: true,
+        language: true,
       },
     });
 
@@ -176,6 +178,7 @@ export async function GET(
       "http://localhost:3000";
     const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
     const domain = new URL(baseUrl).hostname;
+    const t = getTranslations(statusPage.language ?? "en");
 
     // Build iCalendar VEVENT entries
     const vevents = recentIncidents
@@ -201,15 +204,15 @@ export async function GET(
 
         // Build description
         const descriptionParts: string[] = [];
-        descriptionParts.push(`Impact: ${incident.impact}`);
-        descriptionParts.push(`Status: ${incident.status}`);
+        descriptionParts.push(`${t.impact}: ${translateIncidentImpact(incident.impact, t)}`);
+        descriptionParts.push(`${t.status}: ${translateIncidentStatus(incident.status, t)}`);
         if (affectedComponents) {
-          descriptionParts.push(`Affected Services: ${affectedComponents}`);
+          descriptionParts.push(`${t.emailAffectedServices}: ${affectedComponents}`);
         }
         if (incident.body) {
           descriptionParts.push(`\n${incident.body}`);
         }
-        descriptionParts.push(`\nDetails: ${incidentUrl}`);
+        descriptionParts.push(`\n${incidentUrl}`);
         const description = descriptionParts.join("\n");
 
         const lines = [
@@ -221,7 +224,7 @@ export async function GET(
           `DTEND:${toICalDate(safeEndDate)}`,
           `DTSTAMP:${toICalDate(new Date())}`,
           foldLine(
-            `SUMMARY:${escapeIcalText(incident.impact === "none" || incident.scheduledFor ? incident.name : `[${incident.impact.toUpperCase()}] ${incident.name}`)}`
+            `SUMMARY:${escapeIcalText(incident.impact === "none" || incident.scheduledFor ? incident.name : `[${translateIncidentImpact(incident.impact, t).toUpperCase()}] ${incident.name}`)}`
           ),
           foldLine(`DESCRIPTION:${escapeIcalText(description)}`),
           foldLine(`URL:${incidentUrl}`),

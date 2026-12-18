@@ -243,23 +243,26 @@ function plainText(message: Message) {
   return `${message.text}\n\n${facts}\n\n${message.url}`;
 }
 
-/** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. */
-async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS) {
+/** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not). */
+async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS): Promise<number> {
   const all = [...new Set(recipients.map((r) => r.trim()).filter(Boolean))];
   if (all.length > max) {
     logger.warn({ recipients: all.length, max }, "Incident email recipient list truncated");
   }
   const unique = all.slice(0, max);
-  if (unique.length === 0) return;
+  if (unique.length === 0) return 0;
   let failures = 0;
+  let accepted = 0;
   for (let index = 0; index < unique.length; index += MAX_EMAIL_RECIPIENTS) {
-    failures += await sendEmailBatch(unique.slice(index, index + MAX_EMAIL_RECIPIENTS), message);
+    const batch = await sendEmailBatch(unique.slice(index, index + MAX_EMAIL_RECIPIENTS), message);
+    failures += batch.failed;
+    accepted += batch.accepted;
   }
   if (failures > 0) throw new Error(`email failed for ${failures}/${unique.length} recipient(s)`);
+  return accepted;
 }
 
-/** Returns how many recipients failed. */
-async function sendEmailBatch(unique: string[], message: Message): Promise<number> {
+async function sendEmailBatch(unique: string[], message: Message): Promise<{ failed: number; accepted: number }> {
   let rendered: { subject: string; html: string; text: string };
   try {
     rendered = await renderIncidentUpdateEmail({
@@ -295,7 +298,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<numbe
     };
   }
   const result = await EmailService.getInstance().sendEmailToMultiple({ recipients: unique, ...rendered });
-  return result.failedAddresses.length;
+  return { failed: result.failedAddresses.length, accepted: result.sentCount };
 }
 
 const TEAMS_COLOR: Partial<Record<IncidentNotifyEvent, string>> = {
@@ -315,8 +318,8 @@ async function sendToProvider(
   const heading = `#${message.incident.number} ${message.email.title}`;
   switch (provider.type) {
     case "email":
-      await sendEmail(String(config.emails ?? "").split(","), message);
-      return true;
+      // All addresses skipped as undeliverable: nothing went out, so not delivered.
+      return (await sendEmail(String(config.emails ?? "").split(","), message)) > 0;
     case "slack":
       await post(String(config.webhookUrl), {
         text: escapeSlack(`${message.headline}: ${heading}`),
@@ -715,9 +718,11 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     if (directEmails.length > 0) {
       attempted += 1;
       try {
-        await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
-        sent += 1;
-        emailed += directEmails.length;
+        const accepted = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
+        if (accepted > 0) {
+          sent += 1;
+          emailed += accepted;
+        } else await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
       } catch (error) {
         await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
         logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to participants failed");
@@ -874,9 +879,10 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         if (emails.length > 0) {
           attempted += 1;
           await sendEmail(emails, message)
-            .then(() => {
+            .then(async (accepted) => {
+              if (accepted === 0) return releaseRecipients(input, claimedAdmins);
               sent += 1;
-              emailed += emails.length;
+              emailed += accepted;
               if (addPolicyFallback && input.report && input.report.fallback !== "policy_channels") input.report.fallback = "admins";
             })
             .catch(async (error: unknown) => {

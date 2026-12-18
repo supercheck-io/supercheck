@@ -9,6 +9,7 @@ describe("status page language resolution", () => {
   it("resolves a region variant to its base strings and an untranslated code to English", () => {
     expect(resolveStatusPageLanguage("pt-BR")).toBe("pt");
     expect(resolveStatusPageLanguage("ar-SA")).toBe("ar");
+    expect(resolveStatusPageLanguage("nb-NO")).toBe("no");
     expect(resolveStatusPageLanguage("he")).toBe("en");
     expect(getTranslations("pt-BR")).toBe(getTranslations("pt"));
     expect(getTranslations("he")).toBe(getTranslations("en"));

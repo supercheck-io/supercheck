@@ -96,6 +96,12 @@ export const statusPages = pgTable('status_pages', {
   customDomainLastCheckedAt: timestamp('custom_domain_last_checked_at', {
     withTimezone: true,
   }),
+  customDomainClaimedAt: timestamp('custom_domain_claimed_at', {
+    withTimezone: true,
+  }),
+  customDomainMissingProofChecks: integer('custom_domain_missing_proof_checks')
+    .default(0)
+    .notNull(),
   theme: jsonb('theme').default({}),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),

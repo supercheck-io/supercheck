@@ -6,7 +6,7 @@
  * Test Categories:
  * - User Session (getCurrentUser)
  * - Organization (getUserOrganizations)
- * - Projects (getUserProjects, getUserProjectRole)
+ * - Projects (getUserProjects)
  * - Role Conversion (convertRoleToUnified)
  * - Error Handling (auth failures, database errors)
  */
@@ -87,7 +87,6 @@ import {
   getDefaultOrganization,
   getSelectableProjects,
   getUserProjects,
-  getUserProjectRole,
 } from './session';
 
 describe('Session Management', () => {
@@ -398,7 +397,7 @@ describe('Session Management', () => {
         );
       });
 
-      it('should not inherit project-limited org role for unassigned projects', async () => {
+      it('should hide unassigned projects from a project-limited org role', async () => {
         mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_ADMIN);
 
         const mockAssignedProject = {
@@ -439,13 +438,8 @@ describe('Session Management', () => {
 
         const result = await getUserProjects(testUserId, testOrgId);
 
-        expect(result).toHaveLength(2);
-        expect(result.find((project) => project.id === testProjectId)?.role).toBe(
-          Role.PROJECT_ADMIN
-        );
-        expect(result.find((project) => project.id === 'project-unassigned')?.role).toBe(
-          Role.PROJECT_VIEWER
-        );
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({ id: testProjectId, role: Role.PROJECT_ADMIN });
       });
     });
 
@@ -471,76 +465,6 @@ describe('Session Management', () => {
   // ==========================================================================
   // GET USER PROJECT ROLE TESTS
   // ==========================================================================
-
-  describe('getUserProjectRole', () => {
-    describe('Positive Cases', () => {
-      it('should return org role for ORG_OWNER', async () => {
-        mockRbacModule.getUserOrgRole.mockResolvedValue(Role.ORG_OWNER);
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.ORG_OWNER);
-      });
-
-      it('should return org role for ORG_ADMIN', async () => {
-        mockRbacModule.getUserOrgRole.mockResolvedValue(Role.ORG_ADMIN);
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.ORG_ADMIN);
-      });
-
-      it('should check project assignment for PROJECT_ADMIN', async () => {
-        mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_ADMIN);
-        
-        // Mock project assignment found
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockReturnThis(),
-          limit: jest.fn().mockResolvedValue([{ role: 'project_admin' }]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.PROJECT_ADMIN);
-      });
-
-      it('should return PROJECT_VIEWER when PROJECT_ADMIN not assigned to project', async () => {
-        mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_ADMIN);
-        
-        // Mock no project assignment
-        const selectChain = {
-          from: jest.fn().mockReturnThis(),
-          where: jest.fn().mockReturnThis(),
-          limit: jest.fn().mockResolvedValue([]),
-        };
-        mockDbModule.select.mockReturnValue(selectChain);
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.PROJECT_VIEWER);
-      });
-    });
-
-    describe('Negative Cases', () => {
-      it('should return PROJECT_VIEWER when user has no org role', async () => {
-        mockRbacModule.getUserOrgRole.mockResolvedValue(null);
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.PROJECT_VIEWER);
-      });
-
-      it('should return PROJECT_VIEWER on error', async () => {
-        mockRbacModule.getUserOrgRole.mockRejectedValue(new Error('Error'));
-        
-        const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-        
-        expect(result).toBe(Role.PROJECT_VIEWER);
-      });
-    });
-  });
 
   // ==========================================================================
   // SECURITY TESTS
@@ -675,46 +599,6 @@ describe('Session Management', () => {
     });
   });
 
-  describe('Project Role Assignment', () => {
-    it('should use org role for ORG_OWNER on all projects', async () => {
-      mockRbacModule.getUserOrgRole.mockResolvedValue(Role.ORG_OWNER);
-      
-      const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-      
-      expect(result).toBe(Role.ORG_OWNER);
-    });
-
-    it('should check project membership for PROJECT_EDITOR', async () => {
-      mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_EDITOR);
-      
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockResolvedValue([{ role: 'project_editor' }]),
-      };
-      mockDbModule.select.mockReturnValue(selectChain);
-      
-      const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-      
-      expect(result).toBe(Role.PROJECT_EDITOR);
-    });
-
-    it('should return PROJECT_VIEWER when PROJECT_EDITOR not assigned', async () => {
-      mockRbacModule.getUserOrgRole.mockResolvedValue(Role.PROJECT_EDITOR);
-      
-      const selectChain = {
-        from: jest.fn().mockReturnThis(),
-        where: jest.fn().mockReturnThis(),
-        limit: jest.fn().mockResolvedValue([]),
-      };
-      mockDbModule.select.mockReturnValue(selectChain);
-      
-      const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-      
-      expect(result).toBe(Role.PROJECT_VIEWER);
-    });
-  });
-
   describe('Organization Operations', () => {
     it('should return organizations with isActive false by default', async () => {
       const selectChain = {
@@ -831,14 +715,6 @@ describe('Session Management', () => {
       const result = await getUserOrganizations(testUserId);
       
       expect(result).toEqual([]);
-    });
-
-    it('should recover from rbac errors in getUserProjectRole', async () => {
-      mockRbacModule.getUserOrgRole.mockRejectedValue(new Error('RBAC service error'));
-      
-      const result = await getUserProjectRole(testUserId, testOrgId, testProjectId);
-      
-      expect(result).toBe(Role.PROJECT_VIEWER);
     });
   });
 
@@ -975,8 +851,8 @@ describe('Session Management', () => {
       expect(result).toEqual([
         expect.objectContaining({ id: 'home-project', organizationId: 'oldest-owned', role: Role.ORG_OWNER }),
         expect.objectContaining({ id: 'invited-project', organizationId: 'invited-host', role: Role.PROJECT_EDITOR }),
-        expect.objectContaining({ id: 'other-host-project', organizationId: 'invited-host', role: Role.PROJECT_VIEWER }),
       ]);
+      expect(result.map((project) => project.id)).not.toContain('other-host-project');
       expect(mockDbModule.select).toHaveBeenCalledTimes(2);
       expect(jest.requireMock('drizzle-orm').inArray).toHaveBeenCalledWith(expect.anything(), ['oldest-owned', 'invited-host']);
       expect(mockRbacModule.getUserOrgRole).not.toHaveBeenCalledWith(testUserId, 'newer-owned');

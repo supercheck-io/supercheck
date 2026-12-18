@@ -3,7 +3,7 @@ import { GET } from "./route";
 import { requireAuthContext } from "@/lib/auth-context";
 import { checkCapacityLimits } from "@/lib/middleware/plan-enforcement";
 import { ExecutionWorkloadError } from "@/lib/execution/execution-policy";
-import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { checkPermissionWithContext, getUserOrgRole } from "@/lib/rbac/middleware";
 import { eq } from "drizzle-orm";
 import { runs } from "@/db/schema";
 
@@ -13,6 +13,7 @@ jest.mock("@/lib/auth-context", () => ({
 }));
 jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: jest.fn(),
+  getUserOrgRole: jest.fn(),
 }));
 jest.mock("drizzle-orm", () => {
   const actual = jest.requireActual("drizzle-orm");
@@ -115,4 +116,21 @@ it("does not project-scope org-level roles", async () => {
   jest.mocked(checkCapacityLimits).mockResolvedValue({ runningCapacity: 1, queuedCapacity: 1 });
   await GET();
   expect(eq).not.toHaveBeenCalledWith(runs.projectId, "project-1");
+});
+
+it.each([
+  ["an org editor demoted to viewer in this project", "project_editor", true],
+  ["an org-wide read-only viewer", "project_viewer", false],
+])("scopes a project_viewer effective role by the org role: %s", async (_label, orgRole, scoped) => {
+  jest.mocked(checkCapacityLimits).mockResolvedValue({ runningCapacity: 1, queuedCapacity: 1 });
+  jest.mocked(getUserOrgRole).mockResolvedValue(orgRole as never);
+  jest.mocked(requireAuthContext).mockResolvedValue({
+    userId: "user",
+    organizationId: "org",
+    project: { id: "project-1", userRole: "project_viewer" },
+  } as never);
+  await GET();
+  expect(getUserOrgRole).toHaveBeenCalledWith("user", "org");
+  if (scoped) expect(eq).toHaveBeenCalledWith(runs.projectId, "project-1");
+  else expect(eq).not.toHaveBeenCalledWith(runs.projectId, "project-1");
 });
