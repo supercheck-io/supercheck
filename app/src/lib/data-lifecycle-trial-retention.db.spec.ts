@@ -18,7 +18,8 @@ jest.mock("@/utils/db", () => ({
 jest.mock("@/lib/feature-flags", () => ({ isPolarEnabled: () => true }));
 jest.mock("@/lib/monitor-aggregation-service", () => ({ monitorAggregationService: {} }));
 import { TRIAL_RETENTION } from "@/lib/execution/trial-limits";
-import { getOrganizationJobRetentionSettings } from "./data-lifecycle-service";
+import { sql } from "drizzle-orm";
+import { getOrganizationJobRetentionSettings, retentionStillApplies } from "./data-lifecycle-service";
 
 const name = `trial_retention_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -66,4 +67,26 @@ it("gives job retention of the trial to a default ('none', no subscription) orga
   const days = new Map((await getOrganizationJobRetentionSettings(FALLBACK)).map((r) => [r.organizationId, r.jobRetentionDays]));
   expect(days.get(fresh)).toBe(TRIAL_RETENTION.jobDataRetentionDays);
   expect(days.get(revoked)).toBe(FALLBACK);
+});
+
+it("stops the trial retention as soon as a plan or subscription is recorded mid-sweep", async () => {
+  const id = await seedOrg({ polarCustomerId: `cus_${randomUUID()}` });
+  const [setting] = (await getOrganizationJobRetentionSettings(FALLBACK)).filter((r) => r.organizationId === id);
+  expect(setting.trial).toBe(true);
+  const applies = async () => (await mockDatabase.execute<{ ok: boolean }>(sql`select ${retentionStillApplies(setting)} as ok`))[0].ok;
+
+  expect(await applies()).toBe(true);
+  await mockDatabase.update(schema.organization).set({ subscriptionPlan: "pro" }).where(sql`id = ${id}`);
+  expect(await applies()).toBe(false);
+  await mockDatabase.update(schema.organization).set({ subscriptionPlan: null, subscriptionId: `sub_${randomUUID()}` }).where(sql`id = ${id}`);
+  expect(await applies()).toBe(false);
+});
+
+it("stops a plan retention once the plan changes", async () => {
+  const id = await seedOrg({ subscriptionPlan: "plus", subscriptionStatus: "active", subscriptionId: `sub_${randomUUID()}` });
+  const guard = retentionStillApplies({ organizationId: id, plan: "plus" });
+  const applies = async () => (await mockDatabase.execute<{ ok: boolean }>(sql`select ${guard} as ok`))[0].ok;
+  expect(await applies()).toBe(true);
+  await mockDatabase.update(schema.organization).set({ subscriptionPlan: "pro" }).where(sql`id = ${id}`);
+  expect(await applies()).toBe(false);
 });
