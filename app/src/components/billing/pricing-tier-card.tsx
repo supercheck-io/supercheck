@@ -80,7 +80,8 @@ export function PricingTierCard({
   disabled = false,
   highlighted = false,
 }: PricingTierCardProps) {
-  const ctaClass = "mt-8 w-full sm:w-auto sm:self-start";
+  // Same 40px height and padding as the marketing pricing page buttons.
+  const ctaClass = "mt-8 w-full px-4 sm:w-auto sm:self-start";
   const variant = highlighted ? "default" : "outline";
   return (
     <div
@@ -124,11 +125,11 @@ export function PricingTierCard({
         })}
       </ul>
       {ctaHref ? (
-        <Button className={ctaClass} variant={variant} asChild>
+        <Button className={ctaClass} variant={variant} size="lg" asChild>
           <a href={ctaHref}>{ctaText}</a>
         </Button>
       ) : (
-        <Button className={ctaClass} variant={variant} onClick={onCtaClick} disabled={loading || disabled}>
+        <Button className={ctaClass} variant={variant} size="lg" onClick={onCtaClick} disabled={loading || disabled}>
           {loading ? (
             <>
               <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />

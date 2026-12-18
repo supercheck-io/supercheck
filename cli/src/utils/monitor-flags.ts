@@ -123,3 +123,11 @@ export function buildAlertConfig(options: MonitorFlagOptions, mode: 'create' | '
   if (options.sslAlert !== undefined) alert.alertOnSslExpiration = options.sslAlert
   return alert
 }
+
+/** `--ssl-alert` only makes sense when the monitor will check its certificate and alerts are on. */
+export function validateSslAlertFlag(options: MonitorFlagOptions, effective: { sslCheck: boolean; alerts: boolean }, type?: string): void {
+  if (options.sslAlert !== true) return
+  if (type !== undefined && type !== 'website') fail('--ssl-alert applies only to website monitors.')
+  if (!effective.sslCheck) fail('--ssl-alert needs the SSL certificate check on: pass --ssl-check (or --ssl-warning-days).')
+  if (!effective.alerts) fail('--ssl-alert needs alerts on: pass --alerts.')
+}

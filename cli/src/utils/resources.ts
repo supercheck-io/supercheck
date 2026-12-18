@@ -585,8 +585,8 @@ export async function fetchRemoteResources(
     for (const v of data) {
       const id = safeId(v.id)
       if (!id) { logger.debug('Skipping variable with missing id'); continue }
-      // File-type variables are managed via the dashboard (multipart upload)
-      // and cannot be deployed via the JSON API, so skip them during reconciliation.
+      // File variables are uploaded with `supercheck var upload` (multipart), not through config, so skip them
+      // during reconciliation. `pull` skips them as well.
       if (v.type === 'file') { continue }
       resources.push({ id, type: 'variable', name: String(v.key ?? ''), raw: normalizeRemoteRaw('variable', v) })
     }

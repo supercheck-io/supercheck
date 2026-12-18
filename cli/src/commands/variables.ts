@@ -7,6 +7,7 @@ import { getOutputFormat, output, outputDetail, outputMutation } from '../output
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { readValueFromStdin } from '../utils/stdin.js'
 import { withSpinner } from '../utils/spinner.js'
+import { variableKeyError } from '../utils/variable-validation.js'
 
 interface Variable {
   id: string
@@ -169,14 +170,9 @@ varCommand
     outputMutation({ id: variable.id, key, deleted: true })
   })
 
-const VARIABLE_KEY = /^[A-Z][A-Z0-9_]{3,19}$/
 function assertVariableKey(key: string): void {
-  if (!VARIABLE_KEY.test(key)) {
-    throw new CLIError('Variable key must be 4–20 characters: an uppercase letter, then uppercase letters, digits or underscores.', ExitCode.ConfigError)
-  }
-  if (key.startsWith('SUPERCHECK_') || ['PATH', 'HOME', 'USER', 'NODE_ENV', 'PORT'].includes(key)) {
-    throw new CLIError(`${key} is reserved. Keys cannot start with SUPERCHECK_ or be PATH, HOME, USER, NODE_ENV or PORT.`, ExitCode.ConfigError)
-  }
+  const error = variableKeyError(key)
+  if (error) throw new CLIError(error, ExitCode.ConfigError)
 }
 const FILE_VARIABLE_EXTENSIONS = new Set(['.csv', '.json', '.txt', '.tsv', '.xml', '.yaml', '.yml'])
 const MAX_FILE_VARIABLE_BYTES = 5 * 1024 * 1024

@@ -221,3 +221,18 @@ describe('incident note, status and postmortem-save', () => {
     expect(mockPut).not.toHaveBeenCalled()
   })
 })
+
+
+describe('incident lookup by number', () => {
+  const runGet = (...args: string[]) => incidentCommand.parseAsync(['node', 'incident', 'get', ...args])
+  beforeEach(() => { jest.resetAllMocks(); mockFormat.mockReturnValue('json') })
+
+  it('reports a missing incident number as NOT_FOUND (exit 4)', async () => {
+    mockGet.mockResolvedValueOnce({ data: { incidents: [] } })
+    let thrown: unknown
+    try { await runGet('999999') } catch (error) { thrown = error }
+    expect(thrown).toMatchObject({ exitCode: 4, statusCode: 404, message: expect.stringContaining('Incident #999999 was not found') })
+    const { classifyError } = await import('../../utils/error-codes.js')
+    expect(classifyError(thrown)).toMatchObject({ code: 'NOT_FOUND', retryable: false })
+  })
+})
