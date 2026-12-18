@@ -38,6 +38,7 @@ const addIncidentUpdate = jest.fn();
 const editIncident = jest.fn();
 const savePostmortem = jest.fn();
 jest.mock("@/lib/sre/incident-edit", () => ({
+  INCIDENT_EDITABLE_STATUSES: ["triggered", "investigating", "identified", "recommendations_ready", "user_applying_fix", "verifying"],
   INCIDENT_EDIT_STATUSES: ["triggered", "investigating", "identified", "recommendations_ready", "user_applying_fix", "verifying", "resolved"],
   INCIDENT_SEVERITIES: ["sev1", "sev2", "sev3", "sev4"],
   editIncident: (...a: unknown[]) => editIncident(...a),
@@ -98,7 +99,7 @@ const base: McpCallContext = { userId: "u", clientId: "c", organizationId: "o", 
 
 const validatedTools = new Set<string>();
 function setup(scopes: string[]) {
-  const tools = new Map<string, { gate: { scope: string; action: string }; run: Run; description: string }>();
+  const tools = new Map<string, { gate: { scope: string; action: string }; run: Run; description: string; shape: Record<string, unknown> }>();
   // A success is checked against the tool's outputSchema, as the SDK does; a refusal throws and is not.
   const checked = (name: string, run: Run): Run => async (args) => {
     const out = await run(args);
@@ -107,7 +108,7 @@ function setup(scopes: string[]) {
     validatedTools.add(name);
     return out;
   };
-  const reg = ((name: string, description: string, gate: { scope: string; action: string }, _s: unknown, run: Run) => tools.set(name, { gate, run: checked(name, run), description })) as unknown as ToolRegistrar;
+  const reg = ((name: string, description: string, gate: { scope: string; action: string }, shape: Record<string, unknown>, run: Run) => tools.set(name, { gate, run: checked(name, run), description, shape })) as unknown as ToolRegistrar;
   registerSreTools(reg, { ...base, scopes });
   return tools;
 }
@@ -182,6 +183,11 @@ describe("incident write tools", () => {
     await expect(tools().get("update_incident")!.run({ id, status: "resolved" })).rejects.toMatchObject({ code: "invalid" });
     editIncident.mockResolvedValue({ success: false, error: "gone", notFound: true });
     await expect(tools().get("update_incident")!.run({ id, title: "t" })).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("update_incident accepts only editable statuses, never resolved", () => {
+    const status = tools().get("update_incident")!.shape.status as { safeParse: (v: unknown) => { success: boolean } };
+    expect(status.safeParse("verifying").success).toBe(true);
+    expect(status.safeParse("resolved").success).toBe(false);
   });
   it("refuses update_incident with nothing to change before the service runs", async () => {
     editIncident.mockClear();

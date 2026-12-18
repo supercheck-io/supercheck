@@ -19,7 +19,12 @@ import {
 import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
-import { updateIncidentStatusSchema, type UpdateIncidentStatusData } from "@/lib/validations/incident-status";
+import {
+  INCIDENT_MESSAGE_MAX_LENGTH,
+  INCIDENT_TITLE_MAX_LENGTH,
+  updateIncidentStatusSchema,
+  type UpdateIncidentStatusData,
+} from "@/lib/validations/incident-status";
 
 /** A Date, or an ISO 8601 string that carries its own offset or Z: a string without one would be read in the server's zone. */
 export const isoInstant = z.union([z.date(), z.string().datetime({ offset: true }).transform((value) => new Date(value))]);
@@ -32,7 +37,7 @@ export const createIncidentSchema = z.object({
   name: z
     .string()
     .min(1, "Title is required")
-    .max(255, "Title is too long")
+    .max(INCIDENT_TITLE_MAX_LENGTH, "Title is too long")
     .trim(),
   status: z
     .enum([
@@ -44,7 +49,7 @@ export const createIncidentSchema = z.object({
     ])
     .default("investigating"),
   impact: z.enum(["none", "minor", "major", "critical"]).default("minor"),
-  body: z.string().max(10000, "Body is too long").optional(),
+  body: z.string().max(INCIDENT_MESSAGE_MAX_LENGTH, "Body is too long").optional(),
   affectedComponentIds: z
     .array(z.string().guid())
     .min(1, "Select at least one affected component")

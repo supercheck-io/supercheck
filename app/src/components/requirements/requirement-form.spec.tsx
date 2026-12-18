@@ -159,6 +159,9 @@ it("still refuses a submit that bypasses the disabled button before this visit's
 
 describe("requirementFormSchema matches the server limits", () => {
   const base = { title: "Login works", priority: "medium" as const };
+  it("rejects a blank title", () => {
+    expect(requirementFormSchema.safeParse({ ...base, title: "  " }).success).toBe(false);
+  });
   it("accepts a missing, empty or short description", () => {
     expect(requirementFormSchema.safeParse(base).success).toBe(true);
     expect(requirementFormSchema.safeParse({ ...base, description: "" }).success).toBe(true);
