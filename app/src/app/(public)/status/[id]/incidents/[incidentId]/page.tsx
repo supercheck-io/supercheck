@@ -3,6 +3,7 @@ import { getPublicStatusPage } from "@/actions/get-public-status-page";
 import { getPublicStatusPageBySubdomain } from "@/actions/get-public-status-page-by-subdomain";
 import { PublicIncidentDetail } from "@/components/status-pages/public-incident-detail";
 import { pickPublicStatusPage } from "@/lib/status-pages/public-status-page-props";
+import { pickBranding } from "@/lib/status-page-branding";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
@@ -115,6 +116,7 @@ export default async function PublicIncidentDetailPage({
       hideBranding={isStatusPageBrandingHidden()}
       language={result.language}
       timeZone={statusPage.timezone}
+      branding={pickBranding(statusPage)}
       isPublicView
     />
   );

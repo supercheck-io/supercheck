@@ -4,15 +4,24 @@ import { statusPages } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { checkStatusPageLookupRateLimit, getClientIP } from "@/lib/session-security";
 
 const checkSchema = z.object({
   subdomain: z.string().min(1, "Subdomain is required").trim(),
 });
 
-async function checkSubdomainAvailability(subdomain: string) {
+async function checkSubdomainAvailability(request: NextRequest, subdomain: string) {
+  const limit = await checkStatusPageLookupRateLimit(getClientIP(request.headers));
+  if (!limit.allowed) {
+    const retryAfter = Math.max(1, Math.ceil(((limit.resetTime ?? Date.now()) - Date.now()) / 1000));
+    return NextResponse.json(
+      { error: "Too many requests" },
+      { status: 429, headers: { "Retry-After": String(retryAfter) } }
+    );
+  }
+
   const statusPageResult = await db
     .select({
-      id: statusPages.id,
       status: statusPages.status,
     })
     .from(statusPages)
@@ -25,7 +34,7 @@ async function checkSubdomainAvailability(subdomain: string) {
     return NextResponse.json({ error: "Status page not found" }, { status: 404 });
   }
 
-  return NextResponse.json({ id: page.id, status: page.status });
+  return NextResponse.json({ status: page.status });
 }
 
 export async function GET(request: NextRequest) {
@@ -40,7 +49,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    return await checkSubdomainAvailability(subdomain);
+    return await checkSubdomainAvailability(request, subdomain);
   } catch (error) {
     console.error("Error checking status page subdomain:", error);
     return NextResponse.json(
@@ -64,7 +73,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return await checkSubdomainAvailability(validation.data.subdomain);
+    return await checkSubdomainAvailability(request, validation.data.subdomain);
   } catch (error) {
     console.error("Error checking status page subdomain:", error);
     return NextResponse.json(

@@ -52,12 +52,9 @@ export async function getPublicStatusPage(id: string) {
         cssBlues: true,
         cssReds: true,
         cssBorderColor: true,
-        cssGraphColor: true,
-        cssLinkColor: true,
         cssNoData: true,
         faviconLogo: true,
         transactionalLogo: true,
-        heroCover: true,
         customDomain: true,
         customDomainVerified: true,
         // Subscriber settings (to determine what subscription options to show)
@@ -84,7 +81,6 @@ export async function getPublicStatusPage(id: string) {
     // This converts S3 keys stored in the database to proxy URLs
     const faviconUrl = generateProxyUrl(statusPage.faviconLogo);
     const logoUrl = generateProxyUrl(statusPage.transactionalLogo);
-    const coverUrl = generateProxyUrl(statusPage.heroCover);
 
     return {
       success: true,
@@ -92,7 +88,6 @@ export async function getPublicStatusPage(id: string) {
         ...statusPage,
         faviconLogo: faviconUrl,
         transactionalLogo: logoUrl,
-        heroCover: coverUrl,
       },
     };
   } catch (error) {
