@@ -148,8 +148,10 @@ export default function SubscribePage() {
   const overdue = access?.status === "past_due";
   const trialActive = !hasBillingContext && access?.trial?.active === true;
   const trialEnded = !hasBillingContext && access?.trial?.active === false;
+  // A running trial wins over an ended subscription: the visitor is in a trial, not "restoring".
   const expired =
     !hasBillingContext &&
+    !trialActive &&
     !trialEnded &&
     Boolean(access?.status === "canceled" || access?.subscriptionEndsAt);
   const canSubscribe =

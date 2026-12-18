@@ -430,7 +430,9 @@ describe("signup plan selection", () => {
         };
       });
       render(<SubscribePage />);
-      await screen.findByRole("button", { name: "Resubscribe to Plus" });
+      await screen.findByRole("button", { name: "Subscribe to Plus" });
+      expect(screen.queryByRole("button", { name: "Resubscribe to Plus" })).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "Choose your plan" })).toBeVisible();
       expect(screen.getByText("Free trial, 6 days left")).toHaveClass("text-blue-700");
     });
 
@@ -548,6 +550,20 @@ describe("signup plan selection", () => {
         screen.queryByRole("heading", { name: "Restore your subscription" }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it.each([
+    [{ subscriptionStatus: "past_due" }, "Payment overdue", "text-rose-700"],
+    [{ subscriptionStatus: "active" }, "Active", "text-emerald-700"],
+    [{ subscriptionStatus: "canceled", subscriptionEndsAt: "2999-01-01T00:00:00Z" }, "Cancellation scheduled", "text-amber-700"],
+  ])("colours the status badge for %j", async (status, label, tone) => {
+    mockUseOrganizations.mockReturnValue({
+      activeOrganization: { ...organization, ...status },
+      isPending: false,
+      isError: false,
+    });
+    render(<SubscribePage />);
+    expect(await screen.findByText(label)).toHaveClass(tone);
   });
 
   it("keeps overdue payments on the existing subscription", async () => {
