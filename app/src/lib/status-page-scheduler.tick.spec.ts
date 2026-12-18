@@ -2,7 +2,7 @@ const calls: string[] = [];
 let processor: (job: { name: string }) => Promise<void>;
 let publish: jest.Mock;
 let remind: jest.Mock;
-let dueRows: Array<{ id: string; organizationId: string; domain: string | null }> = [];
+let dueRows: Array<{ id: string; organizationId: string; domain: string | null; missing?: number; verified?: boolean }> = [];
 const ensureCustomHostname = jest.fn();
 const isCloudflareSaasEnabled = jest.fn(() => false);
 const sweepOrphanCustomHostnames = jest.fn(async () => 0);
@@ -22,13 +22,14 @@ jest.mock("@/utils/db", () => {
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(dueRows).then(resolve);
   return { db: chain };
 });
-jest.mock("@/lib/status-page-domain-check", () => ({ checkStatusPageDomain: jest.fn() }));
+jest.mock("@/lib/status-page-domain-check", () => ({ checkStatusPageDomain: jest.fn(), MISSING_PROOF_CHECKS_BEFORE_RELEASE: 7 }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkFeatureAvailability: (...a: unknown[]) => checkFeatureAvailability(...a) }));
 jest.mock("@/lib/cloudflare-custom-hostnames", () => ({
   ensureCustomHostname: (...a: unknown[]) => ensureCustomHostname(...a),
   isCloudflareSaasEnabled: () => isCloudflareSaasEnabled(),
   sweepOrphanCustomHostnames: () => sweepOrphanCustomHostnames(),
 }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ reconcileStatusPages: jest.fn() }));
 jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
 jest.mock("@/lib/sentry-lazy", () => ({ checkedTick: async (_n: string, _s: unknown, fn: () => Promise<unknown>) => { await fn(); } }));
@@ -91,7 +92,7 @@ describe("daily custom domain recheck on Cloud", () => {
   beforeEach(() => {
     publish = jest.fn(async () => 0);
     remind = jest.fn(async () => 0);
-    dueRows = [{ id: "page-1", organizationId: "org-1", domain: "status.customer.test" }];
+    dueRows = [{ id: "page-1", organizationId: "org-1", domain: "status.customer.test", missing: 0, verified: true }];
     checkFeatureAvailability.mockResolvedValue({ available: true });
     ensureCustomHostname.mockReset().mockResolvedValue({ status: "active", sslStatus: "active" });
     isCloudflareSaasEnabled.mockReturnValue(true);

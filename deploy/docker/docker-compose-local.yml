@@ -180,7 +180,7 @@ x-common-env: &common-env # Database Configuration
   # Set AI_PROVIDER to one of: openai, azure, anthropic, gemini, google-vertex, bedrock, openrouter, deepseek
   # --------------------------------------------------------------------------
   AI_PROVIDER: ${AI_PROVIDER:-openai}
-  AI_MODEL: ${AI_MODEL:-gpt-6-luna}
+  AI_MODEL: ${AI_MODEL:-}
   AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-90000}
   AI_MAX_RETRIES: ${AI_MAX_RETRIES:-2}
   AI_TEMPERATURE: ${AI_TEMPERATURE:-0.1}
@@ -237,7 +237,9 @@ x-common-env: &common-env # Database Configuration
   # --------------------------------------------------------------------------
   # Provider G: OpenRouter (unified gateway to 400+ models)
   # Get your API key from: https://openrouter.ai/keys
-  # Model IDs use provider/model format, e.g. anthropic/claude-3.5-haiku
+  # Model IDs use provider/model format, e.g. deepseek/deepseek-v4.1-flash-1214
+  # Default model: deepseek/deepseek-v4.1-flash-1214. Requests use zero-data-retention routing
+  # and only the providers DeepInfra, Fireworks, Together and BaseTen.
   # --------------------------------------------------------------------------
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { verifySubscriber } from "@/actions/verify-subscriber";
 import { getTranslations } from "@/lib/status-page-translations";
+import { useDocumentLanguage } from "./use-document-language";
 
 export function VerifySubscriberContent({ token }: { token: string }) {
   const [status, setStatus] = useState<
@@ -37,7 +38,10 @@ export function VerifySubscriberContent({ token }: { token: string }) {
     verify();
   }, [token]);
 
-  const t = getTranslations(language);
+  // A failed verification names no page, so it falls back to the visitor's browser language (it only renders after load).
+  const shownLanguage = status === "error" && typeof navigator !== "undefined" ? navigator.language : language;
+  const t = getTranslations(shownLanguage);
+  useDocumentLanguage(shownLanguage);
 
   if (status === "loading") {
     return (

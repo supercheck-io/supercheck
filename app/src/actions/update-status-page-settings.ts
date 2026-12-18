@@ -46,7 +46,7 @@ export async function updateStatusPageSettings(data: UpdateSettingsInput, expect
     );
 
     if (!result.ok) {
-      return { success: false, message: result.message };
+      return { success: false, message: result.message, code: result.code };
     }
 
     // Revalidate paths

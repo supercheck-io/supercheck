@@ -5034,7 +5034,8 @@ const translations: Record<SupportedLanguage, TranslationKeys> = {
  * (pt-BR and ar-SA render Portuguese and Arabic), while a code with no translation renders English.
  */
 export function resolveStatusPageLanguage(language: string): SupportedLanguage {
-  const base = language.split("-")[0]?.toLowerCase();
+  let base = language.split("-")[0]?.toLowerCase();
+  if (base === "nb") base = "no"; // browsers report Norwegian Bokmål as nb
 
   return base && SUPPORTED_LANGUAGE_CODES.has(base as SupportedLanguage)
     ? (base as SupportedLanguage)

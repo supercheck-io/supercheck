@@ -13,11 +13,7 @@ describe('HealthService', () => {
 
   const mockDbService = {
     db: {
-      select: jest.fn().mockReturnValue({
-        from: jest.fn().mockReturnValue({
-          limit: jest.fn().mockResolvedValue([{ id: 1 }]),
-        }),
-      }),
+      execute: jest.fn().mockResolvedValue([{ '?column?': 1 }]),
     },
   };
 
@@ -98,7 +94,7 @@ describe('HealthService', () => {
 
     it('should return unhealthy overall if a check fails', async () => {
       // Mock DB failure
-      mockDbService.db.select.mockImplementationOnce(() => {
+      mockDbService.db.execute.mockImplementationOnce(() => {
         throw new Error('DB Connection Failed');
       });
 

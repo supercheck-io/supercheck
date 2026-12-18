@@ -19,7 +19,7 @@ import {
 } from "@/db/schema";
 import { eq, and, inArray } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
-import { normalizeHexColor } from "@/lib/status-page-branding";
+import { normalizeHexColor, readableTextOn } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
 import { loadStaleComponentIds } from "@/lib/status-pages/component-freshness";
 import { normalizePublicStatusPageId } from "@/lib/public-status-page-id";
@@ -62,6 +62,9 @@ function generateBadgeSvg(
   const labelX = labelWidth / 2;
   const messageX = labelWidth + messageWidth / 2;
   const borderRadius = style === "flat" ? 3 : 0;
+  // White text on light fills (green, yellow) is about 2:1; take the text colour the status banner uses.
+  const messageText = readableTextOn(config.color);
+  const messageShadow = messageText === "#ffffff" ? `<text aria-hidden="true" x="${messageX * 10}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="${(messageWidth - 10) * 10}">${safeMessage}</text>\n    ` : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${totalWidth}" height="20" role="img" aria-label="${safeAriaLabel}">
   <title>${safeAriaLabel}</title>
@@ -80,8 +83,7 @@ function generateBadgeSvg(
   <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="110">
     <text aria-hidden="true" x="${labelX * 10}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="${(labelWidth - 10) * 10}">${safeLabel}</text>
     <text x="${labelX * 10}" y="140" transform="scale(.1)" fill="#fff" textLength="${(labelWidth - 10) * 10}">${safeLabel}</text>
-    <text aria-hidden="true" x="${messageX * 10}" y="150" fill="#010101" fill-opacity=".3" transform="scale(.1)" textLength="${(messageWidth - 10) * 10}">${safeMessage}</text>
-    <text x="${messageX * 10}" y="140" transform="scale(.1)" fill="#fff" textLength="${(messageWidth - 10) * 10}">${safeMessage}</text>
+    ${messageShadow}<text x="${messageX * 10}" y="140" transform="scale(.1)" fill="${messageText}" textLength="${(messageWidth - 10) * 10}">${safeMessage}</text>
   </g>
 </svg>`;
 }
