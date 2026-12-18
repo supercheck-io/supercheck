@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+/** Server limits shared by the REST/CLI/MCP schemas and the dashboard incident dialogs. */
+export const INCIDENT_TITLE_MAX_LENGTH = 255;
+export const INCIDENT_MESSAGE_MAX_LENGTH = 10000;
+
 export const updateIncidentStatusSchema = z
   .object({
     incidentId: z.string().guid(),
@@ -14,7 +18,7 @@ export const updateIncidentStatusSchema = z
     body: z
       .string()
       .min(1, "Update message is required")
-      .max(10000, "Update message too long"),
+      .max(INCIDENT_MESSAGE_MAX_LENGTH, "Update message too long"),
     deliverNotifications: z.boolean().default(false),
     restoreComponentStatus: z.boolean().default(false), // If true and status is resolved, restore components to operational
     // Scheduled or in-progress maintenance only: whether its automatic start and end notices notify subscribers.

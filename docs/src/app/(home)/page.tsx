@@ -112,7 +112,7 @@ const products = [
     href: "/docs/app/communicate",
     shot: { src: "/screenshots/site/status-page-public.webp", alt: "Public status page with a degraded performance banner, an active incident and 90 days of uptime per component" },
     items: [
-      "Notifications by email, Slack, Teams, Discord, Telegram and webhooks",
+      "Notifications by email, Slack, Teams, Discord, Telegram, webhooks and paging presets",
       "Public status pages on your own domain",
       "Email, Slack, webhook, RSS and calendar subscribers",
     ],

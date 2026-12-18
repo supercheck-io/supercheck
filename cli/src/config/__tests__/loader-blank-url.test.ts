@@ -56,9 +56,28 @@ describe('unknown alertConfig keys', () => {
   monitors: [{ name: 'M', type: 'website', target: 'https://example.com', alertConfig: { enabled: true, legacyKey: 1 } }],
 }\n`)
     const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {})
-    const { config } = await loadConfig({ cwd: dir })
+    const { config, warnings } = await loadConfig({ cwd: dir })
     expect(config.monitors?.[0].alertConfig).toMatchObject({ enabled: true, legacyKey: 1 })
+    expect(warnings).toEqual([expect.stringContaining('monitor "M": alertConfig.legacyKey')])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('monitor "M": alertConfig.legacyKey'))
     warn.mockRestore()
+  })
+
+  it('warns once when the same config is loaded twice in one process', async () => {
+    writeFileSync(join(dir, 'supercheck.config.mjs'), `export default {
+  schemaVersion: '1.0',
+  project: { organization: 'o', project: 'p' },
+  monitors: [{ name: 'M', type: 'website', target: 'https://example.com', alertConfig: { enabled: true, legacyKey: 1 } }],
+}\n`)
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => {})
+    try {
+      const first = await loadConfig({ cwd: dir })
+      const second = await loadConfig({ cwd: dir })
+      expect(first.warnings).toEqual([expect.stringContaining('alertConfig.legacyKey')])
+      expect(second.warnings).toEqual(first.warnings)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

@@ -10,7 +10,7 @@ import { createManualIncident, updateIncidentResources } from "@/lib/sre/manual-
 import { findOpenSimilarIncidents } from "@/lib/sre/similar-incidents";
 import { cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, endMaintenanceWindow, extendMaintenanceWindow, updateMaintenanceWindow } from "@/lib/maintenance/windows";
 import { acknowledgeIncident, addIncidentUpdate, assignIncident, MAX_INCIDENT_UPDATE_LENGTH, MAX_RESOLUTION_SUMMARY_LENGTH, resolveIncident } from "@/lib/sre/incident-lifecycle";
-import { editIncident, INCIDENT_EDIT_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
+import { editIncident, INCIDENT_EDITABLE_STATUSES, INCIDENT_SEVERITIES } from "@/lib/sre/incident-edit";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { savePostmortem } from "@/lib/sre/postmortem-save";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
@@ -256,7 +256,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
   tool("update_incident", "Change an incident's status, title, severity or primary service. Pass only the fields to change. To resolve, use resolve_incident." + UNTRUSTED, notifying,
     {
       id: idArg,
-      status: z.enum(INCIDENT_EDIT_STATUSES).optional(),
+      status: z.enum(INCIDENT_EDITABLE_STATUSES).optional(),
       title: z.string().trim().min(1).max(500).optional(),
       severity: z.enum(INCIDENT_SEVERITIES).optional(),
       primaryServiceId: idArg.nullable().optional(),

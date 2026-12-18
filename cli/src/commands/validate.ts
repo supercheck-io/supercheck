@@ -18,7 +18,8 @@ export const validateCommand = new Command('validate')
   .option('--config <path>', 'Path to config file')
   .action(async (options: { config?: string }) => {
     const cwd = process.cwd()
-    const { config } = await loadConfig({ cwd, configPath: options.config })
+    const { config, warnings: configWarnings = [] } = await loadConfig({ cwd, configPath: options.config })
+    const warnings: string[] = [...configWarnings]
 
     const localResources = buildLocalResources(config, cwd)
     const tests = localResources.filter((r) => r.type === 'test')
@@ -29,7 +30,10 @@ export const validateCommand = new Command('validate')
     for (const resource of localResources) {
       if (resource.type === 'job') {
         const warning = jobCronWarning(resource.name, resource.definition.cronSchedule as string | undefined)
-        if (warning) logger.warn(warning)
+        if (warning) {
+          warnings.push(warning)
+          logger.warn(warning)
+        }
       }
       if (resource.type === 'statusPage') validateStatusPageDefinition(resource.definition, resource.name)
       if ((resource.type === 'requirement' || resource.type === 'job') && Array.isArray(resource.definition.tests)) {
@@ -37,7 +41,9 @@ export const validateCommand = new Command('validate')
           const text = String(ref)
           // Same id classification as the deploy resolver (managed.ts).
           if (extractUuidFromFilename(text) === undefined && !localTestNames.has(text.replace(/^_supercheck_\//, ''))) {
-            logger.warn(`${resource.type}/${resource.name}: test reference "${text}" matches no local test file; it must already be deployed.`)
+            const warning = `${resource.type}/${resource.name}: test reference "${text}" matches no local test file; it must already be deployed.`
+            warnings.push(warning)
+            logger.warn(warning)
           }
         }
       }
@@ -48,7 +54,10 @@ export const validateCommand = new Command('validate')
     const monitorFailures = monitors.flatMap((monitor) => monitorDefinitionProblems(monitor.definition).map((problem) => `monitor/${monitor.name}: ${problem}`))
     if (monitorFailures.length > 0) {
       for (const failure of monitorFailures) logger.error(failure)
-      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError)
+      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError, {
+        problems: monitorFailures,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      })
     }
     if (monitors.length > 0) logger.info(pc.green(`  ✓ ${monitors.length} monitor(s) valid`))
 
@@ -56,6 +65,7 @@ export const validateCommand = new Command('validate')
       // Jobs/status pages alone were still checked structurally above; an empty project validated nothing.
       if (localResources.length === 0) throw new CLIError('No local tests or resources found to validate. Check tests.*.testMatch in supercheck.config.ts.', ExitCode.ConfigError)
       logger.success(`No local tests to validate. Checked ${localResources.length} resource(s) in the config.`)
+      if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'success', command: 'validate', ...(warnings.length > 0 ? { warnings } : {}) }))
       return
     }
 
@@ -91,7 +101,7 @@ export const validateCommand = new Command('validate')
     logger.header('Validation Results')
     logger.newline()
 
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ results, valid: results.every((result) => result.valid) }))
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ results, valid: results.every((result) => result.valid), ...(warnings.length > 0 ? { warnings } : {}) }))
     let failed = 0
     for (const result of results) {
       if (result.valid) {
@@ -109,7 +119,8 @@ export const validateCommand = new Command('validate')
     logger.newline()
 
     if (failed > 0) {
-      throw new CLIError(`Validation failed for ${failed} test(s).`, ExitCode.ConfigError)
+      const problems = results.filter((result) => !result.valid).map((result) => `${result.name}: ${result.error ?? 'Validation failed'}`)
+      throw new CLIError(`Validation failed for ${failed} test(s).`, ExitCode.ConfigError, { problems })
     }
 
     logger.success('All tests passed validation.')

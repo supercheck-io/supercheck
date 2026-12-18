@@ -32,9 +32,9 @@ type CreateStatusPageFormProps = {
 };
 
 const createStatusPageSchema = z.object({
-  name: z.string().min(1, "Title is required").max(100, "Title is too long"),
-  headline: z.string().max(100, "Headline is too long").optional(),
-  pageDescription: z.string().max(500, "Description is too long").optional(),
+  name: z.string().min(1, "Title is required").max(255, "Title is too long"),
+  headline: z.string().max(255, "Headline is too long").optional(),
+  pageDescription: z.string().max(2000, "Description is too long").optional(),
 });
 
 export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFormProps) {

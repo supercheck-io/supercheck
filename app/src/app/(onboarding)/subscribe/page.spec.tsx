@@ -414,6 +414,28 @@ describe("signup plan selection", () => {
         return { ...base, data: { ...base.data, trial } };
       });
 
+    it("keeps the trial badge blue when an ended subscription coexists with a running trial", async () => {
+      (useQuery as jest.Mock).mockImplementation(() => {
+        const base = subscriptionAccessFixture();
+        return {
+          ...base,
+          data: {
+            ...base.data,
+            isActive: false,
+            plan: null,
+            status: "canceled",
+            subscriptionEndsAt: "2020-01-01T00:00:00.000Z",
+            trial: { active: true, expiresAt: "2026-11-15T00:00:00.000Z", daysRemaining: 6 },
+          },
+        };
+      });
+      render(<SubscribePage />);
+      await screen.findByRole("button", { name: "Subscribe to Plus" });
+      expect(screen.queryByRole("button", { name: "Resubscribe to Plus" })).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "Choose your plan" })).toBeVisible();
+      expect(screen.getByText("Free trial, 6 days left")).toHaveClass("text-blue-700");
+    });
+
     it("shows the days left and lets the owner continue with the trial", async () => {
       withTrial({
         active: true,
@@ -422,6 +444,8 @@ describe("signup plan selection", () => {
       });
       await openPage();
       expect(screen.getByText("Free trial, 6 days left")).toBeVisible();
+      // Status tone: info while the trial runs, warning once it ends.
+      expect(screen.getByText("Free trial, 6 days left")).toHaveClass("text-blue-700");
       expect(screen.getAllByText(/6 days left/)).toHaveLength(1);
       pricing.faqs.forEach(({ question }) => expect(screen.getByText(question)).toBeInTheDocument());
       expect(screen.getByText("Your 30-day free trial includes")).toBeVisible();
@@ -493,6 +517,7 @@ describe("signup plan selection", () => {
         screen.getByRole("heading", { name: "Your free trial has ended" }),
       ).toBeVisible();
       expect(screen.getByText("Trial ended")).toBeVisible();
+      expect(screen.getByText("Trial ended")).toHaveClass("text-amber-700");
       expect(
         screen.getByText(
           /monitors are paused and your status pages are archived/,
@@ -525,6 +550,20 @@ describe("signup plan selection", () => {
         screen.queryByRole("heading", { name: "Restore your subscription" }),
       ).not.toBeInTheDocument();
     });
+  });
+
+  it.each([
+    [{ subscriptionStatus: "past_due" }, "Payment overdue", "text-rose-700"],
+    [{ subscriptionStatus: "active" }, "Active", "text-emerald-700"],
+    [{ subscriptionStatus: "canceled", subscriptionEndsAt: "2999-01-01T00:00:00Z" }, "Cancellation scheduled", "text-amber-700"],
+  ])("colours the status badge for %j", async (status, label, tone) => {
+    mockUseOrganizations.mockReturnValue({
+      activeOrganization: { ...organization, ...status },
+      isPending: false,
+      isError: false,
+    });
+    render(<SubscribePage />);
+    expect(await screen.findByText(label)).toHaveClass(tone);
   });
 
   it("keeps overdue payments on the existing subscription", async () => {

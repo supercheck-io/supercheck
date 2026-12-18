@@ -42,6 +42,8 @@ Each run has pass/fail counts, duration, browser screenshots and videos, console
 
 A report still being written shows **Generating report…**. After about two minutes, **Reload Report** checks again.
 
+The back arrow, the report's back link and the breadcrumb return to the page you opened the run from, such as the job, monitor or incident, or to **Runs** when you opened it there. Deleting a run returns there too.
+
 ![Run Results and Execution Logs](/screenshots/performance-test-result-logs.webp)
 
 ## Cancel a run
@@ -56,14 +58,14 @@ The report covers a summary, failure analysis, performance insights and recommen
 
 ## Analytics
 
-Open **Check → Runs** and use the tabs **All runs**, **Performance (k6)** and **Browser (Playwright)**. The view is in the URL (`/runs?view=k6` or `?view=playwright`). Switching projects resets filters, job selection and comparisons.
+Open **Check → Runs** and use the tabs **All runs**, **Performance (k6)** and **Browser (Playwright)**. The view and selected job are in the URL (`?view=k6&job=<id>` or `?view=playwright&job=<id>`), and **Open job** opens the selected job. Switching projects resets filters, job selection and comparisons.
 
 <Accordions>
 <Accordion title="Performance (k6) analytics" id="k6-analytics">
 
 ![K6 Analytics](/screenshots/dashboard-k6-analytics.webp)
 
-Filters: **Job** (one k6 job or all) and **Period** (last 30, 60 or 90 days).
+Filters: **Job** (one k6 job) and **Period** (last 30, 60 or 90 days).
 
 | Metric | Description |
 |--------|-------------|
@@ -102,7 +104,7 @@ Select **AI Analyze** for an AI comparison report: metric comparison, what impro
 
 ![Playwright Analytics](/screenshots/dashboard-playwright-analytics.webp)
 
-Filters: **Job** (one Playwright job or all) and **Period** (last 30, 60 or 90 days).
+Filters: **Job** (one Playwright job) and **Period** (last 30, 60 or 90 days).
 
 | Metric | Description |
 |--------|-------------|

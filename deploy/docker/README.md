@@ -1,12 +1,12 @@
 # Self-host Supercheck
 
-Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 15 GB free disk):
+Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 10 GB free disk, with 15 GB or more recommended):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.0/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.8.0
+curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.8.1
 ```
 
-This installs **1.8.0**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
+This installs **1.8.1**, which includes RustFS. Choose local evaluation or public HTTPS and follow the prompts. The installer installs Docker and Compose, generates secrets, prepares the execution sandbox, starts the services, and checks health. Open the printed URL to create your account and run a test.
 
 For HTTPS, point your domain at the server and allow inbound ports 80 and 443. macOS, Windows, WSL2, and Docker Desktop are not supported.
 
@@ -45,7 +45,7 @@ This section covers the variables the Compose files forward. Advanced tunables y
 
 | Variable | Description |
 |----------|-------------|
-| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.8.0`); set explicitly in `.env` when upgrading |
+| `SUPERCHECK_VERSION` | App/worker image tag for prebuilt Compose variants, including the sandbox image (default in this checkout: `1.8.1`); set explicitly in `.env` when upgrading |
 | `SELF_HOSTED` | Self-hosted mode toggle (default: `true`) |
 | `SIGNUP_ENABLED` | Toggle open email/password signup (default: `true`) |
 | `ALLOWED_EMAIL_DOMAINS` | Optional comma-separated signup allowlist (default: empty = allow all) |
@@ -97,7 +97,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
 
-OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied and go only to DeepInfra, Fireworks, Together and BaseTen, so other models work only if one of them serves it. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
+OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied, and models from any vendor other than Anthropic, OpenAI, Google, xAI, Mistral, Cohere, Amazon, Microsoft and Meta (including DeepSeek) go only to DeepInfra, Fireworks, Together and BaseTen. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
 
 ---
 
