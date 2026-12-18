@@ -40,7 +40,7 @@ This release adds a warning when a monitor location goes silent, and improves st
 - The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
-- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret, so a secret handed out before verification stops working.
+- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
 - AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
 - Invitation resends are limited reliably, including when the rate limiter is unavailable.
@@ -81,7 +81,7 @@ This release adds a warning when a monitor location goes silent, and improves st
 
 ### Security
 
-- **Webhook signing secret.** The secret is sent only to the subscriber's endpoint when someone subscribes or rotates it, and is no longer returned to the browser.
+- **Webhook signing secret.** When a visitor subscribes a webhook, the signing secret is sent only to the subscriber's endpoint and is no longer returned to the browser.
 - **Project access.** Project admins and project editors with no assigned project can no longer see or open that project. Project viewers, organization admins and owners are unchanged.
 
 ## [1.8.0] - 2026-12-11
