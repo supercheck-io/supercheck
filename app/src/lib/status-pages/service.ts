@@ -8,12 +8,13 @@
  * lives here so both paths behave identically.
  */
 import { removeCustomHostnameQuietly } from "@/lib/cloudflare-custom-hostnames";
+import { lookupStatusPageDomainProofs } from "@/lib/status-page-domain-check";
 import { notifyStatusPageClosed } from "@/lib/incident-notifications/notify-status-page-closed";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { HEX_COLOR_REGEX, normalizeHexColor } from "@/lib/status-page-branding";
-import { and, asc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { isDeletingError } from "@/lib/deletion/errors";
 import { db } from "@/utils/db";
 import {
@@ -468,6 +469,7 @@ export async function createStatusPage(
 }
 
 class CustomDomainConflictError extends Error {}
+class StatusPageGoneError extends Error {}
 
 export async function updateStatusPageSettings(
   ctx: StatusPageServiceContext,
@@ -503,6 +505,8 @@ export async function updateStatusPageSettings(
     // If custom domain is being changed, reset verification status
     if (settings.customDomain !== undefined && settings.customDomain !== statusPage.customDomain) {
       updatePayload.customDomainVerified = false;
+      updatePayload.customDomainClaimedAt = settings.customDomain ? new Date() : null;
+      updatePayload.customDomainMissingProofChecks = 0;
 
       if (settings.customDomain) {
         // Only a changed value must be a full hostname, so an older one-word domain never blocks other saves.
@@ -540,25 +544,48 @@ export async function updateStatusPageSettings(
       updatePayload.supportUrl = normalizeStatusPageSupportContact(settings.supportUrl);
     }
 
-    // The stale-claim release, the uniqueness check and the update commit together, so a
+    // A claimant whose page-bound ownership TXT record resolves may take a hostname from a holder
+    // whose own record does not: when both records exist (an old owner left theirs behind) the
+    // hostname is not handed over. The DNS lookups run before the transaction, so no row lock waits
+    // on the network; the release below is pinned to the holder seen here.
+    let takeoverHolderId: string | undefined;
+    if (claimDomain) {
+      const holder = await db.query.statusPages.findFirst({
+        where: and(eq(statusPages.customDomain, claimDomain), ne(statusPages.id, statusPageId)),
+        columns: { id: true },
+      });
+      const proofs = holder ? await lookupStatusPageDomainProofs(claimDomain, [statusPage.id, holder.id]) : undefined;
+      if (holder && proofs?.[statusPage.id] === "present" && proofs[holder.id] === "absent") {
+        takeoverHolderId = holder.id;
+      }
+    }
+
+    // The release, the uniqueness check and the update commit together, so a
     // conflict or a failed update never leaves the previous owner's domain released.
+    const releasedHolders: { id: string; organizationId: string }[] = [];
     await db.transaction(async (tx) => {
       if (claimDomain) {
-        // An unverified claim must not block the real owner forever: release
-        // reservations untouched for UNVERIFIED_DOMAIN_TTL_MS. shortcut: updatedAt
-        // is the only timestamp without a migration, so any edit by the squatter
-        // renews the claim; add a dedicated reserved-at column to harden this.
-        await tx
+        // An unverified claim must not block the real owner forever: release it once
+        // UNVERIFIED_DOMAIN_TTL_MS has passed since it was made (claimed_at, not edits;
+        // rows from before the column fall back to updated_at).
+        const released = await tx
           .update(statusPages)
-          .set({ customDomain: null })
+          .set({ customDomain: null, customDomainVerified: false, customDomainClaimedAt: null, customDomainMissingProofChecks: 0 })
           .where(
             and(
               eq(statusPages.customDomain, claimDomain),
               ne(statusPages.id, statusPageId),
-              eq(statusPages.customDomainVerified, false),
-              lt(statusPages.updatedAt, new Date(Date.now() - UNVERIFIED_DOMAIN_TTL_MS))
+              or(
+                takeoverHolderId ? eq(statusPages.id, takeoverHolderId) : undefined,
+                and(
+                  eq(statusPages.customDomainVerified, false),
+                  sql`coalesce(${statusPages.customDomainClaimedAt}, ${statusPages.updatedAt}) < ${new Date(Date.now() - UNVERIFIED_DOMAIN_TTL_MS).toISOString()}::timestamptz`
+                )
+              )
             )
-          );
+          )
+          .returning({ id: statusPages.id, organizationId: statusPages.organizationId });
+        releasedHolders.push(...released);
 
         const existingDomain = await tx.query.statusPages.findFirst({
           where: and(eq(statusPages.customDomain, claimDomain), ne(statusPages.id, statusPageId)),
@@ -567,7 +594,7 @@ export async function updateStatusPageSettings(
         if (existingDomain) throw new CustomDomainConflictError();
       }
 
-      await tx
+      const updated = await tx
         .update(statusPages)
         .set(updatePayload)
         .where(
@@ -576,8 +603,26 @@ export async function updateStatusPageSettings(
             eq(statusPages.organizationId, organizationId),
             eq(statusPages.projectId, projectId)
           )
-        );
+        )
+        .returning({ id: statusPages.id });
+      // The page was deleted while the DNS lookup ran: roll the release back too.
+      if (claimDomain && !updated.length) throw new StatusPageGoneError();
     });
+
+    // The page that lost the hostname gets its own audit row; the claimant's org is on the settings event below.
+    for (const holder of releasedHolders) {
+      await logAuditEvent({
+        organizationId: holder.organizationId,
+        action: "status_page_domain_released",
+        resource: "status_page",
+        resourceId: holder.id,
+        metadata: { domain: claimDomain, reason: takeoverHolderId === holder.id ? "claimed_with_dns_proof" : "unverified_claim_expired" },
+        success: true,
+        // Not the claimant's request context: this row belongs to another organization.
+        ipAddress: "system",
+        userAgent: "system",
+      });
+    }
 
     // The old hostname no longer belongs to this page; stop serving it on Cloud.
     if (settings.customDomain !== undefined && statusPage.customDomain && settings.customDomain !== statusPage.customDomain) {
@@ -601,6 +646,8 @@ export async function updateStatusPageSettings(
   } catch (error) {
     console.error("Error updating status page settings:", error);
 
+    if (error instanceof StatusPageGoneError) return fail("not_found", "Status page not found or access denied");
+
     if (
       error instanceof CustomDomainConflictError ||
       (error &&
@@ -608,7 +655,7 @@ export async function updateStatusPageSettings(
         "code" in error &&
         (error as { code?: string }).code === "23505")
     ) {
-      return fail("conflict", "This custom domain is already in use by another status page");
+      return fail("conflict", "This custom domain is already in use by another status page. If you own the domain, add this page's ownership TXT record at _supercheck-challenge.<hostname>, wait for DNS to update, then save again.");
     }
 
     return fail("internal", "Failed to update settings. Please try again.");

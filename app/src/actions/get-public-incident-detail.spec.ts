@@ -24,7 +24,7 @@ jest.mock("@/lib/status-page-incident-intervals", () => ({
 import { getPublicIncidentDetail } from "./get-public-incident-detail";
 import { getPublicIncidents } from "./get-public-incidents";
 
-const PUBLIC_INCIDENT_KEYS = ["body", "createdAt", "id", "impact", "impactOverride", "monitoringAt", "name", "resolvedAt", "scheduledFor", "scheduledUntil", "shortlink", "status", "updatedAt"];
+const PUBLIC_INCIDENT_KEYS = ["body", "createdAt", "id", "impact", "name", "resolvedAt", "scheduledFor", "scheduledUntil", "status", "updatedAt"];
 const keys = (value: object) => Object.keys(value).sort();
 
 it("returns only the allowlisted fields on the public incident page", async () => {

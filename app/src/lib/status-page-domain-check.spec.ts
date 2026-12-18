@@ -32,9 +32,34 @@ it("retains verified domains only with matching CNAME and ownership TXT", async 
   );
   (resolveTxt as jest.Mock).mockResolvedValue([["unrelated"]]);
   expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-    "invalid",
+    "unproven",
   );
 });
+
+it("treats ENOTFOUND on the TXT name as lost proof", async () => {
+  (resolveTxt as jest.Mock).mockRejectedValue({ code: "ENOTFOUND" });
+  expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+    "unproven",
+  );
+});
+
+it("counts a missing TXT record as lost proof even when the CNAME points elsewhere", async () => {
+  (resolveCname as jest.Mock).mockResolvedValue(["other.example.com."]);
+  (resolveTxt as jest.Mock).mockRejectedValue({ code: "ENODATA" });
+  expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+    "unproven",
+  );
+});
+
+it.each(["EAI_AGAIN", "ETIMEOUT", "ESERVFAIL"])(
+  "never counts a TXT resolver failure (%s) as lost proof",
+  async (code) => {
+    (resolveTxt as jest.Mock).mockRejectedValue({ code });
+    expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
+      "unavailable",
+    );
+  },
+);
 
 it("treats a CNAME pointing elsewhere as a definitive mismatch", async () => {
   (resolveCname as jest.Mock).mockResolvedValue(["other.example.com."]);
@@ -44,20 +69,20 @@ it("treats a CNAME pointing elsewhere as a definitive mismatch", async () => {
 });
 
 it.each(["ENOTFOUND", "ENODATA", "EAI_AGAIN", "ETIMEOUT"])(
-  "classifies a transient resolver failure (%s) as unavailable",
+  "classifies a CNAME resolver failure (%s) with proof present as unresolved",
   async (code) => {
     (resolveCname as jest.Mock).mockRejectedValue({ code });
     expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-      "unavailable",
+      "unresolved",
     );
   },
 );
 
-it("classifies an empty address answer as unavailable", async () => {
+it("classifies an empty address answer as unresolved", async () => {
   (resolve4 as jest.Mock).mockResolvedValue([]);
   (resolve6 as jest.Mock).mockResolvedValue([]);
   expect(await checkStatusPageDomain("status.example.net", "page")).toBe(
-    "unavailable",
+    "unresolved",
   );
 });
 
@@ -70,4 +95,11 @@ it("reports a mismatch without mutating the verified state", async () => {
   await expect(
     checkStatusPageDomain("status.example.net", "page"),
   ).resolves.toBe("invalid");
+});
+
+it("compares claimant and holder against one TXT answer", async () => {
+  (resolveTxt as jest.Mock).mockResolvedValue([["supercheck-domain-verification=new"]]);
+  const { lookupStatusPageDomainProofs } = await import("./status-page-domain-check");
+  expect(await lookupStatusPageDomainProofs("status.example.net", ["new", "old"])).toEqual({ new: "present", old: "absent" });
+  expect(resolveTxt).toHaveBeenCalledTimes(1);
 });
