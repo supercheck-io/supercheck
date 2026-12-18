@@ -166,7 +166,10 @@ describe("getProviderGenerationOptions", () => {
   });
 
   it("sends routing but no reasoning switch for non-DeepSeek OpenRouter models", () => {
-    expect(getOpenRouterRequestBody("openai/gpt-6-luna")).toEqual({ provider: expect.objectContaining({ zdr: true }) });
+    // Other models keep privacy routing but are not limited to the DeepSeek hosts, so e.g. anthropic/* still routes.
+    expect(getOpenRouterRequestBody("openai/gpt-6-luna")).toEqual({ provider: { zdr: true, data_collection: "deny" } });
+    expect(getOpenRouterRequestBody("anthropic/claude-sonnet-5.5").provider).not.toHaveProperty("only");
+    expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").provider).toMatchObject({ only: ["deepinfra", "fireworks", "together", "baseten"] });
     expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").reasoning).toEqual({ enabled: false });
   });
 

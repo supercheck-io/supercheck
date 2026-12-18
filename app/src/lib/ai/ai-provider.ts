@@ -46,24 +46,26 @@ function getOpenAIModel(model: string): LanguageModel {
 
 export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 
-// OpenRouter routing sent with every request: only these providers (each
-// serves the default model with zero data retention and tool calling) and no
-// data collection. Fallbacks stay on so a failed endpoint retries within this
-// list only. 4-bit quantizations are excluded; "unknown" stays because these
-// providers do not publish theirs. ZDR-only must also be set on the OpenRouter account.
-const OPENROUTER_PROVIDER_ROUTING = {
+// OpenRouter privacy routing sent with every request: zero data retention, no data
+// collection. ZDR-only must also be set on the OpenRouter account.
+const OPENROUTER_PRIVACY_ROUTING = { zdr: true, data_collection: "deny" } as const;
+
+// DeepSeek models are also limited to these US/EU hosts (each serves the default model
+// with zero data retention and tool calling), so requests never reach a China-hosted
+// endpoint. Fallbacks stay on so a failed endpoint retries within this list only.
+// 4-bit quantizations are excluded; "unknown" stays because these hosts do not publish theirs.
+const OPENROUTER_DEEPSEEK_ROUTING = {
+  ...OPENROUTER_PRIVACY_ROUTING,
   only: ["deepinfra", "fireworks", "together", "baseten"],
-  zdr: true,
-  data_collection: "deny",
   allow_fallbacks: true,
   quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
 } as const;
 
-/** Extra request body for OpenRouter. DeepSeek thinking is on by default, so switch it off for deepseek/* only. */
+/** Extra request body for OpenRouter. DeepSeek models get the host allowlist and thinking off; other models only the privacy routing. */
 export function getOpenRouterRequestBody(model: string) {
   return model.startsWith("deepseek/")
-    ? { provider: OPENROUTER_PROVIDER_ROUTING, reasoning: { enabled: false } }
-    : { provider: OPENROUTER_PROVIDER_ROUTING };
+    ? { provider: OPENROUTER_DEEPSEEK_ROUTING, reasoning: { enabled: false } }
+    : { provider: OPENROUTER_PRIVACY_ROUTING };
 }
 
 // Supported AI providers

@@ -239,7 +239,7 @@ x-common-env: &common-env # Database Configuration
   # Get your API key from: https://openrouter.ai/keys
   # Model IDs use provider/model format, e.g. deepseek/deepseek-v4.1-flash-1214
   # Default model: deepseek/deepseek-v4.1-flash-1214. Requests use zero-data-retention routing
-  # and only the providers DeepInfra, Fireworks, Together and BaseTen.
+  # and, for DeepSeek models, only the providers DeepInfra, Fireworks, Together and BaseTen.
   # --------------------------------------------------------------------------
   OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
 
