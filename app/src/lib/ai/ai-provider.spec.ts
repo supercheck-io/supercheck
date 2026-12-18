@@ -171,10 +171,34 @@ describe("getProviderGenerationOptions", () => {
     expect(getOpenRouterRequestBody("anthropic/claude-sonnet-5.5").provider).not.toHaveProperty("only");
     expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").provider).toMatchObject({ only: ["deepinfra", "fireworks", "together", "baseten"] });
     // Case variants, derived copies and other China-lab models still get the host allowlist.
-    for (const id of ["DeepSeek/deepseek-v4.1-flash-1214", "tngtech/deepseek-r1t-chimera", "qwen/qwen3-coder", "moonshotai/kimi-k2", "z-ai/glm-4.6", "minimax/minimax-m2"]) {
+    // Any vendor not on the open list (other labs, derived copies, unknown names) is limited too, without the DeepSeek reasoning switch.
+    for (const id of ["DeepSeek/deepseek-v4.1-flash-1214", "tngtech/deepseek-r1t-chimera", "qwen/qwen3-coder", "moonshotai/kimi-k2", "z-ai/glm-4.6", "minimax/minimax-m2", "baidu/ernie-4.5", "tencent/hunyuan-a13b", "stepfun/step-3", "openai/deepseek-copy"]) {
       expect(getOpenRouterRequestBody(id).provider).toHaveProperty("only");
     }
+    expect(getOpenRouterRequestBody("qwen/qwen3-coder")).not.toHaveProperty("reasoning");
+    for (const id of ["google/gemini-2.5-flash", "x-ai/grok-4", "mistralai/mistral-large"]) {
+      expect(getOpenRouterRequestBody(id)).toEqual({ provider: { zdr: true, data_collection: "deny" } });
+    }
     expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").reasoning).toEqual({ enabled: false });
+  });
+
+  it("sends an Anthropic model through OpenRouter with privacy routing only", async () => {
+    process.env.AI_PROVIDER = "openrouter";
+    process.env.AI_MODEL = "anthropic/claude-sonnet-5.5";
+    process.env.OPENROUTER_API_KEY = "sk-or-test";
+    expect(() => validateAIConfiguration()).not.toThrow();
+    const fetchMock = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("captured"));
+    try {
+      const model = getProviderModel();
+      if (typeof model === "string") throw new Error("Expected model adapter");
+      await expect(model.doGenerate({ prompt: [{ role: "user", content: [{ type: "text", text: "test" }] }], maxOutputTokens: 10 })).rejects.toThrow();
+      const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      expect(body.model).toBe("anthropic/claude-sonnet-5.5");
+      expect(body.provider).toEqual({ zdr: true, data_collection: "deny" });
+      expect(body.reasoning).toBeUndefined();
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it.each(["doGenerate", "doStream"] as const)("sends OpenRouter %s with zero-retention routing and reasoning off", async (method) => {

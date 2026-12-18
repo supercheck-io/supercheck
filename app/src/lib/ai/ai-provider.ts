@@ -50,11 +50,11 @@ export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 // collection. ZDR-only must also be set on the OpenRouter account.
 const OPENROUTER_PRIVACY_ROUTING = { zdr: true, data_collection: "deny" } as const;
 
-// Models from China-based labs (DeepSeek, Qwen, Kimi, GLM, MiniMax), matched anywhere in the id
-// and in any case so renamed or derived copies count too, are also limited to these US/EU hosts (each serves the default model
-// with zero data retention and tool calling), so requests never reach a China-hosted
-// endpoint. Fallbacks stay on so a failed endpoint retries within this list only.
-// 4-bit quantizations are excluded; "unknown" stays because these hosts do not publish theirs.
+// Every model outside the vendors below (DeepSeek, Qwen, Kimi, GLM, MiniMax and any other lab or
+// derived copy) is limited to these US/EU hosts, each zero-retention with tool calling, so a
+// request never reaches a China-hosted endpoint. Fallbacks stay on so a failed endpoint retries
+// within this list only. 4-bit quantizations are excluded; "unknown" stays because these hosts
+// do not publish theirs.
 const OPENROUTER_DEEPSEEK_ROUTING = {
   ...OPENROUTER_PRIVACY_ROUTING,
   only: ["deepinfra", "fireworks", "together", "baseten"],
@@ -62,11 +62,13 @@ const OPENROUTER_DEEPSEEK_ROUTING = {
   quantizations: ["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"],
 } as const;
 
+// First-party vendors whose models route normally (still zero-retention): their own or US/EU hosts.
+const OPEN_ROUTED_VENDOR = /^(anthropic|openai|google|x-ai|mistralai|cohere|amazon|microsoft|meta-llama)\//i;
 const CHINA_LAB_MODEL = /deepseek|qwen|moonshot|kimi|z-ai|glm|minimax/i;
 
-/** Extra request body for OpenRouter. China-lab models get the host allowlist (DeepSeek also thinking off); other models only the privacy routing. */
+/** Extra request body for OpenRouter. Listed vendors get privacy routing only; every other model also the host allowlist, and DeepSeek thinking off. */
 export function getOpenRouterRequestBody(model: string) {
-  if (!CHINA_LAB_MODEL.test(model)) return { provider: OPENROUTER_PRIVACY_ROUTING };
+  if (OPEN_ROUTED_VENDOR.test(model) && !CHINA_LAB_MODEL.test(model)) return { provider: OPENROUTER_PRIVACY_ROUTING };
   return /deepseek/i.test(model)
     ? { provider: OPENROUTER_DEEPSEEK_ROUTING, reasoning: { enabled: false } }
     : { provider: OPENROUTER_DEEPSEEK_ROUTING };
