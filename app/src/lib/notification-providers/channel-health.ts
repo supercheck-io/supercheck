@@ -55,6 +55,7 @@ export async function loadIncidentDeliveryLastUsed(projectId: string, providerId
       case when jsonb_typeof(e.event_data->'channels') = 'array' then e.event_data->'channels' else '[]'::jsonb end
     ) c
     where i.project_id = ${projectId}::uuid
+      and coalesce(c->>'ok', 'true') <> 'false' -- a skipped or failed send is not a use; older rows have no ok
       and c->>'providerId' = any(array[${sql.join(providerIds.map((id) => sql`${id}`), sql`, `)}]::text[])
     group by 1`);
   for (const r of rows) out.set(r.provider, new Date(r.at));
