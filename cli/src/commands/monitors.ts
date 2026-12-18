@@ -408,7 +408,7 @@ monitorCommand
     const locationConfig = buildLocationConfig(options, 'create')
     const requestConfig = buildRequestConfig(options, monitorType, { aiPreset: options.preset !== undefined, targetUrl: options.url })
     const alertConfig = buildAlertConfig(options, 'create', monitorType)
-    validateSslAlertFlag(options, { sslCheck: requestConfig.enableSslCheck === true, alerts: alertConfig?.enabled === true })
+    validateSslAlertFlag(options, { sslCheck: requestConfig.enableSslCheck === true, alerts: alertConfig?.enabled === true }, monitorType)
     if (monitorType === 'heartbeat') {
       if (locationConfig) throw new CLIError('--location does not apply to heartbeat monitors: your job pings from wherever it runs.', ExitCode.ConfigError)
       if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
@@ -729,7 +729,7 @@ monitorCommand
     const alertConfig = buildAlertConfig(options, 'update', existing?.type)
     const sslCheckOn = options.sslCheck !== undefined ? options.sslCheck : options.sslWarningDays !== undefined ? true : existing?.config?.enableSslCheck === true
     const alertsOn = options.alerts !== undefined ? options.alerts : existing?.alertConfig?.enabled === true
-    validateSslAlertFlag(options, { sslCheck: sslCheckOn, alerts: alertsOn })
+    validateSslAlertFlag(options, { sslCheck: sslCheckOn, alerts: alertsOn }, existing?.type)
     if (alertConfig) body.alertConfig = alertConfig
     const locationConfig = buildLocationConfig(options, 'update')
     if (locationConfig) {

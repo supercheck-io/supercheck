@@ -437,7 +437,7 @@ config: {
 |---|---|---|
 | `--ssl-check` / `--no-ssl-check` | `website` | Check the SSL certificate. Needs an `https://` URL |
 | `--ssl-warning-days <days>` | `website` | Warn this many days before the certificate expires (1-365). Turns the check on |
-| `--ssl-alert` / `--no-ssl-alert` | all but heartbeat | Alert when the certificate is about to expire (needs the SSL check and alerts on; rejected with exit `3` naming the missing flag) |
+| `--ssl-alert` / `--no-ssl-alert` | `website` | Alert when the certificate is about to expire (needs the SSL check and alerts on; rejected with exit `3` naming the missing flag) |
 | `--request-header "Name: value"` | `http_request`, `website` | Request header. Repeat for several. On update, given headers are added or replaced |
 | `--body <text>` / `--body-file <path>` | `http_request` | Request body (up to 512 KiB) |
 | `--expected-status <codes>` | `http_request`, `website` | Status codes that count as up, such as `200-299,301,4xx` |
