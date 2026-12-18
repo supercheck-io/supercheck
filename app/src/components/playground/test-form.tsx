@@ -71,7 +71,7 @@ const testCaseSchema = testsInsertSchema
     title: z
       .string()
       .min(1, "Title is required")
-      .max(100, "Title must be less than 100 characters"),
+      .max(255, "Title must be 255 characters or fewer"),
     description: z
       .string()
       .nullable()

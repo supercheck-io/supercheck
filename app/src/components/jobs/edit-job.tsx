@@ -74,8 +74,8 @@ interface AlertConfiguration {
 }
 
 const jobFormSchema = z.object({
-  name: z.string().min(1, "Title is required"),
-  description: z.string().min(1, "Job description is required"),
+  name: z.string().min(1, "Title is required").max(255, "Title must be 255 characters or fewer"),
+  description: z.string().min(1, "Job description is required").max(2000, "Description must be 2000 characters or fewer"),
   cronSchedule: z.string().optional(),
 });
 

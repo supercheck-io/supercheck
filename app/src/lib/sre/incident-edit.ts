@@ -8,13 +8,17 @@ import { clearUnassignableOwners, lockOwnerMemberships, type IncidentActor } fro
 import { notifyIncidentEvent } from "./incident-notifier";
 
 export const INCIDENT_SEVERITIES = ["sev1", "sev2", "sev3", "sev4"] as const;
-export const INCIDENT_EDIT_STATUSES = [
+/** Statuses the incident editor can set; `resolved` is only reachable through resolve. */
+export const INCIDENT_EDITABLE_STATUSES = [
   "triggered",
   "investigating",
   "identified",
   "recommendations_ready",
   "user_applying_fix",
   "verifying",
+] as const;
+export const INCIDENT_EDIT_STATUSES = [
+  ...INCIDENT_EDITABLE_STATUSES,
   "resolved",
 ] as const;
 type Severity = (typeof INCIDENT_SEVERITIES)[number];

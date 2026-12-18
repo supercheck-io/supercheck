@@ -33,8 +33,8 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `get_job` | jobs | `id` | The job, up to 100 test IDs, and which alerts are on (`enabled`, `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `incidentEnabled`, `incidentSeverity`, `autoResolveIncident`). No notification channels, trigger keys or scripts |
 | `list_runs` | runs | `limit`, `cursor`, `status`, `jobId`, `since`, `until` | Newest first: `status`, `cancelled` (`true` for a user-cancelled run, stored as `error`), `trigger`, `location`, `durationMs`, start, end. Includes runs of a test executed on its own (`jobId` is `null`), which the Runs page and `supercheck run list` omit |
 | `get_run` | runs | `id` | The run (with `cancelled`), a redacted, truncated `error` excerpt and `logsUrl` (console log path for k6 runs with a report, else `null`). See [get_run and get_monitor details](#tool-details) |
-| `list_monitors` | monitors | `limit`, `cursor`, `status`, `search` | `id`, `name`, `type`, `target` (scheme and host only), `status`, `lastCheckAt`, `failureThreshold`, `recoveryThreshold`, `alertOnSslExpiration`. Heartbeat monitors add `frequencyMinutes` and a `heartbeat` summary |
-| `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
+| `list_monitors` | monitors | `limit`, `cursor`, `status`, `search` | `id`, `name`, `type`, `target` (scheme and host only), `status`, `lastCheckAt`, `silentLocations` (location codes with no recent result; empty when none), `failureThreshold`, `recoveryThreshold`, `alertOnSslExpiration`. Heartbeat monitors add `frequencyMinutes` and a `heartbeat` summary |
+| `get_monitor` | monitors | `id` | One monitor with `target` (scheme and host only), `status`, `enabled`, `frequencyMinutes`, `locations`, `silentLocations`, `settings` and `alerts`. See [get_run and get_monitor details](#tool-details). No headers, auth, request body, notification channels or heartbeat ping URL |
 | `list_requirements` | requirements | `limit`, `cursor`, `coverageStatus` | `id`, `title`, `priority`, `coverageStatus` (`covered`, `failing`, `missing`), `linkedTestCount`, `updatedAt` |
 | `get_requirement` | requirements | `id` | Description, tags, external ID and link, coverage counts, up to 100 linked tests |
 | `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
@@ -99,6 +99,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 | Field | Contents |
 |---|---|
 | `locations` | With `locationStrategy` and `locationThreshold` when multi-location checks are on |
+| `silentLocations` | Location codes with no recent result (`config.staleLocations`); empty array when none |
 | `settings` | Non-secret check settings: `method`, `expectedStatusCodes`, `port`, `protocol`, `timeoutSeconds`, `enableSslCheck`, `sslDaysUntilExpirationWarning`, `sslCheckFrequencyHours` |
 | `settings.aiEndpoint` | `model`, `firstTokenTimeoutMs`, `expectTextSet`. Never the prompt or secret name |
 | `settings.mcp` | `protocol`, `requiredTools`, `toolCallName`, `toolCount`, `lastChangeAt`. Never tool arguments, header name or secret name |
@@ -109,7 +110,7 @@ Listed on every connection. Without the scope, a call returns `scope_required` (
 </Accordion>
 <Accordion title="Paging and filters" id="paging">
 
-List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deployments`, which takes `limit` only and returns `truncated` instead of a cursor. When more results exist the response has `nextCursor`; pass it back as `cursor`. `id` values are UUIDs. A `cursor` is the last item's UUID, except `list_incidents`, whose cursor is opaque (see below).
+List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deployments`, which takes `limit` (1 to 200, default 20) only and returns `truncated` instead of a cursor. When more results exist the response has `nextCursor`; pass it back as `cursor`. `id` values are UUIDs. A `cursor` is the last item's UUID, except `list_incidents`, whose cursor is opaque (see below).
 
 `list_incidents` lists the most recently updated incidents first, like the dashboard and the REST API. Its `nextCursor` is opaque: pass it back unchanged. Editing the incident a cursor points at does not repeat earlier incidents on the next page. An incident you have not reached yet that is edited meanwhile moves to the top, so a paging run can miss it; read the first page again to pick it up. A malformed cursor is refused.
 
@@ -138,7 +139,7 @@ List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deploym
 | `invalid`, `conflict` | An incident or maintenance write was refused (for example an assignee who cannot act on incidents, or a window on a status page) |
 | `org_pending_deletion` | The organization is scheduled for deletion and is read-only. Read tools keep working; the owner can cancel the deletion in the app. `get_context` reports it as `organization.pendingDeletion` |
 
-Invalid arguments (an `id` that is not a UUID, a `limit` outside 1 to 50) return a validation error. Connection-level problems return HTTP errors as a JSON-RPC error with the code in `error.data.code`:
+Invalid arguments (an `id` that is not a UUID, a `limit` outside 1 to 50, or outside 1 to 200 for `list_deployments`) return a validation error. Connection-level problems return HTTP errors as a JSON-RPC error with the code in `error.data.code`:
 
 | HTTP | `error.data.code` |
 |---|---|

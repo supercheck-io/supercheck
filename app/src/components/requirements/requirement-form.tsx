@@ -68,7 +68,7 @@ const NO_LINKED_TESTS: LinkedTest[] = [];
 // Form schema - following best practices like job form
 export const requirementFormSchema = z.object({
     title: z.string()
-        .min(3, "Title must be at least 3 characters")
+        .min(1, "Title is required")
         .max(500, "Title must be 500 characters or fewer"),
     // Optional, like the server (REST caps it at 10000; the column is unbounded text).
     description: z.string()
@@ -78,8 +78,8 @@ export const requirementFormSchema = z.object({
         error: "Priority is required",
     }),
     tags: z.string().max(500, "Tags are too long").optional().nullable(),
-    externalId: z.string().max(100, "External ID is too long").optional().nullable(),
-    externalUrl: httpUrlSchema.max(500, "URL is too long").optional().nullable().or(z.literal("")),
+    externalId: z.string().max(255, "External ID is too long").optional().nullable(),
+    externalUrl: httpUrlSchema.max(2048, "URL is too long").optional().nullable().or(z.literal("")),
     externalProvider: z.string().max(50).optional().nullable(),
     // Client-side only field for provider type dropdown
     providerType: z.enum(["Jira", "GitHub", "Linear", "Other"]).optional(),

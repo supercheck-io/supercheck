@@ -40,7 +40,7 @@ export async function updateIncidentStatus(
   } catch (error) {
     console.error("Error updating incident status:", error);
     return {
-      success: false,
+      success: false as const,
       message: "Failed to update incident. Please try again.",
     };
   }
