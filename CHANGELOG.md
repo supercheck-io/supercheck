@@ -63,6 +63,7 @@ This release adds two-factor authentication, deploy tracking, status page incide
 
 ### Changed
 
+- **Status page subdomain check.** The public subdomain lookup returns only the page status, no longer its ID, and answers `429` with `Retry-After` when one address sends too many lookups.
 - **Monitor response time.** For a monitor checked from several locations, **Current** shows the average of the latest check in each location, and a tooltip lists them.
 - **CLI logout.** `supercheck logout` revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken.
 - **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and a well-formed ID that does not exist answers `404`.

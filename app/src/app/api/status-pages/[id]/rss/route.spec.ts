@@ -15,6 +15,7 @@ jest.mock("@/lib/status-page-domain", () => ({
   getEffectiveStatusPageDomain: jest.fn(() => "status.example.test"),
 }));
 jest.mock("@/lib/status-page-translations", () => ({
+  ...jest.requireActual("@/lib/status-page-translations"),
   getLocaleForLanguage: jest.fn(() => "en-US"),
 }));
 
@@ -138,7 +139,7 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(body).toContain("<title>Acme Status - Status Updates</title>");
     expect(body).toContain("<language>en-US</language>");
     expect(body).toContain(
-      '<atom:link href="https://app.example.test/api/status-pages/' +
+      '<atom:link href="https://status.example.test/api/status-pages/' +
         pageId +
         '/rss" rel="self" type="application/rss+xml" />',
     );
@@ -217,5 +218,13 @@ describe("GET /api/status-pages/[id]/rss", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("labels items in the page language and points the self link at the host the page is served on", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ ...statusPage, language: "de" });
+    const body = await (await call()).text();
+    expect(body).toContain("<strong>Auswirkung:</strong> Schwer");
+    expect(body).toContain("<strong>Status:</strong> Wird untersucht");
+    expect(body).toContain(`<atom:link href="https://status.example.test/api/status-pages/${pageId}/rss"`);
   });
 });

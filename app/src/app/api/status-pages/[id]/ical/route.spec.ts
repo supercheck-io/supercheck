@@ -77,3 +77,12 @@ it("folds a long title without splitting an emoji", async () => {
   expect(text).not.toContain("�");
   expect(text.replace(/\r\n /g, "")).toContain(`SUMMARY:${name}`);
 });
+
+it("writes the event labels in the page language", async () => {
+  const { db } = jest.requireMock("@/utils/db");
+  db.query.statusPages.findFirst.mockResolvedValueOnce({ id: "p", name: "n", subdomain: "s", customDomain: null, customDomainVerified: false, status: "published", allowRssFeed: true, pageDescription: null, language: "de" });
+  const res = await GET({} as never, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) });
+  const text = (await res.text()).replace(/\r\n /g, "");
+  expect(text).toContain("Auswirkung: Schwer\\nStatus: Wird untersucht");
+  expect(text).toContain("SUMMARY:[SCHWER] Outage");
+});

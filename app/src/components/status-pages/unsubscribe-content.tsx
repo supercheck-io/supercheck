@@ -9,6 +9,7 @@ import {
   getSubscriberByToken,
 } from "@/actions/unsubscribe-from-status-page";
 import { getTranslations } from "@/lib/status-page-translations";
+import { useDocumentLanguage } from "./use-document-language";
 
 export function UnsubscribeContent({ token }: { token: string }) {
   const [loadingState, setLoadingState] = useState<"loading" | "loaded" | "error" | "rate_limited">("loading");
@@ -47,7 +48,11 @@ export function UnsubscribeContent({ token }: { token: string }) {
     loadSubscriber();
   }, [token, loadAttempt]);
 
-  const t = getTranslations(subscriber?.statusPage?.language || "en");
+  // An invalid link names no page, so it falls back to the visitor's browser language (it only renders after load).
+  const language =
+    subscriber?.statusPage?.language || (loadingState === "error" && typeof navigator !== "undefined" ? navigator.language : "en");
+  const t = getTranslations(language);
+  useDocumentLanguage(language);
 
   const handleUnsubscribe = async () => {
     setIsSubmitting(true);

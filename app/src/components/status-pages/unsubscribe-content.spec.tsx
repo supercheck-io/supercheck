@@ -41,3 +41,21 @@ it("does not link a public visitor to the authenticated status pages list on an 
   expect(await screen.findByText(t.invalidUnsubscribeLink)).toBeInTheDocument();
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
+
+it("sets the page language and direction from the status page, and the visitor's language on an invalid link", async () => {
+  lookup.mockResolvedValueOnce({
+    success: true,
+    subscriber: { id: "s", email: "a@example.com", statusPageId: "p", purgeAt: null, statusPage: { name: "Acme", language: "ar" } },
+  });
+  const first = render(<UnsubscribeContent token="tok" />);
+  expect(await screen.findByText(getTranslations("ar").unsubscribeFromUpdates)).toBeInTheDocument();
+  expect(document.documentElement).toHaveAttribute("lang", "ar");
+  expect(document.documentElement).toHaveAttribute("dir", "rtl");
+  first.unmount();
+
+  const language = jest.spyOn(window.navigator, "language", "get").mockReturnValue("de-DE");
+  lookup.mockResolvedValueOnce({ success: false, subscriber: null });
+  render(<UnsubscribeContent token="tok" />);
+  expect(await screen.findByText(getTranslations("de").invalidUnsubscribeLink)).toBeInTheDocument();
+  language.mockRestore();
+});
