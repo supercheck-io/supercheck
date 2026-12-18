@@ -166,6 +166,8 @@ describe('applyStatusPage', () => {
     const def = normalizeLocalStatusPage({ name: ' Acme ', headline: ' Hi ', description: ' d ', customDomain: ' Status.EXAMPLE.com ', supportUrl: 'help@example.com' })
     expect(def).toMatchObject({ name: 'Acme', headline: 'Hi', description: 'd', customDomain: 'status.example.com', supportUrl: 'mailto:help@example.com' })
     expect(normalizeLocalStatusPage({ supportUrl: 'https://example.com' }).supportUrl).toBe('https://example.com/')
+    // The server stores #rgb as #rrggbb, so the local copy must match or diff never settles.
+    expect(normalizeLocalStatusPage({ branding: { fontColor: '#FFF', backgroundColor: '#123abc' } }).branding).toEqual({ fontColor: '#ffffff', backgroundColor: '#123abc' })
     expect(normalizeLocalStatusPage({ supportUrl: 'mailto:a@b.co' }).supportUrl).toBe('mailto:a@b.co')
   })
 

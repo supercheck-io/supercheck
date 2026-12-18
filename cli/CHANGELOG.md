@@ -8,6 +8,15 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Tag validation.** `tag create`, `tag update` and the config `tags` schema reject names outside 3–20 letters, numbers, underscores and hyphens, and colours that are not `#RRGGBB`, matching the API.
+- **Variable config validation.** The config `variables` schema checks the API key rules, reserved names, value length and description limit. File variables are managed with `var upload` and skipped by `pull`.
+- **Status page branding and timezone.** Config branding colours accept `#RGB` as well as `#RRGGBB` without showing a change on every `diff`, and `timezone` must be an IANA time zone.
+- **Job config limits.** Config jobs cap `description` at 2000 characters and `tests` at 50, matching the API.
+- **JSON validation output.** `validate --json` and `config validate --json` include config `warnings` on success and list monitor problems in `details.problems` on failure.
+- **Duplicate config warnings.** The unknown `alertConfig` key warning prints once per run in `validate`, `config validate`, `diff` and `deploy --dry-run`.
+- **Tag IDs.** `tag update` and `tag delete` output the canonical tag ID instead of the ID as typed (for example upper-case).
+- **Missing incidents.** Incident commands by number report a missing incident as `NOT_FOUND` (exit `4`) instead of `COMMAND_FAILED`.
+- **`--ssl-alert` validation.** `monitor create` and `monitor update` accept `--ssl-alert` only for website monitors with the SSL check and alerts on, and name the missing flag otherwise.
 - `validate` and `config validate` now report a published status page without components, duplicate component names and unknown monitor config keys, as deploy does.
 - `status-incident update` prints "Incident reopened" when the update reopens a resolved incident.
 - **Variable values.** `var set` rejects values over 10,000 characters before calling the API, whether passed as a value or with `--value-stdin`.
