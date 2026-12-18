@@ -88,17 +88,21 @@ it("reads the newest reminder/escalation page per channel, scoped to the project
   const event = (incident: string, type: string, data: unknown, at: string) =>
     client`INSERT INTO sre_incident_timeline_events (incident_id, event_type, event_data, created_at) VALUES (${incident}, ${type}, ${JSON.stringify(data)}::jsonb, ${at})`;
   const newest = ago(3);
-  await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-a", ok: true }] }, ago(30));
+  const olderOk = ago(30);
+  await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-a", ok: true }] }, olderOk);
   await event(inc, "notification", { kind: "escalation", channels: [{ providerId: "ch-a", ok: false }, { providerId: "ch-b", ok: true }] }, newest);
+  const noOkAt = ago(5);
+  await event(inc, "notification", { kind: "reminder", channels: [{ providerId: "ch-e" }] }, noOkAt); // no ok field counts as sent
   await event(inc, "note", { channels: [{ providerId: "ch-c" }] }, ago(1)); // not a notification
   await event(inc, "notification", { kind: "reminder", channels: "bad" }, ago(1)); // malformed rows must not break the query
   await event(otherInc, "notification", { kind: "reminder", channels: [{ providerId: "ch-d", ok: true }] }, ago(1)); // other project
 
-  const found = await loadIncidentDeliveryLastUsed(project, ["ch-a", "ch-b", "ch-c", "ch-d"]);
-  expect(found.get("ch-a")?.toISOString()).toBe(newest);
+  const found = await loadIncidentDeliveryLastUsed(project, ["ch-a", "ch-b", "ch-c", "ch-d", "ch-e"]);
+  expect(found.get("ch-e")?.toISOString()).toBe(noOkAt);
+  expect(found.get("ch-a")?.toISOString()).toBe(olderOk); // the newer ch-a page failed, so it is not a use
   expect(found.get("ch-b")?.toISOString()).toBe(newest);
   expect(found.has("ch-c")).toBe(false);
   expect(found.has("ch-d")).toBe(false);
-  expect(latestDate(new Date(ago(60)), found.get("ch-a"))?.toISOString()).toBe(newest);
+  expect(latestDate(new Date(ago(60)), found.get("ch-a"))?.toISOString()).toBe(olderOk);
   expect(latestDate(null, undefined)).toBeNull();
 });

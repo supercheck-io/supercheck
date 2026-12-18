@@ -17,7 +17,8 @@ const rank = (role: Role) => PROJECT_ROLE_ORDER.indexOf(role as (typeof PROJECT_
  * - Org owner/admin (and super admin): org role, org-wide bypass of project_members,
  *   so an org owner can never be locked out of their own projects.
  * - Project-scoped org role: the LOWER of the org role and the project_members role.
- *   No project_members row means project_viewer. An unrecognised row role ranks lowest.
+ *   No project_members row means null: a project-limited member does not see unassigned projects.
+ *   An unrecognised row role ranks lowest. A project_viewer org role is org-wide read-only, so it keeps viewer.
  */
 export function resolveEffectiveProjectRole(
   orgRole: Role | string | null | undefined,
@@ -26,7 +27,7 @@ export function resolveEffectiveProjectRole(
   if (!orgRole) return null;
   const org = normalizeRole(orgRole);
   if (rank(org) < 0) return org;
-  if (!projectMemberRole) return Role.PROJECT_VIEWER;
+  if (!projectMemberRole) return rank(org) === 0 ? Role.PROJECT_VIEWER : null;
   const proj = normalizeRole(projectMemberRole);
   const lower = Math.min(rank(org), Math.max(rank(proj), 0));
   return PROJECT_ROLE_ORDER[lower];

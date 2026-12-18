@@ -674,6 +674,20 @@ describe("RBAC Middleware", () => {
         expect(result).toBeNull();
       });
 
+      it("returns null for a project-limited org member with no assignment to the project", async () => {
+        mockIsSuperAdmin.mockResolvedValue(false);
+        // The real value: this spec mocks "./permissions" with its own Role enum, while the resolver uses the shared one.
+        mockNormalizeRole.mockReturnValue("project_editor");
+        const rows = [[{ id: testProjectId, organizationId: testOrgId }], [{ role: "project_editor" }], []];
+        mockDbSelect.mockImplementation(() => ({
+          from: jest.fn().mockReturnThis(), innerJoin: jest.fn().mockReturnThis(),
+          where: jest.fn().mockReturnThis(),
+          limit: jest.fn().mockResolvedValue(rows.shift() ?? []),
+        }) as unknown);
+
+        expect(await resolveProjectPermissionContext(testUserId, testProjectId)).toBeNull();
+      });
+
       it("should resolve project-level role for regular org members", async () => {
         mockIsSuperAdmin.mockResolvedValue(false);
         mockNormalizeRole.mockReturnValueOnce(Role.PROJECT_VIEWER); // Org role

@@ -52,6 +52,12 @@ export const WARNING_KINDS = {
     help: "An agent test run failed before the failure threshold. Notifies only; never opens an incident.",
     defaultOn: true,
   },
+  location_stale: {
+    monitorTypes: ["http_request", "website", "ping_host", "port_check", "synthetic_test", "mcp_server"],
+    label: "Location silent",
+    help: "Notify when a location has not reported a result for 3 check intervals while other locations keep reporting, and again when it reports.",
+    defaultOn: true,
+  },
 } as const satisfies Record<
   string,
   // aiEndpointOnly: listed only for HTTP monitors that use the AI endpoint preset; agentTestOnly: only for synthetic monitors on an agent test.
