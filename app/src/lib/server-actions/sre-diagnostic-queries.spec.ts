@@ -29,8 +29,8 @@ const input = {
   template: 'sum(rate(http_requests_total{service="$service"}[5m]))',
   parameterSchema: { service: "string" },
   allowlist: { service: ["checkout"] },
-  maxRows: 100,
-  maxBytes: 1_048_576,
+  maxRows: 10,
+  maxBytes: 256_000,
   maxSeconds: 10,
 };
 
@@ -40,6 +40,16 @@ it("rejects a second active saved query with the same name on a connector", asyn
   expect(result).toMatchObject({ success: false, error: expect.stringContaining("already has a saved query") });
   expect(mockInsert).not.toHaveBeenCalled();
 });
+
+it.each([{ maxRows: 11 }, { maxBytes: 256_001 }, { maxSeconds: 16 }])(
+  "rejects a budget above the agent's effective limits: %j",
+  async (over) => {
+    mockSelectResults.push([{ id: input.connectorId, type: "prometheus", status: "valid" }]);
+    const result = await createSreDiagnosticQuery({ ...input, ...over });
+    expect(result).toMatchObject({ success: false, error: "Invalid diagnostic query definition" });
+    expect(mockInsert).not.toHaveBeenCalled();
+  },
+);
 
 it("runs both pattern validators on one time budget and returns its error", async () => {
   mockSelectResults.push([{ id: input.connectorId, type: "prometheus", status: "valid" }]);

@@ -1,5 +1,6 @@
 import vm from "node:vm";
 import { hashConnectorPayload } from "./connector-base";
+import { DIAGNOSTIC_QUERY_LIMITS } from "./diagnostic-query-limits";
 import { redactConnectorText } from "./output-sanitizer";
 
 export type DiagnosticQueryType = "promql" | "logql" | "traceql" | "http_get";
@@ -649,9 +650,9 @@ export function renderDiagnosticQueryTemplate(
     inputHash: hashConnectorPayload(input),
     inputSummary: redactConnectorText(JSON.stringify({ queryId: definition.id, queryType: definition.queryType, parameters, renderedQuery })),
     effectiveLimits: {
-      maxRows: Math.min(definition.maxRows, 100),
-      maxBytes: Math.min(definition.maxBytes, 1_048_576),
-      maxSeconds: Math.min(definition.maxSeconds, 15),
+      maxRows: Math.min(definition.maxRows, DIAGNOSTIC_QUERY_LIMITS.maxRows),
+      maxBytes: Math.min(definition.maxBytes, DIAGNOSTIC_QUERY_LIMITS.maxBytes),
+      maxSeconds: Math.min(definition.maxSeconds, DIAGNOSTIC_QUERY_LIMITS.maxSeconds),
     },
   };
 }

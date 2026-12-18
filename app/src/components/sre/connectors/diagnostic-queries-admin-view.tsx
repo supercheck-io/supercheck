@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { Loader2, Plus, SquareLibrary } from "lucide-react";
 import { toast } from "sonner";
 
@@ -126,8 +127,8 @@ export function DiagnosticQueriesAdminView({
     template: "",
     parameterSchema: "{}",
     allowlist: '{\n  "metrics": []\n}',
-    maxRows: "100",
-    maxBytes: "1048576",
+    maxRows: String(DIAGNOSTIC_QUERY_LIMITS.maxRows),
+    maxBytes: String(DIAGNOSTIC_QUERY_LIMITS.maxBytes),
     maxSeconds: "10",
   });
 
@@ -426,7 +427,7 @@ export function DiagnosticQueriesAdminView({
                 <Input
                   type="number"
                   min={1}
-                  max={1000}
+                  max={DIAGNOSTIC_QUERY_LIMITS.maxRows}
                   value={form.maxRows}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -441,7 +442,7 @@ export function DiagnosticQueriesAdminView({
                 <Input
                   type="number"
                   min={1024}
-                  max={5 * 1024 * 1024}
+                  max={DIAGNOSTIC_QUERY_LIMITS.maxBytes}
                   value={form.maxBytes}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -456,7 +457,7 @@ export function DiagnosticQueriesAdminView({
                 <Input
                   type="number"
                   min={1}
-                  max={30}
+                  max={DIAGNOSTIC_QUERY_LIMITS.maxSeconds}
                   value={form.maxSeconds}
                   onChange={(event) =>
                     setForm((current) => ({
