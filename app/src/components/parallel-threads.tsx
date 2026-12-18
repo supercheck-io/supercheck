@@ -36,15 +36,11 @@ function LiveParallelThreads() {
     "running" | "queued" | null
   >(null);
 
-  // Calculate progress percentages
-  const runningProgress = Math.min(
-    100,
-    (runningCount / runningCapacity) * 100
-  );
-  const queuedProgress = Math.min(
-    100,
-    (queuedCount / queuedCapacity) * 100
-  );
+  // A capacity of 0 would give 0/0 = NaN, which the browser ignores and draws a full bar.
+  const progress = (count: number, capacity: number) =>
+    capacity > 0 ? Math.min(100, (count / capacity) * 100) : 0;
+  const runningProgress = progress(runningCount, runningCapacity);
+  const queuedProgress = progress(queuedCount, queuedCapacity);
 
   if (loading) {
     return <LoadingSkeleton />;
