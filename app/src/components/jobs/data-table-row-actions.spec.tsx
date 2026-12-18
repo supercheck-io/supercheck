@@ -45,18 +45,18 @@ function confirmDelete() {
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
 }
 
-it("offers Open, Summary, Edit and Delete in the row menu", () => {
+it("offers View details, Quick view, Edit and Delete in the row menu", () => {
   render(<DataTableRowActions row={row} />);
   expect(screen.getByRole("button", { name: "Open menu" })).toBeInTheDocument();
-  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Open", "Summary", "Edit", "Delete"]);
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["View details", "Quick view", "Edit", "Delete"]);
 });
 
 it("opens the job page, the summary sheet and the editor without bubbling to the row", () => {
   const onRowClick = jest.fn();
   render(<div onClick={onRowClick}><DataTableRowActions row={row} /></div>);
-  fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "View details" }));
   expect(push).toHaveBeenLastCalledWith("/jobs/job-1");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Summary" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Quick view" }));
   expect(push).toHaveBeenLastCalledWith("/jobs?job=job-1", { scroll: false });
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
   expect(push).toHaveBeenLastCalledWith("/jobs/edit/job-1");
@@ -117,6 +117,6 @@ it("blocks Edit and Delete for viewers, keeps them focusable and gives the reaso
   fireEvent.focus(del);
   expect((await screen.findAllByText("Insufficient permissions to delete jobs")).length).toBeGreaterThan(0);
   // Open and Summary stay available to viewers.
-  fireEvent.click(screen.getByRole("menuitem", { name: "Summary" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Quick view" }));
   expect(push).toHaveBeenCalledWith("/jobs?job=job-1", { scroll: false });
 });

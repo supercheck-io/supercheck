@@ -5,19 +5,22 @@ const useJobsMock = jest.fn();
 const useJobMock = jest.fn((_id: string | null) => ({ data: undefined as unknown, error: null as Error | null }));
 let search = "";
 const replace = jest.fn();
+const back = jest.fn();
 jest.mock("@/hooks/use-jobs", () => ({
   useJobs: () => useJobsMock(),
   useJob: (id: string | null) => useJobMock(id),
   useJobMutations: () => ({ deleteJob: { mutateAsync: jest.fn() }, updateJob: { mutateAsync: jest.fn() } }),
 }));
+const push = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace }),
+  useRouter: () => ({ push, replace, back }),
   useSearchParams: () => new URLSearchParams(search),
 }));
 jest.mock("./job-context", () => ({ useJobContext: () => ({}) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }) }));
 jest.mock("./columns", () => ({ columns: [] }));
-jest.mock("./data-table", () => ({ DataTable: () => <div data-testid="table" /> }));
+let tableProps: { onRowClick?: (row: { original: { id: string } }) => void } = {};
+jest.mock("./data-table", () => ({ DataTable: (p: typeof tableProps) => { tableProps = p; return <div data-testid="table" />; } }));
 
 const base = { jobs: [], isLoading: false, isRestoring: false, error: null, refetch: jest.fn() };
 
@@ -82,6 +85,13 @@ describe("date and time", () => {
   });
 });
 
+it("opens the summary sheet when a row is clicked, without leaving the list", () => {
+  useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "j1", name: "one", tests: [] }] });
+  render(<Jobs />);
+  tableProps.onRowClick?.({ original: { id: "j1" } });
+  expect(push).toHaveBeenLastCalledWith("/jobs?job=j1", { scroll: false });
+});
+
 describe("?job= deep link", () => {
   beforeEach(() => { search = "job=old-job"; replace.mockClear(); useJobMock.mockClear(); });
   afterEach(() => { search = ""; });
@@ -98,7 +108,48 @@ describe("?job= deep link", () => {
     useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
     useJobMock.mockReturnValue({ data: undefined, error: null });
     render(<Jobs />);
-    expect(screen.getByRole("link", { name: "Open job" })).toHaveAttribute("href", "/jobs/old-job");
+    expect(screen.getByRole("link", { name: /Open job details/ })).toHaveAttribute("href", "/jobs/old-job");
+  });
+
+  it.each([
+    [{ enabled: true }, "Alerts on"],
+    [{ enabled: false }, "Alerts off"],
+    [undefined, "Alerts off"],
+  ])("shows the alerts badge text for %j", (alertConfig, text) => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [], alertConfig }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    render(<Jobs />);
+    expect(screen.getByTestId("job-alerts-badge")).toHaveTextContent(text);
+  });
+
+  it("closes a sheet opened from the list with Back, and a deep-linked one with replace", () => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    back.mockClear();
+    replace.mockClear();
+    const { unmount } = render(<Jobs />);
+    tableProps.onRowClick?.({ original: { id: "old-job" } });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    unmount();
+    render(<Jobs />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(replace).toHaveBeenCalledWith("/jobs", { scroll: false });
+  });
+
+  it("does not send a later deep-link close Back after the list was left with the sheet open", () => {
+    useJobsMock.mockReturnValue({ ...base, jobs: [{ id: "old-job", name: "listed", tests: [] }] });
+    useJobMock.mockReturnValue({ data: undefined, error: null });
+    back.mockClear();
+    replace.mockClear();
+    const first = render(<Jobs />);
+    tableProps.onRowClick?.({ original: { id: "old-job" } });
+    first.unmount();
+    render(<Jobs />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(back).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith("/jobs", { scroll: false });
   });
 
   it("does not fetch a job that is already in the list", () => {

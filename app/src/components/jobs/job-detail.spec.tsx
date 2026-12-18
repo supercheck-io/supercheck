@@ -90,6 +90,14 @@ describe("JobDetail header", () => {
     expect(screen.getByText("2 tests")).toBeInTheDocument();
   });
 
+  it("links to the job's trends on the Runs tab that matches its type", () => {
+    const { unmount } = render(<JobDetail initialJob={job} summary={summary} />);
+    expect(screen.getByRole("link", { name: "View trends" })).toHaveAttribute("href", `/runs?view=playwright&job=${job.id}`);
+    unmount();
+    render(<JobDetail initialJob={{ ...job, jobType: "k6" }} summary={summary} />);
+    expect(screen.getByRole("link", { name: "View trends" })).toHaveAttribute("href", `/runs?view=k6&job=${job.id}`);
+  });
+
   it("labels a k6 job and an unscheduled one without a next run", () => {
     render(<JobDetail initialJob={{ ...job, jobType: "k6", cronSchedule: null, tests: [job.tests![0]] }} summary={summary} />);
     expect(screen.getByTestId("job-type-badge")).toHaveTextContent("k6");
@@ -157,7 +165,7 @@ describe("JobDetail summary cards", () => {
     const last = screen.getByTestId("metric-last-result");
     expect(last).toHaveTextContent("Failed");
     expect(last).toHaveTextContent("about 2 hours ago");
-    expect(within(last).getByRole("link")).toHaveAttribute("href", "/runs/run-9");
+    expect(within(last).getByRole("link")).toHaveAttribute("href", expect.stringMatching(/^\/runs\/run-9\?from=%2Fjobs%2F/));
     // The full timestamp with its time zone is in the tooltip.
     expect(last.querySelector("time")?.getAttribute("title")).toMatch(/\d{4}, \d{1,2}:\d{2} [AP]M .+/);
     expect(screen.getByTestId("metric-runs-30d")).toHaveTextContent("120");

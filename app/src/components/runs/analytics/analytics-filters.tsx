@@ -1,5 +1,8 @@
 "use client";
 
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -34,7 +37,7 @@ export function AnalyticsFilters({
   return (
     <div className="flex flex-wrap items-center justify-end gap-3">
       {children}
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-sm text-muted-foreground">Job:</span>
         <Select value={selectedJob ?? ""} onValueChange={onJobChange}>
           <SelectTrigger className="h-9 w-56" aria-label="Job">
@@ -48,6 +51,14 @@ export function AnalyticsFilters({
             ))}
           </SelectContent>
         </Select>
+        {selectedJob && (
+          <Button variant="outline" size="sm" className="h-9 gap-2" asChild>
+            <Link href={`/jobs/${selectedJob}`}>
+              Open job
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+        )}
       </div>
       <div className="flex items-center gap-1.5">
         <span className="text-sm text-muted-foreground">Period:</span>
