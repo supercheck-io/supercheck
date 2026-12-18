@@ -76,13 +76,15 @@ export const createRequirementSchema = requirementsInsertSchema
   // Optional client-chosen id: retrying a create whose response was lost then finds the row instead of duplicating it.
   .extend({
     id: z.string().guid().optional(),
+    // Blank titles are rejected like the REST API.
+    title: z.string().trim().min(1).max(500),
     externalUrl: httpUrlSchema.nullable().optional().or(z.literal("")),
   });
 
 export const updateRequirementSchema = z.object({
   id: z.string().guid(),
   // Only provided fields are written; the UI always sends a title.
-  title: z.string().min(1).max(500).optional(),
+  title: z.string().trim().min(1).max(500).optional(),
   description: z.string().optional().nullable(),
   priority: z.enum(["low", "medium", "high"]).optional().nullable(),
   tagIds: z.array(z.string().guid()).optional(), // Array of tag IDs

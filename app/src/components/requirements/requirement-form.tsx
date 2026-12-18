@@ -68,6 +68,7 @@ const NO_LINKED_TESTS: LinkedTest[] = [];
 // Form schema - following best practices like job form
 export const requirementFormSchema = z.object({
     title: z.string()
+        .trim()
         .min(1, "Title is required")
         .max(500, "Title must be 500 characters or fewer"),
     // Optional, like the server (REST caps it at 10000; the column is unbounded text).
