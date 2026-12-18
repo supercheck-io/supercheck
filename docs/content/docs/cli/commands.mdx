@@ -222,8 +222,8 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the config schema | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules) and check the config's monitors offline: target, timeout against interval, status codes, headers, locations and alert thresholds. Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck config validate` | Validate the config schema, monitor settings and status page definitions: duplicate component names and a published page without components | `--offline` |
+| `supercheck validate` | Validate local scripts (Playground rules), the config's monitors offline (target, timeout against interval, status codes, headers, locations, alert thresholds and unknown config keys) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
 `--offline` needs no credentials and skips project identity checks; a config file must exist. `config print` redacts webhook URLs and config headers.

@@ -13590,7 +13590,7 @@
         "tags": [
           "Status Pages"
         ],
-        "description": "Posts a status update with the same behaviour as the dashboard. Requires `status_page:update`. Status `resolved` resolves the incident. Unless `restoreComponentStatus` is false, the first resolve returns its components to operational, except those another open incident or a live monitor controls. A follow-up update on an already resolved incident restores nothing unless you send `restoreComponentStatus: true`. Subscribers are notified only when `notifySubscribers` is true. Unknown body fields are rejected with 400.",
+        "description": "Posts a status update with the same behaviour as the dashboard. Requires `status_page:update`. Status `resolved` resolves the incident. Unless `restoreComponentStatus` is false, the first resolve returns its components to operational, except those another open incident or a live monitor controls. A follow-up update on an already resolved incident restores nothing unless you send `restoreComponentStatus: true`. Subscribers are notified only when `notifySubscribers` is true. Unknown body fields are rejected with 400. An update that moves a resolved incident back to an open status reopens it and returns `reopened: true`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13663,6 +13663,10 @@
                           "format": "date-time"
                         }
                       }
+                    },
+                    "reopened": {
+                      "type": "boolean",
+                      "description": "Present and true when the update reopened a resolved incident."
                     }
                   }
                 }

@@ -21,16 +21,17 @@ This release adds a warning when a monitor location goes silent, and improves st
 - **Jobs.** Selecting a job in the list opens a side panel with its summary, an **Open job details** button and whether alerts are on. Closing the panel takes you back. The job page links to **View trends**, and the analytics job picker is kept in the page address, with an **Open job** link.
 - **Back navigation on runs.** **Back**, the report's back link and the breadcrumb on a run page return you to the page where you opened the run, such as the job. After you delete a run you return there too.
 - **Job and analytics numbers.** The job page and the Playwright and k6 analytics tabs use the same rule for pass rate and average duration, and cancelled runs are left out.
-- **Status page subdomain check.** The public subdomain lookup returns only the page status, no longer its ID, and answers `429` with `Retry-After` when one address sends too many lookups.
+- **Status page subdomain check.** The public subdomain lookup returns only the page's status, no longer its ID, and asks an address that sends too many lookups to wait before trying again.
 - **Status page subscriptions.** Visitors on a shared network can subscribe more often before the limit applies. A new subscriber and its component or incident choices are saved together, so a failed save no longer leaves a subscriber for every notification, and a component deleted while the dialog is open asks the visitor to reload.
 - **Status page appearance.** Incident pages use the page's custom colours, the status badge text keeps readable contrast, feed labels follow the page language, and the unsubscribe and verify pages use the page language and text direction. The incident subscriptions switch is disabled with a hint while page subscriptions are off.
+- **Status pages.** Public status and incident pages refresh every minute while the tab is visible, and at once when a visitor returns or reconnects. Maintenance windows show **Under Maintenance** instead of an impact level, incident severities have distinct colours and labels, and resolved incidents show how long they lasted. Runs of days without incidents in **Past incidents** collapse into one row, the subscribe dialog shows fewer choices, and new email subscribers get the page logo in their first verification email.
 - **Custom domains.** An unverified claim on a custom domain expires 7 days after it was made. The owner of a domain can take it over from another status page by adding the ownership record shown in the status page settings. A verified domain whose ownership record has been missing for 7 days in a row is released, so its next owner can claim it.
 - **Saved diagnostic queries.** AI SRE saved queries are checked when you save them against the limits agents apply: 10 rows, 256 KB and 15 seconds. Existing queries over the limits still run, cut to the limits.
 - **Sign-in.** Sign-in shows clearer messages for common provider errors and expired verification links.
 
 ### Fixed
 
-- List endpoints return 400 instead of 500 for page or limit values too large to be a whole number.
+- List endpoints reject a page or limit value too large to be a whole number with a bad-request error instead of a server error.
 - Two notification channels added to a monitor at the same moment can no longer go past the channel limit.
 - **Heartbeat monitors.** After a missed heartbeat and a recovery, the next missed ping now alerts on time, including for cron schedules with uneven gaps.
 - **Job alerts.** When an older run passes after a newer run has failed, the job's incident stays open and no success alert is sent.
@@ -40,14 +41,14 @@ This release adds a warning when a monitor location goes silent, and improves st
 - The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
-- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret.
+- Resending the webhook verification challenge from **Subscribers** now carries the subscriber's stored signing secret to its endpoint and shows it once to the admin. A new secret is issued only when the stored one cannot be read.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
 - AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
 - Invitation resends are limited reliably, including when the rate limiter is unavailable.
 - Webhook test logs and audit entries no longer include the full webhook URL.
 - Re-subscribing a quarantined or unsubscribed webhook endpoint no longer changes it until the endpoint passes the verification challenge.
-- Status page viewers now see only the scheme and host of webhook subscriber URLs; editors and admins still see the full URL.
-- The k6 analytics API returns 400 instead of 500 for malformed ids.
+- Status page viewers now see only the beginning of a webhook subscriber URL (for example `https://example.com/…`), since the path or query may carry a token. Editors and admins still see the full URL.
+- The k6 analytics API reports a malformed job or run ID as a bad request instead of a server error.
 - **Notification tests.** Testing a Slack, Telegram or Discord channel now stops after 10 seconds if the service does not answer.
 - **Status page Slack alerts.** Incident text containing `<!channel>` or links is now shown as plain text instead of notifying the channel.
 - **Subscriber verification emails.** Resending a verification email now reports a failure when the email cannot be sent, and the previous link keeps working. Addresses that cannot receive email are no longer left pending.
@@ -82,7 +83,7 @@ This release adds a warning when a monitor location goes silent, and improves st
 ### Security
 
 - **Webhook signing secret.** When a visitor subscribes a webhook, the signing secret is sent only to the subscriber's endpoint and is no longer returned to the browser.
-- **Project access.** Project admins and project editors with no assigned project can no longer see or open that project. Project viewers, organization admins and owners are unchanged.
+- **Project access.** Project admins and project editors can no longer see or open projects they are not assigned to. Project viewers, organization admins and owners are unchanged.
 
 ## [1.8.0] - 2026-12-11
 

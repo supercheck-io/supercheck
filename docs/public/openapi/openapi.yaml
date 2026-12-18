@@ -9604,7 +9604,9 @@ paths:
         monitor controls. A follow-up update on an already resolved incident
         restores nothing unless you send `restoreComponentStatus: true`.
         Subscribers are notified only when `notifySubscribers` is true. Unknown
-        body fields are rejected with 400."
+        body fields are rejected with 400. An update that moves a resolved
+        incident back to an open status reopens it and returns `reopened:
+        true`."
       requestBody:
         required: true
         content:
@@ -9660,6 +9662,9 @@ paths:
                           - string
                           - "null"
                         format: date-time
+                  reopened:
+                    type: boolean
+                    description: Present and true when the update reopened a resolved incident.
         "400":
           description: Invalid body or IDs
           content:
@@ -11602,9 +11607,10 @@ components:
             by default); `mcp_tools_changed`, `mcp_slow` (mcp_server);
             `ai_slow_first_token`, `ai_model_changed`, `ai_tokens_high`
             (http_request with the AI endpoint preset); `agent_run_failed`
-            (synthetic_test on an agent test); `location_stale` (every type but heartbeat; a location silent for 3 intervals). All but `heartbeat_late` are on
-            by default; an unset kind uses its default. Kinds that do not apply
-            to the monitor type are dropped. See
+            (synthetic_test on an agent test); `location_stale` (every type but
+            heartbeat; a location silent for 3 intervals). All but
+            `heartbeat_late` are on by default; an unset kind uses its default.
+            Kinds that do not apply to the monitor type are dropped. See
             /docs/app/communicate/alerts#warnings."
           propertyNames:
             enum:

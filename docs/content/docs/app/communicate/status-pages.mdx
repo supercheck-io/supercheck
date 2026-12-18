@@ -69,6 +69,8 @@ Select an incident to open its timeline.
 
 The page supports 24 languages, with right-to-left layout for Arabic. Automatic messages use the page language. Text you write is never translated. Unknown codes fall back to English.
 
+Public status and incident pages refresh every minute while the tab is visible, and at once when a visitor returns to the tab or reconnects.
+
 ### Badge and feeds
 
 Prefix each path with your Supercheck URL. `[id]` is the status page UUID from the manage page URL.
@@ -325,7 +327,7 @@ flowchart LR
 </Steps>
 
 <Callout type="warn">
-On Cloudflare, keep the CNAME on **DNS only** (grey cloud). A proxied record hides the CNAME, and Supercheck serves HTTPS itself. Keep the TXT record after verifying. Ownership is rechecked daily. If the TXT record is missing for 7 days in a row, the domain is unverified and the page stops serving it until you verify again.
+On Cloudflare, keep the CNAME on **DNS only** (grey cloud). A proxied record hides the CNAME, and Supercheck serves HTTPS itself. Keep the TXT record after verifying: ownership is rechecked daily. If the TXT record is missing for 7 days in a row, the domain is unverified, the page stops serving it, and its owner can claim it for another page. A claim that is never verified expires 7 days after it was made.
 </Callout>
 
 To remove the domain, clear the field and save. The default URL keeps working.
@@ -336,7 +338,7 @@ To remove the domain, clear the field and save. The default URL keeps working.
 | Problem | Check |
 |---|---|
 | CNAME or TXT missing or wrong | Copy the target and TXT value from Settings exactly and wait for propagation ([DNS Checker](https://dnschecker.org)) |
-| Domain already in use | If the other page is yours, remove the hostname there first. If you own the domain but not that page, add this page's TXT record under **DNS records**, wait for DNS to update, then save the hostname again |
+| Domain already in use | If the other page is yours, remove the hostname there first. If you own the domain but not that page, add this page's TXT record under **DNS records**, wait for DNS to update, then save the hostname again. Saving takes the hostname over when the other page's TXT record is missing or its claim has been unverified for 7 days; while that page's TXT record is present and verified, saving fails |
 | 404 | Verify DNS and publish the page |
 | Certificate still being issued after an hour | Keep the CNAME DNS only. If the domain has CAA records, allow `letsencrypt.org`, `pki.goog` and `ssl.com`, then choose **Verify DNS** again |
 | Verify DNS says the CNAME is hidden | The record is proxied. Set it to **DNS only** (grey cloud) and verify again |

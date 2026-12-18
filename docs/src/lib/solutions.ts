@@ -168,7 +168,7 @@ claude mcp add --transport http supercheck \\
         title: "Route alerts to the right channel",
         body: "Send failure and recovery alerts for monitors and jobs to the tools your team already watches.",
         bullets: [
-          "Email, Slack, Microsoft Teams, Discord, Telegram and webhooks",
+          "Email, Slack, Microsoft Teams, Discord, Telegram, webhooks and paging presets",
           "Alert history for every monitor and job",
           "Test a channel before you rely on it",
         ],

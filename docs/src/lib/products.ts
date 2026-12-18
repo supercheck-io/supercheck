@@ -68,7 +68,7 @@ export const products: Product[] = [
         title: "Send alerts where your team already works",
         body: "Configure a notification channel, send a test message, then attach it to a monitor with the thresholds you want.",
         bullets: [
-          "Email, Slack, Discord, Telegram, Microsoft Teams and webhook channels",
+          "Email, Slack, Discord, Telegram, Microsoft Teams and webhook channels, including paging presets for PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io",
           "Optional alert on recovery",
           "SSL expiration warnings on website monitors, at most once every 24 hours",
         ],
@@ -102,7 +102,7 @@ export const products: Product[] = [
       },
       {
         question: "Which alert channels are supported?",
-        answer: "Email, Slack, Discord, Telegram, Microsoft Teams and webhooks.",
+        answer: "Email, Slack, Discord, Telegram, Microsoft Teams, webhooks and paging service presets such as PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io.",
       },
       {
         question: "Does AI Analyze need extra setup?",
@@ -386,7 +386,7 @@ export const products: Product[] = [
       {
         question: "Is uptime a time-weighted SLA?",
         answer:
-          "No. Uptime is successful checks divided by total checks over the last 90 UTC days. Days without checks show no data.",
+          "For components with linked monitors, uptime is successful checks divided by total checks over the last 90 UTC days, and days without checks show no data. Components without monitors count the time in each status instead: Major Outage counts fully and Partial Outage 30%, in the page's time zone.",
       },
       {
         question: "Are my internal investigation notes published?",

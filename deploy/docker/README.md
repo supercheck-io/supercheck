@@ -1,6 +1,6 @@
 # Self-host Supercheck
 
-Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 15 GB free disk):
+Install on an Ubuntu 22.04+ or Debian 12+ server with sudo access and `curl` (at least 2 vCPU, 4 GB RAM, and 10 GB free disk, with 15 GB or more recommended):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/supercheck-io/supercheck/v1.8.1/deploy/docker/install.sh -o install.sh && sudo bash install.sh --version 1.8.1
