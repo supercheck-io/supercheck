@@ -220,11 +220,11 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Database UUID (present for existing resources, omit for new) |
-| `name` | `string` | Job display name |
-| `description` | `string` | Optional job description |
+| `name` | `string` | Job display name (max 255 characters) |
+| `description` | `string` | Optional job description (max 2000 characters) |
 | `jobType` | `string` | Job runner type (`playwright`, `k6`) |
 | `cronSchedule` | `string` | Cron expression |
-| `tests` | `string[]` | Test file paths or IDs |
+| `tests` | `string[]` | Test file paths or IDs (1-50) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
 
 </Accordion>
@@ -347,9 +347,9 @@ Remote requirements are compared, and pruned by `deploy --delete`, only when the
 | `description` | `string` | Public description text (max 2000 characters) |
 | `supportUrl` | `string` | Support contact: an email address or an `http(s)`/`mailto:` URL (max 500 characters) |
 | `language` | `string` | Language code such as `en` or `pt-BR` |
-| `timezone` | `string` | Timezone name (max 50 characters, e.g. `UTC`). The page's incident history, and the uptime bars of components without monitors, group days in this zone |
+| `timezone` | `string` | IANA time zone (max 50 characters, e.g. `UTC` or `Europe/Berlin`). The page's incident history, and the uptime bars of components without monitors, group days in this zone |
 | `customDomain` | `string` | Custom domain such as `status.example.com` |
-| `branding` | `object` | Colors, each `#RRGGBB`: `bodyBackgroundColor`, `fontColor`, `lightFontColor`, `greens`, `yellows`, `oranges`, `blues`, `reds`, `borderColor`, `graphColor`, `linkColor`, `noData` |
+| `branding` | `object` | Colors, each `#RGB` or `#RRGGBB`: `bodyBackgroundColor`, `fontColor`, `lightFontColor`, `greens`, `yellows`, `oranges`, `blues`, `reds`, `borderColor`, `graphColor`, `linkColor`, `noData` |
 | `notifications` | `object` | Boolean toggles with no defaults: `allowPageSubscribers`, `allowEmailSubscribers`, `allowWebhookSubscribers`, `allowSlackSubscribers`, `allowIncidentSubscribers`, `allowRssFeed`. Omitted flags are left unchanged |
 | `components` | `object[]` | Components (see below) |
 
@@ -372,18 +372,20 @@ Remote components missing from a declared `components` list are removed only wit
 
 | Field | Type | Description |
 |---|---|---|
-| `key` | `string` | Variable name (4-20 characters) |
-| `value` | `string` | Variable value |
+| `key` | `string` | Variable name: 4-20 characters, an uppercase letter then uppercase letters, digits or underscores. Keys starting with `SUPERCHECK_`, and `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT`, are rejected |
+| `value` | `string` | Variable value (1-10000 characters). An empty value is allowed on a secret variable and keeps its stored value when deploying |
 | `isSecret` | `boolean` | Whether the value is encrypted |
-| `description` | `string` | Optional description |
+| `description` | `string` | Optional description (max 300 characters) |
+
+File variables are not part of the config. Create or replace one with `supercheck var upload <key> <file>`, and download it with `supercheck var download <key>`. `pull` skips file variables.
 
 **`tags[]`**
 
 | Field | Type | Description |
 |---|---|---|
 | `id` | `string` | Database UUID |
-| `name` | `string` | Tag name (3-20 characters) |
-| `color` | `string` | Hex color code |
+| `name` | `string` | Tag name: 3-20 letters, numbers, underscores and hyphens (existing tags saved under older rules keep their names) |
+| `color` | `string` | Hex color code `#RRGGBB` |
 
 </Accordion>
 <Accordion title="notificationProviders[]" id="notificationproviders">

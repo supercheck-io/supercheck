@@ -55,6 +55,12 @@ it("starts with notify subscribers off for a new post, and sends true once ticke
   await waitFor(() => expect(createIncident).toHaveBeenCalledWith(expect.objectContaining({ deliverNotifications: true })));
 });
 
+it("prefills a long AI SRE title without a broken emoji", () => {
+  render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} sreIncident={{ id: "sre-1", title: "a".repeat(254) + "😀" }} />);
+  const value = (screen.getByLabelText(/title/i) as HTMLInputElement).value;
+  expect(value).toBe("a".repeat(254));
+});
+
 it("says so when the incident is already on every status page", () => {
   mockPages = [{ id: "sp-1", name: "Public status" }];
   render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} sreIncident={{ id: "sre-1", title: "Checkout errors" }} excludeStatusPageIds={["sp-1"]} />);

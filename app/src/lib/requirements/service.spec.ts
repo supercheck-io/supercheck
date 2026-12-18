@@ -52,12 +52,14 @@ import {
 } from "@/lib/requirements-internal";
 import {
   createRequirementRecord,
+  createRequirementSchema,
   createRequirementWithRelations,
   escapeCSV,
   linkTestsRecord,
   restCreateRequirementSchema,
   restTestIdsSchema,
   restUpdateRequirementSchema,
+  updateRequirementSchema,
   getRequirementDto,
   updateRequirementWithRelations,
   syncRequirementTestsRecord,
@@ -343,6 +345,9 @@ describe("REST requirement schemas", () => {
   it("trims the title and rejects a blank one", () => {
     expect(restCreateRequirementSchema.parse({ title: "  hi  " }).title).toBe("hi");
     expect(restCreateRequirementSchema.safeParse({ title: "   " }).success).toBe(false);
+    // Dashboard action schemas match.
+    expect(createRequirementSchema.safeParse({ title: "   " }).success).toBe(false);
+    expect(updateRequirementSchema.safeParse({ id: "7b0c4f8e-2d1a-4c3b-9e5f-6a7b8c9d0e1f", title: " " }).success).toBe(false);
   });
 
   it("allows only http(s) external URLs, with a length cap", () => {

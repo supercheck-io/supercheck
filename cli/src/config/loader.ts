@@ -133,7 +133,12 @@ export interface LoadConfigResult {
   configPath: string | null
   /** `api.baseUrl` as written in the config files, before SUPERCHECK_URL overrides it; used for the wrong-target guard. */
   declaredBaseUrl?: string
+  /** Non-fatal config warnings; also logged once per process in table mode. */
+  warnings?: string[]
 }
+
+// A command and its preAction hook both load the config; warn once for the same file and warning.
+const warnedWarnings = new Set<string>()
 
 /**
  * Load, merge, validate, and return the Supercheck configuration.
@@ -183,15 +188,23 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<LoadC
     )
   }
 
+  const warnings: string[] = []
   const unknownAlertKeys = unknownAlertConfigKeys(parsed.data)
   if (unknownAlertKeys.length > 0) {
-    logger.warn(`Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): ${unknownAlertKeys.join(', ')}`)
+    const warning = `Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): ${unknownAlertKeys.join(', ')}`
+    warnings.push(warning)
+    const key = `${configPath}\n${warning}`
+    if (!warnedWarnings.has(key)) {
+      warnedWarnings.add(key)
+      logger.warn(warning)
+    }
   }
 
   return {
     config: parsed.data,
     configPath,
     declaredBaseUrl,
+    ...(warnings.length > 0 ? { warnings } : {}),
   }
 }
 

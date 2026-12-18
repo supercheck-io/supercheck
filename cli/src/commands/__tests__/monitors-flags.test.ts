@@ -120,4 +120,43 @@ describe('monitor create and update with the flags', () => {
     mockGet.mockResolvedValue({ data: { type: 'port_check', config: {} } })
     await expect(run('update', ID, '--ssl-check')).rejects.toThrow(configError('only to website'))
   })
+
+  it('create refuses --ssl-alert unless the SSL check and alerts are on', async () => {
+    await expect(run('create', '--name', 'Site', '--type', 'website', '--url', 'https://example.com', '--ssl-alert', '--alerts')).rejects.toThrow(configError('--ssl-check'))
+    await expect(run('create', '--name', 'Site', '--type', 'website', '--url', 'https://example.com', '--ssl-check', '--ssl-alert')).rejects.toThrow(configError('--alerts'))
+    await expect(run('create', '--name', 'Site', '--type', 'website', '--url', 'https://example.com', '--ssl-check', '--ssl-alert', '--no-alerts')).rejects.toThrow(configError('--alerts'))
+    expect(mockPost).not.toHaveBeenCalled()
+
+    await run('create', '--name', 'Site', '--type', 'website', '--url', 'https://example.com', '--ssl-warning-days', '14', '--ssl-alert', '--notify', PROVIDER)
+    expect(created().alertConfig).toEqual({ notificationProviders: [PROVIDER], enabled: true, alertOnSslExpiration: true })
+  })
+
+  it('update refuses --ssl-alert when the resulting SSL check or alerts would be off', async () => {
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'https://example.com', config: { enableSslCheck: false }, alertConfig: { enabled: true } } })
+    await expect(run('update', ID, '--ssl-alert')).rejects.toThrow(configError('--ssl-check'))
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'https://example.com', config: { enableSslCheck: true }, alertConfig: { enabled: false } } })
+    await expect(run('update', ID, '--ssl-alert')).rejects.toThrow(configError('--alerts'))
+    expect(mockPatch).not.toHaveBeenCalled()
+
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'https://example.com', config: { enableSslCheck: true }, alertConfig: { enabled: true } } })
+    await run('update', ID, '--ssl-alert')
+    expect(mockPatch).toHaveBeenCalledWith(`/api/monitors/${ID}`, { alertConfig: { alertOnSslExpiration: true } })
+  })
+
+  it('rejects update --no-alerts --ssl-alert even when stored alerts are on', async () => {
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'https://example.com', config: { enableSslCheck: true }, alertConfig: { enabled: true } } })
+    await expect(run('update', ID, '--no-alerts', '--ssl-alert')).rejects.toThrow(/needs alerts on/)
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
+  it('accepts update --ssl-check --ssl-alert when the stored SSL check is off', async () => {
+    mockGet.mockResolvedValue({ data: { type: 'website', target: 'https://example.com', config: { enableSslCheck: false }, alertConfig: { enabled: true } } })
+    await run('update', ID, '--ssl-check', '--ssl-alert')
+    expect(mockPatch).toHaveBeenCalled()
+  })
+
+  it('rejects --ssl-alert on a non-website monitor', async () => {
+    mockGet.mockResolvedValue({ data: { type: 'http_request', target: 'https://example.com', config: {}, alertConfig: { enabled: true } } })
+    await expect(run('update', ID, '--ssl-alert', '--alerts')).rejects.toThrow(/only to website monitors/)
+  })
 })

@@ -7,14 +7,16 @@ describe('status page schema', () => {
     expect(parsed.notifications).toEqual({ allowRssFeed: false })
   })
 
-  it('accepts all branding keys as #RRGGBB and rejects other formats', () => {
+  it('accepts all branding keys as #RGB or #RRGGBB and rejects other formats', () => {
     const branding = {
       bodyBackgroundColor: '#ffffff', fontColor: '#333333', lightFontColor: '#666666', greens: '#2ecc71', yellows: '#f1c40f', oranges: '#e67e22',
       blues: '#3498db', reds: '#e74c3c', borderColor: '#ecf0f1', graphColor: '#3498db', linkColor: '#3498db', noData: '#bdc3c7',
     }
     expect(statusPageDefinitionSchema.parse({ name: 'A', branding }).branding).toEqual(branding)
+    expect(statusPageDefinitionSchema.parse({ name: 'A', branding: { reds: '#fff', fontColor: '#AbC' } }).branding).toEqual({ reds: '#fff', fontColor: '#AbC' })
     expect(() => statusPageDefinitionSchema.parse({ name: 'A', branding: { reds: 'red' } })).toThrow()
-    expect(() => statusPageDefinitionSchema.parse({ name: 'A', branding: { reds: '#fff' } })).toThrow()
+    expect(() => statusPageDefinitionSchema.parse({ name: 'A', branding: { reds: '#ffff' } })).toThrow()
+    expect(() => statusPageDefinitionSchema.parse({ name: 'A', branding: { reds: '#gggggg' } })).toThrow()
     expect(() => statusPageDefinitionSchema.parse({ name: 'A', branding: { unknown: '#ffffff' } })).toThrow()
   })
 
@@ -35,6 +37,16 @@ describe('status page schema', () => {
 
   it('accepts timezone, customDomain and subdomain', () => {
     expect(statusPageDefinitionSchema.parse({ name: 'A', timezone: 'UTC', customDomain: 'status.example.com', subdomain: 'abc' })).toMatchObject({ timezone: 'UTC', customDomain: 'status.example.com' })
+    expect(statusPageDefinitionSchema.parse({ name: 'A', timezone: 'Europe/Berlin' }).timezone).toBe('Europe/Berlin')
+  })
+
+  it('validates timezone as an IANA zone like the server', () => {
+    for (const timezone of ['UTC', 'Asia/Kolkata', 'America/New_York', '']) {
+      expect(statusPageDefinitionSchema.safeParse({ name: 'A', timezone }).success).toBe(true)
+    }
+    for (const timezone of ['Mars/Olympus', 'Not/AZone', 'x'.repeat(51)]) {
+      expect(statusPageDefinitionSchema.safeParse({ name: 'A', timezone }).success).toBe(false)
+    }
   })
 })
 
@@ -91,5 +103,11 @@ describe('server length limits caught by validate', () => {
   it('rejects names over 255 characters', () => {
     expect(monitorDefinitionSchema.safeParse({ ...monitor, name: 'x'.repeat(256) }).success).toBe(false)
     expect(jobDefinitionSchema.safeParse({ name: 'x'.repeat(256), tests: ['a'] }).success).toBe(false)
+  })
+  it('caps job description at 2000 characters and tests at 50 like the server', () => {
+    expect(jobDefinitionSchema.safeParse({ name: 'J', description: 'x'.repeat(2000), tests: ['a'] }).success).toBe(true)
+    expect(jobDefinitionSchema.safeParse({ name: 'J', description: 'x'.repeat(2001), tests: ['a'] }).success).toBe(false)
+    expect(jobDefinitionSchema.safeParse({ name: 'J', tests: Array.from({ length: 50 }, (_, i) => `t${i}`) }).success).toBe(true)
+    expect(jobDefinitionSchema.safeParse({ name: 'J', tests: Array.from({ length: 51 }, (_, i) => `t${i}`) }).success).toBe(false)
   })
 })

@@ -481,9 +481,10 @@ export async function reconcileStatusPages(): Promise<boolean> {
           .values({
             statusPageId: component.statusPageId,
             sourceComponentId: component.id,
-            name: formatSystemMessage(messages.autoOutageTitle, {
+            // incidents.name is varchar(255); a long component name must not fail the whole tick.
+            name: [...formatSystemMessage(messages.autoOutageTitle, {
               component: component.name,
-            }),
+            })].slice(0, 255).join(""),
             status: "investigating",
             impact: (["minor", "major", "critical"] as const).find((impact) => impact === component.autoIncidentImpact) ?? "major",
             body: messages.autoOutageBody,

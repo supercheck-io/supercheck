@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { IncidentUpdateDialog, incidentUpdateFormSchema } from "./incident-update-dialog";
 
 const mockUpdate = jest.fn();
@@ -50,6 +51,18 @@ describe("incident update scheduled validation", () => {
     expect(result.success).toBe(true);
   });
 
+  it("accepts the server's 1 to 10000 message range", () => {
+    expect(
+      incidentUpdateFormSchema.safeParse({ ...base, status: "monitoring", body: "Fixed", scheduledFor: "", scheduledUntil: "" }).success,
+    ).toBe(true);
+    expect(
+      incidentUpdateFormSchema.safeParse({ ...base, status: "monitoring", body: "x".repeat(10000), scheduledFor: "", scheduledUntil: "" }).success,
+    ).toBe(true);
+    expect(
+      incidentUpdateFormSchema.safeParse({ ...base, status: "monitoring", body: "x".repeat(10001), scheduledFor: "", scheduledUntil: "" }).success,
+    ).toBe(false);
+  });
+
   it("does not require a window for ordinary status updates", () => {
     expect(
       incidentUpdateFormSchema.safeParse({
@@ -64,6 +77,22 @@ describe("incident update scheduled validation", () => {
 
 describe("notify subscribers checkbox", () => {
   beforeEach(() => mockUpdate.mockReset());
+
+  it("toasts Incident reopened when the server reopens a resolved incident", async () => {
+    mockUpdate.mockResolvedValue({ success: true, reopened: true });
+    render(
+      <IncidentUpdateDialog
+        open
+        onOpenChange={jest.fn()}
+        statusPageId="sp-1"
+        onSuccess={jest.fn()}
+        incident={{ id: "i-1", name: "Checkout slow", status: "resolved", affectedComponentsCount: 0 }}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Update Message *"), { target: { value: "Still broken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post update" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Incident reopened"));
+  });
 
   it("starts unchecked for a new post, and submits deliverNotifications true once ticked", async () => {
     mockUpdate.mockResolvedValue({ success: true });

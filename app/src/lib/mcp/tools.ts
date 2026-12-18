@@ -44,7 +44,7 @@ import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } fro
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
-import { listDeployments } from "@/lib/sre/deployments";
+import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
@@ -379,6 +379,17 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     alertOnSslExpiration: alert?.alertOnSslExpiration === true,
   });
 
+  // Location codes that stopped reporting (worker-owned config.staleLocations), empty when none are silent.
+  // Same filter as the monitor page: an entry can outlive a removed location while the monitor is paused.
+  const silentLocationsOf = (config: unknown) => {
+    const c = config as { staleLocations?: unknown; locationConfig?: { enabled?: unknown; locations?: unknown } } | null | undefined;
+    const stale = c?.staleLocations;
+    if (!stale || typeof stale !== "object" || Array.isArray(stale)) return [];
+    const lc = c?.locationConfig;
+    const configured = lc?.enabled === true && Array.isArray(lc.locations) && lc.locations.length > 1 ? (lc.locations as unknown[]) : [];
+    return Object.keys(stale).filter((code) => configured.includes(code)).slice(0, 50).map((code) => safeText(code, 50));
+  };
+
   tool("list_monitors", "List monitors with current status (targets are stripped of credentials and query strings). Heartbeat monitors add `heartbeat` (state, last ping, next expected ping, grace); the ping URL is never returned." + UNTRUSTED, "monitor", { ...page, status: z.enum(MONITOR_STATUS_VALUES).optional(), search: searchArg("name") }, async ({ limit, cursor, status, search }) => {
     const rows = await db
       .select({ id: monitors.id, name: monitors.name, type: monitors.type, target: monitors.target, status: monitors.status, lastCheckAt: monitors.lastCheckAt, alertConfig: monitors.alertConfig, ...heartbeatColumns })
@@ -395,6 +406,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         target: safeTarget(m.target),
         status: m.status,
         lastCheckAt: iso(m.lastCheckAt),
+        silentLocations: silentLocationsOf(m.config),
         ...thresholdFields(m.alertConfig),
         ...(m.type === "heartbeat" ? { frequencyMinutes: m.frequencyMinutes } : {}),
         ...heartbeatFields(m),
@@ -637,6 +649,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         frequencyMinutes: m.frequencyMinutes,
         lastCheckAt: iso(m.lastCheckAt),
         locations,
+        silentLocations: silentLocationsOf(c),
         locationStrategy: locations.length ? (loc?.strategy ?? "majority") : null,
         locationThreshold: locations.length && typeof loc?.threshold === "number" ? loc.threshold : null,
         settings,
@@ -862,7 +875,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       service: searchArg("exact service name").describe("service name (case-insensitive exact match)"),
       environment: z.string().trim().min(1).max(50).regex(/^[A-Za-z0-9._-]+$/).optional(),
       since: since.describe("ISO 8601 time; only deploys that started (deployedAt) at or after it"),
-      limit: z.number().int().min(1).max(MAX_LIMIT).default(20),
+      limit: z.number().int().min(1).max(DEPLOYMENT_LIST_LIMIT).default(20),
     },
     async ({ service, environment, since: from, limit }) => {
       const { deployments, truncated } = await listDeployments(
