@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from '../utils/monitor-config-keys.js'
+import { tagColorError, tagNameError } from '../utils/tag-validation.js'
+import { variableKeyError } from '../utils/variable-validation.js'
 
 // --- Leaf schemas ---
 
@@ -9,17 +11,29 @@ export const tagDefinitionSchema = z.object({
   name: z.string().min(1).max(20),
   color: z.string().optional(),
 }).strict()
-  // Tags saved before the 3-character rule must still round-trip through pull; new tags follow it.
-  .refine((tag) => tag.id !== undefined || tag.name.length >= 3, { path: ['name'], message: 'Tag name must be between 3 and 20 characters' })
+  .superRefine((tag, ctx) => {
+    // Pulled tags (with an id) may predate the API's name and colour rules and must still round-trip; new tags follow them.
+    if (tag.id !== undefined) return
+    const nameError = tagNameError(tag.name)
+    if (nameError) ctx.addIssue({ code: 'custom', path: ['name'], message: nameError })
+    const colorError = tagColorError(tag.color)
+    if (colorError) ctx.addIssue({ code: 'custom', path: ['color'], message: colorError })
+  })
 
 export const variableDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
   id: z.string().guid().optional(),
-  key: z.string().min(4).max(20),
-  value: z.string(),
+  key: z.string(),
+  value: z.string().max(10000, 'Value must be at most 10,000 characters'),
   isSecret: z.boolean().default(false),
-  description: z.string().optional(),
+  description: z.string().max(300, 'Description must be at most 300 characters').optional(),
 }).strict()
+  .superRefine((variable, ctx) => {
+    const keyError = variableKeyError(variable.key)
+    if (keyError) ctx.addIssue({ code: 'custom', path: ['key'], message: keyError })
+    // An empty secret value means "keep the stored value" (deploy never sends it); every other value is required.
+    if (variable.value.length === 0 && !variable.isSecret) ctx.addIssue({ code: 'custom', path: ['value'], message: 'Value must be 1–10000 characters' })
+  })
 
 export const notificationProviderDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
@@ -105,9 +119,9 @@ export const jobDefinitionSchema = z.object({
   /** Database UUID. Present for existing resources, omitted for new ones. */
   id: z.string().guid().optional(),
   name: z.string().min(1).max(255),
-  description: z.string().optional(),
+  description: z.string().max(2000).optional(),
   jobType: z.enum(['playwright', 'k6']).optional(),
-  tests: z.array(z.string()).min(1),
+  tests: z.array(z.string()).min(1).max(50),
   cronSchedule: z.string().optional(),
   // Jobs have no recovery alert (the server drops the key; `alertOnSuccess` covers a passing run), so drop it too and deploy shows no diff.
   alertConfig: alertConfigSchema.transform((alert) => {
@@ -151,7 +165,17 @@ export const statusPageComponentDefinitionSchema = z.object({
   position: z.number().int().min(0).max(1000).optional(),
 }).strict()
 
-const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Expected a #RRGGBB hex color')
+const hexColor = z.string().regex(/^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/, 'Expected a #RGB or #RRGGBB hex color')
+
+const isValidTimeZone = (zone: string): boolean => {
+  if (!zone || zone.length > 64) return false
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
 
 export const statusPageBrandingSchema = z.object({
   bodyBackgroundColor: hexColor.optional(),
@@ -189,7 +213,7 @@ export const statusPageDefinitionSchema = z.object({
   headline: z.string().max(255).optional(),
   supportUrl: z.string().trim().max(500).refine(isSupportContact, 'Expected an email address or an http(s)/mailto URL').optional(),
   language: z.string().regex(/^[a-z]{2,3}(-[A-Z]{2})?$/, 'Expected a language code such as "en" or "pt-BR"').optional(),
-  timezone: z.string().max(50).optional(),
+  timezone: z.string().max(50).refine((value) => !value || isValidTimeZone(value), 'Unknown time zone').optional(),
   customDomain: z.string().max(255).regex(/^$|^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/, 'Expected a domain such as status.example.com').optional(),
   components: z.array(statusPageComponentDefinitionSchema).optional(),
   branding: statusPageBrandingSchema.optional(),

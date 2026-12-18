@@ -4,6 +4,7 @@ import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { logger } from '../utils/logger.js'
 import { output, outputDetail, outputMutation } from '../output/formatter.js'
 import { withSpinner } from '../utils/spinner.js'
+import { tagColorError, tagNameError } from '../utils/tag-validation.js'
 
 export const tagCommand = new Command('tag')
   .description('Manage tags')
@@ -32,20 +33,24 @@ tagCommand
   .description('Create a new tag')
   .option('--color <color>', 'Tag color (hex)')
   .action(async (name: string, options: { color?: string }) => {
-    if (name.length < 3 || name.length > 20) throw new CLIError('Tag name must be 3–20 characters.', ExitCode.ConfigError)
+    const trimmedName = name.trim()
+    const nameError = tagNameError(trimmedName)
+    if (nameError) throw new CLIError(nameError, ExitCode.ConfigError)
+    const colorError = tagColorError(options.color)
+    if (colorError) throw new CLIError(colorError, ExitCode.ConfigError)
     const client = createAuthenticatedClient()
     const { data } = await withSpinner(
       'Creating tag',
       () => client.post<Record<string, unknown>>('/api/tags', {
-        name,
+        name: trimmedName,
         color: options.color,
       }),
     ).catch((error: unknown) => {
-      if (error instanceof ApiRequestError && error.statusCode === 409) throw new CLIError(`Tag '${name}' already exists`, ExitCode.ApiError, { status: error.statusCode })
+      if (error instanceof ApiRequestError && error.statusCode === 409) throw new CLIError(`Tag '${trimmedName}' already exists`, ExitCode.ApiError, { status: error.statusCode })
       throw error
     })
 
-    logger.success(`Tag "${name}" created (${data.id})`)
+    logger.success(`Tag "${trimmedName}" created (${data.id})`)
     outputDetail(data)
   })
 
@@ -57,12 +62,16 @@ tagCommand
   .action(async (id: string, options: { name?: string; color?: string }) => {
     if (!id.trim()) throw new CLIError('A tag ID is required.', ExitCode.ConfigError)
     if (options.name === undefined && options.color === undefined) throw new CLIError('Pass --name and/or --color.', ExitCode.ConfigError)
-    if (options.name !== undefined && (options.name.length < 3 || options.name.length > 20)) throw new CLIError('Tag name must be 3–20 characters.', ExitCode.ConfigError)
+    const requestedName = options.name?.trim()
+    const nameError = requestedName === undefined ? null : tagNameError(requestedName)
+    if (nameError) throw new CLIError(nameError, ExitCode.ConfigError)
+    const colorError = tagColorError(options.color)
+    if (colorError) throw new CLIError(colorError, ExitCode.ConfigError)
     const client = createAuthenticatedClient()
-    let name = options.name
+    let name = requestedName
     let matchedId: string | undefined
     if (name === undefined) {
-      // The API always needs a name, so a color-only update keeps the current one.
+      // The API always needs a name, so a color-only update keeps the current one without re-checking legacy names.
       const { data: tags } = await withSpinner('Fetching tag', () => client.get<{ id: string; name: string }[]>('/api/tags'))
       const current = tags.find((tag) => tag.id.toLowerCase() === id.toLowerCase())
       if (!current) throw new ApiRequestError(`Tag "${id}" not found`, 404)

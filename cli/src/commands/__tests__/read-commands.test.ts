@@ -278,9 +278,48 @@ describe('read-only and operational commands', () => {
     it('rejects tag names outside the documented length', async () => {
       await expect(tagCommand.parseAsync(['node', 'tag', 'create', 'ab'])).rejects.toMatchObject({
         exitCode: ExitCode.ConfigError,
-        message: 'Tag name must be 3–20 characters.',
+        message: 'Tag name must be between 3 and 20 characters',
       })
       expect(mockPost).not.toHaveBeenCalled()
+    })
+
+    it('rejects tag names with spaces or characters outside the API charset', async () => {
+      for (const name of ['my tag', 'bad!char', 'tag.name']) {
+        await expect(tagCommand.parseAsync(['node', 'tag', 'create', name])).rejects.toMatchObject({
+          exitCode: ExitCode.ConfigError,
+        })
+        await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--name', name])).rejects.toMatchObject({
+          exitCode: ExitCode.ConfigError,
+        })
+      }
+      await expect(tagCommand.parseAsync(['node', 'tag', 'create', 'my tag'])).rejects.toThrow('Tag name cannot contain spaces')
+      await expect(tagCommand.parseAsync(['node', 'tag', 'create', 'bad!char'])).rejects.toThrow('Tag name can only contain letters, numbers, underscores, and hyphens')
+      await expect(tagCommand.parseAsync(['node', 'tag', 'create', ''])).rejects.toThrow('Tag name cannot be empty')
+      expect(mockPost).not.toHaveBeenCalled()
+      expect(mockPut).not.toHaveBeenCalled()
+    })
+
+    it('rejects colours that are not #RRGGBB', async () => {
+      for (const color of ['red', '#FFF', '#3B82F6AA', '#GGGGGG']) {
+        await expect(tagCommand.parseAsync(['node', 'tag', 'create', 'smoke', '--color', color])).rejects.toMatchObject({
+          exitCode: ExitCode.ConfigError,
+          message: 'Tag color must be a hex color like #3B82F6',
+        })
+        await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', color])).rejects.toMatchObject({
+          exitCode: ExitCode.ConfigError,
+        })
+      }
+      expect(mockPost).not.toHaveBeenCalled()
+      expect(mockPut).not.toHaveBeenCalled()
+    })
+
+    it('keeps a legacy short name on a colour-only update', async () => {
+      mockGet.mockResolvedValueOnce({ data: [{ id: 'tag-1', name: 'ai', color: '#111111' }] })
+      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'ai', color: '#00ff00' } })
+
+      await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', '#00ff00'])
+
+      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'ai', color: '#00ff00' })
     })
 
     it('rejects tag names that are too long', async () => {
