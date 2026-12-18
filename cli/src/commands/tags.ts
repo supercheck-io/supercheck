@@ -60,12 +60,14 @@ tagCommand
     if (options.name !== undefined && (options.name.length < 3 || options.name.length > 20)) throw new CLIError('Tag name must be 3–20 characters.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
     let name = options.name
+    let matchedId: string | undefined
     if (name === undefined) {
       // The API always needs a name, so a color-only update keeps the current one.
       const { data: tags } = await withSpinner('Fetching tag', () => client.get<{ id: string; name: string }[]>('/api/tags'))
       const current = tags.find((tag) => tag.id.toLowerCase() === id.toLowerCase())
       if (!current) throw new ApiRequestError(`Tag "${id}" not found`, 404)
       name = current.name
+      matchedId = current.id
     }
     const { data } = await withSpinner(
       'Updating tag',
@@ -78,8 +80,9 @@ tagCommand
       throw error
     })
 
-    logger.success(`Tag ${id} updated`)
-    outputMutation({ ...data, id, action: 'updated' })
+    const canonicalId = typeof data.id === 'string' && data.id ? data.id : matchedId ?? id.toLowerCase()
+    logger.success(`Tag ${canonicalId} updated`)
+    outputMutation({ ...data, id: canonicalId, action: 'updated' })
   })
 
 tagCommand
@@ -94,10 +97,11 @@ tagCommand
     }
 
     const client = createAuthenticatedClient()
-    await withSpinner(
+    const response = await withSpinner(
       'Deleting tag',
-      () => client.delete(`/api/tags/${encodeURIComponent(id)}`),
-    )
-    logger.success(`Tag ${id} deleted`)
-    outputMutation({ id, deleted: true })
+      () => client.delete<{ id?: string; deletedTag?: { id?: string } }>(`/api/tags/${encodeURIComponent(id)}`),
+    ) as { data?: { id?: string; deletedTag?: { id?: string } } } | undefined
+    const canonicalId = response?.data?.deletedTag?.id ?? response?.data?.id ?? id.toLowerCase()
+    logger.success(`Tag ${canonicalId} deleted`)
+    outputMutation({ id: canonicalId, deleted: true })
   })

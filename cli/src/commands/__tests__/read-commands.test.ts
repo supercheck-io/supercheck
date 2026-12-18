@@ -18,7 +18,7 @@ const mockWarn = jest.fn<(...args: unknown[]) => void>()
 const mockError = jest.fn<(...args: unknown[]) => void>()
 const mockInfo = jest.fn<(...args: unknown[]) => void>()
 const mockHeader = jest.fn<(...args: unknown[]) => void>()
-const mockLoadConfig = jest.fn<(...args: unknown[]) => Promise<{ config: Record<string, unknown>; configPath: string }>>()
+const mockLoadConfig = jest.fn<(...args: unknown[]) => Promise<{ config: Record<string, unknown>; configPath: string; warnings?: string[] }>>()
 const mockWaitForRun = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>()
 const mockBuildLocalResources = jest.fn<(...args: unknown[]) => Array<Record<string, unknown>>>()
 const mockValidateScripts = jest.fn<(...args: unknown[]) => Promise<Array<Record<string, unknown>>>>()
@@ -312,6 +312,25 @@ describe('read-only and operational commands', () => {
       await tagCommand.parseAsync(['node', 'tag', 'delete', 'tag-1'])
 
       expect(mockConfirmPrompt).toHaveBeenCalledWith('Delete tag tag-1?', { default: false })
+    })
+
+    it('prints the canonical tag id on update and delete in JSON mode', async () => {
+      const typed = '019A0000-0000-7000-8000-00000000000A'
+      const canonical = typed.toLowerCase()
+      mockPut.mockResolvedValueOnce({ data: { id: canonical, name: 'Smoke' } })
+      await tagCommand.parseAsync(['node', 'tag', 'update', typed, '--name', 'Smoke'])
+      expect(mockOutputMutation).toHaveBeenLastCalledWith(expect.objectContaining({ id: canonical, action: 'updated' }))
+      expect(mockSuccess).toHaveBeenLastCalledWith(`Tag ${canonical} updated`)
+
+      mockGet.mockResolvedValueOnce({ data: [{ id: canonical, name: 'Smoke' }] })
+      mockPut.mockResolvedValueOnce({ data: { name: 'Smoke', color: '#00ff00' } })
+      await tagCommand.parseAsync(['node', 'tag', 'update', typed, '--color', '#00ff00'])
+      expect(mockOutputMutation).toHaveBeenLastCalledWith(expect.objectContaining({ id: canonical, action: 'updated' }))
+
+      mockDelete.mockResolvedValueOnce({ data: { deletedTag: { id: canonical } } })
+      await tagCommand.parseAsync(['node', 'tag', 'delete', typed, '--force'])
+      expect(mockOutputMutation).toHaveBeenLastCalledWith({ id: canonical, deleted: true })
+      expect(mockSuccess).toHaveBeenLastCalledWith(`Tag ${canonical} deleted`)
     })
   })
 
@@ -697,6 +716,36 @@ describe('read-only and operational commands', () => {
       expect(mockSuccess).toHaveBeenCalledWith('Valid configuration loaded from /repo/supercheck.config.ts')
     })
 
+    it('includes config warnings in JSON success output', async () => {
+      outputFormat = 'json'
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: { project: { organization: 'acme', project: 'checkout' } },
+        warnings: ['Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): monitor "M": alertConfig.legacyKey'],
+      })
+      await configCommand.parseAsync(['node', 'config', 'validate'])
+      const [rendered] = mockOutput.mock.calls[0] as [string]
+      expect(JSON.parse(rendered)).toMatchObject({
+        valid: true,
+        warnings: [expect.stringContaining('alertConfig.legacyKey')],
+      })
+    })
+
+    it('includes config monitor problems in JSON error details', async () => {
+      outputFormat = 'json'
+      mockLoadConfig.mockResolvedValueOnce({
+        configPath: '/repo/supercheck.config.ts',
+        config: {
+          project: { organization: 'acme', project: 'checkout' },
+          monitors: [{ name: 'qa181-freq', type: 'http_request', target: 'https://example.com', frequencyMinutes: 0 }],
+        },
+      })
+      await expect(configCommand.parseAsync(['node', 'config', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        details: { problems: [expect.stringContaining('monitor/qa181-freq: frequencyMinutes')] },
+      })
+    })
+
     it('prints a redacted configuration so credentials never reach stdout', async () => {
       mockLoadConfig.mockResolvedValueOnce({
         configPath: '/repo/supercheck.config.ts',
@@ -990,6 +1039,49 @@ describe('read-only and operational commands', () => {
       })
       expect(mockError).toHaveBeenCalledWith('monitor/M: Unknown monitor config key: bogusKey')
       expect(mockValidateScripts).not.toHaveBeenCalled()
+    })
+
+    it('includes config warnings in JSON output with no tests', async () => {
+      outputFormat = 'json'
+      mockLoadConfig.mockResolvedValueOnce({
+        config,
+        configPath: '/repo/supercheck.config.ts',
+        warnings: ['Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): monitor "M": alertConfig.legacyKey'],
+      })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'monitor', name: 'M', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5 } },
+      ])
+      await validateCommand.parseAsync(['node', 'validate'])
+      const [rendered] = mockOutput.mock.calls[0] as [string]
+      expect(JSON.parse(rendered)).toMatchObject({ warnings: [expect.stringContaining('alertConfig.legacyKey')] })
+    })
+
+    it('includes config warnings in JSON output with tests', async () => {
+      outputFormat = 'json'
+      mockLoadConfig.mockResolvedValueOnce({
+        config,
+        configPath: '/repo/supercheck.config.ts',
+        warnings: ['Unknown alertConfig keys are kept but not recognised by the CLI (check the spelling): monitor "M": alertConfig.legacyKey'],
+      })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'test', name: 'smoke', definition: { script: 'page.goto()', testType: 'playwright' } },
+      ])
+      mockValidateScripts.mockResolvedValueOnce([{ name: 'smoke', valid: true }])
+      await validateCommand.parseAsync(['node', 'validate'])
+      const [rendered] = mockOutput.mock.calls[0] as [string]
+      expect(JSON.parse(rendered)).toMatchObject({ valid: true, warnings: [expect.stringContaining('alertConfig.legacyKey')] })
+    })
+
+    it('includes validate monitor problems in JSON error details', async () => {
+      outputFormat = 'json'
+      mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
+      mockBuildLocalResources.mockReturnValueOnce([
+        { type: 'monitor', name: 'qa181-freq', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 0 } },
+      ])
+      await expect(validateCommand.parseAsync(['node', 'validate'])).rejects.toMatchObject({
+        exitCode: ExitCode.ConfigError,
+        details: { problems: [expect.stringContaining('monitor/qa181-freq: frequencyMinutes')] },
+      })
     })
   })
 })

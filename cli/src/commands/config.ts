@@ -16,7 +16,7 @@ configCommand
   .option('--offline', 'Validate local-only configuration without cloud project identity')
   .option('--config <path>', 'Path to config file')
   .action(async (options: { config?: string; offline?: boolean }) => {
-    const { config, configPath } = await loadConfig({ configPath: options.config, offline: options.offline })
+    const { config, configPath, warnings = [] } = await loadConfig({ configPath: options.config, offline: options.offline })
     const statusPages = Array.isArray(config.statusPages) ? config.statusPages : []
     for (const page of statusPages) validateStatusPageDefinition(page as unknown as Record<string, unknown>, String(page.name))
     const monitorFailures = (Array.isArray(config.monitors) ? config.monitors : []).flatMap((monitor) =>
@@ -24,9 +24,12 @@ configCommand
     )
     if (monitorFailures.length > 0) {
       for (const failure of monitorFailures) logger.error(failure)
-      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError)
+      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError, {
+        problems: monitorFailures,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      })
     }
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ valid: true, configPath, project: config.project }))
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ valid: true, configPath, project: config.project, ...(warnings.length > 0 ? { warnings } : {}) }))
     logger.success(`Valid configuration loaded from ${configPath}`)
     logger.info(`  Organization: ${config.project.organization}`)
     logger.info(`  Project:      ${config.project.project}`)

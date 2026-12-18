@@ -8,6 +8,11 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **JSON validation output.** `validate --json` and `config validate --json` include config `warnings` on success and list monitor problems in `details.problems` on failure.
+- **Duplicate config warnings.** The unknown `alertConfig` key warning prints once per run in `validate`, `config validate`, `diff` and `deploy --dry-run`.
+- **Tag IDs.** `tag update` and `tag delete` output the canonical tag ID instead of the ID as typed (for example upper-case).
+- **Missing incidents.** Incident commands by number report a missing incident as `NOT_FOUND` (exit `4`) instead of `COMMAND_FAILED`.
+- **`--ssl-alert` validation.** `monitor create` and `monitor update` reject `--ssl-alert` when the SSL check or alerts would be off, naming the missing flag.
 - `validate` and `config validate` now report a published status page without components, duplicate component names and unknown monitor config keys, as deploy does.
 - `status-incident update` prints "Incident reopened" when the update reopens a resolved incident.
 - **Variable values.** `var set` rejects values over 10,000 characters before calling the API, whether passed as a value or with `--value-stdin`.
