@@ -232,7 +232,8 @@ describe("Artifact retention strategies", () => {
     const plans = [{ plan: "plus", jobDataRetentionDays: 30 }];
     const stored = new Map<string, string | null>();
     const cursor = { get: jest.fn(async (key: string) => stored.get(key) ?? null), set: jest.fn(async (key: string, value: string | null) => { stored.set(key, value); }) };
-    const orgOrder = () => predicates.map((p) => new PgDialect().sqlToQuery(p).params).flatMap((params) => params.filter((v) => v === "org-1" || v === "org-2"));
+    // Each predicate names its organization more than once (scope and billing re-check), so count distinct ones.
+    const orgOrder = () => [...new Set(predicates.flatMap((p) => new PgDialect().sqlToQuery(p).params.filter((v) => v === "org-1" || v === "org-2")))];
     const strategy = new JobRunsCleanupStrategy({ ...jobConfig, maxRecordsPerRun: 1 });
     // Run 1: org-1's backlog uses the whole budget of one row; org-2 is not reached.
     selections = [orgs, plans, [{ id: "run-1", createdAt: oldCreatedAt }], []];
