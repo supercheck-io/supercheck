@@ -8,7 +8,7 @@ Pick a role by what a teammate needs to do, then check the matrix for exact perm
 
 ## Role overview
 
-Every member can view all active projects in their organization. **Project Admin** and **Project Editor** get extra permissions only in assigned projects and stay read-only elsewhere. **Org Owner** and **Org Admin** manage all projects.
+**Project Admin** and **Project Editor** see and work in assigned projects only; other projects stay hidden from them. **Project Viewer** can view all projects, read-only. **Org Owner** and **Org Admin** manage all projects.
 
 | Role | Level | Description |
 |------|-------|-------------|
@@ -63,7 +63,7 @@ flowchart LR
 
 | Resource | Super Admin | Org Owner | Org Admin | Project Admin | Project Editor | Project Viewer |
 |----------|:-----------:|:---------:|:---------:|:-------------:|:--------------:|:--------------:|
-| **View projects** | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| **View projects** | ✓ | ✓ | ✓ | ✓ (assigned) | ✓ (assigned) | ✓ |
 | **Create projects** | ✓ | ✓ | ✓ | — | — | — |
 | **Update projects** | ✓ | ✓ | ✓ | ✓ | — | — |
 | **Delete projects** (restorable for 7 days) | ✓ | ✓ | ✓ | — | — | — |

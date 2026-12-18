@@ -315,7 +315,7 @@ export function getBetterAuthRole(role: Role): BetterAuthRole | undefined {
  * 
  * - SUPER_ADMIN, ORG_OWNER, ORG_ADMIN: Full org-wide access
  * - PROJECT_VIEWER: Read-only access to all projects (intentionally included)
- * - PROJECT_ADMIN, PROJECT_EDITOR: Limited to assigned projects only
+ * - PROJECT_ADMIN, PROJECT_EDITOR: Limited to assigned projects only (unassigned ones are hidden)
  * 
  * Note: PROJECT_VIEWER having org-wide access is intentional - they are granted
  * read-only visibility across all projects to enable monitoring/oversight roles.
@@ -404,7 +404,7 @@ export function hasPermission(
     return false;
   }
 
-  // Special case: PROJECT_ADMIN and PROJECT_EDITOR have viewer access to all projects, but edit access only to assigned projects
+  // Backstop: callers resolve project-limited roles to no access on unassigned projects (resolveEffectiveProjectRole); if one slips through, allow view only
   if (
     [Role.PROJECT_ADMIN, Role.PROJECT_EDITOR].includes(context.role) &&
     [

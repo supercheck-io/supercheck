@@ -81,8 +81,8 @@ const cases: [string, string, string | null, string][] = [
   ["demotion: org project_admin, project editor", "project_admin", "project_editor", "project_editor"],
   ["promotion ignored: org viewer, project admin", "project_viewer", "project_admin", "project_viewer"],
   ["promotion ignored: org editor, project admin", "project_editor", "project_admin", "project_editor"],
-  ["no row: org editor", "project_editor", null, "project_viewer"],
-  ["no row: org project_admin", "project_admin", null, "project_viewer"],
+  ["no row: org editor", "project_editor", null, "denied"],
+  ["no row: org project_admin", "project_admin", null, "denied"],
   ["no row: org viewer", "project_viewer", null, "project_viewer"],
   ["agreement: editor/editor", "project_editor", "project_editor", "project_editor"],
   ["org owner bypasses a viewer row", "org_owner", "project_viewer", "org_owner"],
@@ -92,7 +92,9 @@ const cases: [string, string, string | null, string][] = [
 
 describe.each(paths)("effective project role on the %s path", (_name, resolve) => {
   it.each(cases)("%s", async (_label, orgRole, memberRole, expected) => {
-    expect(await resolve(orgRole, memberRole)).toBe(expected);
+    // "denied": a project-limited member with no assignment gets no role (null, or a thrown access error).
+    const role = await resolve(orgRole, memberRole).catch(() => "denied");
+    expect(role ?? "denied").toBe(expected);
   });
 });
 

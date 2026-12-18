@@ -146,8 +146,10 @@ async function loadCurrentProjectContext(): Promise<ProjectContext | null> {
         )
         .limit(1);
 
-      finalRole =
-        resolveEffectiveProjectRole(orgRole, projectMember[0]?.role) ?? Role.PROJECT_VIEWER;
+      const assignedRole = resolveEffectiveProjectRole(orgRole, projectMember[0]?.role);
+      // Not assigned to the active project: fall back to a project they can use.
+      if (!assignedRole) return await setDefaultProjectInSession(session);
+      finalRole = assignedRole;
     }
 
     // 3. Convert Role enum back to string using the normalizer
@@ -211,122 +213,8 @@ async function setDefaultProjectInSession(expectedSession: {
     };
 
     const userProjects = await getUserProjects(currentUser.id, activeOrg.id);
-    if (userProjects.length === 0) {
-      // User has no projects in this organization
-      // Try to find any active project in the organization and request access
-      const orgProjects = await db
-        .select({
-          id: projects.id,
-          name: projects.name,
-          slug: projects.slug,
-          organizationId: projects.organizationId,
-          isDefault: projects.isDefault,
-        })
-        .from(projects)
-        .where(
-          and(
-            eq(projects.organizationId, activeOrg.id),
-            eq(projects.status, "active")
-          )
-        )
-        .limit(1);
-
-      if (orgProjects.length > 0) {
-        // Check if user already has access to any project in this organization first
-        const existingAccess = await db
-          .select({ projectId: projectMembers.projectId })
-          .from(projectMembers)
-          .innerJoin(projects, eq(projectMembers.projectId, projects.id))
-          .where(
-            and(
-              eq(projectMembers.userId, currentUser.id),
-              eq(projects.organizationId, activeOrg.id),
-              eq(projects.status, "active")
-            )
-          )
-          .limit(1);
-
-        // If user already has project access, they might have been added via invitation
-        // Don't auto-assign - wait for proper project context to be established
-        if (existingAccess.length > 0) {
-          logger.info(
-            { userId: currentUser.id, organizationId: activeOrg.id },
-            "User already has project access; skipping auto-assignment",
-          );
-          return null;
-        }
-
-        // Auto-assign user to the first available project (usually the default)
-        const projectToAssign = orgProjects[0];
-
-        try {
-          await db.insert(projectMembers).values({
-            userId: currentUser.id,
-            projectId: projectToAssign.id,
-            role: "project_viewer", // Default to project viewer role
-            createdAt: new Date(),
-          });
-
-          logger.info(
-            {
-              userId: currentUser.id,
-              projectId: projectToAssign.id,
-              organizationId: activeOrg.id,
-            },
-            "Auto-assigned user to project",
-          );
-
-          // Update session with this project
-          if (!await selectDefaultProject(projectToAssign.id)) return null;
-
-          return {
-            id: projectToAssign.id,
-            name: projectToAssign.name,
-            slug: projectToAssign.slug || undefined,
-            organizationId: projectToAssign.organizationId,
-            isDefault: projectToAssign.isDefault,
-            userRole: "project_viewer",
-          };
-        } catch (error: unknown) {
-          // Handle duplicate key constraint violation gracefully
-          const dbError = error as {
-            constraint?: string;
-            code?: string;
-            message?: string;
-          };
-          if (
-            dbError?.constraint === "project_members_uniqueUserProject" ||
-            dbError?.code === "23505" ||
-            dbError?.message?.includes("duplicate key")
-          ) {
-            logger.info(
-              { userId: currentUser.id, projectId: projectToAssign.id },
-              "User was already assigned to project",
-            );
-
-            // Update session anyway since they do have access
-            if (!await selectDefaultProject(projectToAssign.id)) return null;
-
-            return {
-              id: projectToAssign.id,
-              name: projectToAssign.name,
-              slug: projectToAssign.slug || undefined,
-              organizationId: projectToAssign.organizationId,
-              isDefault: projectToAssign.isDefault,
-              userRole: "project_viewer",
-            };
-          }
-
-          logger.error(
-            { error: safeErrorFields(error), userId: currentUser.id, projectId: projectToAssign.id },
-            "Failed to auto-assign user to project",
-          );
-          return null;
-        }
-      }
-
-      return null;
-    }
+    // No project they may use (an unassigned project-limited member sees none): never grant access by assigning them.
+    if (userProjects.length === 0) return null;
 
     // Find default project or use first project
     const defaultProject =
@@ -516,7 +404,7 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
   // SECURITY: Resolve effective role with project-assignment awareness.
   // Org-wide roles (org_owner/org_admin) can access all projects in org.
   // Project-limited roles (project_admin/project_editor) require explicit project membership;
-  // without membership, degrade to viewer.
+  // without membership, access is denied.
   const effectiveRole: string | null = resolveEffectiveProjectRole(
     ctx.organizationRole,
     ctx.projectRole,

@@ -4,8 +4,8 @@ import { db } from '@/utils/db';
 import { runs, jobs, projects } from '@/db/schema';
 import { eq, and, inArray, or } from 'drizzle-orm';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
-import { checkPermissionWithContext } from '@/lib/rbac/middleware';
-import { hasOrganizationWideAccess, type Role } from '@/lib/rbac/permissions-client';
+import { checkPermissionWithContext, getUserOrgRole } from '@/lib/rbac/middleware';
+import { hasOrganizationWideAccess, Role } from '@/lib/rbac/permissions-client';
 import { checkCapacityLimits } from '@/lib/middleware/plan-enforcement';
 import { ExecutionWorkloadError } from '@/lib/execution/execution-policy';
 import { SubscriptionAccessDeniedError } from '@/lib/services/subscription-service';
@@ -44,7 +44,12 @@ export async function GET() {
     }
 
     // Org-level roles see every project; project-level roles only their own.
-    const isOrgLevelRole = hasOrganizationWideAccess(project.userRole as Role);
+    // A project_viewer effective role is org-wide only when the org role itself is project_viewer: an org
+    // editor or admin demoted to viewer in one project must still see just that project.
+    const isOrgLevelRole =
+      project.userRole === Role.PROJECT_VIEWER
+        ? (await getUserOrgRole(authCtx.userId, organizationId)) === Role.PROJECT_VIEWER
+        : hasOrganizationWideAccess(project.userRole as Role);
 
     // Capacity is display-only here. An organization with no active plan or trial
     // (for example after a trial ends) must still see its runs, with no capacity.
