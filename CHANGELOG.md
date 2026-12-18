@@ -8,6 +8,26 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-19
+
+This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.
+
+### Added
+
+- **Silent locations.** A monitor checked from several locations now shows a warning on its page when one location has returned no result for three check intervals while the others keep reporting. The new **Location silent** alert notifies you once, and again when the location reports back. Turn it on or off in the monitor's alert settings.
+
+### Changed
+
+- **Jobs.** Selecting a job in the list opens a side panel with its summary, an **Open job details** button and whether alerts are on. Closing the panel takes you back. The job page links to **View trends**, and the analytics job picker is kept in the page address, with an **Open job** link.
+- **Back navigation on runs.** **Back**, the report's back link and the breadcrumb on a run page return you to the page where you opened the run, such as the job. After you delete a run you return there too.
+- **Job and analytics numbers.** The job page and the Playwright and k6 analytics tabs use the same rule for pass rate and average duration, and cancelled runs are left out.
+- **Status page subdomain check.** The public subdomain lookup returns only the page status, no longer its ID, and answers `429` with `Retry-After` when one address sends too many lookups.
+- **Status page subscriptions.** Visitors on a shared network can subscribe more often before the limit applies. A new subscriber and its component or incident choices are saved together, so a failed save no longer leaves a subscriber for every notification, and a component deleted while the dialog is open asks the visitor to reload.
+- **Status page appearance.** Incident pages use the page's custom colours, the status badge text keeps readable contrast, feed labels follow the page language, and the unsubscribe and verify pages use the page language and text direction. The incident subscriptions switch is disabled with a hint while page subscriptions are off.
+- **Custom domains.** An unverified claim on a custom domain expires 7 days after it was made. The owner of a domain can take it over from another status page by adding the ownership record shown in the status page settings. A verified domain whose ownership record has been missing for 7 days in a row is released, so its next owner can claim it.
+- **Saved diagnostic queries.** AI SRE saved queries are checked when you save them against the limits agents apply: 10 rows, 256 KB and 15 seconds. Existing queries over the limits still run, cut to the limits.
+- **Sign-in.** Sign-in shows clearer messages for common provider errors and expired verification links.
+
 ### Fixed
 
 - List endpoints return 400 instead of 500 for page or limit values too large to be a whole number.
@@ -20,7 +40,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - The header's running and queued counts no longer show an older result after a quick refresh.
 - **Fewer false Down alerts.** HTTP, website and port monitors retry once after a DNS failure or an unreachable network before marking the target down.
 - CLI tokens can upload status page logos, favicons and covers again.
-- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret and shows the new one once, so a secret handed out before verification stops working.
+- Verifying a pending webhook subscriber from **Subscribers** now replaces its signing secret, so a secret handed out before verification stops working.
 - Rotating a subscriber webhook signing secret is blocked while an admin impersonates a user, and rotations are audited.
 - AI Fix only runs on reports from your active organization, so credits and subscription checks apply to the right one.
 - Invitation resends are limited reliably, including when the rate limiter is unavailable.
@@ -44,6 +64,25 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Incident resolution with recovery alerts off.** When a monitor or job has recovery alerts off and its incident resolves itself, the channels that got the failure alert are now told it resolved.
 - **Reopening a public incident.** Posting an update that moves a resolved status page incident back to an open status now says it reopened the incident (API, CLI and audit log).
 - **Ping, port and SSL checks** now time out when a host name takes too long to resolve, instead of waiting without limit.
+- **Deleting a monitor.** Deleting a monitor while a status page incident is posted for it no longer fails with "Could not delete. Please try again."
+- **Notification channels.** **Last used** also counts incident reminder, escalation and fallback pages. An email channel whose addresses are all undeliverable is no longer reported as delivered.
+- **Monitor and status page uptime.** After the uptime calculation falls behind for more than a day, monitor history matches the monitor page and status pages for the days it missed.
+- **Run test count.** **Tests Executed** shows the tests the run actually executed.
+- **Playwright analytics.** The p95 duration is calculated over every run in the period, not only the runs listed.
+- **Requirements.** Opening a link to a requirement far down the list now works. Deleting a requirement from its side panel asks for confirmation once.
+- **Investigation feedback.** An unsaved verdict and note stay when the panel reloads.
+- **Similar incidents.** The duplicate warning for an open incident matches whole words and needs two shared title words.
+- **Live run updates.** A run page stops reconnecting after repeated failures and refreshes once.
+- **Subscribers.** If **Subscribers** fails to load, it shows an error with **Retry** instead of empty stats. Quarantined subscribers also sort and export as quarantined.
+- **Status page accessibility.** Screen readers read each day's date, uptime and incidents, and the tooltip shows on focus or tap. The playground on a small screen says it needs a wider screen.
+- **Status page logos.** Old logos are trimmed to the newest three, and resetting branding also removes a logo uploaded in the last 15 minutes.
+- **Status page feeds.** An incident opened more than 90 days ago and resolved inside the window is listed on the day it was resolved.
+- **Header bars.** The **Running** and **Queued** bars show empty when capacity is 0.
+
+### Security
+
+- **Webhook signing secret.** The secret is sent only to the subscriber's endpoint when someone subscribes or rotates it, and is no longer returned to the browser.
+- **Project access.** Project admins and project editors with no assigned project can no longer see or open that project. Project viewers, organization admins and owners are unchanged.
 
 ## [1.8.0] - 2026-12-11
 
@@ -63,7 +102,6 @@ This release adds two-factor authentication, deploy tracking, status page incide
 
 ### Changed
 
-- **Status page subdomain check.** The public subdomain lookup returns only the page status, no longer its ID, and answers `429` with `Retry-After` when one address sends too many lookups.
 - **Monitor response time.** For a monitor checked from several locations, **Current** shows the average of the latest check in each location, and a tooltip lists them.
 - **CLI logout.** `supercheck logout` revokes only the token it signed in with. Job trigger keys and tokens created with it keep working, so CI pipelines are not broken.
 - **API requests.** A request body must be a JSON object, an oversized body answers `413` with the limit, and a well-formed ID that does not exist answers `404`.
@@ -300,7 +338,8 @@ This release adds an MCP server and brings requirements and status pages to the 
 - **Runs and reports.** Test runs with reports and results.
 - **Teams.** Projects, members and sign-in.
 
-[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/supercheck-io/supercheck/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/supercheck-io/supercheck/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/supercheck-io/supercheck/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/supercheck-io/supercheck/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/supercheck-io/supercheck/compare/v1.5.0...v1.6.0
