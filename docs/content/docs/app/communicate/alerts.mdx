@@ -360,6 +360,7 @@ Turn them on or off per monitor under **Warnings** in the alert settings. Only w
 | **Slow first token** (`ai_slow_first_token`) | AI Endpoint | The first token was slower than **Warn when first token is slower than (ms)** 3 checks in a row. Once per slow stretch |
 | **Model changed** (`ai_model_changed`) | AI Endpoint | The reply came from a different model than the last check. Once per new model |
 | **Single failed agent run** (`agent_run_failed`) | Synthetic, agent test | An agent test run failed but the failure threshold is not reached yet. On by default. Once per failed streak; the incident follows at the threshold |
+| **Location silent** (`location_stale`) | All except Heartbeat | A location with no result for 3 check intervals while others keep reporting, and again when it reports. On by default. Once per silent stretch |
 | **Tokens high** (`ai_tokens_high`) | AI Endpoint | A reply used more tokens than **Warn when a call uses more tokens than**. Once per stretch |
 
 | Where | What a warning looks like |

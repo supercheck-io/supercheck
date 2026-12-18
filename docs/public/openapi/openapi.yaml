@@ -11602,7 +11602,7 @@ components:
             by default); `mcp_tools_changed`, `mcp_slow` (mcp_server);
             `ai_slow_first_token`, `ai_model_changed`, `ai_tokens_high`
             (http_request with the AI endpoint preset); `agent_run_failed`
-            (synthetic_test on an agent test). All but `heartbeat_late` are on
+            (synthetic_test on an agent test); `location_stale` (every type but heartbeat; a location silent for 3 intervals). All but `heartbeat_late` are on
             by default; an unset kind uses its default. Kinds that do not apply
             to the monitor type are dropped. See
             /docs/app/communicate/alerts#warnings."
@@ -11615,6 +11615,7 @@ components:
               - ai_model_changed
               - ai_tokens_high
               - agent_run_failed
+              - location_stale
     MonitorResultDetails:
       type: object
       properties:

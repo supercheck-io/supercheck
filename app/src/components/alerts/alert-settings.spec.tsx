@@ -248,7 +248,7 @@ describe("AlertSettings warnings group (B24)", () => {
   });
 
   it("is hidden for monitor types without warning kinds and for jobs", () => {
-    const { rerender } = render(<AlertSettings value={base} monitorType="http_request" />);
+    const { rerender } = render(<AlertSettings value={base} context="job" monitorType="http_request" />);
     expect(screen.queryByTestId("alert-warnings-group")).toBeNull();
     rerender(<AlertSettings value={base} context="job" monitorType="heartbeat" />);
     expect(screen.queryByTestId("alert-warnings-group")).toBeNull();

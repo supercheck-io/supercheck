@@ -168,6 +168,28 @@ export async function processScheduledMonitor(
   return { success: true };
 }
 
+/** Waiting jobs, with nothing active, above which a regional queue is treated as not consumed (normal scheduled load is spread across the interval). */
+export const MAX_WAITING_MONITOR_JOBS = 1000;
+
+async function findBackloggedLocations(
+  locations: string[],
+  queues: Record<string, { getWaitingCount(): Promise<number>; getActiveCount(): Promise<number> }>
+): Promise<string[]> {
+  const stuck = await Promise.all(
+    // Fail open: an unreadable count must not stop checks.
+    locations.map(async (location) => {
+      try {
+        const queue = queues[location];
+        // Busy is not stuck: a deep queue that is still being worked on keeps its checks.
+        return (await queue.getWaitingCount()) > MAX_WAITING_MONITOR_JOBS && (await queue.getActiveCount()) === 0;
+      } catch {
+        return false;
+      }
+    })
+  );
+  return locations.filter((_, i) => stuck[i]);
+}
+
 /**
  * Enqueue monitor execution jobs to regional queues
  */
@@ -189,12 +211,15 @@ async function enqueueMonitorExecutionJobs(
   const queues = await getQueues();
 
   // First pass: determine which locations have active queues
-  const { enqueuedLocations, skippedLocations } =
-    await partitionMonitorLocationsByAvailability(
-      expectedLocations,
-      Object.keys(queues.monitorExecutionQueue),
-      monitorQueueName
-    );
+  const partitioned = await partitionMonitorLocationsByAvailability(
+    expectedLocations,
+    Object.keys(queues.monitorExecutionQueue),
+    monitorQueueName
+  );
+  // A region with a heartbeat but a queue nobody consumes is skipped like an offline one, not fed more jobs.
+  const backlogged = await findBackloggedLocations(partitioned.enqueuedLocations, queues.monitorExecutionQueue);
+  const enqueuedLocations = partitioned.enqueuedLocations.filter((location) => !backlogged.includes(location));
+  const skippedLocations = [...partitioned.skippedLocations, ...backlogged];
 
   if (enqueuedLocations.length === 0 && expectedLocations.length > 0) {
     throw new NoLiveWorkersError(jobData.monitorId, expectedLocations);
@@ -208,7 +233,7 @@ async function enqueueMonitorExecutionJobs(
         enqueuedLocations,
       },
       `Monitor ${jobData.monitorId}: ${skippedLocations.length} location(s) skipped ` +
-      `due to missing/offline workers. Aggregation will proceed with ${enqueuedLocations.length} location(s).`
+      `due to missing/offline workers or an unconsumed queue. Aggregation will proceed with ${enqueuedLocations.length} location(s).`
     );
   }
 

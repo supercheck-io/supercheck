@@ -15,7 +15,7 @@ import { isExecutionQueueError } from "@/lib/execution-errors";
 import { buildExecutionQueueErrorResponse } from "@/lib/execution-api-responses";
 
 /** Config keys the worker writes. A client replacing `config` must not wipe or forge them. */
-export const WORKER_OWNED_CONFIG_KEYS = ["aggregatedAlertState", "sslLastCheckedAt", "sslCertificate", "sslProbeFailure", "sslAlertState", "aiEndpointState", "mcpState"] as const;
+export const WORKER_OWNED_CONFIG_KEYS = ["aggregatedAlertState", "sslLastCheckedAt", "sslCertificate", "sslProbeFailure", "sslAlertState", "aiEndpointState", "mcpState", "staleLocations"] as const;
 
 export function preserveWorkerConfigKeys<T extends MonitorConfig | null | undefined>(
   existing: MonitorConfig | null | undefined,
