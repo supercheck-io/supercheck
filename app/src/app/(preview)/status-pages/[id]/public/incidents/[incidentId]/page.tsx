@@ -2,6 +2,7 @@ import { getIncidentDetail } from "@/actions/get-incident-detail";
 import { getStatusPage } from "@/actions/get-status-page";
 import { PublicIncidentDetail } from "@/components/status-pages/public-incident-detail";
 import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
+import { pickBranding } from "@/lib/status-page-branding";
 import { redirect } from "next/navigation";
 import { pickPublicIncident, toPublicUpdate } from "@/lib/status-pages/public-incident-dto";
 
@@ -64,6 +65,7 @@ export default async function IncidentDetailPage({
           ? statusPageResult.statusPage?.timezone
           : undefined
       }
+      branding={statusPageResult.success && statusPageResult.statusPage ? pickBranding(statusPageResult.statusPage) : undefined}
       isPublicView={false}
     />
   );

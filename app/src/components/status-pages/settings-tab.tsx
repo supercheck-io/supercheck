@@ -1033,6 +1033,9 @@ export function SettingsTab({
         <CardContent className="grid gap-3 lg:grid-cols-2">
           {subscriptionOptions.map((option) => {
             const Icon = option.icon;
+            // Following one incident is offered through page subscriptions, so it does nothing without them.
+            const needsPageSubscriptions =
+              option.name === "allowIncidentSubscribers" && !watch("allowPageSubscribers");
             return (
               <div
                 key={option.name}
@@ -1045,7 +1048,9 @@ export function SettingsTab({
                   <div className="min-w-0">
                     <p className="text-sm font-medium">{option.title}</p>
                     <p className="text-xs text-muted-foreground">
-                      {option.description}
+                      {needsPageSubscriptions
+                        ? "Turn on page subscriptions to use this."
+                        : option.description}
                     </p>
                   </div>
                 </div>
@@ -1056,7 +1061,7 @@ export function SettingsTab({
                     <Switch
                       checked={field.value}
                       onCheckedChange={field.onChange}
-                      disabled={!canUpdate}
+                      disabled={!canUpdate || needsPageSubscriptions}
                       aria-label={`Allow ${option.title.toLowerCase()}`}
                       className="mt-0.5"
                     />

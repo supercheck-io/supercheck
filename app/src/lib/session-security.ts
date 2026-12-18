@@ -251,6 +251,14 @@ export async function checkExistingAccountNoticeRateLimit(
   return checkRateLimit(`existing-account-notice:${email.toLowerCase().trim()}`, 1, 15 * 60 * 1000);
 }
 
+/** Per-IP cap on the public status page subdomain lookup, so it cannot be used to enumerate subdomains quickly. */
+export async function checkStatusPageLookupRateLimit(
+  ip: string,
+): Promise<{ allowed: boolean; resetTime?: number }> {
+  // Without a trusted client IP everyone shares one bucket, so it must be roomy.
+  return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
+}
+
 export async function checkEmailVerificationRateLimit(
   identifier: string, // email or IP address
   maxAttempts = 3,

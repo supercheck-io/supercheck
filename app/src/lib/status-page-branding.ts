@@ -12,7 +12,7 @@ export function normalizeHexColor(value: string | null | undefined): string | nu
 
 const MIN_TEXT_CONTRAST = 4.5;
 
-type BrandingInput = {
+export type BrandingInput = {
   cssBodyBackgroundColor?: string | null;
   cssFontColor?: string | null;
   cssLightFontColor?: string | null;
@@ -100,4 +100,42 @@ export function resolveBranding(page: BrandingInput): StatusPageBranding {
     };
   }
   return { page: pageColors, noData: custom(page.cssNoData, DEFAULTS.noData) };
+}
+
+/** The colour fields a public page needs to draw the owner's branding, and nothing else. */
+export function pickBranding(page: BrandingInput): BrandingInput {
+  return {
+    cssBodyBackgroundColor: page.cssBodyBackgroundColor ?? null,
+    cssFontColor: page.cssFontColor ?? null,
+    cssLightFontColor: page.cssLightFontColor ?? null,
+    cssBorderColor: page.cssBorderColor ?? null,
+    cssNoData: page.cssNoData ?? null,
+  };
+}
+
+/** Overrides the themed Tailwind colours of a public page when the owner configured a custom background. */
+export const BRANDED_CSS = `
+[data-sp-branded] .sp-fg{color:var(--sp-fg)!important}
+[data-sp-branded] .sp-muted{color:var(--sp-muted)!important}
+[data-sp-branded] .sp-muted a{color:var(--sp-fg)!important}
+[data-sp-branded] .sp-card{background-color:transparent!important}
+[data-sp-branded] .sp-border,[data-sp-branded] .sp-divide>*{border-color:var(--sp-border)!important}
+[data-sp-branded] .sp-ring{--tw-ring-color:var(--sp-bg)!important}
+`;
+
+/** The attributes that switch a page wrapper to the owner's colours; empty when the page keeps the theme. */
+export function brandedPageProps(page: StatusPageBranding["page"]) {
+  return page
+    ? {
+        "data-sp-branded": "",
+        style: {
+          backgroundColor: page.background,
+          color: page.font,
+          "--sp-fg": page.font,
+          "--sp-muted": page.lightFont,
+          "--sp-border": page.border,
+          "--sp-bg": page.background,
+        } as Record<string, string>,
+      }
+    : {};
 }
