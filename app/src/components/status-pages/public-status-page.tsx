@@ -37,7 +37,7 @@ import {
 import { formatUptime } from "@/lib/format-uptime";
 import { StatusPageBranding } from "./status-page-branding";
 import { formatMaintenanceWindow, pageDayKey, statusPageTimeZone } from "@/lib/incident-schedule";
-import { bannerColors, resolveBranding } from "@/lib/status-page-branding";
+import { BRANDED_CSS, bannerColors, brandedPageProps, resolveBranding } from "@/lib/status-page-branding";
 import { IMPACT_BANNER_STATUS } from "@/lib/incident-impact";
 import { formatIncidentDuration, INCIDENT_EDGE, INCIDENT_LABEL, incidentSeverityKey, incidentStatusDot, isMaintenanceIncident, textDirection } from "./public-incident-tones";
 
@@ -139,15 +139,6 @@ type Incident = {
   }>;
   updatedAt?: Date | null;
 };
-
-// Overrides the themed Tailwind colours when the owner configured a custom background.
-const BRANDED_CSS = `
-[data-sp-branded] .sp-fg{color:var(--sp-fg)!important}
-[data-sp-branded] .sp-muted{color:var(--sp-muted)!important}
-[data-sp-branded] .sp-muted a{color:var(--sp-fg)!important}
-[data-sp-branded] .sp-card{background-color:transparent!important}
-[data-sp-branded] .sp-border,[data-sp-branded] .sp-divide>*{border-color:var(--sp-border)!important}
-`;
 
 type PublicStatusPageProps = {
   statusPage: StatusPage;
@@ -287,7 +278,8 @@ function UptimeBar({
           style={{
             top: "100%",
             // The bars run right to left on an RTL page, so the tooltip follows from the right edge.
-            [documentLanguage === "ar" ? "right" : "left"]: `${Math.min(Math.max((shownDay / data.length) * 100, 15), 85)}%`,
+            // Kept 140px (half the maximum width) from each edge so the tooltip stays on a 360px screen.
+            [documentLanguage === "ar" ? "right" : "left"]: `clamp(140px, ${(shownDay / data.length) * 100}%, calc(100% - 140px))`,
             transform: documentLanguage === "ar" ? "translateX(50%)" : "translateX(-50%)",
             minWidth: "180px",
             maxWidth: "280px",
@@ -623,18 +615,7 @@ export function PublicStatusPage({
       dir={documentLanguage === "ar" ? "rtl" : "ltr"}
       lang={documentLanguage}
       className="min-h-screen bg-gray-50 dark:bg-gray-950"
-      data-sp-branded={brandedPage ? "" : undefined}
-      style={
-        brandedPage
-          ? ({
-              backgroundColor: brandedPage.background,
-              color: brandedPage.font,
-              "--sp-fg": brandedPage.font,
-              "--sp-muted": brandedPage.lightFont,
-              "--sp-border": brandedPage.border,
-            } as React.CSSProperties)
-          : undefined
-      }
+      {...brandedPageProps(brandedPage)}
     >
       {brandedPage && <style>{BRANDED_CSS}</style>}
       {/* Header */}
@@ -844,9 +825,12 @@ export function PublicStatusPage({
             // Group incidents by date
             const incidentsByDate = new Map<string, Incident[]>();
             // Unresolved incidents are listed above, not here.
+            const oldestKey = dayKey(dayAt(89));
             incidents.filter((i) => i.status === "resolved").forEach((incident) => {
               if (incident.createdAt) {
-                const dateKey = pageDayKey(new Date(incident.createdAt), statusPage.timezone);
+                // An incident opened before the 90 days but resolved inside them is listed on the day it was resolved.
+                const openedKey = pageDayKey(new Date(incident.createdAt), statusPage.timezone);
+                const dateKey = openedKey < oldestKey && incident.resolvedAt ? pageDayKey(new Date(incident.resolvedAt), statusPage.timezone) : openedKey;
                 if (!incidentsByDate.has(dateKey)) {
                   incidentsByDate.set(dateKey, []);
                 }

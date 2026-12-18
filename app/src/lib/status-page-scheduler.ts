@@ -1,9 +1,10 @@
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { checkFeatureAvailability } from "@/lib/middleware/plan-enforcement";
 import { ensureCustomHostname, isCloudflareSaasEnabled, sweepOrphanCustomHostnames } from "@/lib/cloudflare-custom-hostnames";
 import { db } from "@/utils/db";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { statusPages } from "@/db/schema";
-import { checkStatusPageDomain } from "./status-page-domain-check";
+import { checkStatusPageDomain, MISSING_PROOF_CHECKS_BEFORE_RELEASE, type DomainCheckResult } from "./status-page-domain-check";
 import { Queue, Worker } from "bullmq";
 import { getRedisConnection } from "./queue";
 import { reconcileStatusPages } from "./status-page-reconciliation";
@@ -23,6 +24,58 @@ const HOSTNAME_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let lastHostnameSweepAt = 0;
 // Concurrency is 5 (deliveries), so a slow 10 s tick must not overlap the next one in this process.
 let tickRunning = false;
+
+// Rows come due 24 h after their last check; the slack keeps a day from being skipped.
+const DAILY_CHECK_GAP_MS = 23 * 60 * 60 * 1000;
+
+/**
+ * Stores one daily DNS check for the page that still holds `domain`. Missing ownership proof counts
+ * up; any answer with the proof present resets it, and "unavailable" (the TXT lookup itself failed) changes nothing.
+ * Enough consecutive misses clear the verification so the hostname can be claimed again.
+ */
+export async function recordDomainCheck(
+  pageId: string,
+  domain: string,
+  result: DomainCheckResult,
+): Promise<{ held: boolean; released: boolean }> {
+  const missing = statusPages.customDomainMissingProofChecks;
+  const limit = MISSING_PROOF_CHECKS_BEFORE_RELEASE;
+  const unproven = result === "unproven";
+  // One statement: the count and the release can never be saved apart.
+  const [row] = await db
+    .update(statusPages)
+    .set({
+      customDomainLastCheckedAt: new Date(),
+      customDomainMissingProofChecks: unproven
+        ? sql`CASE WHEN ${missing} + 1 >= ${limit} THEN 0 ELSE ${missing} + 1 END`
+        : result === "unavailable"
+          ? missing
+          : 0,
+      ...(unproven ? { customDomainVerified: sql`${missing} + 1 < ${limit}` } : {}),
+    })
+    .where(
+      and(
+        eq(statusPages.id, pageId),
+        eq(statusPages.customDomain, domain),
+        eq(statusPages.customDomainVerified, true),
+        // One count per day even when several replicas pick the same due row.
+        or(isNull(statusPages.customDomainLastCheckedAt), lte(statusPages.customDomainLastCheckedAt, new Date(Date.now() - DAILY_CHECK_GAP_MS))),
+      ),
+    )
+    .returning({ verified: statusPages.customDomainVerified, organizationId: statusPages.organizationId });
+  if (!row) return { held: false, released: false };
+  if (row.verified) return { held: true, released: false };
+  console.warn("Status page custom domain released: no ownership proof", { statusPageId: pageId });
+  await logAuditEvent({
+    organizationId: row.organizationId,
+    action: "status_page_domain_released",
+    resource: "status_page",
+    resourceId: pageId,
+    metadata: { domain, reason: "ownership_proof_missing_7_days" },
+    success: true,
+  });
+  return { held: false, released: true };
+}
 
 export async function initializeStatusPageScheduler() {
   if (worker) return;
@@ -69,24 +122,18 @@ export async function initializeStatusPageScheduler() {
           .limit(5);
         for (const page of due) {
           if (!page.domain) continue;
-          // Observability only: a DNS miss never unverifies or detaches a
-          // published custom domain. The operator fixes the records.
+          // A CNAME or lookup problem is only logged and never detaches a published domain. Missing
+          // ownership TXT proof on several consecutive days means the domain changed hands, so the
+          // verification is cleared and the next owner can claim it.
           const result = await checkStatusPageDomain(page.domain, page.id);
-          if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
-          const stillHeld = await db
-            .update(statusPages)
-            .set({ customDomainLastCheckedAt: new Date() })
-            .where(
-              and(
-                eq(statusPages.id, page.id),
-                eq(statusPages.customDomain, page.domain),
-                eq(statusPages.customDomainVerified, true),
-              ),
-            )
-            .returning({ id: statusPages.id });
+          // An unreachable resolver ("unavailable") is expected behind a proxy that flattens the CNAME; not a warning.
+          if (result === "unavailable" || result === "unresolved") console.info("Status page custom domain DNS lookup unavailable", { statusPageId: page.id });
+          else if (result !== "valid") console.warn("Status page custom domain DNS check failed", { statusPageId: page.id, result });
+          const { held, released } = await recordDomainCheck(page.id, page.domain, result);
+          if (released) continue;
           // Cloud: re-register a hostname missing from Cloudflare (self-heal), only while this page still
           // holds the verified domain, its DNS points at us and the org still has custom domains.
-          if (stillHeld.length && result === "valid" && isCloudflareSaasEnabled() && (await checkFeatureAvailability(page.organizationId, "customDomains")).available) {
+          if (held && result === "valid" && isCloudflareSaasEnabled() && (await checkFeatureAvailability(page.organizationId, "customDomains")).available) {
             await ensureCustomHostname(page.domain).catch((error: unknown) =>
               console.error("Cloudflare custom hostname recheck failed", { statusPageId: page.id, error: error instanceof Error ? error.message : String(error) }));
           }

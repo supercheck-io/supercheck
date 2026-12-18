@@ -7,7 +7,7 @@ import { ErrorHandler } from '../common/utils/error-handler';
 import { HeartbeatService } from '../common/heartbeat/heartbeat.service';
 import { getServiceVersion } from '../common/version';
 import { ConsumerWatchdogService } from '../common/consumer-watchdog.service';
-import { user } from '../db/schema';
+import { sql } from 'drizzle-orm';
 import { PLAYWRIGHT_QUEUE } from '../execution/constants';
 import { K6_QUEUE, k6QueueName } from '../k6/k6.constants';
 import { monitorQueueName } from '../monitor/monitor.constants';
@@ -103,7 +103,7 @@ export class HealthService {
 
     try {
       await this.withTimeout(
-        this.dbService.db.select().from(user).limit(1),
+        this.dbService.db.execute(sql`SELECT 1`),
         'Database health check',
       );
 

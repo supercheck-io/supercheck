@@ -125,4 +125,14 @@ describe("status badge", () => {
     expect(params).toEqual([ID, "scheduled", "investigating", "identified", "monitoring"]);
     expect(sql).not.toMatch(/\bnot\b/);
   });
+
+  it("uses dark message text on a light fill and white on a dark one", async () => {
+    mockFindFirst.mockResolvedValue({ id: ID, name: "p", cssGreens: "#2ecc71", cssReds: "#8b0000" });
+    mockSelects.push([{ status: "operational" }], []);
+    const light = await call();
+    expect(light).toContain('fill="#111827" textLength');
+    mockSelects.push([{ status: "major_outage" }], []);
+    const dark = await call();
+    expect(dark).toMatch(/<text x="[\d.]+" y="140" transform="scale\(\.1\)" fill="#ffffff" textLength/);
+  });
 });

@@ -138,7 +138,7 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           };
         }
 
-        const ownership = getStatusPageDomainOwnershipRecord(statusPage.customDomain, statusPageId);
+        const ownership = getStatusPageDomainOwnershipRecord(statusPage.customDomain, statusPage.id);
         let txtRecords: string[][] = [];
         try { txtRecords = await resolveTxt(ownership.name); } catch { /* missing proof is rejected below */ }
         if (!txtRecords.some((record) => record.join("") === ownership.value)) {
@@ -171,6 +171,7 @@ export async function verifyStatusPageDomain(statusPageId: string) {
           .set({
             customDomainVerified: true,
             customDomainLastCheckedAt: new Date(),
+            customDomainMissingProofChecks: 0,
             updatedAt: new Date(),
           })
           .where(
