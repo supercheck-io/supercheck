@@ -30,7 +30,7 @@ describe("getProviderGenerationOptions", () => {
     process.env.AI_MODEL = "";
     expect(getActualModelName()).toBe("gpt-6-luna");
     process.env.AI_PROVIDER = "openrouter";
-    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1214");
   });
 
   it("defaults to Luna Responses and omits temperature", () => {
@@ -136,16 +136,16 @@ describe("getProviderGenerationOptions", () => {
   it("defaults OpenRouter to the DeepSeek V4.1 Flash model", () => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENROUTER_API_KEY = "sk-or-test";
-    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
-    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1017" });
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1214");
+    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1214" });
   });
 
   it("trims AI_MODEL for OpenRouter so reasoning stays off", () => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENROUTER_API_KEY = "sk-or-test";
-    process.env.AI_MODEL = " deepseek/deepseek-v4.1-flash-1017 ";
-    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1017" });
-    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1017");
+    process.env.AI_MODEL = " deepseek/deepseek-v4.1-flash-1214 ";
+    expect(getProviderModel()).toMatchObject({ modelId: "deepseek/deepseek-v4.1-flash-1214" });
+    expect(getActualModelName()).toBe("deepseek/deepseek-v4.1-flash-1214");
   });
 
   it("requires an OpenRouter key without falling back to OpenAI", () => {
@@ -157,7 +157,7 @@ describe("getProviderGenerationOptions", () => {
     expect(() => getProviderModel()).toThrow("OPENROUTER_API_KEY");
   });
 
-  it.each(["deepseek/deepseek-v4.1-flash-1017:online", "openrouter/auto", "openrouter/other-router"])("rejects OpenRouter model %s that bypasses routing", (model) => {
+  it.each(["deepseek/deepseek-v4.1-flash-1214:online", "openrouter/auto", "openrouter/other-router"])("rejects OpenRouter model %s that bypasses routing", (model) => {
     process.env.AI_PROVIDER = "openrouter";
     process.env.OPENROUTER_API_KEY = "sk-or-test";
     process.env.AI_MODEL = model;
@@ -167,12 +167,12 @@ describe("getProviderGenerationOptions", () => {
 
   it("sends routing but no reasoning switch for non-DeepSeek OpenRouter models", () => {
     expect(getOpenRouterRequestBody("openai/gpt-6-luna")).toEqual({ provider: expect.objectContaining({ zdr: true }) });
-    expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1017").reasoning).toEqual({ enabled: false });
+    expect(getOpenRouterRequestBody("deepseek/deepseek-v4.1-flash-1214").reasoning).toEqual({ enabled: false });
   });
 
   it.each(["doGenerate", "doStream"] as const)("sends OpenRouter %s with zero-retention routing and reasoning off", async (method) => {
     process.env.AI_PROVIDER = "openrouter";
-    process.env.AI_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+    process.env.AI_MODEL = "deepseek/deepseek-v4.1-flash-1214";
     process.env.OPENROUTER_API_KEY = " sk-or-test ";
     const fetchMock = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("captured"));
     try {
@@ -186,7 +186,7 @@ describe("getProviderGenerationOptions", () => {
       expect(String(fetchMock.mock.calls[0][0])).toBe("https://openrouter.ai/api/v1/chat/completions");
       expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("authorization")).toBe("Bearer sk-or-test");
       const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
-      expect(body.model).toBe("deepseek/deepseek-v4.1-flash-1017");
+      expect(body.model).toBe("deepseek/deepseek-v4.1-flash-1214");
       expect(body.provider).toMatchObject({ zdr: true, data_collection: "deny", allow_fallbacks: true, only: ["deepinfra", "fireworks", "together", "baseten"] });
       expect(body.provider.sort).toBeUndefined();
       expect(body.provider.quantizations).toEqual(["fp8", "mxfp8", "fp6", "int8", "fp16", "bf16", "fp32", "unknown"]);

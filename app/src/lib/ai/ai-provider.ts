@@ -44,7 +44,7 @@ function getOpenAIModel(model: string): LanguageModel {
   });
 }
 
-export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+export const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1214";
 
 // OpenRouter routing sent with every request: only these providers (each
 // serves the default model with zero data retention and tool calling) and no
@@ -207,7 +207,7 @@ export function validateAIConfiguration(): void {
       const routedModel = process.env.AI_MODEL?.trim() ?? "";
       if (routedModel.includes(":online") || routedModel.startsWith("openrouter/")) {
         throw new Error(
-          `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1017.`
+          `AI_MODEL '${routedModel}' is not allowed for openrouter because it bypasses zero-retention routing. Use a plain vendor/model id such as deepseek/deepseek-v4.1-flash-1214.`
         );
       }
       break;
