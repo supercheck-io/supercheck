@@ -159,12 +159,15 @@ jobs:
 
       # Public values for the free tools (separate Cloudflare account). Unset: tool pages show methodology only.
       # UPDATES_FORM_URL is the hosted signup form for product-update emails. Unset: no signup links.
+      # POSTHOG_KEY turns on cookieless funnel analytics; POSTHOG_HOST is optional (EU cloud default). Unset: no analytics.
       - name: Build static site
         working-directory: docs
         env:
           NEXT_PUBLIC_CHECKS_API_URL: ${{ vars.TOOLS_API_URL }}
           NEXT_PUBLIC_TOOLS_TURNSTILE_SITE_KEY: ${{ vars.TOOLS_TURNSTILE_SITE_KEY }}
           NEXT_PUBLIC_UPDATES_FORM_URL: ${{ vars.UPDATES_FORM_URL }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
+          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: npm run build
 
       - name: Deploy to Cloudflare Pages

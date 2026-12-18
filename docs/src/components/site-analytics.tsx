@@ -42,7 +42,10 @@ export function SiteAnalytics() {
     const tags = landingTags(window.location.search, document.referrer, window.location.hostname);
     if (!KEY && !tags) return;
     start();
+    // click covers left clicks and keyboard; auxclick covers middle-click; contextmenu tags the link
+    // before "Open in new tab". Only real opens count as signup_started.
     const onClick = (event: MouseEvent) => {
+      if (event.type === "auxclick" && event.button !== 1) return;
       const link = (event.target as Element | null)?.closest?.("a[href]");
       if (!(link instanceof HTMLAnchorElement)) return;
       const target = appLinkTarget(link.href, CLOUD_APP_URL);
@@ -50,10 +53,13 @@ export function SiteAnalytics() {
       // Attribution works without analytics: the tags ride on the link either way.
       const tagged = withLandingTags(link.href, tags, CLOUD_APP_URL);
       if (tagged !== link.href) link.href = tagged;
-      trackSite("signup_started", { target }, true);
+      if (event.type !== "contextmenu") trackSite("signup_started", { target }, true);
     };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
+    const events = ["click", "auxclick", "contextmenu"] as const;
+    for (const name of events) document.addEventListener(name, onClick, true);
+    return () => {
+      for (const name of events) document.removeEventListener(name, onClick, true);
+    };
   }, []);
   return null;
 }
