@@ -396,12 +396,12 @@ describe("MCP tools", () => {
   });
 
   it("list_monitors and get_monitor return silentLocations from config.staleLocations, empty when none", async () => {
-    queue.push([{ id: id(1), name: "M", type: "http_request", target: "https://x.test", status: "up", lastCheckAt: null, config: { staleLocations: { "eu-central": "2026-12-17T08:00:00Z", "us-east": "2026-12-17T08:05:00Z" }, headers: { Authorization: "Bearer SECRET" } }, alertConfig: null }]);
+    queue.push([{ id: id(1), name: "M", type: "http_request", target: "https://x.test", status: "up", lastCheckAt: null, config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east", "asia-pacific"] }, staleLocations: { "eu-central": "2026-12-17T08:00:00Z", "us-east": "2026-12-17T08:05:00Z" }, headers: { Authorization: "Bearer SECRET" } }, alertConfig: null }]);
     const list = await handlers.get("list_monitors")!({ limit: 5 });
     expect((list.structuredContent.monitors as unknown[])[0]).toMatchObject({ silentLocations: ["eu-central", "us-east"] });
     expect(JSON.stringify(list)).not.toContain("SECRET");
 
-    queue.push([{ id: id(1), name: "M", description: null, type: "http_request", target: "https://x.test", status: "up", enabled: true, frequencyMinutes: 5, lastCheckAt: null, config: { staleLocations: { "eu-central": "2026-12-17T08:00:00Z" }, headers: { Authorization: "Bearer SECRET" } } }]);
+    queue.push([{ id: id(1), name: "M", description: null, type: "http_request", target: "https://x.test", status: "up", enabled: true, frequencyMinutes: 5, lastCheckAt: null, config: { locationConfig: { enabled: true, locations: ["eu-central", "us-east"] }, staleLocations: { "eu-central": "2026-12-17T08:00:00Z", "removed-region": "2026-12-17T08:00:00Z" }, headers: { Authorization: "Bearer SECRET" } } }]);
     const one = await handlers.get("get_monitor")!({ id: id(1) });
     expect(one.structuredContent.monitor).toMatchObject({ silentLocations: ["eu-central"] });
     expect(JSON.stringify(one)).not.toContain("SECRET");
