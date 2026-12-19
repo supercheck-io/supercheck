@@ -150,11 +150,23 @@ describe("invitation privacy and acceptance", () => {
   it("rejects an unverified account on a self-hosted server that can send email", async () => {
     (isCloudHosted as unknown as jest.Mock).mockReturnValue(false);
     (isEmailConfigured as jest.Mock).mockReturnValueOnce(true);
-    db.select.mockReturnValueOnce(selectRows([invite])).mockReturnValueOnce(selectRows([{ emailVerified: false }]));
+    const deliverable = { ...invite, email: "invited@acme.io" };
+    getCurrentUser.mockResolvedValue({ id: "user-1", email: deliverable.email });
+    db.select.mockReturnValueOnce(selectRows([deliverable])).mockReturnValueOnce(selectRows([{ emailVerified: false }]));
     const response = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);
     expect(response.status).toBe(403);
     expect((await response.json()).code).toBe("EMAIL_NOT_VERIFIED");
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it("skips the mailbox check on a self-hosted server with SMTP when the mailer never sends to that domain", async () => {
+    (isCloudHosted as unknown as jest.Mock).mockReturnValue(false);
+    (isEmailConfigured as jest.Mock).mockReturnValueOnce(true);
+    const reserved = { ...invite, email: "invited@corp.test" };
+    getCurrentUser.mockResolvedValue({ id: "user-1", email: reserved.email });
+    db.select.mockReturnValueOnce(selectRows([reserved])).mockReturnValueOnce(selectRows([{ emailVerified: false }]));
+    const response = await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context);
+    expect((await response.json()).code).not.toBe("EMAIL_NOT_VERIFIED");
   });
 
   const trialRow = jest.fn();

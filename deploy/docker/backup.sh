@@ -146,7 +146,16 @@ restore() {
     if [[ -z "$vol" && "$name" == rustfs-data ]]; then
       die "The rustfs-data volume was not found; start Supercheck once (sudo docker compose up -d), then re-run."
     fi
-    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume (its profile is off); it is skipped. To keep it, enable the profile, start Supercheck once, then re-run." >&2; continue; fi
+    # A fresh server has never run the optional profile; create its volume so the restored state is kept
+    # (the restored database already consumed the agent's registration token).
+    if [[ -z "$vol" ]]; then
+      case "$name" in
+        private-agent-state) dc --profile private-agent create private-agent >/dev/null 2>&1 || true ;;
+        traefik-letsencrypt) dc --profile https create traefik >/dev/null 2>&1 || true ;;
+      esac
+      vol="$(volume_of "$name")"
+    fi
+    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume and it could not be created; it is skipped. To keep it, enable its profile, start Supercheck once, then re-run." >&2; continue; fi
     helper tar -v "$src:/backup:ro" "$HELPER_IMAGE" -tzf "/backup/$name.tar.gz" >/dev/null || die "$src/$name.tar.gz is damaged."
     names+=("$name"); vols+=("$vol")
   done
