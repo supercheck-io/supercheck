@@ -63,6 +63,10 @@ export const emailAppUrl = (env: NodeJS.ProcessEnv = process.env): string =>
 const isSelfHostedEnv = (env: NodeJS.ProcessEnv = process.env) =>
   ["true", "1"].includes(env.SELF_HOSTED?.trim().toLowerCase() ?? "");
 
+/** Same rule as isStatusPageBrandingHidden(): STATUS_PAGE_HIDE_BRANDING "true" or "1" drops "Powered by Supercheck". */
+const isStatusPageBrandingHiddenEnv = (env: NodeJS.ProcessEnv = process.env) =>
+  ["true", "1"].includes(env.STATUS_PAGE_HIDE_BRANDING?.trim().toLowerCase() ?? "");
+
 /** "Wed, 18 Nov 2026 06:02:36 UTC": one timestamp format, with an explicit zone, in every email. */
 export const formatEmailTime = (date: Date): string =>
   date.toUTCString().replace(/ GMT$/, " UTC");
@@ -364,12 +368,14 @@ export const SubscriberFooter = ({
           ))}
         </Text>
       )}
-      <Text style={standardFooterText}>
-        {poweredBy}{" "}
-        <Link href="https://supercheck.io" style={footerLink}>
-          Supercheck
-        </Link>
-      </Text>
+      {!isStatusPageBrandingHiddenEnv() && (
+        <Text style={standardFooterText}>
+          {poweredBy}{" "}
+          <Link href="https://supercheck.io" style={footerLink}>
+            Supercheck
+          </Link>
+        </Text>
+      )}
     </>
   );
 };

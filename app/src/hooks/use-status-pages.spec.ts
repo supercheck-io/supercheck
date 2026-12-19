@@ -115,6 +115,7 @@ function makeAppConfig(overrides: Partial<ReturnType<typeof useAppConfig>> = {})
     isGoogleEnabled: false,
     isSignupEnabled: true,
     allowedEmailDomains: [],
+    emailVerification: true,
     maxJobNotificationChannels: 10,
     maxMonitorNotificationChannels: 10,
     recentMonitorResultsLimit: undefined,

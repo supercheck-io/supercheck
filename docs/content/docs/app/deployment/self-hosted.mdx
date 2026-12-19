@@ -162,7 +162,9 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses (cloud metadata and link-local addresses stay blocked) |
 | `SRE_ENABLED` | `true` | Turns AI SRE on or off |
 
-Every other setting is commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example).
+Invited users verify their email before joining when SMTP is configured; without SMTP, they sign up from the invite link and join directly. When no invitation email is sent, the invite dialog gives you a link to copy and share.
+
+Every other setting is commented in [`app/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/app/.env.example) and [`worker/.env.example`](https://github.com/supercheck-io/supercheck/blob/main/worker/.env.example). A key from these examples only works when `docker-compose.yml` passes it to the service; for example, `SUPER_ADMIN_EMAIL` and `TRUSTED_ORIGINS` are not forwarded. To add another setting, add it under that service's `environment:`.
 
 </Accordion>
 <Accordion title="Super Admin access" id="super-admin-access">
@@ -267,9 +269,9 @@ From `deploy/docker`:
 sudo bash backup.sh
 ```
 
-This saves the database, storage, `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data for about a minute. Copy backups off the server and keep them private: they contain your secrets.
+This saves the database, storage, Private Agent state (when enabled), `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (and Traefik while certificates are copied) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
 
-To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage and database:
+To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage, Private Agent state and database:
 
 ```bash
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>

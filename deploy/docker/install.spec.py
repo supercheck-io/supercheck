@@ -982,5 +982,26 @@ check_public_https app.example.com
 ''')
 
 
+class BackupAndSecretsTests(unittest.TestCase):
+    HERE = Path(__file__).resolve().parent
+
+    def test_backup_covers_private_agent_state_and_stops_traefik(self):
+        script = (self.HERE / 'backup.sh').read_text()
+        self.assertEqual(script.count('for name in rustfs-data traefik-letsencrypt private-agent-state; do'), 2)
+        self.assertIn('DATA_SERVICES=(app worker monitor-control private-agent rustfs traefik)', script)
+
+    def test_generate_secret_refuses_to_write_a_blank_secret(self):
+        script = (self.HERE / 'init-secrets.sh').read_text()
+        func = script[script.index('generate_secret() {'):]
+        func = func[:func.index('\n}\n') + 3]
+        ok = subprocess.run(['bash', '-c', func + 'generate_secret 16'], capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0)
+        self.assertRegex(ok.stdout, r'^[0-9a-f]{32}$')
+        broken = subprocess.run(['bash', '-c', func + 'openssl() { return 1; }; od() { :; }; generate_secret 16'],
+                                capture_output=True, text=True)
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertEqual(broken.stdout, '')
+
+
 if __name__ == '__main__':
     unittest.main()
