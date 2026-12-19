@@ -6,6 +6,7 @@ import {
   isStatusPageBrandingHidden,
 } from "@/lib/feature-flags";
 import { isMcpServerEnabled } from "@/lib/mcp/config";
+import { isEmailConfigured } from "@/lib/email-service";
 import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { resolveSetupFeatures } from "@/lib/setup/features";
 import {
@@ -52,6 +53,8 @@ export async function GET(request: NextRequest) {
     registration: {
       signupEnabled: isSignupEnabled(),
       allowedEmailDomains: getAllowedEmailDomains(),
+      // Self-hosted without SMTP cannot send a verification email, so invited users join without one.
+      emailVerification: cloudHosted || isEmailConfigured(),
     },
 
     // Remote MCP server (off by default): lets the UI offer "Connected apps" only where it exists

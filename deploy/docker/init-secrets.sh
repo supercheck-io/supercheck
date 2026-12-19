@@ -47,7 +47,14 @@ fi
 
 # Generate secure random secrets
 generate_secret() {
-    openssl rand -hex "$1" 2>/dev/null || head -c "$1" /dev/urandom | xxd -p | head -c $(($1 * 2))
+    local s
+    s="$(openssl rand -hex "$1" 2>/dev/null || od -An -tx1 -N "$1" /dev/urandom | tr -d ' \n')"
+    # Never write a short or blank secret (no openssl and no od).
+    if [ "${#s}" -ne $(($1 * 2)) ]; then
+        echo "Could not generate a random secret: install openssl and re-run." >&2
+        exit 1
+    fi
+    printf '%s' "$s"
 }
 
 echo -e "${GREEN}🔐 Generating secure secrets...${NC}"

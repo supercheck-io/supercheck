@@ -10,6 +10,7 @@ import { getCurrentUser } from '@/lib/session';
 import { withPlanLimitLock } from "@/lib/middleware/plan-limit-lock";
 import { effectiveMemberLimit } from "@/lib/billing/member-seats";
 import { isCloudHosted, isPolarEnabled } from '@/lib/feature-flags';
+import { isEmailConfigured } from "@/lib/email-service";
 import { isOrgPendingDeletion, pendingDeletionResponse, readOrgPendingOn } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
@@ -187,7 +188,9 @@ export async function POST(
     }
     // Only a pending invitation addressed to this user learns the organization's deletion state.
     if (await isOrgPendingDeletion(invite.organizationId, { fresh: true })) return pendingDeletionResponse();
-    if (isCloudHosted()) {
+    // Mailbox proof wherever a verification email can be sent; a self-hosted server without
+    // SMTP cannot send one, so there the invite link the admin shared is the proof.
+    if (isCloudHosted() || isEmailConfigured()) {
       const [acceptingUser] = await db
         .select({ emailVerified: userTable.emailVerified })
         .from(userTable)

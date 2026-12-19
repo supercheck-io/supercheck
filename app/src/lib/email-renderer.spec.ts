@@ -87,3 +87,22 @@ describe("render* functions", () => {
     expect(r.subject).toBe("[Supercheck] Usage update: Acme");
   });
 });
+
+describe("subscriber emails and STATUS_PAGE_HIDE_BRANDING", () => {
+  const original = process.env.STATUS_PAGE_HIDE_BRANDING;
+  afterEach(() => {
+    if (original === undefined) delete process.env.STATUS_PAGE_HIDE_BRANDING;
+    else process.env.STATUS_PAGE_HIDE_BRANDING = original;
+  });
+  const welcome = () =>
+    renderStatusPageWelcomeEmail({ statusPageName: "Acme Status", statusPageUrl: "https://s.io", unsubscribeUrl: "https://s.io/unsub/5" });
+
+  it("shows Powered by Supercheck by default and drops it when branding is hidden", async () => {
+    delete process.env.STATUS_PAGE_HIDE_BRANDING;
+    expect((await welcome()).text).toMatch(/Powered by/i);
+    process.env.STATUS_PAGE_HIDE_BRANDING = "true";
+    const hidden = await welcome();
+    expect(hidden.text).not.toMatch(/Powered by/i);
+    expect(hidden.html).toContain("https://s.io/unsub/5");
+  });
+});

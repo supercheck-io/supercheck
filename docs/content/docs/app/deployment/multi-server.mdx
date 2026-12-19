@@ -100,7 +100,7 @@ sequenceDiagram
 
 ### Configure the main server
 
-In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code.
+In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code. New locations start with **Browser execution (Playwright)** and **Performance tests (k6)** off and are not the default: turn on the capabilities that worker should run, and turn on **Default location** if new tests and monitors should run there.
 
 In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`:
 
@@ -154,6 +154,9 @@ AWS_ACCESS_KEY_ID=YOUR_S3_ACCESS_KEY
 AWS_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
 SECRET_ENCRYPTION_KEY=SAME_VALUE_AS_MAIN_SERVER
 APP_URL=https://supercheck.example.com
+# Match the main server's ALLOW_INTERNAL_TARGETS and SRE_ENABLED.
+ALLOW_INTERNAL_TARGETS=false
+SRE_ENABLED=true
 # Optional: copy every SMTP_* setting from the main server (including SMTP_BLOCKED_RECIPIENT_DOMAINS)
 # so this worker can send alert email under the same rules.
 ```

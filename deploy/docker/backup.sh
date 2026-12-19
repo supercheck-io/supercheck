@@ -7,7 +7,7 @@
 #
 # A backup directory holds database.dump (pg_dump custom format), rustfs-data.tar.gz (reports,
 # artifacts, status-page assets, documents), env (a copy of .env: it holds every secret, keep it
-# private) and, for HTTPS, traefik-letsencrypt.tar.gz and traefik-dns.env (DNS-01 credentials). Services that write data are stopped while it
+# private), private-agent-state.tar.gz when the Private Agent profile is on and, for HTTPS, traefik-letsencrypt.tar.gz and traefik-dns.env (DNS-01 credentials). Services that write data are stopped while it
 # is copied, so the database and storage match, and are started again afterwards, also on failure.
 #
 # Restore needs the same Supercheck release as the backup, stops everything, replaces .env (the old
@@ -66,7 +66,7 @@ POSTGRES_ID="$(dc ps -aq postgres 2>/dev/null || true)"
 HELPER_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$POSTGRES_ID")"
 helper() { docker run --rm --network none --entrypoint "$1" "${@:2}"; }
 
-DATA_SERVICES=(app worker monitor-control private-agent rustfs)
+DATA_SERVICES=(app worker monitor-control private-agent rustfs traefik)
 STOPPED=()
 restart_stopped() {
   if [[ ${#STOPPED[@]} -gt 0 ]]; then
@@ -107,7 +107,7 @@ backup() {
   say "Dumping the database"
   ( umask 077; dc exec -T postgres sh -c "pg_dump -Fc -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"" >"$dest/database.dump" )
   [[ -s "$dest/database.dump" ]] || die "The database dump is empty."
-  for name in rustfs-data traefik-letsencrypt; do
+  for name in rustfs-data traefik-letsencrypt private-agent-state; do
     vol="$(volume_of "$name")"
     if [[ -z "$vol" && "$name" == rustfs-data ]]; then die "The rustfs-data volume was not found for project $PROJECT."; fi
     [[ -n "$vol" ]] || continue
@@ -140,13 +140,13 @@ restore() {
 
   # Check everything before anything is changed: archives readable, dump parseable, volumes present.
   local names=() vols=() i
-  for name in rustfs-data traefik-letsencrypt; do
+  for name in rustfs-data traefik-letsencrypt private-agent-state; do
     [[ -s "$src/$name.tar.gz" ]] || continue
     vol="$(volume_of "$name")"
     if [[ -z "$vol" && "$name" == rustfs-data ]]; then
       die "The rustfs-data volume was not found; start Supercheck once (sudo docker compose up -d), then re-run."
     fi
-    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume (HTTPS profile off); it is skipped." >&2; continue; fi
+    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume (its profile is off); it is skipped. To keep it, enable the profile, start Supercheck once, then re-run." >&2; continue; fi
     helper tar -v "$src:/backup:ro" "$HELPER_IMAGE" -tzf "/backup/$name.tar.gz" >/dev/null || die "$src/$name.tar.gz is damaged."
     names+=("$name"); vols+=("$vol")
   done

@@ -45,7 +45,7 @@ function SignUpPageContent() {
   const [isLoading, setIsLoading] = useState(false);
   const [inviteData, setInviteData] = useState<InviteData | null>(null);
   // Use cached hosting mode from useAppConfig (React Query cached)
-  const { isCloudHosted, isSelfHosted, isFetched, error: configError, isSignupEnabled, allowedEmailDomains } = useAppConfig();
+  const { isCloudHosted, isSelfHosted, isFetched, error: configError, isSignupEnabled, allowedEmailDomains, emailVerification } = useAppConfig();
   const shouldShowLegalFooter = isFetched && !configError && isCloudHosted;
   // CAPTCHA ref for on-demand token execution (each auth call needs a fresh token)
   const captchaRef = useRef<TurnstileCaptchaRef>(null);
@@ -250,11 +250,12 @@ function SignUpPageContent() {
 
     // ════════════════════════════════════════════════════════════════════
     // Sign-up succeeded (200 OK).
-    // Invited accounts must verify their email before joining in either hosting mode.
-    // Other self-hosted sign-ups keep the existing open-registration flow.
+    // Invited accounts verify their email before joining, except on a self-hosted
+    // server without SMTP, where no verification email can be sent: the invite link
+    // shared by the admin is the proof. Other self-hosted sign-ups keep open registration.
     // ════════════════════════════════════════════════════════════════════
 
-    if (inviteToken || isCloudHosted) {
+    if ((inviteToken && emailVerification) || isCloudHosted) {
       if (inviteToken && isSelfHosted) {
         const verification = await sendVerificationEmail({
           email,

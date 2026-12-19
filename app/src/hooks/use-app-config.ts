@@ -13,6 +13,8 @@ export interface AppConfig {
   registration: {
     signupEnabled: boolean;
     allowedEmailDomains: string[];
+    /** False only on a self-hosted server without SMTP: invited users join without verifying their email. */
+    emailVerification?: boolean;
   };
   mcp?: { enabled: boolean };
   monitors?: { allowInternalTargets: boolean };
@@ -102,6 +104,7 @@ export function useAppConfig() {
     isGoogleEnabled: effectiveConfig.authProviders?.google?.enabled ?? false,
     isSignupEnabled: effectiveConfig.registration?.signupEnabled ?? true,
     allowedEmailDomains: effectiveConfig.registration?.allowedEmailDomains ?? [],
+    emailVerification: effectiveConfig.registration?.emailVerification ?? true,
     maxJobNotificationChannels: effectiveConfig.limits?.maxJobNotificationChannels ?? 10,
     maxMonitorNotificationChannels: effectiveConfig.limits?.maxMonitorNotificationChannels ?? 10,
     recentMonitorResultsLimit: effectiveConfig.limits?.recentMonitorResultsLimit,
