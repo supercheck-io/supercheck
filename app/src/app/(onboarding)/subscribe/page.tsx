@@ -289,7 +289,11 @@ export default function SubscribePage() {
       }
       const checkoutData = await checkoutRes.json();
       if (checkoutData?.url) {
-        track("checkout_started", { plan: planSlug }, true);
+        // Give analytics up to 500 ms to record the event; checkout never waits longer.
+        await Promise.race([
+          track("checkout_started", { plan: planSlug }, true),
+          new Promise((resolve) => setTimeout(resolve, 500)),
+        ]);
         window.location.href = checkoutData.url;
       } else {
         throw new Error("No checkout URL returned");
