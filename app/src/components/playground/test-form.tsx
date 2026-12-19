@@ -47,6 +47,7 @@ import { TagSelector, type Tag } from "@/components/ui/tag-selector";
 import { priorities, types } from "@/components/tests/data";
 import { type PerformanceLocation } from "./performance-locations";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { track } from "@/lib/analytics/track";
 
 
 /** "Nov 18, 10:28 AM" in the current year, "Nov 18, 2025" before it: short enough for the narrow details panel. */
@@ -633,6 +634,7 @@ export function TestForm({
           }, openedProjectId);
 
           if (result.success && result.id) {
+            track("check_created", { kind: "test" });
             // Save tags only when changed to avoid unnecessary API/DB work
             const tagsSaved = !tagsChanged || (await saveTestTags(result.id));
 

@@ -41,7 +41,7 @@ jest.mock("@/components/trial-banner", () => ({ TrialBanner: () => null }));
 jest.mock("@/components/spending-cap-banner", () => ({ SpendingCapBanner: () => null }));
 jest.mock("@/components/pending-deletion-banner", () => ({ PendingDeletionBanner: () => null }));
 jest.mock("@/lib/sentry-gate", () => ({ getSentryDsn: jest.fn() }));
-jest.mock("@/lib/sentry-client-config", () => ({ getSentryBrowserConfig: jest.fn() }));
+jest.mock("@/lib/sentry-client-config", () => ({ getSentryBrowserConfig: jest.fn(), isMainAppHost: jest.fn(() => true) }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers({ host: "app.example.com" })) }));
 jest.mock("@/lib/impersonation-status", () => ({ getImpersonationStatus: jest.fn() }));
 jest.mock("@/lib/setup/setup-state", () => ({ getUserPreferences: jest.fn() }));
