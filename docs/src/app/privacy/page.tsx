@@ -129,11 +129,13 @@ export default function PrivacyPage() {
                                 cookies, test scripts, or run output. Scrubbing is automated and best effort.</li>
                             <li><strong>Product analytics:</strong> PostHog, hosted in the EU, receives page views on our
                                 website and in the hosted web app, and a few named steps such as viewing pricing, starting or
-                                finishing sign-up, creating your first check and starting checkout. Page addresses are sent
+                                finishing sign-up, creating a monitor, test or job, and starting checkout. Page addresses are sent
                                 without query strings and with IDs removed, along with campaign tags (such as utm_source) and
                                 the referring website. We do not send check content, results, the URLs you test, variables,
                                 headers, logs or screenshots, and we do not record sessions or send your name or email
-                                address. PostHog runs in cookieless mode and respects Do Not Track.</li>
+                                address. Like any web request, PostHog also receives your IP address and basic browser details
+                                such as browser, operating system, screen size, language and time zone. PostHog runs in
+                                cookieless mode and respects Do Not Track.</li>
                             <li><strong>AI assistants you connect:</strong> When you connect an AI assistant such as ChatGPT
                                 or Claude to Supercheck through MCP, the assistant&apos;s provider receives the results of the
                                 tools you or the assistant call, under that provider&apos;s own privacy policy. The assistant

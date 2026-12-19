@@ -20,6 +20,38 @@ describe("posthog privacy", () => {
     expect(scrubUrl("not a url")).toBeUndefined();
   });
 
+  it("removes emails, secrets after known parents and opaque tokens, but keeps route names", () => {
+    expect(scrubPath("/monitors/alice@example.com")).toBe("/monitors/:id");
+    expect(scrubPath("/monitors/alice%40example.com")).toBe("/monitors/:id");
+    expect(scrubPath("/invite/abcdefghijklmnop")).toBe("/invite/:id");
+    expect(scrubPath("/verify/short")).toBe("/verify/:id");
+    expect(scrubPath("/share/ABCDEFGHIJKLMNOPQRSTUV")).toBe("/share/:id");
+    expect(scrubPath("/bad/%E0%A4%A")).toBe("/bad/:id");
+    expect(scrubPath("/notification-providers")).toBe("/notification-providers");
+    expect(scrubPath("/maintenance-windows/new")).toBe("/maintenance-windows/new");
+    expect(scrubPath("/docs/api/monitors/createMaintenanceWindow")).toBe("/docs/api/monitors/createMaintenanceWindow");
+    expect(scrubPath("/blog/scheduled-k6-load-tests")).toBe("/blog/scheduled-k6-load-tests");
+    expect(scrubPath("/tests/a1b2c3d4e5f6g7h8i9")).toBe("/tests/:id");
+  });
+
+  it("drops PostHog properties it does not know and values that look like paths", () => {
+    const out = scrubEvent(
+      event("$pageview", {
+        $entry_pathname: "/verify-email?email=a@b.c",
+        $future_url_path: "/x",
+        $browser: "Chrome",
+        $device_id: "019b-abc",
+        $raw_user_agent: "Mozilla/5.0 (Macintosh)",
+        $timezone: "Europe/London",
+        $referring_domain: "evil.example/path",
+        $pathname: 42,
+        $current_url: 42,
+        target: "x".repeat(101),
+      }),
+    );
+    expect(out?.properties).toEqual({ token: "phc_test", distinct_id: "$posthog_cookieless", $browser: "Chrome", $device_id: "019b-abc", $raw_user_agent: "Mozilla/5.0 (Macintosh)", $timezone: "Europe/London" });
+  });
+
   it("drops events that are not page views or funnel events", () => {
     for (const name of ["$autocapture", "$identify", "$exception", "$snapshot", "$web_vitals", "$rageclick", "custom"]) {
       expect(scrubEvent(event(name, {}))).toBeNull();
@@ -60,7 +92,6 @@ describe("posthog privacy", () => {
       $host: "app.supercheck.io",
       $referring_domain: "www.linkedin.com",
       $browser: "Chrome",
-      $some_url: "https://app.supercheck.io/tests/:id",
       utm_source: "linkedin",
       role: "creator",
       referrer_host: "www.linkedin.com",

@@ -8,7 +8,8 @@ describe("getAnalyticsBrowserConfig", () => {
     process.env.APP_URL = "https://app.supercheck.io";
   });
   afterAll(() => {
-    process.env.APP_URL = originalAppUrl;
+    if (originalAppUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = originalAppUrl;
   });
 
   it("is empty without POSTHOG_KEY", () => {

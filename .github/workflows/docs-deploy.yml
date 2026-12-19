@@ -10,6 +10,8 @@ on:
       - "app/src/lib/billing/pricing-copy.ts"
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
+      - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/attribution.ts"
       - "CHANGELOG.md"
       - ".github/workflows/docs-deploy.yml"
   pull_request:
@@ -22,6 +24,8 @@ on:
       - "app/src/lib/billing/pricing-copy.ts"
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
+      - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/attribution.ts"
       # Read by the docs validation specs (area-tokens, trial-docs), not by the build.
       - "app/src/app/globals.css"
       - "app/.env.example"

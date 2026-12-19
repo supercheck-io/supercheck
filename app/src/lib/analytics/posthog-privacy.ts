@@ -61,26 +61,48 @@ const CAMPAIGN_KEYS: Record<string, keyof Attribution> = {
 /** Non-$ keys PostHog itself needs on every event. */
 const SDK_KEYS = new Set<string>(["token", "distinct_id"]);
 const ALLOWED_EVENTS = new Set<string>(["$pageview", ...FUNNEL_EVENTS]);
-/** PostHog properties that can hold page text, full URLs, element content or person data. */
-const DROPPED_PREFIXES = ["$initial_", "$set", "$elements", "$el_", "$prev_pageview_", "$referrer", "$title", "$feature", "$active_feature", "$session_entry_"];
+/**
+ * The only PostHog ($-prefixed) properties forwarded: SDK bookkeeping, cookieless markers and coarse device
+ * details. Everything else, including any property a later posthog-js adds, is dropped.
+ */
+const SDK_DOLLAR_KEYS = new Set<string>([
+  "$lib", "$lib_version", "$insert_id", "$time", "$cookieless_mode", "$process_person_profile", "$is_identified",
+  "$session_id", "$window_id", "$pageview_id", "$device_id", "$configured_session_timeout_ms",
+  "$host", "$referring_domain", "$raw_user_agent", "$os", "$os_version", "$browser", "$browser_version", "$device", "$device_type",
+  "$screen_height", "$screen_width", "$viewport_height", "$viewport_width",
+  "$timezone", "$timezone_offset", "$browser_language", "$browser_language_prefix",
+]);
 
+/** Allowlisted keys whose values normally contain a slash (Mozilla/5.0, Europe/London). */
+const FREE_TEXT_KEYS = new Set<string>(["$raw_user_agent", "$timezone"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A path segment that reads as an id or token: long, and mixing letters with digits, or all digits. */
+/** Path segments whose next segment is a secret or customer value (same list as the Sentry scrubber). */
+const SECRET_PARENTS = new Set(["invite", "unsubscribe", "verify", "custom-domain", "reset-password", "token", "tokens", "heartbeat"]);
+const ROUTE_NAME = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z]+(?:[A-Z][a-z]+)+|[a-z]+)$/;
+/** A path segment that reads as an id, token or personal value. */
 const looksLikeId = (segment: string) =>
-  UUID.test(segment) || /^\d+$/.test(segment) || (segment.length >= 16 && /\d/.test(segment) && /[a-z]/i.test(segment));
+  UUID.test(segment) ||
+  /^\d+$/.test(segment) ||
+  segment.includes("@") ||
+  segment.includes(":") ||
+  // Route names stay: kebab-case (scheduled-k6-load-tests) and camelCase API slugs (listNotificationProviders).
+  (!ROUTE_NAME.test(segment) &&
+    ((segment.length >= 16 && /\d/.test(segment) && /[a-z]/i.test(segment)) || segment.length >= 20));
 
-/** The path with ids and tokens replaced by `:id`. */
+/** The path with ids, tokens and email addresses replaced by `:id`. */
 export function scrubPath(pathname: string): string {
-  return pathname
-    .split("/")
-    .map((segment) => {
+  const segments = pathname.split("/");
+  return segments
+    .map((segment, i) => {
+      if (!segment) return segment;
+      if (SECRET_PARENTS.has(segments[i - 1]?.toLowerCase() ?? "")) return ":id";
       let decoded: string;
       try {
         decoded = decodeURIComponent(segment);
       } catch {
         return ":id";
       }
-      return decoded && looksLikeId(decoded) ? ":id" : segment;
+      return looksLikeId(decoded) ? ":id" : segment;
     })
     .join("/");
 }
@@ -106,17 +128,12 @@ export function scrubEvent(event: CaptureResult | null): CaptureResult | null {
   );
   for (const [key, value] of Object.entries(input)) {
     if (key.startsWith("$")) {
-      if (DROPPED_PREFIXES.some((prefix) => key.startsWith(prefix))) continue;
       if (key === "$current_url") {
         const url = scrubUrl(value);
         if (url) properties[key] = url;
       } else if (key === "$pathname") {
         if (typeof value === "string") properties[key] = scrubPath(value);
-      } else if (typeof value === "string" && /^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
-        // Any other URL-valued property keeps origin and path only.
-        const url = scrubUrl(value);
-        if (url) properties[key] = url;
-      } else {
+      } else if (SDK_DOLLAR_KEYS.has(key) && (typeof value !== "string" || FREE_TEXT_KEYS.has(key) || !/[/@?]/.test(value))) {
         properties[key] = value;
       }
     } else if (SDK_KEYS.has(key) || (CUSTOM_KEYS.has(key) && typeof value === "string" && value.length <= 100)) {
