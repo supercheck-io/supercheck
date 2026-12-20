@@ -1,7 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { textLink } from "./landing/buttons";
-import { GITHUB_URL, LINKEDIN_URL, UPDATES_FORM_URL, X_URL, BLUESKY_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
+import { GITHUB_URL, LINKEDIN_URL, UPDATES_FORM_URL, YOUTUBE_URL, developersMenu, solutionsMenu } from "../lib/site-nav";
 import { tools } from "../lib/tools";
 
 function GithubIcon({ className }: { className?: string }) {
@@ -79,8 +79,6 @@ const sections = [
             { name: "Issues", href: `${GITHUB_URL}/issues` },
             { name: "YouTube", href: YOUTUBE_URL },
             { name: "LinkedIn", href: LINKEDIN_URL },
-            { name: "X", href: X_URL },
-            { name: "Bluesky", href: BLUESKY_URL },
         ],
     },
 ];
