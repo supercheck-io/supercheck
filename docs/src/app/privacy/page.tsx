@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-19">December 19, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-20">December 20, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -127,15 +127,17 @@ export default function PrivacyPage() {
                                 error occurs in the web app, it may also receive a short recording of the screen with all
                                 text and form inputs masked and images blocked. We do not send request contents,
                                 cookies, test scripts, or run output. Scrubbing is automated and best effort.</li>
-                            <li><strong>Product analytics:</strong> PostHog, hosted in the EU, receives page views on our
+                            <li><strong>Product analytics:</strong> PostHog, hosted in the EU (Frankfurt), receives page views on our
                                 website and in the hosted web app, and a few named steps such as viewing pricing, starting or
                                 finishing sign-up, creating a monitor, test or job, and starting checkout. Page addresses are sent
                                 without query strings and with IDs removed, along with campaign tags (such as utm_source) and
                                 the referring website. We do not send check content, results, the URLs you test, variables,
-                                headers, logs or screenshots, and we do not record sessions or send your name or email
-                                address. Like any web request, PostHog also receives your IP address and basic browser details
-                                such as browser, operating system, screen size, language and time zone. PostHog runs in
-                                cookieless mode and respects Do Not Track.</li>
+                                headers, logs or screenshots, we do not record sessions, and we do not send your name, email
+                                address or account ID. Events pass through our own servers on the way to PostHog. PostHog uses
+                                your IP address and basic browser details (browser, operating system, screen size, language and
+                                time zone) only to count unique visitors with a hash that changes daily, and does not store your
+                                IP address. Nothing loads when your browser sends Do Not Track or Global Privacy Control. We
+                                rely on our legitimate interest in learning which pages and channels lead to sign-ups.</li>
                             <li><strong>AI assistants you connect:</strong> When you connect an AI assistant such as ChatGPT
                                 or Claude to Supercheck through MCP, the assistant&apos;s provider receives the results of the
                                 tools you or the assistant call, under that provider&apos;s own privacy policy. The assistant
