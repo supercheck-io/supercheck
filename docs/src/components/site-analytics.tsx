@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import type { PostHog } from "posthog-js";
-import { posthogConfig, type FunnelEvent, type FunnelProperties } from "../../../app/src/lib/analytics/posthog-privacy";
+import { posthogConfig, trackingRefused, type FunnelEvent, type FunnelProperties } from "../../../app/src/lib/analytics/posthog-privacy";
 import { appLinkTarget, landingTags, withLandingTags } from "../lib/analytics-links";
 import { CLOUD_APP_URL } from "../lib/tools-funnel";
 
@@ -15,25 +15,35 @@ const KEY = (process.env.NEXT_PUBLIC_POSTHOG_KEY ?? "").trim();
 const HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST;
 
 let client: Promise<PostHog | null> | null = null;
+/** Set once posthog-js has loaded, so a click can tell whether its event would be lost to the navigation. */
+let ready = false;
+/** How long a plain click may wait for posthog-js before the page navigates anyway. */
+const CLICK_WAIT_MS = 400;
 
 function start(): Promise<PostHog | null> | null {
-  if (!KEY || typeof window === "undefined") return null;
+  if (!KEY || typeof window === "undefined" || trackingRefused()) return null;
   client ??= import("posthog-js")
     .then(({ default: posthog }) => {
       posthog.init(KEY, posthogConfig(HOST));
+      ready = true;
       return posthog;
     })
     .catch(() => null);
   return client;
 }
 
-export function trackSite(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): void {
-  void start()
-    ?.then((posthog) =>
-      posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined),
-    )
+export function trackSite(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): Promise<void> {
+  return (start() ?? Promise.resolve(null))
+    .then((posthog) => {
+      posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined);
+    })
     .catch(() => undefined);
 }
+
+/** A click that navigates this tab (not a new tab or window), which would unload the page before a late capture. */
+const navigatesThisTab = (event: MouseEvent, link: HTMLAnchorElement) =>
+  event.type === "click" && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+  (!link.target || link.target === "_self") && !event.defaultPrevented;
 
 /** Mounted once in the root layout. */
 export function SiteAnalytics() {
@@ -53,7 +63,14 @@ export function SiteAnalytics() {
       // Attribution works without analytics: the tags ride on the link either way.
       const tagged = withLandingTags(link.href, tags, CLOUD_APP_URL);
       if (tagged !== link.href) link.href = tagged;
-      if (event.type !== "contextmenu") trackSite("signup_started", { target }, true);
+      if (event.type === "contextmenu") return;
+      const sent = trackSite("signup_started", { target }, true);
+      // posthog-js still loading: hold this tab's navigation briefly so signup_started is not lost.
+      if (KEY && !ready && start() && navigatesThisTab(event, link)) {
+        event.preventDefault();
+        const href = link.href;
+        void Promise.race([sent, new Promise((resolve) => setTimeout(resolve, CLICK_WAIT_MS))]).then(() => window.location.assign(href));
+      }
     };
     const events = ["click", "auxclick", "contextmenu"] as const;
     for (const name of events) document.addEventListener(name, onClick, true);

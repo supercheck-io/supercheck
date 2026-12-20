@@ -70,6 +70,17 @@ interface WelcomeProps {
   onDone: () => void;
 }
 
+/** Sets a flag in sessionStorage and returns whether it was already set (false when storage is unavailable). */
+function sessionFlag(key: string): boolean {
+  try {
+    if (sessionStorage.getItem(key)) return true;
+    sessionStorage.setItem(key, "1");
+  } catch {
+    // Storage blocked: send the event rather than lose it.
+  }
+  return false;
+}
+
 /** The one persona question (D13). Saving also marks it as seen, so it is shown once per user. */
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
@@ -88,7 +99,10 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
     // The welcome step is the first page every new account reaches. The analytics event reads the same
     // sanitized tags from this page's URL (see posthog-privacy), so PostHog and user_attribution agree.
     const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
-    track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost });
+    // Once per tab: a reload of this step before answering must not count the signup twice.
+    if (!sessionFlag("sc_signup_finished_sent")) {
+      track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost });
+    }
     if (attribution?.source) sendAttribution({ attribution });
   }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 

@@ -6,11 +6,15 @@ import { Welcome } from "./welcome";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: jest.fn() }));
+jest.mock("@/lib/analytics/track", () => ({ track: jest.fn(() => Promise.resolve()) }));
+const { track } = jest.requireMock("@/lib/analytics/track") as { track: jest.Mock };
 const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
 const { useAppConfig } = jest.requireMock("@/hooks/use-app-config") as { useAppConfig: jest.Mock };
 
 const fetchMock = jest.fn();
 beforeEach(() => {
+  sessionStorage.clear();
+  track.mockClear();
   fetchMock.mockReset();
   toast.error.mockReset();
   useAppConfig.mockReturnValue({ setupFeatures: FEATURES, isFetched: true });
@@ -19,6 +23,14 @@ beforeEach(() => {
 const respond = (body: unknown, status = 200) => fetchMock.mockResolvedValue({ ok: status < 400, status, json: async () => body });
 
 describe("Welcome", () => {
+  it("counts signup_finished once per tab, even when the step is reloaded", () => {
+    const { Wrapper } = createWrapper();
+    const first = render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });
+    first.unmount();
+    render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+    expect(track.mock.calls.filter(([name]) => name === "signup_finished")).toHaveLength(1);
+  });
+
   it("renders the four personas and Default as a radio group and keeps Start setup off until one is picked", () => {
     const { Wrapper } = createWrapper();
     render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: Wrapper });

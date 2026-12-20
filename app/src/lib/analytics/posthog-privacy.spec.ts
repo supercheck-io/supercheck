@@ -1,4 +1,4 @@
-import { posthogConfig, scrubEvent, scrubPath, scrubUrl, type CaptureResult } from "./posthog-privacy";
+import { posthogConfig, scrubEvent, scrubPath, scrubUrl, trackingRefused, type CaptureResult } from "./posthog-privacy";
 
 const event = (name: string, properties: Record<string, unknown>): CaptureResult => ({
   uuid: "u1",
@@ -26,6 +26,8 @@ describe("posthog privacy", () => {
     expect(scrubPath("/invite/abcdefghijklmnop")).toBe("/invite/:id");
     expect(scrubPath("/verify/short")).toBe("/verify/:id");
     expect(scrubPath("/share/ABCDEFGHIJKLMNOPQRSTUV")).toBe("/share/:id");
+    expect(scrubPath("/share/abcdefghijklmnopqrstuv")).toBe("/share/:id");
+    expect(scrubPath("/notifications")).toBe("/notifications");
     expect(scrubPath("/bad/%E0%A4%A")).toBe("/bad/:id");
     expect(scrubPath("/notification-providers")).toBe("/notification-providers");
     expect(scrubPath("/maintenance-windows/new")).toBe("/maintenance-windows/new");
@@ -114,5 +116,24 @@ describe("posthog privacy", () => {
     });
     expect(config.before_send).toBe(scrubEvent);
     expect(posthogConfig(" https://us.i.posthog.com ").api_host).toBe("https://us.i.posthog.com");
+  });
+
+  describe("trackingRefused", () => {
+    const set = (doNotTrack: string | null, gpc?: boolean) => {
+      Object.defineProperty(navigator, "doNotTrack", { value: doNotTrack, configurable: true });
+      Object.defineProperty(navigator, "globalPrivacyControl", { value: gpc, configurable: true });
+    };
+    afterEach(() => set(null));
+
+    it("honours Do Not Track and Global Privacy Control", () => {
+      set("1");
+      expect(trackingRefused()).toBe(true);
+      set(null, true);
+      expect(trackingRefused()).toBe(true);
+      set("0", false);
+      expect(trackingRefused()).toBe(false);
+      set(null);
+      expect(trackingRefused()).toBe(false);
+    });
   });
 });

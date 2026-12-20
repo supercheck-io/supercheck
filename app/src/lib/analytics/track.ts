@@ -4,13 +4,13 @@
  * on self-hosted installs `track` does nothing. See ./posthog-privacy for what may be sent.
  */
 import type { PostHog } from "posthog-js";
-import { posthogConfig, type FunnelEvent, type FunnelProperties } from "./posthog-privacy";
+import { posthogConfig, trackingRefused, type FunnelEvent, type FunnelProperties } from "./posthog-privacy";
 import type { AnalyticsBrowserConfig } from "./config";
 
 let client: Promise<PostHog | null> | null = null;
 
 export function startAnalytics(config: AnalyticsBrowserConfig): void {
-  if (client || !config.key || typeof window === "undefined") return;
+  if (client || !config.key || typeof window === "undefined" || trackingRefused()) return;
   const key = config.key;
   client = import("posthog-js")
     .then(({ default: posthog }) => {

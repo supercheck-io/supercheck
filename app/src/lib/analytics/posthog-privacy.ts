@@ -78,7 +78,8 @@ const FREE_TEXT_KEYS = new Set<string>(["$raw_user_agent", "$timezone"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Path segments whose next segment is a secret or customer value (same list as the Sentry scrubber). */
 const SECRET_PARENTS = new Set(["invite", "unsubscribe", "verify", "custom-domain", "reset-password", "token", "tokens", "heartbeat"]);
-const ROUTE_NAME = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z]+(?:[A-Z][a-z]+)+|[a-z]+)$/;
+// A single lowercase word over 19 letters is not a route name, so it goes through the id rule below.
+const ROUTE_NAME = /^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)+|[a-z]+(?:[A-Z][a-z]+)+|[a-z]{1,19})$/;
 /** A path segment that reads as an id, token or personal value. */
 const looksLikeId = (segment: string) =>
   UUID.test(segment) ||
@@ -142,6 +143,18 @@ export function scrubEvent(event: CaptureResult | null): CaptureResult | null {
   }
   for (const [name, key] of Object.entries(CAMPAIGN_KEYS)) if (tags?.[key]) properties[name] = tags[key];
   return { uuid: event.uuid, event: event.event, properties, timestamp: event.timestamp };
+}
+
+/**
+ * True when the browser asks not to be tracked (Do Not Track or Global Privacy Control). posthog-js ignores
+ * `respect_dnt` in cookieless "always" mode, so both surfaces check this before loading PostHog at all.
+ */
+export function trackingRefused(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const nav = navigator as Navigator & { msDoNotTrack?: string; globalPrivacyControl?: boolean };
+  const win = (typeof window === "undefined" ? {} : window) as { doNotTrack?: string };
+  const dnt = nav.doNotTrack ?? win.doNotTrack ?? nav.msDoNotTrack;
+  return dnt === "1" || dnt === "yes" || nav.globalPrivacyControl === true;
 }
 
 /**
