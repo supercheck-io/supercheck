@@ -1,4 +1,5 @@
 import { AlertCircle } from "lucide-react";
+import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 
 export default function NotFound() {
   return (
@@ -22,6 +23,7 @@ export default function NotFound() {
           </p>
         </div>
 
+        {!isStatusPageBrandingHidden() && (
         <div className="text-xs text-gray-400 dark:text-gray-600">
           Powered by{" "}
           <a
@@ -33,6 +35,7 @@ export default function NotFound() {
             Supercheck
           </a>
         </div>
+        )}
       </div>
     </div>
   );

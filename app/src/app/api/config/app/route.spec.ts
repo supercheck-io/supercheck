@@ -30,3 +30,26 @@ describe("GET /api/config/app: MCP flag", () => {
     expect(body).toEqual(expect.objectContaining({ hosting: expect.any(Object), registration: expect.any(Object), limits: expect.any(Object) }));
   });
 });
+
+describe("GET /api/config/app: invite email verification", () => {
+  const keys = ["SELF_HOSTED", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM_EMAIL"] as const;
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  afterEach(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  it("is off only on a self-hosted server without SMTP", async () => {
+    process.env.SELF_HOSTED = "true";
+    for (const k of keys.slice(1)) delete process.env[k];
+    expect((await call()).registration.emailVerification).toBe(false);
+  });
+
+  it("is on in Cloud mode even without SMTP", async () => {
+    process.env.SELF_HOSTED = "false";
+    for (const k of keys.slice(1)) delete process.env[k];
+    expect((await call()).registration.emailVerification).toBe(true);
+  });
+});
