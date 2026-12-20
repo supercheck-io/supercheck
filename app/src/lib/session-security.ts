@@ -259,14 +259,6 @@ export async function checkStatusPageLookupRateLimit(
   return checkRateLimit(`status-page-lookup:${ip}`, ip === UNKNOWN_CLIENT_IP ? 300 : 30, 60 * 1000);
 }
 
-/** Per-IP cap on the PostHog relay. posthog-js batches events every few seconds, so a real visitor stays far below it. */
-export async function checkAnalyticsRelayRateLimit(
-  ip: string,
-): Promise<{ allowed: boolean; resetTime?: number }> {
-  // Without a trusted client IP everyone shares one bucket, so it must be roomy.
-  return checkRateLimit(`analytics-relay:${ip}`, ip === UNKNOWN_CLIENT_IP ? 3000 : 120, 60 * 1000);
-}
-
 export async function checkEmailVerificationRateLimit(
   identifier: string, // email or IP address
   maxAttempts = 3,
