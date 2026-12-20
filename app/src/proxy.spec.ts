@@ -252,17 +252,26 @@ describe("proxy CORS for the MCP endpoint", () => {
 });
 
 describe("proxy trailing slash", () => {
-  it("redirects a trailing slash to the canonical path, but leaves the PostHog relay alone", async () => {
+  const request = (path: string) => new NextRequest(`https://app.supercheck.dev${path}`, { headers: { host: "app.supercheck.dev" } });
+
+  it.each([
+    ["/tests/?tab=1", "https://app.supercheck.dev/tests?tab=1"],
+    ["/api/projects/", "https://app.supercheck.dev/api/projects"],
+    ["/.well-known/oauth-protected-resource/api/mcp/", "https://app.supercheck.dev/.well-known/oauth-protected-resource/api/mcp"],
+    ["/relayx/", "https://app.supercheck.dev/relayx"],
+  ])("redirects %s to the canonical path, as Next does by default", async (path, location) => {
     process.env.APP_URL = "https://app.supercheck.dev";
     const { proxy } = await import("./proxy");
-    const host = { host: "app.supercheck.dev" };
+    const response = proxy(request(path));
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(location);
+  });
 
-    const redirected = proxy(new NextRequest("https://app.supercheck.dev/tests/?tab=1", { headers: host }));
-    expect(redirected.status).toBe(308);
-    expect(redirected.headers.get("location")).toBe("https://app.supercheck.dev/tests?tab=1");
-
-    const relayed = proxy(new NextRequest("https://app.supercheck.dev/relay/e/?ip=0", { headers: host }));
-    expect(relayed.status).toBe(200);
-    expect(relayed.headers.get("location")).toBeNull();
+  it.each(["/", "/relay/e/?ip=0", "/relay/i/v0/e/"])("leaves %s alone", async (path) => {
+    process.env.APP_URL = "https://app.supercheck.dev";
+    const { proxy } = await import("./proxy");
+    const response = proxy(request(path));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
   });
 });

@@ -4,10 +4,9 @@ import { relay, relayTarget } from "./posthog-relay";
 const url = (path: string) => new URL(`https://app.supercheck.io${path}`);
 
 describe("relayTarget", () => {
-  it("passes only the event upload and the remote config, to PostHog EU", () => {
+  it("passes only the event upload, to PostHog EU", () => {
     expect(relayTarget("POST", url("/relay/e/?ip=0&ver=1"))).toBe("https://eu.i.posthog.com/e/?ip=0&ver=1");
-    expect(relayTarget("GET", url("/relay/array/phc_abc123/config"))).toBe("https://eu-assets.i.posthog.com/array/phc_abc123/config");
-    expect(relayTarget("GET", url("/relay/array/phc_abc123/config.js"))).toBe("https://eu-assets.i.posthog.com/array/phc_abc123/config.js");
+    expect(relayTarget("POST", url("/relay/i/v0/e/?compression=gzip-js"))).toBe("https://eu.i.posthog.com/i/v0/e/?compression=gzip-js");
   });
 
   it.each([
@@ -15,7 +14,8 @@ describe("relayTarget", () => {
     ["POST", "/relay/flags/?v=2"],
     ["POST", "/relay/s/"],
     ["GET", "/relay/static/recorder.js"],
-    ["GET", "/relay/array/phc_x/../../api/projects"],
+    ["GET", "/relay/array/phc_abc123/config"],
+    ["POST", "/relay/e%2F"],
     ["POST", "/relay/e/../api/"],
     ["POST", "/other/e/"],
   ])("refuses %s %s", (method, path) => {
@@ -45,6 +45,14 @@ describe("relay", () => {
     const sent = init.headers as Headers;
     expect([...sent.keys()].sort()).toEqual(["content-type", "user-agent", "x-forwarded-for"]);
     expect(sent.get("x-forwarded-for")).toBe("203.0.113.9");
+  });
+
+  it("forwards a gzip body and its query unchanged", async () => {
+    const gzip = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0x00, 0x7f]);
+    await relay(new Request("https://app.supercheck.io/relay/e/?compression=gzip-js&ver=1.467.1", { method: "POST", body: gzip }), null);
+    const [target, init] = fetchMock.mock.calls[0];
+    expect(target).toBe("https://eu.i.posthog.com/e/?compression=gzip-js&ver=1.467.1");
+    expect(Array.from(init.body as Uint8Array)).toEqual(Array.from(gzip));
   });
 
   it("answers 404 for other paths and 413 for oversized bodies without calling PostHog", async () => {

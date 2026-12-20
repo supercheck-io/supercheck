@@ -1,13 +1,11 @@
 /**
  * Same-origin relay to PostHog EU, so tracker blocklists that match PostHog's hosts do not drop funnel events.
  * Used by the app route `/relay/[...path]` and the marketing site's Pages Function `docs/functions/relay`.
- * Only the two requests posthog-js makes with our config pass (the event upload and its remote config), and only
- * content headers go upstream: never cookies or other credentials. No imports, so the site can bundle it as is.
+ * Only the event upload passes, and only content headers go upstream: never cookies or other credentials. No imports, so the site can bundle it as is.
  */
 export const RELAY_PATH = "/relay";
 
 const API_HOST = "https://eu.i.posthog.com";
-const ASSET_HOST = "https://eu-assets.i.posthog.com";
 const MAX_BODY_BYTES = 1_000_000;
 const FORWARDED_REQUEST_HEADERS = ["content-type", "content-encoding", "user-agent"];
 const RETURNED_RESPONSE_HEADERS = ["content-type", "cache-control"];
@@ -42,8 +40,9 @@ async function readCapped(request: Request): Promise<Uint8Array<ArrayBuffer> | n
 export function relayTarget(method: string, url: URL): string | null {
   if (!url.pathname.startsWith(`${RELAY_PATH}/`)) return null;
   const path = url.pathname.slice(RELAY_PATH.length + 1);
-  if (method === "POST" && path === "e/") return `${API_HOST}/e/${url.search}`;
-  if (method === "GET" && /^array\/phc_[A-Za-z0-9]+\/config(?:\.js)?$/.test(path)) return `${ASSET_HOST}/${path}${url.search}`;
+  // `e/` is posthog-js's default; `i/v0/e/` is what PostHog's remote config switches it to. Remote config, flags,
+  // replay and surveys are all off in posthogConfig, so nothing else needs to pass.
+  if (method === "POST" && (path === "e/" || path === "i/v0/e/")) return `${API_HOST}/${path}${url.search}`;
   return null;
 }
 

@@ -92,6 +92,11 @@ jobs:
         working-directory: docs
         run: npm run test:trial-docs
 
+      # Pages Functions are bundled only at deploy, and the relay imports from app/; catch a broken import here.
+      - name: Bundle the Pages Functions
+        working-directory: docs
+        run: find functions -name '*.ts' -print0 | xargs -0 npx esbuild --bundle --format=esm --platform=neutral --log-level=warning --outdir="$RUNNER_TEMP/functions"
+
       - name: Build static site
         id: build
         working-directory: docs

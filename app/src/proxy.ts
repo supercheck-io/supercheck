@@ -276,7 +276,8 @@ export function proxy(request: NextRequest) {
   }
 
   // next.config sets skipTrailingSlashRedirect for the PostHog relay; every other path keeps Next's 308 to the
-  // canonical URL without the trailing slash.
+  // canonical URL without the trailing slash. Paths outside the matcher (static files) no longer get it, which
+  // only turns a redirect into a 404 for URLs like /robots.txt/.
   if (pathname.length > 1 && pathname.endsWith("/") && !pathname.startsWith(`${RELAY_PATH}/`)) {
     // A plain URL: NextURL would put the trailing slash back when the path is set.
     const url = new URL(request.nextUrl.href);
