@@ -28,14 +28,15 @@ export function isTracking(): boolean {
 /**
  * Sends one funnel event. Best effort: never throws and never waits on the network. `leaving` sends it at once
  * by beacon, for an event fired just before the page navigates away; await the result (bounded) before navigating
- * so the capture runs even while posthog-js is still loading.
+ * so the capture runs even while posthog-js is still loading. Resolves to whether PostHog took the event.
  */
-export function track(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): Promise<void> {
+export function track(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): Promise<boolean> {
   return (client ?? Promise.resolve(null))
     .then((posthog) => {
       posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined);
+      return Boolean(posthog);
     })
-    .catch(() => undefined);
+    .catch(() => false);
 }
 
 /** Tests only. */

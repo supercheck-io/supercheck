@@ -70,6 +70,16 @@ interface WelcomeProps {
   onDone: () => void;
 }
 
+const SIGNUP_SENT_KEY = "sc_signup_finished_sent";
+
+function clearSessionFlag(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was stored.
+  }
+}
+
 /** Sets a flag in sessionStorage and returns whether it was already set (false when storage is unavailable). */
 function sessionFlag(key: string): boolean {
   try {
@@ -101,8 +111,11 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
     const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
     // Once per tab: a reload of this step before answering must not count the signup twice. The marker is
     // written only while analytics runs (see the privacy policy).
-    if (isTracking() && !sessionFlag("sc_signup_finished_sent")) {
-      track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost });
+    if (isTracking() && !sessionFlag(SIGNUP_SENT_KEY)) {
+      void track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost }).then((sent) => {
+        // posthog-js failed to load: drop the marker so a reload can still count the signup.
+        if (!sent) clearSessionFlag(SIGNUP_SENT_KEY);
+      });
     }
     if (attribution?.source) sendAttribution({ attribution });
   }, [mode, isSelfHosted, configLoaded, sendAttribution]);

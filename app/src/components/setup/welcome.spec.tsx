@@ -6,7 +6,7 @@ import { Welcome } from "./welcome";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: jest.fn() }));
-jest.mock("@/lib/analytics/track", () => ({ track: jest.fn(() => Promise.resolve()), isTracking: jest.fn(() => true) }));
+jest.mock("@/lib/analytics/track", () => ({ track: jest.fn(() => Promise.resolve(true)), isTracking: jest.fn(() => true) }));
 const { track, isTracking } = jest.requireMock("@/lib/analytics/track") as { track: jest.Mock; isTracking: jest.Mock };
 const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
 const { useAppConfig } = jest.requireMock("@/hooks/use-app-config") as { useAppConfig: jest.Mock };
@@ -29,6 +29,12 @@ describe("Welcome", () => {
     first.unmount();
     render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
     expect(track.mock.calls.filter(([name]) => name === "signup_finished")).toHaveLength(1);
+  });
+
+  it("drops the marker when PostHog could not take the event, so a reload counts the signup", async () => {
+    track.mockImplementationOnce(() => Promise.resolve(false));
+    render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+    await waitFor(() => expect(sessionStorage.getItem("sc_signup_finished_sent")).toBeNull());
   });
 
   it("writes nothing to session storage when analytics is not running", () => {

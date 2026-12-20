@@ -51,4 +51,4 @@ server mode) is incompatible with this site's `output: 'export'` configuration.
 
 ## Product analytics
 
-The site sends PostHog page views and funnel events only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time. The production deploy (`.github/workflows/docs-deploy.yml`) takes it from the GitHub Actions repository variable `POSTHOG_KEY`, and `NEXT_PUBLIC_POSTHOG_HOST` from `POSTHOG_HOST`, which is optional and defaults to `https://eu.i.posthog.com`. Without the key, the site loads no analytics code. It runs cookieless, so the PostHog project needs Settings > Web analytics > Cookieless tracking turned on.
+The site sends PostHog page views and funnel events only when `NEXT_PUBLIC_POSTHOG_KEY` is set at build time. The production deploy (`.github/workflows/docs-deploy.yml`) takes it from the GitHub Actions repository variable `POSTHOG_KEY`. Events go to `/relay` on the site (the Pages Function in `functions/relay/`), which forwards them to PostHog EU. Without the key, the site loads no analytics code and the deploy ships no relay. It runs cookieless, so the PostHog project needs Settings > Web analytics > Cookieless tracking turned on.
