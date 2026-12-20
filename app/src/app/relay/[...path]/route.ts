@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
 const LIMIT = 120;
 const SHARED_LIMIT = 3000;
 const WINDOW_MS = 60_000;
+// Bounds memory when many addresses (for example one IPv6 /64) arrive in one window: new ones wait for the next window.
+const MAX_TRACKED_IPS = 20_000;
 const counts = new Map<string, number>();
 let windowStart = 0;
 
@@ -19,6 +21,7 @@ function withinLimit(ip: string): boolean {
     counts.clear();
     windowStart = now;
   }
+  if (!counts.has(ip) && counts.size >= MAX_TRACKED_IPS) return false;
   const count = (counts.get(ip) ?? 0) + 1;
   counts.set(ip, count);
   return count <= (ip === "unknown" ? SHARED_LIMIT : LIMIT);

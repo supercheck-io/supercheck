@@ -48,5 +48,11 @@ describe("PostHog relay route", () => {
     const shared = await statuses("unknown", 3001);
     expect(shared.slice(0, 3000).every((s) => s === 200)).toBe(true);
     expect(shared[3000]).toBe(429);
+    // Another IP is unaffected, and the next minute starts fresh.
+    expect(await statuses("203.0.113.50", 1)).toEqual([200]);
+    const now = Date.now();
+    jest.spyOn(Date, "now").mockReturnValue(now + 60_000);
+    expect(await statuses("198.51.100.7", 1)).toEqual([200]);
+    jest.restoreAllMocks();
   });
 });
