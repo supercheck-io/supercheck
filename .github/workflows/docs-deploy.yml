@@ -180,6 +180,12 @@ jobs:
           NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
         run: npm run build
 
+      # No analytics key: ship no PostHog relay either, so tabs still open on an older build stop forwarding.
+      - name: Drop the analytics relay when analytics is off
+        if: ${{ vars.POSTHOG_KEY == '' }}
+        working-directory: docs
+        run: rm -rf functions/relay
+
       - name: Deploy to Cloudflare Pages
         id: deploy
         uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3

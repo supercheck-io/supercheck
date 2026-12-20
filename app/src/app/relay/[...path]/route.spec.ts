@@ -2,10 +2,14 @@
 const mockConfig = jest.fn();
 const mockRelay = jest.fn(async () => new Response("ok"));
 const mockClientIP = jest.fn();
+const mockLimit = jest.fn(async () => ({ allowed: true }));
 
 jest.mock("@/lib/analytics/config", () => ({ getAnalyticsBrowserConfig: (...args: unknown[]) => mockConfig(...args) }));
 jest.mock("@/lib/analytics/posthog-relay", () => ({ relay: (...args: unknown[]) => mockRelay(...(args as [])) }));
-jest.mock("@/lib/session-security", () => ({ getClientIP: (...args: unknown[]) => mockClientIP(...args) }));
+jest.mock("@/lib/session-security", () => ({
+  getClientIP: (...args: unknown[]) => mockClientIP(...args),
+  checkAnalyticsRelayRateLimit: (...args: unknown[]) => mockLimit(...(args as [])),
+}));
 
 import { POST } from "./route";
 
@@ -17,6 +21,15 @@ describe("PostHog relay route", () => {
   it("answers 404 without contacting PostHog where analytics is off", async () => {
     mockConfig.mockReturnValue({});
     expect((await POST(request())).status).toBe(404);
+    expect(mockRelay).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 past the per-IP limit without contacting PostHog", async () => {
+    mockConfig.mockReturnValue({ key: "phc_x" });
+    mockClientIP.mockReturnValue("203.0.113.9");
+    mockLimit.mockResolvedValueOnce({ allowed: false } as never);
+    expect((await POST(request())).status).toBe(429);
+    expect(mockLimit).toHaveBeenCalledWith("203.0.113.9");
     expect(mockRelay).not.toHaveBeenCalled();
   });
 

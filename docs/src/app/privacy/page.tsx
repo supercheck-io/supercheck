@@ -186,8 +186,9 @@ export default function PrivacyPage() {
                         <h2 className="text-2xl font-semibold mb-4">9. Cookies</h2>
                         <p className="mb-4">
                             We use essential cookies for session management and authentication.
-                            We do not use third-party tracking cookies. Product analytics set no cookies and store nothing
-                            in your browser.
+                            We do not use third-party tracking cookies. Product analytics set no cookies. Their only browser
+                            storage is a marker in session storage, deleted when you close the tab, so that reloading the
+                            welcome page does not count a signup twice.
                         </p>
                     </section>
 

@@ -20,6 +20,11 @@ export function startAnalytics(config: AnalyticsBrowserConfig): void {
     .catch(() => null);
 }
 
+/** Whether funnel analytics started on this page (a key was configured and the visitor did not refuse tracking). */
+export function isTracking(): boolean {
+  return client !== null;
+}
+
 /**
  * Sends one funnel event. Best effort: never throws and never waits on the network. `leaving` sends it at once
  * by beacon, for an event fired just before the page navigates away; await the result (bounded) before navigating

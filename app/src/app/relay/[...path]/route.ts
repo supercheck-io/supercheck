@@ -1,6 +1,6 @@
 import { getAnalyticsBrowserConfig } from "@/lib/analytics/config";
 import { relay } from "@/lib/analytics/posthog-relay";
-import { getClientIP } from "@/lib/session-security";
+import { checkAnalyticsRelayRateLimit, getClientIP } from "@/lib/session-security";
 
 export const dynamic = "force-dynamic";
 
@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 async function handle(request: Request): Promise<Response> {
   if (!getAnalyticsBrowserConfig(request.headers).key) return new Response("Not Found", { status: 404 });
   const ip = getClientIP(request.headers);
+  if (!(await checkAnalyticsRelayRateLimit(ip)).allowed) return new Response("Too Many Requests", { status: 429 });
   return relay(request, ip === "unknown" ? null : ip);
 }
 

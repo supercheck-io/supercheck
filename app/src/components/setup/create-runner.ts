@@ -3,6 +3,7 @@ import { SETUP_LIMITS, type SetupDraft } from "@/lib/setup/draft-schema";
 import type { SetupFeatures } from "@/lib/setup/features";
 import type { SetupStepKey } from "@/lib/setup/persona";
 import { PROJECT_HEADER } from "@/lib/project-header";
+import { track } from "@/lib/analytics/track";
 
 /**
  * Review and create (spec D7, D10, D11). One existing route or action call per item, run one at
@@ -431,6 +432,8 @@ async function createMonitor(item: CreateItem, deps: RunnerDeps, lookup: Lookup,
   const body = res.data as { id: string; heartbeat?: { pingUrl?: string } };
   lookup.monitors?.push({ id: body.id, type: payload.type, target: payload.target, name: payload.name, config: item.kind === "ai_endpoint" ? { aiEndpoint: true } : null });
   await deps.recordCreated(item.key, body.id);
+  // Only a new monitor counts: adopted ones and re-runs return earlier.
+  void track("check_created", { kind: "monitor" });
   return { status: "done", pingUrl: body.heartbeat?.pingUrl };
 }
 

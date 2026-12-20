@@ -1,5 +1,8 @@
 import type { SetupDraft } from "@/lib/setup/draft-schema";
 import { SETUP_FEATURES } from "@/lib/setup/features";
+jest.mock("@/lib/analytics/track", () => ({ track: jest.fn(() => Promise.resolve()) }));
+const { track } = jest.requireMock("@/lib/analytics/track") as { track: jest.Mock };
+
 import { buildCreateItems, runAll, runItem, retryWithDependents, PROJECT_CHANGED_ERROR, PROJECT_HEADER, TAKEN_OVER_ERROR, CANCELLED_ERROR, NETWORK_ERROR, RATE_LIMIT_NOTE, type CreateItem, type ItemResult, type RunnerDeps } from "./create-runner";
 
 const PROJECT = "p-1";
@@ -275,6 +278,21 @@ describe("adopt and never recreate", () => {
     const base = deps.fetchJson;
     deps.fetchJson = jest.fn(async (url, init) => (url.startsWith("/api/monitors?") ? { ok: false, status: 500, data: {} } : base(url, init)));
     expect((await runItem(build(draft())[0], deps)).error).toBe("Could not read monitors");
+  });
+});
+
+describe("check_created analytics", () => {
+  beforeEach(() => track.mockClear());
+
+  it("counts a newly created monitor once, and never an adopted one", async () => {
+    const [item] = build(draft());
+    const fresh = makeDeps();
+    expect((await runItem(item, fresh.deps)).status).toBe("done");
+    expect(track.mock.calls).toEqual([["check_created", { kind: "monitor" }]]);
+    expect((await runItem(item, fresh.deps)).status).not.toBe("done");
+    const existing = makeDeps({}, [{ id: "m-old", type: "website", target: "https://app.example.com/", name: "x" }]);
+    await runItem(item, existing.deps);
+    expect(track).toHaveBeenCalledTimes(1);
   });
 });
 
