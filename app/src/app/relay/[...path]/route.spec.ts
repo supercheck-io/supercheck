@@ -33,6 +33,14 @@ describe("PostHog relay route", () => {
     expect(mockRelay).not.toHaveBeenCalled();
   });
 
+  it("relays without waiting on a stalled rate-limit check", async () => {
+    mockConfig.mockReturnValue({ key: "phc_x" });
+    mockClientIP.mockReturnValue("203.0.113.9");
+    mockLimit.mockReturnValueOnce(new Promise(() => {}) as never);
+    expect((await POST(request())).status).toBe(200);
+    expect(mockRelay).toHaveBeenCalled();
+  });
+
   it("relays with the trusted client IP, or none when it is unknown", async () => {
     mockConfig.mockReturnValue({ key: "phc_x" });
     mockClientIP.mockReturnValueOnce("203.0.113.9").mockReturnValueOnce("unknown");

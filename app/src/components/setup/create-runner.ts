@@ -431,9 +431,9 @@ async function createMonitor(item: CreateItem, deps: RunnerDeps, lookup: Lookup,
   if (!res.ok) return { status: "failed", error: errorText(res.data, "Could not create the monitor") };
   const body = res.data as { id: string; heartbeat?: { pingUrl?: string } };
   lookup.monitors?.push({ id: body.id, type: payload.type, target: payload.target, name: payload.name, config: item.kind === "ai_endpoint" ? { aiEndpoint: true } : null });
-  await deps.recordCreated(item.key, body.id);
-  // Only a new monitor counts: adopted ones and re-runs return earlier.
+  // Only a new monitor counts: adopted ones and re-runs return earlier. Sent before saving progress, which can fail.
   void track("check_created", { kind: "monitor" });
+  await deps.recordCreated(item.key, body.id);
   return { status: "done", pingUrl: body.heartbeat?.pingUrl };
 }
 
