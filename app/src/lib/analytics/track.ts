@@ -33,8 +33,8 @@ export function isTracking(): boolean {
 export function track(event: FunnelEvent, properties: FunnelProperties = {}, leaving = false): Promise<boolean> {
   return (client ?? Promise.resolve(null))
     .then((posthog) => {
-      posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined);
-      return Boolean(posthog);
+      // capture returns undefined when it drops the event (not loaded, client rate limit).
+      return Boolean(posthog?.capture(event, { ...properties }, leaving ? { send_instantly: true, transport: "sendBeacon" } : undefined));
     })
     .catch(() => false);
 }

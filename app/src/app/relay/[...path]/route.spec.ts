@@ -33,12 +33,24 @@ describe("PostHog relay route", () => {
     expect(mockRelay).not.toHaveBeenCalled();
   });
 
-  it("relays without waiting on a stalled rate-limit check", async () => {
+  it("does not wait on a stalled rate-limit check, and still caps each IP then", async () => {
     mockConfig.mockReturnValue({ key: "phc_x" });
-    mockClientIP.mockReturnValue("203.0.113.9");
-    mockLimit.mockReturnValueOnce(new Promise(() => {}) as never);
-    expect((await POST(request())).status).toBe(200);
-    expect(mockRelay).toHaveBeenCalled();
+    mockClientIP.mockReturnValue("198.51.100.7");
+    mockLimit.mockReturnValue(new Promise(() => {}) as never);
+    jest.useFakeTimers({ doNotFake: ["Date"] });
+    try {
+      const statuses: number[] = [];
+      for (let i = 0; i < 121; i++) {
+        const pending = POST(request());
+        await jest.advanceTimersByTimeAsync(500);
+        statuses.push((await pending).status);
+      }
+      expect(statuses.slice(0, 120).every((status) => status === 200)).toBe(true);
+      expect(statuses[120]).toBe(429);
+    } finally {
+      jest.useRealTimers();
+      mockLimit.mockReset().mockResolvedValue({ allowed: true } as never);
+    }
   });
 
   it("relays with the trusted client IP, or none when it is unknown", async () => {
