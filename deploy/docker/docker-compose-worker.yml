@@ -123,6 +123,9 @@ services:
       # Let monitors target private, loopback and reserved addresses (the worker refuses them otherwise).
       ALLOW_INTERNAL_TARGETS: ${ALLOW_INTERNAL_TARGETS:-false}
 
+      # Match the main server: with AI SRE off there, this worker must not queue incident triage.
+      SRE_ENABLED: ${SRE_ENABLED:-true}
+
       # Finalize runs cancelled while still queued. Leave off until every worker runs this version.
       CANCELLED_QUEUED_RECOVERY_ENABLED: ${CANCELLED_QUEUED_RECOVERY_ENABLED:-false}
 

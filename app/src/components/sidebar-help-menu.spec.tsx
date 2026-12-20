@@ -6,6 +6,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (m: string) => mockToast.success(m), error: (m: string) => mockToast.error(m) } }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+const mockConfig = { isCloudHosted: false, isFetched: true, error: null as Error | null };
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => mockConfig }));
 
 const open = (version?: string) => {
   render(<SidebarProvider><SidebarHelpMenu version={version} /></SidebarProvider>);
@@ -14,7 +16,10 @@ const open = (version?: string) => {
 };
 
 describe("SidebarHelpMenu", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.assign(mockConfig, { isCloudHosted: false, isFetched: true, error: null });
+  });
 
   it("links Docs and Changelog in a new tab", () => {
     open("v1.8.0");
@@ -24,6 +29,25 @@ describe("SidebarHelpMenu", () => {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");
     }
+  });
+
+  it("links Cloud system status in a new tab on Cloud", () => {
+    mockConfig.isCloudHosted = true;
+    open("v1.8.0");
+    const link = screen.getByRole("menuitem", { name: /^System status/ });
+    expect(link).toHaveAttribute("href", "https://status.supercheck.io");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it.each([
+    ["self-hosted", { isCloudHosted: false }],
+    ["config still loading", { isCloudHosted: true, isFetched: false }],
+    ["config failed", { isCloudHosted: true, error: new Error("x") }],
+  ])("hides system status when %s", (_, config) => {
+    Object.assign(mockConfig, config);
+    open("v1.8.0");
+    expect(screen.queryByRole("menuitem", { name: /^System status/ })).toBeNull();
   });
 
   it("copies the running version", async () => {
