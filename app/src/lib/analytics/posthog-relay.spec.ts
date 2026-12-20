@@ -54,6 +54,23 @@ describe("relay", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("caps a streamed body that has no content-length", async () => {
+    const chunk = new Uint8Array(400_000);
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 10) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const request = new Request("https://app.supercheck.io/relay/e/", { method: "POST", body: stream, duplex: "half" } as RequestInit);
+    expect(request.headers.get("content-length")).toBeNull();
+    expect((await relay(request, null)).status).toBe(413);
+    expect(sent).toBeLessThan(10);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("answers 502 when PostHog is unreachable", async () => {
     fetchMock.mockRejectedValue(new Error("down"));
     expect((await relay(new Request("https://app.supercheck.io/relay/e/", { method: "POST", body: "x" }), null)).status).toBe(502);

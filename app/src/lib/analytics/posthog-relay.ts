@@ -11,6 +11,32 @@ const ASSET_HOST = "https://eu-assets.i.posthog.com";
 const MAX_BODY_BYTES = 1_000_000;
 const FORWARDED_REQUEST_HEADERS = ["content-type", "content-encoding", "user-agent"];
 const RETURNED_RESPONSE_HEADERS = ["content-type", "cache-control"];
+const UPSTREAM_TIMEOUT_MS = 10_000;
+
+/** The body, or null once it passes MAX_BODY_BYTES. Counts while streaming, so a chunked body with no length is capped too. */
+async function readCapped(request: Request): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 /** Upstream URL for a relayed request, or null when the request is not one posthog-js makes. */
 export function relayTarget(method: string, url: URL): string | null {
@@ -40,9 +66,15 @@ export async function relay(request: Request, clientIp: string | null): Promise<
   if (clientIp) headers.set("x-forwarded-for", clientIp);
 
   try {
-    const body = request.method === "POST" ? await request.arrayBuffer() : undefined;
-    if (body && body.byteLength > MAX_BODY_BYTES) return new Response("Payload Too Large", { status: 413 });
-    const upstream = await fetch(target, { method: request.method, headers, body, redirect: "manual" });
+    const body = request.method === "POST" ? await readCapped(request) : undefined;
+    if (body === null) return new Response("Payload Too Large", { status: 413 });
+    const upstream = await fetch(target, {
+      method: request.method,
+      headers,
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
     const out = new Headers();
     for (const name of RETURNED_RESPONSE_HEADERS) {
       const value = upstream.headers.get(name);
