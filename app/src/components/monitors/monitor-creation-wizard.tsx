@@ -34,6 +34,7 @@ import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useSaveMonitorTags } from "@/hooks/use-tags";
+import { track } from "@/lib/analytics/track";
 
 type WizardStep = "monitor" | "location" | "alerts";
 
@@ -466,6 +467,7 @@ function MonitorCreationWizardContent() {
       if (response.ok) {
         const result = await response.json();
         toast.success("Monitor created successfully");
+        track("check_created", { kind: "monitor" });
         // The full ping URL is returned once, on create; the detail page shows it without a reveal.
         rememberCreatedPingUrl(result.id, result.heartbeat?.pingUrl);
 

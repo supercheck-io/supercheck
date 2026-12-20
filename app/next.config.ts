@@ -122,6 +122,8 @@ const createNextConfig = (phase: string): NextConfig => {
     /* config options here */
     output: "standalone",
     poweredByHeader: false,
+    // PostHog posts to /relay/e/ (trailing slash); src/proxy.ts keeps the usual redirect for every other path.
+    skipTrailingSlashRedirect: true,
     // Release builds with a Sentry token emit maps for upload; the Dockerfile deletes them afterwards.
     productionBrowserSourceMaps: process.env.SENTRY_SOURCEMAPS === "1",
     // Server Actions configuration - increase body size limit for document uploads

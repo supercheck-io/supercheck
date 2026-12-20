@@ -10,6 +10,9 @@ on:
       - "app/src/lib/billing/pricing-copy.ts"
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
+      - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/analytics/posthog-relay.ts"
+      - "app/src/lib/attribution.ts"
       - "CHANGELOG.md"
       - ".github/workflows/docs-deploy.yml"
   pull_request:
@@ -22,6 +25,9 @@ on:
       - "app/src/lib/billing/pricing-copy.ts"
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
+      - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/analytics/posthog-relay.ts"
+      - "app/src/lib/attribution.ts"
       # Read by the docs validation specs (area-tokens, trial-docs), not by the build.
       - "app/src/app/globals.css"
       - "app/.env.example"
@@ -85,6 +91,11 @@ jobs:
         id: trial
         working-directory: docs
         run: npm run test:trial-docs
+
+      # Pages Functions are bundled only at deploy, and the relay imports from app/; catch a broken import here.
+      - name: Bundle the Pages Functions
+        working-directory: docs
+        run: find functions -name '*.ts' -print0 | xargs -0 npx esbuild --bundle --format=esm --platform=neutral --log-level=warning --outdir="$RUNNER_TEMP/functions"
 
       - name: Build static site
         id: build
@@ -159,13 +170,21 @@ jobs:
 
       # Public values for the free tools (separate Cloudflare account). Unset: tool pages show methodology only.
       # UPDATES_FORM_URL is the hosted signup form for product-update emails. Unset: no signup links.
+      # POSTHOG_KEY turns on cookieless funnel analytics (sent to PostHog EU through /relay). Unset: no analytics.
       - name: Build static site
         working-directory: docs
         env:
           NEXT_PUBLIC_CHECKS_API_URL: ${{ vars.TOOLS_API_URL }}
           NEXT_PUBLIC_TOOLS_TURNSTILE_SITE_KEY: ${{ vars.TOOLS_TURNSTILE_SITE_KEY }}
           NEXT_PUBLIC_UPDATES_FORM_URL: ${{ vars.UPDATES_FORM_URL }}
+          NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
         run: npm run build
+
+      # No analytics key: ship no PostHog relay either, so tabs still open on an older build stop forwarding.
+      - name: Drop the analytics relay when analytics is off
+        if: ${{ vars.POSTHOG_KEY == '' }}
+        working-directory: docs
+        run: rm -rf functions/relay
 
       - name: Deploy to Cloudflare Pages
         id: deploy

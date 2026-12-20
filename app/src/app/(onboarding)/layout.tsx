@@ -8,6 +8,9 @@ import { getCurrentUser, getSelectableProjects } from "@/lib/session";
 import { getCurrentProjectContext } from "@/lib/project-context";
 import { ProjectContextProvider } from "@/hooks/use-project-context";
 import { OnboardingOrganizationSelector } from "@/components/onboarding-organization-selector";
+import { headers } from "next/headers";
+import { PostHogBrowser } from "@/components/analytics/posthog-browser";
+import { getAnalyticsBrowserConfig } from "@/lib/analytics/config";
 
 export const metadata: Metadata = {
   title: "Subscription | Supercheck",
@@ -37,9 +40,11 @@ export default async function OnboardingLayout({
   const initialProjects = projects.map(project => ({
     ...project, userRole: project.role || "project_viewer",
   }));
+  const analyticsConfig = getAnalyticsBrowserConfig(await headers());
 
   return (
     <QueryProvider>
+      {analyticsConfig.key ? <PostHogBrowser config={analyticsConfig} /> : null}
       <ProjectContextProvider initialProjects={initialProjects} initialCurrentProject={currentProject}>
       <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/30 relative overflow-hidden">
         {/* Decorative background elements */}

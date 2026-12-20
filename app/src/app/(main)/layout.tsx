@@ -30,6 +30,8 @@ import { ShellBootstrapProvider, type ShellBootstrap } from "@/components/shell-
 import { headers } from "next/headers";
 import { getSentryBrowserConfig } from "@/lib/sentry-client-config";
 import { getSentryDsn } from "@/lib/sentry-gate";
+import { PostHogBrowser } from "@/components/analytics/posthog-browser";
+import { getAnalyticsBrowserConfig } from "@/lib/analytics/config";
 import { getImpersonationStatus } from "@/lib/impersonation-status";
 import { getUserPreferences } from "@/lib/setup/setup-state";
 import { getSetupSummary } from "@/lib/setup/summary";
@@ -239,13 +241,17 @@ export default async function MainLayout({
   }
 
   // Supercheck Cloud only: nothing is read or rendered when self-hosted, without a DSN, or on a status-page host.
-  const sentryConfig = getSentryDsn() ? getSentryBrowserConfig(await headers()) : {};
+  const requestHeaders = await headers();
+  const sentryConfig = getSentryDsn() ? getSentryBrowserConfig(requestHeaders) : {};
+  // Funnel analytics: same rule, Supercheck Cloud with POSTHOG_KEY on the main app host only.
+  const analyticsConfig = getAnalyticsBrowserConfig(requestHeaders);
 
   return (
     <AuthGuard initialSession={initialSession}>
       <ShellBootstrapProvider value={bootstrap}>
         <MonacoPrefetcher />
         {sentryConfig.dsn ? <SentryBrowser config={sentryConfig} /> : null}
+        {analyticsConfig.key ? <PostHogBrowser config={analyticsConfig} /> : null}
         <RecorderAutoConnect />
         <BreadcrumbProvider>
           <ProjectContextProvider

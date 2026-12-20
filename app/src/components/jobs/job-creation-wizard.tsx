@@ -22,6 +22,7 @@ import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateJobCaches } from "@/hooks/use-jobs";
+import { track } from "@/lib/analytics/track";
 
 interface FormData {
   name: string;
@@ -263,6 +264,7 @@ export function JobCreationWizard() {
           description: `Job "${finalData.name}" has been created.`,
           duration: 3000,
         });
+        track("check_created", { kind: "job" });
         if (result.job?.warning) {
           toast.warning("Job created without a schedule", {
             description: result.job.warning,

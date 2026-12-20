@@ -2,6 +2,9 @@ import { getCachedAuthSession } from "@/lib/session-cache";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AuthFrame } from "@/components/auth/auth-shell";
+import { headers } from "next/headers";
+import { PostHogBrowser } from "@/components/analytics/posthog-browser";
+import { getAnalyticsBrowserConfig } from "@/lib/analytics/config";
 
 export const metadata: Metadata = {
   title: "Auth | Supercheck",
@@ -19,5 +22,11 @@ export default async function AuthLayout({
     redirect("/");
   }
 
-  return <AuthFrame>{children}</AuthFrame>;
+  const analyticsConfig = getAnalyticsBrowserConfig(await headers());
+  return (
+    <AuthFrame>
+      {analyticsConfig.key ? <PostHogBrowser config={analyticsConfig} /> : null}
+      {children}
+    </AuthFrame>
+  );
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAllowedCorsOriginPatterns, isCorsOriginAllowed } from "@/lib/cors";
 import { getMcpAllowedOrigins, getMcpResourceUrl, MCP_RESOURCE_PATH } from "@/lib/mcp/config";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
+import { RELAY_PATH } from "@/lib/analytics/posthog-relay";
 
 /**
  * Unified proxy for Next.js 16+
@@ -272,6 +273,16 @@ export function proxy(request: NextRequest) {
   // Fast path: Skip proxy for internal Next.js routes
   if (pathname.startsWith("/_next/")) {
     return NextResponse.next();
+  }
+
+  // next.config sets skipTrailingSlashRedirect for the PostHog relay; every other path keeps Next's 308 to the
+  // canonical URL without the trailing slash. Paths outside the matcher (static files) no longer get it, which
+  // only turns a redirect into a 404 for URLs like /robots.txt/.
+  if (pathname.length > 1 && pathname.endsWith("/") && !pathname.startsWith(`${RELAY_PATH}/`)) {
+    // A plain URL: NextURL would put the trailing slash back when the path is set.
+    const url = new URL(request.nextUrl.href);
+    url.pathname = pathname.replace(/\/+$/, "") || "/";
+    return NextResponse.redirect(url, 308);
   }
 
   // Any name under the status page domain that is neither the app nor a status page (e.g. "staging." or

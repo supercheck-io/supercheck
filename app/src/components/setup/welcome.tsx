@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAppConfig } from "@/hooks/use-app-config";
 import { useSaveAttribution, useSavePersona } from "@/hooks/use-project-setup";
 import { HEARD_ABOUT_OPTIONS, attributionFromQuery } from "@/lib/attribution";
+import { isTracking, track } from "@/lib/analytics/track";
 import { NAV } from "@/lib/nav-areas";
 import { PERSONA_OPTIONS, SETUP_STEP_SHORT_LABEL, isUserPersona, stepOrder, type UserPersona } from "@/lib/setup/persona";
 import { ADMIN_TYPES, TYPE_TONE } from "@/lib/type-tones";
@@ -69,6 +70,27 @@ interface WelcomeProps {
   onDone: () => void;
 }
 
+const SIGNUP_SENT_KEY = "sc_signup_finished_sent";
+
+function clearSessionFlag(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Storage blocked: nothing was stored.
+  }
+}
+
+/** Sets a flag in sessionStorage and returns whether it was already set (false when storage is unavailable). */
+function sessionFlag(key: string): boolean {
+  try {
+    if (sessionStorage.getItem(key)) return true;
+    sessionStorage.setItem(key, "1");
+  } catch {
+    // Storage blocked: send the event rather than lose it.
+  }
+  return false;
+}
+
 /** The one persona question (D13). Saving also marks it as seen, so it is shown once per user. */
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
@@ -83,15 +105,27 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   useEffect(() => {
     // Wait for the config: until it loads, a self-hosted install looks like the cloud.
     if (sentTags.current || mode === "change" || !configLoaded || isSelfHosted) return;
-    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
-    if (!attribution?.source) return;
     sentTags.current = true;
-    sendAttribution({ attribution });
+    // The welcome step is the first page every new account reaches. The analytics event reads the same
+    // sanitized tags from this page's URL (see posthog-privacy), so PostHog and user_attribution agree.
+    const attribution = attributionFromQuery(new URLSearchParams(window.location.search));
+    // Once per tab: a reload of this step before answering must not count the signup twice. The marker is
+    // written only while analytics runs (see the privacy policy).
+    if (isTracking() && !sessionFlag(SIGNUP_SENT_KEY)) {
+      void track("signup_finished", { role: mode === "member" ? "member" : "creator", referrer_host: attribution?.referrerHost }).then((sent) => {
+        // posthog-js failed to load: drop the marker so a reload can still count the signup.
+        if (!sent) clearSessionFlag(SIGNUP_SENT_KEY);
+      });
+    }
+    if (attribution?.source) sendAttribution({ attribution });
   }, [mode, isSelfHosted, configLoaded, sendAttribution]);
 
   const submit = (value: UserPersona | null) => {
     // The answer does not depend on the persona save.
-    if (heardAbout) saveAttribution.mutate({ heardAbout });
+    if (heardAbout) {
+      saveAttribution.mutate({ heardAbout });
+      track("heard_about_answered", { answer: heardAbout });
+    }
     save.mutate(value, {
       onSuccess: () => {
         onDone();

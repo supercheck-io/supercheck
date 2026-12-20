@@ -4,6 +4,7 @@ import { RootProvider } from 'fumadocs-ui/provider/next';
 import { GeistMono } from 'geist/font/mono';
 import { GeistSans } from 'geist/font/sans';
 import SearchDialogWrapper from '../components/search';
+import { SiteAnalytics } from '../components/site-analytics';
 import type { Metadata } from 'next';
 
 
@@ -49,7 +50,10 @@ export default function Layout({ children }: LayoutProps<'/'>) {
             defaultTheme: 'light',
             enableSystem: true,
           }}
-        >{children}</RootProvider>
+        >
+          <SiteAnalytics />
+          {children}
+        </RootProvider>
       </body>
     </html>
   );
