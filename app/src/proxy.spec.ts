@@ -250,3 +250,19 @@ describe("proxy CORS for the MCP endpoint", () => {
     expect(response.headers.get("access-control-expose-headers")).toContain("WWW-Authenticate");
   });
 });
+
+describe("proxy trailing slash", () => {
+  it("redirects a trailing slash to the canonical path, but leaves the PostHog relay alone", async () => {
+    process.env.APP_URL = "https://app.supercheck.dev";
+    const { proxy } = await import("./proxy");
+    const host = { host: "app.supercheck.dev" };
+
+    const redirected = proxy(new NextRequest("https://app.supercheck.dev/tests/?tab=1", { headers: host }));
+    expect(redirected.status).toBe(308);
+    expect(redirected.headers.get("location")).toBe("https://app.supercheck.dev/tests?tab=1");
+
+    const relayed = proxy(new NextRequest("https://app.supercheck.dev/relay/e/?ip=0", { headers: host }));
+    expect(relayed.status).toBe(200);
+    expect(relayed.headers.get("location")).toBeNull();
+  });
+});

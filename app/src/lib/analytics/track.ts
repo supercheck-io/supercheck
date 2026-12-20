@@ -14,7 +14,7 @@ export function startAnalytics(config: AnalyticsBrowserConfig): void {
   const key = config.key;
   client = import("posthog-js")
     .then(({ default: posthog }) => {
-      posthog.init(key, posthogConfig(config.host));
+      posthog.init(key, posthogConfig());
       return posthog;
     })
     .catch(() => null);

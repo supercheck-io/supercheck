@@ -11,6 +11,7 @@ on:
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
       - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/analytics/posthog-relay.ts"
       - "app/src/lib/attribution.ts"
       - "CHANGELOG.md"
       - ".github/workflows/docs-deploy.yml"
@@ -25,6 +26,7 @@ on:
       - "app/src/lib/billing/trial-copy.ts"
       - "app/src/lib/auth/safe-next-path.ts"
       - "app/src/lib/analytics/posthog-privacy.ts"
+      - "app/src/lib/analytics/posthog-relay.ts"
       - "app/src/lib/attribution.ts"
       # Read by the docs validation specs (area-tokens, trial-docs), not by the build.
       - "app/src/app/globals.css"
@@ -163,7 +165,7 @@ jobs:
 
       # Public values for the free tools (separate Cloudflare account). Unset: tool pages show methodology only.
       # UPDATES_FORM_URL is the hosted signup form for product-update emails. Unset: no signup links.
-      # POSTHOG_KEY turns on cookieless funnel analytics; POSTHOG_HOST is optional (EU cloud default). Unset: no analytics.
+      # POSTHOG_KEY turns on cookieless funnel analytics (sent to PostHog EU through /relay). Unset: no analytics.
       - name: Build static site
         working-directory: docs
         env:
@@ -171,7 +173,6 @@ jobs:
           NEXT_PUBLIC_TOOLS_TURNSTILE_SITE_KEY: ${{ vars.TOOLS_TURNSTILE_SITE_KEY }}
           NEXT_PUBLIC_UPDATES_FORM_URL: ${{ vars.UPDATES_FORM_URL }}
           NEXT_PUBLIC_POSTHOG_KEY: ${{ vars.POSTHOG_KEY }}
-          NEXT_PUBLIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: npm run build
 
       - name: Deploy to Cloudflare Pages

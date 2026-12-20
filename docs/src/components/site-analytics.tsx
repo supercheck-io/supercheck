@@ -12,7 +12,6 @@ import { appLinkTarget, landingTags, withLandingTags } from "../lib/analytics-li
 import { CLOUD_APP_URL } from "../lib/tools-funnel";
 
 const KEY = (process.env.NEXT_PUBLIC_POSTHOG_KEY ?? "").trim();
-const HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST;
 
 let client: Promise<PostHog | null> | null = null;
 /** Set once posthog-js has loaded, so a click can tell whether its event would be lost to the navigation. */
@@ -24,7 +23,7 @@ function start(): Promise<PostHog | null> | null {
   if (!KEY || typeof window === "undefined" || trackingRefused()) return null;
   client ??= import("posthog-js")
     .then(({ default: posthog }) => {
-      posthog.init(KEY, posthogConfig(HOST));
+      posthog.init(KEY, posthogConfig());
       ready = true;
       return posthog;
     })

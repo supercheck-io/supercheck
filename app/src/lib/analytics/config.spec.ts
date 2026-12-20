@@ -25,9 +25,9 @@ describe("getAnalyticsBrowserConfig", () => {
     expect(getAnalyticsBrowserConfig(headers("status.example.com"), { POSTHOG_KEY: "phc_x" }, false)).toEqual({});
   });
 
-  it("returns the key and host on the cloud app host", () => {
+  it("returns the key on the cloud app host", () => {
     expect(
-      getAnalyticsBrowserConfig(headers("app.supercheck.io"), { POSTHOG_KEY: " phc_x ", POSTHOG_HOST: "https://eu.i.posthog.com" }, false),
-    ).toEqual({ key: "phc_x", host: "https://eu.i.posthog.com" });
+      getAnalyticsBrowserConfig(headers("app.supercheck.io"), { POSTHOG_KEY: " phc_x " }, false),
+    ).toEqual({ key: "phc_x" });
   });
 });

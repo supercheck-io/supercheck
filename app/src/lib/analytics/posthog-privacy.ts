@@ -8,6 +8,7 @@
  * sanitizer as the signup attribution, and any property we did not name is dropped. Check content,
  * results, URLs under test, variables, headers, logs and screenshots are never passed to `track`.
  */
+import { RELAY_PATH } from "./posthog-relay";
 import { sanitizeAttribution, type Attribution } from "../attribution";
 
 /** The part of posthog-js's CaptureResult that `before_send` reads and returns. */
@@ -19,8 +20,6 @@ export interface CaptureResult {
   $set_once?: Record<string, unknown>;
   timestamp?: Date;
 }
-
-export const DEFAULT_POSTHOG_HOST = "https://eu.i.posthog.com";
 
 /** The funnel, in order. Landing is a `$pageview` of the site's home page. */
 export const FUNNEL_EVENTS = [
@@ -161,9 +160,11 @@ export function trackingRefused(): boolean {
  * The one PostHog configuration both surfaces use. Cookieless mode also needs "Cookieless tracking" turned
  * on in the PostHog project (Settings > Web analytics), or PostHog discards the events.
  */
-export function posthogConfig(host: string | undefined) {
+export function posthogConfig() {
   return {
-    api_host: host?.trim() || DEFAULT_POSTHOG_HOST,
+    // Same-origin relay to PostHog EU (./posthog-relay); ui_host keeps toolbar and links on PostHog itself.
+    api_host: RELAY_PATH,
+    ui_host: "https://eu.posthog.com",
     defaults: "2026-08-30",
     cookieless_mode: "always",
     person_profiles: "never",

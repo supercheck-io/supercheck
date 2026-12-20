@@ -102,9 +102,10 @@ describe("posthog privacy", () => {
   });
 
   it("runs cookieless with replay, autocapture, flags and remote scripts off", () => {
-    const config = posthogConfig(undefined);
+    const config = posthogConfig();
     expect(config).toMatchObject({
-      api_host: "https://eu.i.posthog.com",
+      api_host: "/relay",
+      ui_host: "https://eu.posthog.com",
       cookieless_mode: "always",
       person_profiles: "never",
       autocapture: false,
@@ -115,7 +116,6 @@ describe("posthog privacy", () => {
       respect_dnt: true,
     });
     expect(config.before_send).toBe(scrubEvent);
-    expect(posthogConfig(" https://us.i.posthog.com ").api_host).toBe("https://us.i.posthog.com");
   });
 
   describe("trackingRefused", () => {

@@ -9,7 +9,7 @@ COPY app/public/openapi.json /app/app/public/openapi.json
 # The pricing page imports the plan catalog and its copy helpers from the app.
 COPY app/src/lib/billing/plan-catalog.json app/src/lib/billing/trial-copy.ts app/src/lib/billing/pricing-copy.ts /app/app/src/lib/billing/
 # Site analytics shares the PostHog privacy rules and the attribution sanitizer with the app.
-COPY app/src/lib/analytics/posthog-privacy.ts /app/app/src/lib/analytics/
+COPY app/src/lib/analytics/posthog-privacy.ts app/src/lib/analytics/posthog-relay.ts /app/app/src/lib/analytics/
 COPY app/src/lib/attribution.ts /app/app/src/lib/
 # /changelog renders the repository changelog.
 COPY CHANGELOG.md /app/CHANGELOG.md
