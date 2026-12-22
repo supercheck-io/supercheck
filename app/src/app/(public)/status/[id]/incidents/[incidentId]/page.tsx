@@ -8,6 +8,7 @@ import { isStatusPageBrandingHidden } from "@/lib/feature-flags";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { cache } from "react";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 // Incident detail pages should reflect current publication and incident data on
 // every request rather than serving stale prerendered results.
@@ -78,7 +79,7 @@ export async function generateMetadata({
   }
 
   return {
-    title: `${result.incident.name} - ${statusPage.name}`,
+    title: `${result.incident.name} - ${publicStatusPageName(statusPage)}`,
     description: result.incident.body || undefined,
   };
 }

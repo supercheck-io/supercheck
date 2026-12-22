@@ -227,4 +227,12 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(body).toContain("<strong>Status:</strong> Wird untersucht");
     expect(body).toContain(`<atom:link href="https://status.example.test/api/status-pages/${pageId}/rss"`);
   });
+
+  it("names the feed by the public headline, never the internal title", async () => {
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ ...statusPage, name: "Acme internal", headline: "Acme & Co", pageDescription: null });
+    const body = await (await call()).text();
+    expect(body).toContain("<title>Acme &amp; Co - Status Updates</title>");
+    expect(body).toContain("Real-time status updates for Acme &amp; Co");
+    expect(body).not.toContain("Acme internal");
+  });
 });

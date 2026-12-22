@@ -1,4 +1,5 @@
 import type { ComponentStatus, IncidentImpact, IncidentStatus } from "@/db/schema/types";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Props the public status page client needs, and nothing else. They cross to anonymous browsers in the
@@ -75,7 +76,8 @@ type PublicIncidentRow = {
 export function pickPublicStatusPage(page: PublicStatusPageRow) {
   return {
     id: page.id,
-    name: page.name,
+    // The internal title stays out of the public payload when a headline replaces it.
+    name: publicStatusPageName(page),
     headline: page.headline ?? null,
     pageDescription: page.pageDescription ?? null,
     supportUrl: page.supportUrl ?? null,

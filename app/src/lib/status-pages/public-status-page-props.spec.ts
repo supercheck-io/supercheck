@@ -138,3 +138,8 @@ it("narrows a status page for the incident detail subscription settings", () => 
     allowIncidentSubscribers: true,
   });
 });
+
+it("keeps the internal title out of the public payload when the page has a headline", () => {
+  expect(pickPublicStatusPage({ ...statusPage, name: "Acme internal", headline: "Acme Status" }).name).toBe("Acme Status");
+  expect(pickPublicStatusPage(statusPage).name).toBe("Acme");
+});

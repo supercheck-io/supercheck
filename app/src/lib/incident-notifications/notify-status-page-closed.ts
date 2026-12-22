@@ -7,6 +7,7 @@ import { deliverSlackText, escapeSlackText } from "@/lib/slack-delivery.service"
 import { resolveWebhookSecret, signUnsubscribeToken } from "@/lib/subscriber-tokens";
 import { deliverWebhook } from "@/lib/webhook-delivery.service";
 import { db } from "@/utils/db";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 const escapeHtml = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -21,7 +22,7 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
   try {
     const page = await db.query.statusPages.findFirst({
       where: eq(statusPages.id, statusPageId),
-      columns: { name: true },
+      columns: { name: true, headline: true },
     });
     if (!page) return;
     const subscribers = await db.query.statusPageSubscribers.findMany({
@@ -34,7 +35,8 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
     });
     if (subscribers.length === 0) return;
 
-    const message = `The status page "${page.name}" is no longer published, so you will not receive further updates from it.`;
+    const pageName = publicStatusPageName(page);
+    const message = `The status page "${pageName}" is no longer published, so you will not receive further updates from it.`;
     const appUrl = emailAppUrl();
     let failed = 0;
     for (const subscriber of subscribers) {
@@ -54,7 +56,7 @@ export async function notifyStatusPageClosed(statusPageId: string): Promise<void
         const unsubscribeUrl = `${appUrl}/status/unsubscribe/${token}`;
         const result = await EmailService.getInstance().sendEmail({
           to: subscriber.email,
-          subject: `${page.name} is no longer published`,
+          subject: `${pageName} is no longer published`,
           text: `${message}\n\nUnsubscribe: ${unsubscribeUrl}`,
           html: `<p>${escapeHtml(message)}</p><p><a href="${unsubscribeUrl}">Unsubscribe</a></p>`,
           headers: {

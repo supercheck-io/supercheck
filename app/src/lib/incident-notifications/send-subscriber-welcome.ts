@@ -9,6 +9,7 @@ import { EmailService } from "@/lib/email-service";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 import { signUnsubscribeToken } from "@/lib/subscriber-tokens";
 import { db } from "@/utils/db";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Confirms a newly verified email subscription. Best effort: never throws, and sends nothing when the
@@ -32,7 +33,7 @@ export async function sendSubscriberWelcome(subscriberId: string): Promise<boole
     const appUrl = emailAppUrl();
     const token = signUnsubscribeToken(subscriber.id);
     const content = await renderStatusPageWelcomeEmail({
-      statusPageName: page.name,
+      statusPageName: publicStatusPageName(page),
       logoUrl: statusPageEmailLogoUrl(page.transactionalLogo),
       statusPageUrl: getPublicStatusPageUrl({
         subdomain: page.subdomain,

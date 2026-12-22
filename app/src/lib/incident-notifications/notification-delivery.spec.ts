@@ -61,7 +61,8 @@ beforeEach(() => {
   });
   (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({
     id: "page",
-    name: "Status",
+    name: "Acme internal",
+    headline: "Acme Status",
     status: "published",
     language: "en",
     allowEmailSubscribers: true,
@@ -90,12 +91,14 @@ it("sends the update body and timestamp even when creation notifications were of
     expect.objectContaining({
       incidentDescription: update.body,
       incidentStatus: "monitoring",
+      statusPageName: "Acme Status",
       updateTimestamp: expect.stringContaining("19"),
     }),
   );
   expect(mockSendEmail).toHaveBeenCalledTimes(1);
   await sendWebhookNotifications("incident", "page", update);
   await sendSlackNotifications("incident", "page", update);
+  expect(deliverSlackMessage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ statusPageName: "Acme Status" }));
   for (const deliver of [deliverWebhook, deliverSlackMessage]) {
     expect(deliver).toHaveBeenCalledWith(
       "https://example.com/hook",
