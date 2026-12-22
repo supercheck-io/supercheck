@@ -115,11 +115,11 @@ test("home: canonical and accessible names for the search and video buttons", as
   await expect(page.getByRole("button", { name: "Watch the overview · 2 min video" })).toBeVisible();
 });
 
-test("home: proof and AI SRE come before the rest of the platform, and the incident is labelled as an example", async ({ page }) => {
+test("home: the tool logos and AI SRE come before the rest of the platform, and the incident is labelled as an example", async ({ page }) => {
   await page.goto("/");
   const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
   expect(headings.slice(0, 4)).toEqual([
-    "Check it yourself",
+    "Works with the tools you already use",
     "From alert to likely cause, with the evidence",
     "One place for the work between deploy and incident",
     "Check your site for free",
@@ -127,8 +127,7 @@ test("home: proof and AI SRE come before the rest of the platform, and the incid
   const example = page.getByRole("figure", { name: "Checkout API: Monitor down" });
   await expect(example.getByText("Example", { exact: true })).toBeVisible();
   await expect(example).toContainText("From our demo project");
-  const proof = page.getByRole("region", { name: "Check it yourself" }).getByRole("link");
-  await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
+  await expect(page.getByRole("region", { name: "Works with the tools you already use" }).getByRole("listitem")).toHaveCount(12);
 });
 
 test("home hero: text and buttons sit beside the headline on wide screens and under it on narrow ones", async ({ page }) => {
