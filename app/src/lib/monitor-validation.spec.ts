@@ -481,3 +481,26 @@ describe("stored legacy values do not block unrelated edits", () => {
     })).toEqual({ success: true });
   });
 });
+
+describe("SSL Check needs an https target", () => {
+  const ssl = { enableSslCheck: true };
+  const site = (target: string, config: unknown, stored?: { target: string; config: unknown }) =>
+    validateMonitorConfiguration({ type: "website", target, config, incomingConfig: config, storedConfig: stored?.config, storedTarget: stored?.target });
+  const refused = { success: false, details: expect.stringContaining("needs an https:// target") };
+
+  it("refuses it on http:// at create, and accepts https:// or the check off", () => {
+    expect(site("http://example.com", ssl)).toMatchObject(refused);
+    expect(site("HTTP://example.com", ssl)).toMatchObject(refused);
+    expect(site("https://example.com", ssl)).toEqual({ success: true });
+    expect(site("http://example.com", { enableSslCheck: false })).toEqual({ success: true });
+  });
+
+  it("refuses an update that turns it on, or moves the target to http:// while it is on", () => {
+    expect(site("http://example.com", ssl, { target: "http://example.com", config: {} })).toMatchObject(refused);
+    expect(site("http://example.com", ssl, { target: "https://example.com", config: ssl })).toMatchObject(refused);
+  });
+
+  it("keeps a monitor already saved that way editable", () => {
+    expect(site("http://example.com", ssl, { target: "http://example.com", config: ssl })).toEqual({ success: true });
+  });
+});

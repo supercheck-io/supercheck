@@ -1219,7 +1219,9 @@ export function MonitorForm({
       // For edit mode, always go directly to save - never show alerts from form submission
       // Alerts can only be accessed via the "Configure Alerts" button in edit mode
       if (editMode) {
-        await handleDirectSave(apiData, true); // Include existing alert settings to preserve them
+        // Turning SSL Check on turns its expiry alert on too, as the Alerts panel does; otherwise the settings are kept as stored.
+        const turnsSslOn = config.enableSslCheck === true && initialConfig?.enableSslCheck !== true;
+        await handleDirectSave({ ...apiData, alertConfig: turnsSslOn ? { ...alertConfig, alertOnSslExpiration: true } : alertConfig });
         return;
       }
 
@@ -1251,13 +1253,11 @@ export function MonitorForm({
   }
 
   async function handleDirectSave(
-    apiData: Record<string, unknown>,
-    includeAlerts = false
+    apiData: Record<string, unknown>
   ) {
     setIsSubmitting(true);
 
     try {
-      const saveData = includeAlerts ? { ...apiData, alertConfig } : apiData;
       const endpoint = editMode ? `/api/monitors/${id}` : "/api/monitors";
       const method = editMode ? "PUT" : "POST";
 
@@ -1267,7 +1267,7 @@ export function MonitorForm({
           "Content-Type": "application/json",
           ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
-        body: JSON.stringify(saveData),
+        body: JSON.stringify(apiData),
       });
 
       if (!response.ok) {
@@ -1377,7 +1377,7 @@ export function MonitorForm({
           ...(type === "heartbeat" ? {} : { locationConfig }),
         },
       };
-      await handleDirectSave(updateData, true);
+      await handleDirectSave(updateData);
     }
   }
 

@@ -812,6 +812,7 @@ export async function PUT(req: NextRequest) {
       incomingConfig: updateData.config,
       incomingTarget: updateData.target,
       storedConfig: monitorData[0].config,
+      storedTarget: monitorData[0].type === "website" ? monitorData[0].target : undefined,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

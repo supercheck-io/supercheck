@@ -283,6 +283,7 @@ export async function PUT(
       incomingConfig: updateData.config,
       incomingTarget: updateData.target,
       storedConfig: currentMonitor.config,
+      storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -758,6 +759,7 @@ export async function PATCH(
       incomingConfig: rawData.config,
       incomingTarget: updatePayload.target,
       storedConfig: currentMonitor.config,
+      storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });

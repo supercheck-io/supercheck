@@ -112,4 +112,34 @@ describe("website monitor SSL check while creating", () => {
       global.fetch = originalFetch;
     }
   });
+
+  it.each([
+    ["turns the expiry alert on with SSL Check", false, true],
+    ["keeps an expiry alert that was turned off while SSL Check was already on", true, false],
+  ])("%s when saved without opening Alerts", async (_name, storedSsl, expected) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { container } = render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: storedSsl } as never}
+          initialConfig={{ enableSslCheck: storedSsl }}
+          alertConfig={{ enabled: true, notificationProviders: [], alertOnFailure: true, alertOnSslExpiration: false } as never}
+        />,
+      );
+      if (storedSsl) fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
+      else fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.submit(container.querySelector("form")!);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.config.enableSslCheck).toBe(true);
+      expect(body.alertConfig).toMatchObject({ enabled: true, alertOnSslExpiration: expected });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });
