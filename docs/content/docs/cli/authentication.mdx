@@ -39,6 +39,11 @@ Shows your API URL, project and role. `--json` adds the organization. Token iden
 </Step>
 </Steps>
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="CLI sign-in diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
+
 ```mermaid
 sequenceDiagram
     participant C as CLI
@@ -51,6 +56,9 @@ sequenceDiagram
     C->>S: Poll (or re-run login)
     S-->>C: Project-scoped CLI key (90 days)
 ```
+
+</div>
+</div>
 
 - The browser-login key is project-scoped, expires after 90 days and appears under **CLI Tokens**, where you can revoke it.
 - Each project holds up to 20 active (enabled and unexpired) CLI tokens. Every browser login creates one, so revoke unused tokens.

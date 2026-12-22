@@ -12,6 +12,11 @@ Open **Communicate → Status Pages**, then **Manage** to edit a page.
 
 ![Status Pages List](/screenshots/status-pages-list.webp)
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Status page setup diagram" tabIndex={0}>
+<div className="min-w-[50rem]">
+
 ```mermaid
 flowchart LR
     A[Create page<br/>draft] --> B[Add components]
@@ -25,6 +30,9 @@ flowchart LR
     class A,B,C,D step
     class E,F live
 ```
+
+</div>
+</div>
 
 <Steps>
 <Step>
@@ -107,6 +115,11 @@ A component is a public service. It can link to an internal service without publ
 
 ![Add Component](/screenshots/status-page-add-component.webp)
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Component status diagram" tabIndex={0}>
+<div className="min-w-[50rem]">
+
 ```mermaid
 flowchart LR
     M[Linked monitors] --> T{Failing monitors<br/>at or above threshold?}
@@ -116,6 +129,9 @@ flowchart LR
     O --> C
     C --> P[Page banner and badge]
 ```
+
+</div>
+</div>
 
 | Aggregation | Component status |
 |---|---|
@@ -172,6 +188,11 @@ Choose **New status update** (the page needs a component first).
 
 A CLI token with status page update access can post and update public incidents with `supercheck status-incident` (see [CLI commands](/docs/cli/commands#status-page-incidents)) or the API (`POST /api/status-pages/{id}/incidents`, `POST /api/status-pages/{id}/incidents/{incidentId}/updates`). Subscribers are notified only when you ask. To record an outage after the fact, send a start and end time: the incident is posted resolved for that window (end not in the future, start at most 90 days back), never notifies subscribers, and leaves component status unchanged.
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Status update stages diagram" tabIndex={0}>
+<div className="min-w-[36rem]">
+
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
@@ -189,6 +210,9 @@ flowchart LR
     class S pending
     class D complete
 ```
+
+</div>
+</div>
 
 | Status | Meaning | Impact | Meaning |
 |---|---|---|---|
@@ -213,6 +237,11 @@ Use **Scheduled** status and set the window. The maintenance activates at the st
 
 Visitors follow the whole page or choose **Only specific components** (shown when the page has more than one). To follow one incident, they open it and choose **Subscribe**; this needs incident subscriptions on in **Settings → Subscriptions**, where you also turn channels on or off. Subscribers get created, updated, resolved and maintenance updates only when **Notify subscribers** was selected.
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Subscriber updates diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
+
 ```mermaid
 sequenceDiagram
     accTitle: Status page updates
@@ -235,6 +264,9 @@ sequenceDiagram
         Environment->>App: Read incident timeline
     end
 ```
+
+</div>
+</div>
 
 <Tabs items={['Email', 'Slack', 'Webhook']}>
 <Tab value="Email">
@@ -306,6 +338,11 @@ The **Subscribers** tab lists subscribers with verification status, search, CSV 
 
 Use a subdomain such as `status.example.net`. Apex domains are not supported.
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Custom domain setup diagram" tabIndex={0}>
+<div className="min-w-[50rem]">
+
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
@@ -319,6 +356,9 @@ flowchart LR
     class Domain,DNS,Verify,Publish action
     class Share complete
 ```
+
+</div>
+</div>
 
 <Steps>
 <Step>
