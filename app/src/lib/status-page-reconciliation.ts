@@ -192,9 +192,19 @@ async function forgetOutageSavedByMaintenance(tx: Tx, componentId: string, outag
   }
 }
 
-/** The status a component returns to when maintenance ends. A saved under_maintenance only says another one ran then. */
-const statusAfterMaintenance = (saved: string | null): ComponentStatus =>
-  saved && saved !== "under_maintenance" ? (saved as ComponentStatus) : "operational";
+/**
+ * The status maintenance saves for a component, to return it to at its end. While other maintenance runs on the component,
+ * under_maintenance only says that, so the status that one saved is taken over. Otherwise it was set by hand and is kept.
+ */
+export async function statusToSaveForMaintenance(tx: Tx, componentId: string, status: string): Promise<string> {
+  if (status !== "under_maintenance") return status;
+  const [running] = await tx.select({ oldStatus: incidentComponents.oldStatus }).from(incidentComponents)
+    .where(and(eq(incidentComponents.componentId, componentId), inArray(incidentComponents.id, runningMaintenanceLinks(tx)))).limit(1);
+  return running ? (running.oldStatus ?? "operational") : status;
+}
+
+/** The status a component returns to when maintenance ends. */
+const statusAfterMaintenance = (saved: string | null) => (saved ?? "operational") as ComponentStatus;
 
 /**
  * "Restore components" on a manually resolved public incident, with the rules reconciliation applies. The incident must
@@ -388,14 +398,9 @@ export async function reconcileStatusPages(): Promise<boolean> {
       for (const link of affected) {
         if (starting && !ending && incident.autoTransitionToMaintenanceState) {
           const component = await tx.query.statusPageComponents.findFirst({ where: eq(statusPageComponents.id, link.componentId) });
-          let saved = component?.status;
-          if (saved === "under_maintenance") {
-            // Other maintenance already runs here: take over the status it saved, not the one from when this was posted.
-            const [running] = await tx.select({ oldStatus: incidentComponents.oldStatus }).from(incidentComponents)
-              .where(and(eq(incidentComponents.componentId, link.componentId), inArray(incidentComponents.id, runningMaintenanceLinks(tx)))).limit(1);
-            saved = statusAfterMaintenance(running?.oldStatus ?? null);
-          }
-          await tx.update(incidentComponents).set({ oldStatus: saved ?? "operational" }).where(eq(incidentComponents.id, link.id));
+          // The status now, not the one from when this was posted.
+          const saved = await statusToSaveForMaintenance(tx, link.componentId, component?.status ?? "operational");
+          await tx.update(incidentComponents).set({ oldStatus: saved }).where(eq(incidentComponents.id, link.id));
           await tx.update(statusPageComponents).set({ status: "under_maintenance", updatedAt: now }).where(eq(statusPageComponents.id, link.componentId));
         }
         if (ending && incident.status === "monitoring" && incident.autoTransitionToOperationalState) await tx.update(statusPageComponents).set({ status: statusAfterMaintenance(link.oldStatus), updatedAt: now }).where(and(eq(statusPageComponents.id, link.componentId), eq(statusPageComponents.status, "under_maintenance")));

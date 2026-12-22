@@ -524,6 +524,48 @@ describe("a component without monitors after maintenance ends", () => {
     expect(await componentStatus()).toBe("operational");
   });
 
+  it("stays under maintenance when that was set by hand before the maintenance", async () => {
+    await setByHand("under_maintenance");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    await end(window);
+    expect(await componentStatus()).toBe("under_maintenance");
+  });
+
+  it("stays under maintenance set by hand through overlapping maintenances", async () => {
+    await setByHand("under_maintenance");
+    const first = await maintenance();
+    await reconcileStatusPages();
+    const second = await maintenance();
+    await reconcileStatusPages();
+    await end(first);
+    await end(second);
+    expect(await componentStatus()).toBe("under_maintenance");
+  });
+
+  it("stays under maintenance set by hand when the maintenance is resolved by hand", async () => {
+    await setByHand("under_maintenance");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    expect(await resolve(window, true)).toMatchObject({ success: true });
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("under_maintenance");
+  });
+
+  it("does not keep the status of another maintenance that ran when this one was posted", async () => {
+    const first = await maintenance();
+    await reconcileStatusPages();
+    const second = await maintenance(30);
+    await end(first);
+    expect(await componentStatus()).toBe("operational");
+    // Started without the component status change, so the status saved when it was posted is the one used.
+    await mockDatabase.update(schema.incidents).set({ autoTransitionToMaintenanceState: false }).where(eq(schema.incidents.id, second));
+    await makeDue(second, "scheduledFor");
+    await reconcileStatusPages();
+    await end(second);
+    expect(await componentStatus()).toBe("operational");
+  });
+
   it("does not return to an outage that was over before overlapping maintenances began", async () => {
     const outage = await post("investigating", "major_outage");
     const second = await maintenance(30);
