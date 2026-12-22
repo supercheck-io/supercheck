@@ -12,6 +12,10 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
+import {
+  cloudWatchSummary,
+  readCloudWatchMetricData,
+} from './providers/cloudwatch-metrics';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -587,15 +591,6 @@ function xmlBlocks(xml: string, tag: string) {
   return blocks;
 }
 
-function xmlMemberValues(xml: string, containerTag: string) {
-  const container = xmlText(xml, containerTag)
-    ? xmlBlocks(xml, containerTag)[0]
-    : '';
-  return container
-    ? xmlBlocks(container, 'member').map((block) => xmlDecode(block))
-    : [];
-}
-
 function cloudWatchSeverity(state: string) {
   if (state === 'ALARM') return 'critical';
   if (state === 'INSUFFICIENT_DATA') return 'warning';
@@ -708,6 +703,7 @@ async function fetchJson(
 async function cloudWatchRequest(
   job: LeasedJob,
   parameters: Record<string, string>,
+  timeoutMs = job.jobSpec.budget.maxSeconds * 1000,
 ): Promise<string> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
@@ -781,7 +777,7 @@ async function cloudWatchRequest(
         ...(sessionToken ? { 'X-Amz-Security-Token': sessionToken } : {}),
       },
       body,
-      signal: AbortSignal.timeout(spec.budget.maxSeconds * 1000),
+      signal: AbortSignal.timeout(timeoutMs),
       redirect: 'error',
     },
     async (response) => {
@@ -1632,7 +1628,6 @@ async function executeCloudWatchMetricData(
     Action: 'GetMetricData',
     StartTime: spec.timeWindow.start,
     EndTime: spec.timeWindow.end,
-    MaxDatapoints: String(Math.min(Math.max(spec.budget.maxRows * 2, 1), 1000)),
     'MetricDataQueries.member.1.Id': 'm1',
     'MetricDataQueries.member.1.ReturnData': 'true',
     'MetricDataQueries.member.1.MetricStat.Metric.Namespace': query.namespace,
@@ -1651,25 +1646,19 @@ async function executeCloudWatchMetricData(
     ] = dimension.value;
   });
 
-  const xml = await cloudWatchRequest(job, body);
-  const resultsContainer = xmlBlocks(xml, 'MetricDataResults')[0] ?? '';
-  const results = xmlBlocks(resultsContainer, 'member');
+  const { series, incomplete } = await readCloudWatchMetricData({
+    request: (parameters, timeoutMs) =>
+      cloudWatchRequest(job, parameters, timeoutMs),
+    parameters: body,
+    budgetMs: spec.budget.maxSeconds * 1000,
+    xml: { text: xmlText, blocks: xmlBlocks },
+  });
   const region = cloudWatchRegion(endpoint, regionFromCredential(job));
 
-  return bounded(
-    results.map((result) => {
-      const label =
-        xmlText(result, 'Label') || `${query.namespace}/${query.metricName}`;
-      const values = xmlMemberValues(result, 'Values').slice(
-        0,
-        spec.budget.maxRows,
-      );
-      const timestamps = xmlMemberValues(result, 'Timestamps').slice(
-        0,
-        spec.budget.maxRows,
-      );
-      const latestValue = values[0];
-      const latestTimestamp = timestamps[0];
+  const evidence = bounded(
+    series.map((result) => {
+      const label = result.label || `${query.namespace}/${query.metricName}`;
+      const latestTimestamp = result.timestamps[0];
       const title = `CloudWatch metric: ${label}`;
       const sourceUri = `https://${region}.console.aws.amazon.com/cloudwatch/home?region=${awsEncode(region)}#metricsV2`;
 
@@ -1678,8 +1667,7 @@ async function executeCloudWatchMetricData(
         sourceUri,
         title,
         summary: [
-          `${values.length} datapoint${values.length === 1 ? '' : 's'}`,
-          latestValue ? `latest ${latestValue}` : null,
+          ...cloudWatchSummary(result, incomplete),
           query.dimensions.length
             ? query.dimensions
                 .map((dimension) => `${dimension.name}=${dimension.value}`)
@@ -1695,6 +1683,7 @@ async function executeCloudWatchMetricData(
     }),
     spec.budget.maxRows,
   );
+  return { ...evidence, truncated: evidence.truncated || incomplete };
 }
 
 async function executeCloudWatch(
