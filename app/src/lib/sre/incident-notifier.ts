@@ -821,7 +821,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const fallbackProviders = addPolicyFallback
       ? await listPolicyProviders(input.organizationId, input.projectId, policy?.channelIds ?? [])
       : fallbackIds.length > 0
-        ? await listPolicyProviders(input.organizationId, input.projectId, fallbackIds)
+        ? await listFallbackProviders(input, fallbackIds)
         : [];
     // The worker's recovery covers the source's own channels; only the fallback channels still need the resolve.
     const ownProviders = workerSendsRecovery ? [] : sourceProviders;
@@ -857,10 +857,9 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     if (addPolicyFallback) await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok && fallbackProviders.some((f) => f.id === c.providerId)));
     // Reminders and escalations record their own row; this one lets a channel used only by the policy show "Last used".
     else if (input.event !== "unacknowledged" && input.event !== "escalated") {
-      // A manual reopen starts a new cycle: keep its fallback channels on record for that cycle's automatic resolve.
-      const isFallback = (c: { providerId: string }) => input.event === "reopened" && fallbackProviders.some((f) => f.id === c.providerId);
-      await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok && !isFallback(c)), "delivery");
-      await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok && isFallback(c)));
+      // A manual reopen starts a new cycle: mark its fallback channels for that cycle's automatic resolve.
+      const isFallback = (id: string) => input.event === "reopened" && fallbackProviders.some((f) => f.id === id);
+      await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok).map((c) => (isFallback(c.providerId) ? { ...c, fallback: true } : c)), "delivery");
     }
     // Keep the claim once anything went out (participant emails): a retry would email those people again.
     if (sent === 0 && delivered.length > 0 && !delivered.some((result) => result !== null)) await releaseEvent(input, claim);
@@ -947,20 +946,28 @@ async function fallbackChannelIds(incidentId: string, since: Date | null): Promi
       and(
         eq(sreIncidentTimelineEvents.incidentId, incidentId),
         eq(sreIncidentTimelineEvents.eventType, "notification"),
-        sql`${sreIncidentTimelineEvents.eventData}->>'kind' = 'fallback'`,
+        sql`(${sreIncidentTimelineEvents.eventData}->>'kind' = 'fallback' or ${sreIncidentTimelineEvents.eventData} @> '{"kind":"delivery","channels":[{"fallback":true}]}'::jsonb)`,
         since ? gte(sreIncidentTimelineEvents.createdAt, since) : undefined,
       ),
     )
-    .limit(20);
+    .orderBy(desc(sreIncidentTimelineEvents.createdAt))
+    .limit(500);
   const ids = rows.flatMap((row) => {
-    const channels = (row.data as { channels?: Array<{ providerId?: unknown }> } | null)?.channels;
-    return Array.isArray(channels) ? channels.map((c) => c?.providerId).filter((id): id is string => typeof id === "string" && isUuid(id)) : [];
+    const data = row.data as { kind?: string; channels?: Array<{ providerId?: unknown; fallback?: boolean }> } | null;
+    const channels = data?.channels;
+    return Array.isArray(channels) ? channels.filter((c) => data?.kind === "fallback" || c?.fallback).map((c) => c?.providerId).filter((id): id is string => typeof id === "string" && isUuid(id)) : [];
   });
   return [...new Set(ids)];
 }
 
+/** Channels told about earlier openings can outnumber one policy's channels, the most a single lookup returns. */
+async function listFallbackProviders(input: IncidentNotifyInput, ids: string[]) {
+  const batches = Array.from({ length: Math.ceil(ids.length / 10) }, (_, i) => ids.slice(i * 10, i * 10 + 10));
+  return (await Promise.all(batches.map((batch) => listPolicyProviders(input.organizationId, input.projectId, batch)))).flat();
+}
+
 /** Notes which policy channels got an opening page as a fallback: provider ids and types only. */
-async function recordFallbackTimeline(incidentId: string, channels: Array<{ providerId: string; type: string; ok: boolean }>, kind: "fallback" | "delivery" = "fallback") {
+async function recordFallbackTimeline(incidentId: string, channels: Array<{ providerId: string; type: string; ok: boolean; fallback?: boolean }>, kind: "fallback" | "delivery" = "fallback") {
   if (channels.length === 0) return;
   await db
     .insert(sreIncidentTimelineEvents)

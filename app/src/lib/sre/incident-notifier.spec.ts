@@ -528,10 +528,23 @@ describe("one message per event for alert-triggered incidents", () => {
     selectQueue.push([incident], people, source, [provider], fallbackRow);
     await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "reopened" } as never);
     expect(fetchPublicEndpoint).toHaveBeenCalledTimes(2);
-    expect(inserted.map((row) => row.eventData)).toEqual([
-      { kind: "delivery", channels: [{ providerId: "p1", type: "slack", ok: true }] },
-      { kind: "fallback", channels: [{ providerId: policyId, type: "slack", ok: true }] },
-    ]);
+    // A delivery, not a "reached nobody" fallback: the monitor's own channel got this message.
+    const eventData = { kind: "delivery", channels: [{ providerId: "p1", type: "slack", ok: true }, { providerId: policyId, type: "slack", ok: true, fallback: true }] };
+    expect(inserted.map((row) => row.eventData)).toEqual([eventData]);
+
+    // The resolve reads that row back: only the marked channel counts as a fallback.
+    mockPolicyProviders.mockClear();
+    selectQueue.push([incident], people, source, [{ config: { enabled: true, alertOnRecovery: true } }], [{ data: eventData }], [provider]);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved", automatic: true, actorUserId: null } as never);
+    expect(mockPolicyProviders.mock.calls.map((call) => call[2])).toEqual([[policyId]]);
+  });
+
+  it("looks up every channel told about earlier openings, more than one policy can hold", async () => {
+    const ids = Array.from({ length: 11 }, (_, i) => `018f0000-0000-7000-8000-0000000001${String(i).padStart(2, "0")}`);
+    mockPolicyProviders.mockResolvedValue([]);
+    selectQueue.push([incident], people, source, [], ids.map((providerId) => ({ data: { kind: "fallback", channels: [{ providerId }] } })));
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "resolved" } as never);
+    expect(mockPolicyProviders.mock.calls.map((call) => call[2])).toEqual([ids.slice(0, 10), ids.slice(10)]);
   });
 
   it("reads only fallback rows since the last reopen", async () => {
