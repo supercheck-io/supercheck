@@ -6,6 +6,7 @@ import { apikey, jobs } from "@/db/schema";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { z } from "zod";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
@@ -116,6 +117,16 @@ export async function PATCH(
       return NextResponse.json({ error: "API key state changed" }, { status: 409 });
     }
 
+    await logAuditEvent({
+      userId: authCtx.userId,
+      organizationId: authCtx.organizationId,
+      action: "api_key_updated",
+      resource: "api_key",
+      resourceId: keyId,
+      metadata: { apiKeyName: updatedKey[0].name, enabled, name, jobId: canonicalJobId, projectId: authCtx.project.id },
+      success: true,
+    });
+
     return NextResponse.json({
       success: true,
       apiKey: updatedKey[0],
@@ -155,6 +166,7 @@ export async function DELETE(
     const keyRecord = await db
       .select({
         id: apikey.id,
+        name: apikey.name,
         jobId: apikey.jobId,
         organizationId: jobs.organizationId,
         projectId: jobs.projectId,
@@ -177,9 +189,23 @@ export async function DELETE(
     }
 
     // Delete the API key directly from database
-    await db
+    const deleted = await db
       .delete(apikey)
-      .where(and(eq(apikey.id, keyId), eq(apikey.jobId, jobId)));
+      .where(and(eq(apikey.id, keyId), eq(apikey.jobId, jobId)))
+      .returning({ id: apikey.id });
+
+    // Two concurrent deletes both pass the read above; only the one that removed the key records it.
+    if (deleted.length > 0) {
+      await logAuditEvent({
+        userId: authCtx.userId,
+        organizationId: authCtx.organizationId,
+        action: "api_key_deleted",
+        resource: "api_key",
+        resourceId: keyId,
+        metadata: { apiKeyName: keyRecord[0].name, jobId: keyRecord[0].jobId, projectId: authCtx.project.id },
+        success: true,
+      });
+    }
 
     return NextResponse.json({
       success: true,
