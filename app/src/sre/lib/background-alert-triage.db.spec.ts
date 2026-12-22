@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -455,6 +455,47 @@ describe("an incident that groups two failing checks", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it("stays open when a check that had recovered is down again and its new alert is still queued", async () => {
+    await recovery(monitorId, minutes(5));
+    await setMonitor(monitorId, { status: "down", lastStatusChangeAt: minutes(7) });
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+    // Neither does the sweep close it, and the queued alert joins the incident instead of being dropped.
+    expect(await reconcileRecoveries()).toBe(0);
+    await failure(monitorId, minutes(7));
+    expect((await incidents())[0].status).toBe("triggered");
+    await recovery(monitorId, minutes(9));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("closes once a check that was briefly down again without an alert is back up, even if its signal is lost", async () => {
+    await recovery(monitorId, minutes(5));
+    await setMonitor(monitorId, { status: "down", lastStatusChangeAt: minutes(7) });
+    await recovery(secondId, minutes(8));
+    await setMonitor(monitorId, { status: "up", lastStatusChangeAt: minutes(9) });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it.each([
+    ["failed", null, "triggered"],
+    ["error", null, "triggered"],
+    ["error", "Cancellation requested by user", "resolved"],
+  ])("a grouped job whose latest run is %s (%s) after its recovery leaves the incident %s", async (status, errorDetails, expected) => {
+    const [incident] = await incidents();
+    await alert("job_failed", minutes(2), { job: true });
+    // Grouped by hand: how the job joined does not matter here.
+    const [jobAlert] = await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.sourceId, jobId));
+    await mockDatabase.delete(schema.sreIncidents).where(ne(schema.sreIncidents.id, incident.id));
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: jobAlert.id, role: "related", createdAt: minutes(2) } as never);
+    await recovery(monitorId, minutes(4));
+    await mockDatabase.insert(schema.runs).values({ jobId, projectId, status: "passed", completedAt: minutes(5) } as never);
+    await alert("job_success", minutes(5), { job: true });
+    await mockDatabase.insert(schema.runs).values({ jobId, projectId, status, errorDetails, completedAt: minutes(6) } as never);
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe(expected);
+  });
+
   it("does not wait for a check that was paused while down", async () => {
     await setMonitor(secondId, { enabled: false });
     await recovery(monitorId, minutes(5));
@@ -742,6 +783,22 @@ describe("a late failure with a recovery threshold above 1 (INC-4)", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it("reads the aggregated pass count of a monitor that runs in the default regions, without a location config", async () => {
+    const config = (count: number) => ({ aggregatedAlertState: { consecutiveSuccessCount: count } }) as never;
+    const cycle = (group: string, at: Date) =>
+      mockDatabase.insert(schema.monitorResults).values(
+        (["us-east", "eu-central"] as const).map((location) => ({ monitorId, location, executionGroupId: group, checkedAt: at, status: "up" as const, isUp: true, consecutiveSuccessCount: 5 })),
+      );
+    await mockDatabase.update(schema.monitors).set({ status: "up", lastStatusChangeAt: minutes(5), alertConfig: threshold(2), config: config(1) }).where(eq(schema.monitors.id, monitorId));
+    await cycle("g1", minutes(5));
+    await alert("monitor_failure", minutes(0));
+    expect((await incidents())[0].status).toBe("triggered");
+    await mockDatabase.update(schema.monitors).set({ config: config(2) }).where(eq(schema.monitors.id, monitorId));
+    await cycle("g2", minutes(6));
+    await alert("monitor_failure", minutes(1));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
   it("resolves a job only when its last N runs since the failure all passed", async () => {
     await mockDatabase.update(schema.jobs).set({ alertConfig: threshold(2) } as never).where(eq(schema.jobs.id, jobId));
     await mockDatabase.insert(schema.runs).values({ jobId, projectId, status: "passed", completedAt: minutes(6) } as never);
@@ -979,6 +1036,24 @@ it("records a skipped AI triage once per open period, also when two writers race
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await recordTriageSkipped(row.id, "daily_limit");
   expect(await skips()).toHaveLength(2);
+});
+
+it("a person's resolve takes the organization lock first, so alert processing cannot deadlock with it", async () => {
+  await alert("ssl_expiring", minutes(0)); // an alert type the resolve also ends, so it locks the alert row
+  const [row] = await incidents();
+  // Alert processing as it runs: the organization lock, then the alert row, then the incident row.
+  let resolving: Promise<unknown> | undefined;
+  await mockDatabase.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${orgId}))`);
+    await tx.select().from(schema.sreAlertEvents).for("update");
+    resolving = resolveIncident({ organizationId: orgId, projectId, userId, source: "app" } as never, row.id, "Fixed");
+    resolving.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Without the shared lock the resolve already holds this row and waits for the alert row: a deadlock.
+    await tx.execute(sql`set local lock_timeout = '500ms'`);
+    await tx.update(schema.sreIncidents).set({ alertCount: 2 }).where(eq(schema.sreIncidents.id, row.id));
+  });
+  expect(await resolving).toMatchObject({ ok: true, changed: true });
 });
 
 it("raises severity when a more severe failure reopens an incident (INC-8)", async () => {

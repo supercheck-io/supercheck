@@ -26,6 +26,8 @@ const executor = {
   select: jest.fn(() => chain(selectQueue.shift() ?? [])),
   update: jest.fn(() => chain(updateQueue.shift() ?? [])),
   insert: jest.fn(() => chain([])),
+  // The organization lock.
+  execute: jest.fn(async () => []),
   // Savepoint: runs against the same mock.
   transaction: async (callback: (tx: unknown) => unknown) => callback(executor),
 };

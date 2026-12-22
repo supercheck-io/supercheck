@@ -4,7 +4,7 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
-import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { isMultiLocationMonitor, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
@@ -362,16 +362,6 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
  * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
  */
 export async function openUnsignalledFailures(now = new Date(), deadline = Infinity): Promise<number> {
-  // Mirrors the worker's isMultiLocationEvaluation (several configured locations, or a cycle with results from several
-  // regions, as default regions give): multi-location counters live on the monitor, single-location ones on the latest row.
-  const locations = sql`${monitors.config}->'locationConfig'->'locations'`;
-  const multiLocation = sql`((${monitors.config}->'locationConfig'->>'enabled' = 'true'
-    and jsonb_typeof(${locations}) = 'array'
-    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)
-    or (select count(distinct g.location) from ${monitorResults} g
-      where g.monitor_id = ${monitors.id}
-        and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
-          where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1)) > 1)`;
   // Incidents of this monitor that took an alert since the current outage began.
   const outageIncidents = sql`select 1 from ${sreIncidentAlerts} ia
     join ${sreIncidents} i on i.id = ia.incident_id
@@ -401,7 +391,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         // past: a multi-location cycle closes in the control plane, which never signals, and an earlier check of this
         // outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
         sql`(${monitors.lastCheckAt} < ${graceCutoff}::timestamptz
-          or ${multiLocation}
+          or ${isMultiLocationMonitor}
           or exists (select 1 from ${monitorResults} r where r.monitor_id = ${monitors.id}
             and r.checked_at >= greatest(${monitors.lastStatusChangeAt}, ${recentCutoff}::timestamptz)
             and r.checked_at < ${graceCutoff}::timestamptz
@@ -413,7 +403,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         sql`case when ${monitors.alertConfig}->>'enabled' = 'true'
           then ${monitors.alertConfig}->>'incidentEnabled' is distinct from 'false'
           else ${monitors.alertConfig}->>'incidentEnabled' = 'true' end`,
-        sql`case when ${multiLocation}
+        sql`case when ${isMultiLocationMonitor}
           then case when jsonb_typeof(${aggregated}->'alertsSentForFailure') = 'number'
               and jsonb_typeof(${aggregated}->'consecutiveFailureCount') = 'number'
             then (${aggregated}->>'alertsSentForFailure')::numeric >= 1
