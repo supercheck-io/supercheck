@@ -263,13 +263,15 @@ Never run `docker compose down -v`: it deletes the database and stored reports. 
 
 ### Upgrade K3s
 
-`install.sh --upgrade` and `setup-k3s.sh` keep the K3s version that is already installed. Check it with `k3s --version`. If it is older than v1.37, upgrade it when no tests are running. Kubernetes has to go through every version in between, so this installs them one after another and skips the ones you already have:
+`install.sh --upgrade` and `setup-k3s.sh` keep the K3s version that is already installed. Check it with `k3s --version`. If it is older than v1.37, upgrade it when no tests are running. Kubernetes has to go through every version in between, so this starts from v1.32, the version earlier releases installed, installs the rest one after another and skips the ones you already have. If you installed an older K3s yourself, bring it to v1.32 first.
+
+Run `stat -fc %T /sys/fs/cgroup` before you start. It must print `cgroup2fs`: K3s v1.35 and later do not start on a server that still uses cgroup v1, and you cannot simply go back to the old version.
 
 ```bash
 HOST_IP=$(ip route get 1.1.1.1 | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i+1)}')
 curl -fsSL https://get.k3s.io -o install-k3s.sh
 for version in v1.33.13+k3s2 v1.34.13+k3s1 v1.35.12+k3s1 v1.36.8+k3s1 v1.37.4+k3s1; do
-  installed=$(k3s --version | awk 'NR == 1 {print $3}')
+  installed=$(sudo k3s kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.kubeletVersion}') || break
   [ "$(printf '%s\n' "$version" "$installed" | sort -V | tail -n1)" = "$installed" ] && continue
   sudo INSTALL_K3S_VERSION="$version" sh install-k3s.sh \
     --write-kubeconfig-mode 600 --tls-san "$HOST_IP" --disable traefik || break
@@ -277,7 +279,7 @@ for version in v1.33.13+k3s2 v1.34.13+k3s1 v1.35.12+k3s1 v1.36.8+k3s1 v1.37.4+k3
 done
 ```
 
-Each version prints one `Ready` line. If you installed K3s with other options, add them to the `install-k3s.sh` line, because the K3s installer replaces the saved ones. If a version does not become ready within a few minutes, stop with Ctrl+C and see [k3s is not ready](#k3s-not-ready).
+Each version prints one `Ready` line; the upgrade is complete when you see the one for v1.37.4. If you installed K3s with other options, add them to the `install-k3s.sh` line, because the K3s installer replaces the saved ones. If a version does not become ready within a few minutes, stop with Ctrl+C and see [k3s is not ready](#k3s-not-ready). Once K3s is ready again, run the same commands to continue.
 
 Then run `sudo bash setup-k3s.sh` from `deploy/docker` (on a [remote worker](/docs/app/deployment/multi-server#upgrade-workers), from `~/supercheck-worker`). It checks that sandboxed tests still start.
 
