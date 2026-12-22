@@ -23,10 +23,10 @@ Fixtures and environment variables use the short names `editor` and `viewer`.
 | `AUTH-042` | Protected routes and `/super-admin` redirect signed-out users to `/sign-in` |
 | `AUTH-020`, `021`, `023` | Viewer: no super admin panel, cannot create tests, can view runs |
 | `AUTH-024`, `025` | Editor: can create tests, no super admin panel |
-| `AUTH-026` | Project admin can open project administration |
-| `AUTH-028` | Org admin can manage projects |
-| `AUTH-030` | Org owner has full organization access |
-| `AUTH-031`, `032` | Super admin can open the panel and list all organizations |
+| `AUTH-026` | Project admin can list projects and sees an enabled Create test button |
+| `AUTH-028` | Org admin reaches `/org-admin` (address only) |
+| `AUTH-030` | Org owner reaches `/org-admin`, and `/billing` redirects to its subscription tab (address only) |
+| `AUTH-031`, `032` | Super admin can open the panel, and the Organizations tab shows a table |
 | (no ID) | Variables: viewer cannot add one; editor and project admin can open the form |
 | (no ID) | API calls without a session are refused; an outsider cannot read another organization's project |
 | (no ID) | A viewer reads across the organization, but cross-project changes are refused |

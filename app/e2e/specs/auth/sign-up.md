@@ -18,9 +18,9 @@ The join form shows `Join <organization>`, fills in and locks the invited email,
 |----|------------------------|
 | `AUTH-001` | `/sign-up` without an invitation follows the hosting mode |
 | `AUTH-002`, `014` | GitHub and Google buttons on `/sign-in` when enabled |
-| (no ID) | Invalid invitation fallback, page branding, an OAuth error returns to `/sign-in` |
+| (no ID) | Invalid invitation fallback, page branding |
 
-Not covered: a complete invitation sign-up (`AUTH-003`), which would send a real email, and the CAPTCHA.
+Not covered: a complete invitation sign-up (`AUTH-003`), which would send a real email, the CAPTCHA, and a failed OAuth sign-in (the test only opens `/sign-in?error=...`).
 
 ## Selectors
 

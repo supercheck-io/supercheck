@@ -13,7 +13,7 @@ What the browser suite covers, and the rules a test must follow to count as cove
 - **Flakes:** retries are off, so a flake fails the run.
 - **Revision:** with `E2E_EXPECTED_BUILD_SHA` set, the suite asserts that `/api/health` reports that exact commit.
 
-Some tests need a worker, a stub server or the super admin account and skip without them. With `E2E_FAIL_ON_PRIORITY_SKIPS=true`, any other skipped `@critical` or `@high` test fails the run; these environment skips are listed as warnings.
+Some tests need a worker, a stub server or the super admin account and skip without them. With `E2E_FAIL_ON_PRIORITY_SKIPS=true`, a skipped `@critical` or `@high` test fails the run unless it carries an `env-gated` annotation. Those, for example CLI device login when it is switched off, are listed as warnings.
 
 ## Where it runs
 
