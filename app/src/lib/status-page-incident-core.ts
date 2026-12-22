@@ -127,13 +127,13 @@ const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
  * Several pages are charged together, all or none, so a refused request costs no page anything.
  * Ids are lowercased: Postgres accepts any case, and each case would otherwise get its own allowance.
  */
-export async function notifyLimitFailure(statusPageIds: string | string[]): Promise<IncidentFailure | null> {
+export async function notifyLimitFailure(statusPageIds: string | string[], advice = "Try again later, or post without notifying subscribers."): Promise<IncidentFailure | null> {
   const keys = [statusPageIds].flat().map((id) => `status-page-notify:${id.toLowerCase()}`);
   if (keys.length === 0) return null;
   const limit = await apiKeyRateLimiter.checkAndIncrement(keys.length === 1 ? keys[0]! : keys, NOTIFY_RATE_LIMIT);
   if (limit.allowed) return null;
   const reason = limit.unavailable ? "Subscribers cannot be notified right now." : "Too many subscriber notifications for this status page.";
-  return { success: false, limit, message: `${reason} Try again later, or post without notifying subscribers.` };
+  return { success: false, limit, message: `${reason} ${advice}` };
 }
 
 /**
@@ -163,7 +163,8 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * The rows of one posted incident (incident, first update, subscriber event, component links) inside `tx`. The
  * actor path above and the maintenance-series tick both call it, so a post looks the same either way. The caller
  * has already checked permission and that the page and components belong to the project; `extra` adds incident
- * columns (a maintenance window link, reminder settings) to the insert.
+ * columns (a maintenance window link, reminder settings) to the insert. `beforeWrite` runs once the SRE link is
+ * accepted, before anything is written; it throws to refuse.
  */
 export async function insertStatusPageIncident(
   tx: Tx,
@@ -171,6 +172,7 @@ export async function insertStatusPageIncident(
   statusPage: { language: string },
   validatedData: CreateIncidentData,
   extra: Partial<typeof incidents.$inferInsert> = {},
+  beforeWrite?: () => Promise<void>,
 ) {
   const { userId, organizationId, projectId } = scope;
   let linkedSource: { statusPageIncidentId: string | null } | null = null;
@@ -220,6 +222,7 @@ export async function insertStatusPageIncident(
           throw new IncidentLinkError("This incident is resolved. Post a resolved update or reopen the incident first.");
         linkedSource = source;
       }
+      await beforeWrite?.();
       // Create the incident
       const [incident] = await tx
         .insert(incidents)
@@ -429,12 +432,16 @@ export async function createStatusPageIncident(
           message: "A selected component is not on this status page.",
         };
     }
-    const limited = validatedData.deliverNotifications && !options?.skipNotifyLimit ? await notifyLimitFailure(validatedData.statusPageId) : null;
-    if (limited) return limited;
+    // Runs after the SRE link is checked under its lock, so a post refused as a duplicate costs nothing.
+    const takeAllowance = async () => {
+      const limited = await notifyLimitFailure(validatedData.statusPageId);
+      if (limited) throw new NotifyLimitError(limited);
+    };
 
     // Create the incident and initial update in a transaction
     const result = await db.transaction((tx) =>
-      insertStatusPageIncident(tx, { userId, organizationId, projectId: project.id }, statusPage, validatedData),
+      insertStatusPageIncident(tx, { userId, organizationId, projectId: project.id }, statusPage, validatedData, {},
+        validatedData.deliverNotifications && !options?.skipNotifyLimit ? takeAllowance : undefined),
     );
 
     // Log the audit event
@@ -464,6 +471,7 @@ export async function createStatusPageIncident(
       incident: result,
     };
   } catch (error) {
+    if (error instanceof NotifyLimitError) return error.failure;
     console.error("Error creating incident:", error);
 
     if (error instanceof z.ZodError) {
@@ -538,7 +546,13 @@ export async function updateStatusPageIncident(
       // Turning the later start and end notices on counts too, as it does on a maintenance window.
       const turnsNoticesOn = validatedData.maintenanceNotifications === true &&
         [current.deliverNotifications, current.autoTransitionDeliverNotificationsAtStart, current.autoTransitionDeliverNotificationsAtEnd].includes(false);
-      const limited = validatedData.deliverNotifications || turnsNoticesOn ? await notifyLimitFailure(validatedData.statusPageId) : null;
+      // So does moving a post into Scheduled with them already on: its start and end notices are to come (again).
+      const schedulesNotices = validatedData.status === "scheduled" && current.status !== "scheduled" &&
+        (validatedData.maintenanceNotifications ?? (current.autoTransitionDeliverNotificationsAtStart !== false || current.autoTransitionDeliverNotificationsAtEnd !== false));
+      if (!validatedData.deliverNotifications && !turnsNoticesOn && !schedulesNotices) return;
+      // "Post without notifying" is no way out when only the stored choice notifies.
+      const advice = schedulesNotices && !validatedData.deliverNotifications ? "This post's start and end notices are on, so try again later." : undefined;
+      const limited = await notifyLimitFailure(validatedData.statusPageId, advice);
       if (limited) throw new NotifyLimitError(limited);
     };
 

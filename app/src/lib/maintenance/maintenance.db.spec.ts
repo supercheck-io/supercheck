@@ -412,14 +412,44 @@ describe("window lifecycle (M10, AC12)", () => {
       await other`UPDATE incidents SET deliver_notifications = false WHERE maintenance_window_id = ${created.window.id}`;
       turnOn = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api");
       // Commit only once the edit waits for this row. Watched from the maintenance connection: the two others are in use.
-      for (let i = 0; i < 100; i++) {
+      for (let waited = 0; ; waited += 50) {
         const [waiting] = await maintenance`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ${client.options.database} AND wait_event_type = 'Lock'`;
         if (waiting!.n > 0) break;
+        if (waited > 10_000) throw new Error("the edit never waited on the post's row lock");
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     });
     expect(await turnOn).toMatchObject({ ok: true });
     expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns notices on only for posts it counted: a resolved post cannot be reopened between the count and the write", async () => {
+    const created = await createMaintenanceWindow(admin, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    const addPost = async (status: string) => {
+      const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 4', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+      const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id, deliver_notifications)
+        VALUES (uuidv7(), ${page!.id}, 'm', ${status}, 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}, false) RETURNING id`;
+      return { page: page!.id as string, post: post!.id as string };
+    };
+    const open = await addPost("scheduled");
+    const resolved = await addPost("resolved");
+    let reopen: unknown;
+    checkAndIncrement.mockImplementationOnce(async () => {
+      // The allowance was just counted, the notices are not written yet.
+      reopen = await client.begin(async (other) => {
+        await other`SET LOCAL lock_timeout = '300ms'`;
+        await other`UPDATE incidents SET status = 'scheduled' WHERE id = ${resolved.post}`;
+        return "reopened";
+      }).catch((error: { code?: string }) => error.code);
+      return { allowed: true };
+    });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
+    expect(checkAndIncrement.mock.calls.map(([key]) => key)).toEqual([`status-page-notify:${open.page}`]);
+    const rows = await client`SELECT id, deliver_notifications AS notify FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.notify]))).toEqual({ [open.post]: true, [resolved.post]: false });
+    // 55P03: the reopen waited for this edit instead of slipping in.
+    expect(reopen).toBe("55P03");
   });
 
   it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {

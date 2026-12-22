@@ -3,7 +3,7 @@ jest.mock("@/utils/db", () => ({ db: { query: { statusPages: { findFirst: jest.f
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/status-page-reconciliation", () => ({ repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
+jest.mock("@/lib/status-page-reconciliation", () => ({ lockStatusPageComponents: jest.fn(), repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
 const checkAndIncrement = jest.fn();
 jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -119,6 +119,46 @@ it("judges turning the notices on from the settings read under the lock, and cha
   checkAndIncrement.mockClear();
   expect(await updateStatusPageIncident(actor, { ...input, deliverNotifications: true } as never, { expectedStatus: "identified" })).toMatchObject({ success: false, message: expect.stringContaining("changed since") });
   expect(checkAndIncrement).not.toHaveBeenCalled();
+});
+
+describe("moving a post into Scheduled", () => {
+  const notices = (on: boolean) => ({ deliverNotifications: on, autoTransitionDeliverNotificationsAtStart: on, autoTransitionDeliverNotificationsAtEnd: on });
+  const move = { ...input, deliverNotifications: false };
+  const stored = (status: string, on: boolean, window = {}) => (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status, ...notices(on), ...window });
+  const noWindow = { scheduledFor: null, scheduledUntil: null };
+
+  it.each([
+    ["an open post", "investigating", noWindow],
+    ["a resolved post", "resolved", {}],
+    ["maintenance in progress, which starts again", "monitoring", {}],
+  ])("counts the start and end notices %s already has on", async (_name, status, window) => {
+    stored(status, true, window);
+    checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 });
+    const refused = await updateStatusPageIncident(actor, move as never);
+    expect(refused).toMatchObject({ success: false, limit: { retryAfter: 90 }, message: expect.stringContaining("start and end notices") });
+    expect(written).toEqual([]);
+
+    checkAndIncrement.mockClear();
+    expect((await updateStatusPageIncident(actor, move as never)).success).toBe(true);
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("judges it from the status read under the lock", async () => {
+    stored("scheduled", true);
+    lockedStatus = "investigating";
+    expect((await updateStatusPageIncident(actor, move as never)).success).toBe(true);
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("is free when no notice will go out, or the post was already scheduled", async () => {
+    stored("investigating", false, noWindow);
+    expect((await updateStatusPageIncident(actor, move as never)).success).toBe(true);
+    stored("monitoring", true);
+    expect((await updateStatusPageIncident(actor, { ...move, maintenanceNotifications: false } as never)).success).toBe(true);
+    stored("scheduled", true);
+    expect((await updateStatusPageIncident(actor, move as never)).success).toBe(true);
+    expect(checkAndIncrement).not.toHaveBeenCalled();
+  });
 });
 
 it("leaves the stored choice alone when the caller does not send one", async () => {

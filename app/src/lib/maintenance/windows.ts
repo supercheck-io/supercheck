@@ -600,9 +600,10 @@ export async function updateMaintenanceWindow(
     // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
     // Taken once this edit is known to apply; a refusal rolls it back.
     if (data.notifySubscribers) {
-      // Locked first, so an update that turns a post's notices off meanwhile cannot make this one free.
+      // Locked first, so an update that turns a post's notices off meanwhile cannot make this one free. Resolved posts
+      // too: one reopened between this count and the write below would get its notices uncounted.
       await tx.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
-        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`))
+        .where(eq(statusPageIncidents.maintenanceWindowId, row.id))
         .orderBy(statusPageIncidents.id).for("update");
       const pages = await tx.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))

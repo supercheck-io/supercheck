@@ -33,7 +33,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
 }));
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: jest.fn() }));
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
-jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: jest.fn(async () => ({ allowed: true })) } }));
+const checkAndIncrement = jest.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({ allowed: true }));
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...args: unknown[]) => checkAndIncrement(...args) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: jest.fn() }));
@@ -848,6 +849,24 @@ describe("SRE incident linked to several status pages", () => {
     expect(linked).toHaveLength(2);
     const pointer = await mockDatabase.query.sreIncidents.findFirst({ where: eq(schema.sreIncidents.id, sre.id) });
     expect(pointer?.statusPageIncidentId).toBe(first.success ? first.incident.id : null);
+  });
+
+  it("spends no notice allowance on a post its SRE incident refuses, and writes nothing when the allowance is spent", async () => {
+    const { second, secondComponent, sre, post } = await scope();
+    checkAndIncrement.mockClear();
+    expect(await post(pageId, componentId, true)).toMatchObject({ success: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+    expect(await post(pageId, componentId, true)).toMatchObject({ success: false, message: "This incident already has a public incident on this status page." });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+
+    checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 });
+    expect(await post(second.id, secondComponent.id, true)).toMatchObject({ success: false, limit: { retryAfter: 90 } });
+    expect(await mockDatabase.query.incidents.findMany({ where: eq(schema.incidents.sreIncidentId, sre.id) })).toHaveLength(1);
+
+    checkAndIncrement.mockClear();
+    await mockDatabase.update(schema.sreIncidents).set({ status: "resolved" }).where(eq(schema.sreIncidents.id, sre.id));
+    expect(await post(second.id, secondComponent.id, true)).toMatchObject({ success: false, message: expect.stringContaining("This incident is resolved") });
+    expect(checkAndIncrement).not.toHaveBeenCalled();
   });
 
   it("publishes an SRE resolution to every open linked public incident with its own notify setting", async () => {
