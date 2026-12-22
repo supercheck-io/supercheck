@@ -3,8 +3,11 @@ import { getSessionActiveProjectId } from "@/lib/project-context";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { eq } from "drizzle-orm";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { auth } from "@/utils/auth";
+import { db } from "@/utils/db";
+import { member } from "@/db/schema";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { MCP_READ_SCOPE, isMcpServerEnabled } from "@/lib/mcp/config";
 import { mcpAuthApi } from "@/lib/mcp/auth-api";
@@ -12,6 +15,7 @@ import { listConnectableProjects } from "@/lib/mcp/connect-project";
 import { grantedScopesByProject, verifiedHostForClientId } from "@/lib/mcp/connections";
 import { displayClientName } from "@/lib/mcp/client-metadata";
 import { AuthCard, AuthHeader } from "@/components/auth/auth-shell";
+import { WorkspaceSetup } from "@/components/auth/workspace-setup";
 import { McpConsent, type McpConsentProject } from "./mcp-consent";
 
 export const dynamic = "force-dynamic";
@@ -119,6 +123,22 @@ export default async function McpConsentPage({
 
   const projects = await listConnectableProjects(session.user.id);
   if (!projects.length) {
+    // Someone who signs up from the app never opens the dashboard, which is what creates a new user's workspace.
+    const [membership] = await db
+      .select({ organizationId: member.organizationId })
+      .from(member)
+      .where(eq(member.userId, session.user.id))
+      .limit(1);
+    if (!membership) {
+      return (
+        <Shell
+          title="Set up your workspace"
+          description="You need a workspace before an app can connect. This takes a moment."
+        >
+          <WorkspaceSetup />
+        </Shell>
+      );
+    }
     return (
       <Shell
         title="No project to connect"

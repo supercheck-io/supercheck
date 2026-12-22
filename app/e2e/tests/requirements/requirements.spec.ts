@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures';
+import { waitForHydration } from '../../utils/hydration';
 
 type Requirement = {
   id: string;
@@ -24,6 +25,7 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
 
     try {
       await page.goto('/requirements/new', { waitUntil: 'load' });
+      await waitForHydration(page);
       await page.getByLabel('Title').fill(title);
       await page.getByLabel('Description').fill('Original E2E requirement description');
       await page.getByRole('button', { name: 'Create Requirement', exact: true }).click();
