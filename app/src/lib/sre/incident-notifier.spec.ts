@@ -506,6 +506,34 @@ describe("one message per event for alert-triggered incidents", () => {
     expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("/policy")]);
   });
 
+  it.each([
+    ["acknowledged", {}],
+    ["assigned", {}],
+    ["ai_finding", { actorUserId: null }],
+    ["resolved", {}],
+    ["reopened", {}],
+  ])("%s reaches the channels that got the opening page as a fallback", async (event, extra) => {
+    mockGte.mockClear();
+    mockPolicyProviders.mockResolvedValue([policyChannel]);
+    // The monitor has no channels of its own. An earlier reopen must not hide the opening page.
+    selectQueue.push([{ ...incident, reopenedAt: new Date("2026-12-16T10:00:00Z") }], people, source, [], fallbackRow);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event, ...extra } as never);
+    expect(mockPolicyProviders).toHaveBeenCalledWith(base.organizationId, base.projectId, [policyId]);
+    expect(fetchPublicEndpoint.mock.calls.map(([url]) => url)).toEqual([expect.stringContaining("/policy")]);
+    expect(mockGte).not.toHaveBeenCalled();
+  });
+
+  it("records a manual reopen sent to fallback channels, so a later automatic resolve reaches them", async () => {
+    mockPolicyProviders.mockResolvedValue([policyChannel]);
+    selectQueue.push([incident], people, source, [provider], fallbackRow);
+    await notifyIncidentEvent({ ...base, assigneeUserId: null, event: "reopened" } as never);
+    expect(fetchPublicEndpoint).toHaveBeenCalledTimes(2);
+    expect(inserted.map((row) => row.eventData)).toEqual([
+      { kind: "delivery", channels: [{ providerId: "p1", type: "slack", ok: true }] },
+      { kind: "fallback", channels: [{ providerId: policyId, type: "slack", ok: true }] },
+    ]);
+  });
+
   it("reads only fallback rows since the last reopen", async () => {
     mockGte.mockClear();
     const reopenedAt = new Date("2026-12-16T10:00:00Z");

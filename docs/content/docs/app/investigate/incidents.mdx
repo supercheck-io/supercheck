@@ -235,6 +235,7 @@ Supercheck announces an incident when it is **opened**, **assigned**, **acknowle
 | Where | What is sent |
 |---|---|
 | **The check's channels** | Assignment, acknowledgement, AI findings, and manual resolution or reopening. Opening, recovery and automatic resolution or reopening post nothing extra, since the alert already went there. If every delivery of the opening alert failed, they get the incident-opened message |
+| **When the opening alert reached nobody** | The check has no channels, or every delivery failed: the **Default policy** channels get the incident-opened message, then the same assignment, acknowledgement, AI finding, resolution and reopening messages |
 | **Participant email** | Assignee and commander get an email for every change by someone else: assignment, acknowledgement, resolution, reopening, recovery, automatic reopening, plus notes and severity, even if they unwatch. A reassignment also tells the previous assignee. Never for your own change, and only to people who can still act. Needs email delivery |
 | **Watchers** | Email per new note and severity change (not their own), at most one per type every 5 minutes. Creator, assignee and commenters watch automatically. **Unwatch** opts out. Viewers can watch |
 | **Incidents without a monitor or job** | Hand-made and connector incidents use the **Default policy** channels. Notes and severity changes go by email only |
