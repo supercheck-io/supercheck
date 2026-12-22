@@ -88,6 +88,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
 - **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames and members joining.
 - **Leaving an organization.** The docs and the Leave dialog no longer tell owners to transfer ownership, which Supercheck does not offer.
+- **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
 - **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
 - **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.
 - **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
