@@ -1919,6 +1919,36 @@ describe('MonitorService', () => {
         expect(result.details.errorMessage).toContain('***');
       });
 
+      it('limits stored headers after scrubbing, so no part of a cut secret is kept', async () => {
+        jest
+          .mocked(resolveMonitorSecret)
+          .mockResolvedValueOnce({ ok: true, value: 'sekret-value' });
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () =>
+            of({
+              status: 200,
+              statusText: 'OK',
+              headers: {
+                server: 'nginx',
+                'x-echo': 'sekret-value '.repeat(300),
+                'content-security-policy': "default-src 'self'; ".repeat(200),
+              },
+              data: 'ok',
+            }),
+        );
+        const { details } = await service['executeHttpRequest'](
+          'https://example.com',
+          { auth: { type: 'bearer', secretKey: 'TOKEN' } } as never,
+          'mon-1',
+        );
+        expect(details.responseHeaders?.server).toBe('nginx');
+        expect(details.responseHeaders?.['x-echo']).toContain('[TRUNCATED]');
+        expect(JSON.stringify(details)).not.toContain('sekr');
+        expect(JSON.stringify(details.responseHeaders).length).toBeLessThan(
+          1100,
+        );
+      });
+
       it('refuses to send a secret over plain http', async () => {
         const result = await service['executeHttpRequest'](
           'http://example.com',

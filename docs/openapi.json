@@ -20456,6 +20456,7 @@
           },
           "responseHeaders": {
             "type": "object",
+            "description": "Limited to about 1,024 characters. The longest values are cut and end with `... [TRUNCATED]`.",
             "additionalProperties": {
               "type": "string"
             }
