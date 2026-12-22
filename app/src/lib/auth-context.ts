@@ -276,9 +276,12 @@ async function authenticateCliToken(token: string): Promise<AuthContext | null> 
     throw new AuthError("The token's owner no longer has access to this project", 403);
   }
 
+  // Roles are single-valued, as in session auth: a legacy comma-joined role grants nothing.
   const effectiveRole = isTokenOwnerSuperAdmin
     ? Role.SUPER_ADMIN
-    : resolveEffectiveProjectRole(ctx.orgRole, ctx.projectRole);
+    : ctx.orgRole?.includes(",")
+      ? null
+      : resolveEffectiveProjectRole(ctx.orgRole, ctx.projectRole);
 
   if (!effectiveRole) {
     logger.warn(
