@@ -15,6 +15,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Fixed
 
 - **Automatic investigations in large outages.** With **Investigate new incidents automatically** on, an incident that opens while your organization already has the maximum AI runs in progress is investigated once a run finishes. Supercheck tries for up to 30 minutes, then says so in the incident's Activity. It was skipped without a note.
+- **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
+- **Google Cloud connector.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
+- **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 
 ## [1.8.1] - 2026-12-19

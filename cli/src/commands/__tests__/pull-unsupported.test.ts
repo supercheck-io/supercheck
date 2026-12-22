@@ -137,6 +137,21 @@ describe('pull skips resources the config schema rejects', () => {
     }])
   })
 
+  it.each([['a pull', []], ['a dry run', ['--dry-run']]])('lists a file variable in --json output of %s', async (_name, flags) => {
+    const { setOutputFormat } = await import('../../output/formatter.js')
+    resources['/api/variables'] = [{ id: UNKNOWN_ID, key: 'UPLOAD', type: 'file', value: 'file-content' }]
+    setOutputFormat('json')
+    try {
+      await pullCommand.parseAsync(['node', 'pull', '--config-only', '--force', ...flags])
+    } finally {
+      setOutputFormat('table')
+      pullCommand.setOptionValue('dryRun', undefined)
+    }
+    const result = JSON.parse(messages.find((message) => message.startsWith('{"status"'))!) as { skippedResources: unknown[] }
+    expect(result.skippedResources).toEqual([expect.objectContaining({ kind: 'variable', id: UNKNOWN_ID, name: 'UPLOAD', field: 'type', value: 'file' })])
+    expect(output()).not.toContain('file-content')
+  })
+
   it('round-trips every monitor type the config schema supports', async () => {
     const types = monitorDefinitionSchema.shape.type.options
     resources['/api/monitors'] = types.map((type, index) => ({

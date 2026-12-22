@@ -702,6 +702,8 @@ describe("ConnectorAdminView", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Run query" }));
       expect(await screen.findByText(/too large to show/)).toBeInTheDocument();
+      // The provider may also have stopped early, so the page must not claim that matches exist.
+      expect(screen.queryByText(/Matches were found/)).not.toBeInTheDocument();
       expect(screen.queryByText(/No matching data/)).not.toBeInTheDocument();
     });
 
