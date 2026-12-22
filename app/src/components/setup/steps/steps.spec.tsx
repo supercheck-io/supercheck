@@ -290,6 +290,16 @@ describe("AppStep", () => {
     expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
   });
 
+  it("refuses an address that is too long once https:// is added", () => {
+    const d = drafting();
+    render(<AppStep {...makeStepProps({ patchDraft: d.patchDraft })} />);
+    const input = screen.getByLabelText("App URL");
+    fireEvent.change(input, { target: { value: `example.com/${"a".repeat(2036)}` } });
+    fireEvent.blur(input);
+    expect(d.get().app).toBeUndefined();
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+  });
+
   it("saves the test account as project secrets and keeps only the secret name in the draft", async () => {
     fetchMock.mockImplementation(() => json({ id: "v-1" }, 201));
     const d = drafting();

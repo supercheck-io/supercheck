@@ -20,7 +20,9 @@ const BARE_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i;
 /** The address to use for what was typed. People often leave out https://, so a bare host is read as https. */
 function typedUrl(value: string): string | null {
   const text = value.trim();
-  return stripUrl(BARE_HOST.test(text) ? `https://${text}` : text);
+  const url = stripUrl(BARE_HOST.test(text) ? `https://${text}` : text);
+  // The added https:// must not push the address past what the draft and the scan accept.
+  return url && url.length <= SETUP_LIMITS.maxUrlChars ? url : null;
 }
 
 export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }: StepProps) {
