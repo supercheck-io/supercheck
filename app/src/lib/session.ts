@@ -55,6 +55,8 @@ export interface OrganizationWithRole {
   subscriptionPlan?: "plus" | "pro" | "unlimited" | null;
   subscriptionStatus?: "active" | "canceled" | "past_due" | "none" | null;
   subscriptionEndsAt?: Date | null;
+  /** Whether a paid subscription ever existed. The plan is cleared when one is revoked, so it cannot tell. */
+  hasSubscribed?: boolean;
   /** Set when the organization is pending deletion (read-only). */
   deletionRequestedAt?: Date | null;
 }
@@ -244,6 +246,7 @@ async function loadUserOrganizations(
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
         subscriptionEndsAt: organization.subscriptionEndsAt,
+        subscriptionId: organization.subscriptionId,
         deletionRequestedAt: organization.deletionRequestedAt,
       })
       .from(organization)
@@ -263,6 +266,7 @@ async function loadUserOrganizations(
       subscriptionPlan: org.subscriptionPlan,
       subscriptionStatus: org.subscriptionStatus,
       subscriptionEndsAt: org.subscriptionEndsAt,
+      hasSubscribed: !!org.subscriptionId,
       deletionRequestedAt: org.deletionRequestedAt,
     }));
   } catch (error) {

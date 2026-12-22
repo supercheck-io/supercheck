@@ -154,12 +154,12 @@ export function SiteFooter({
                                 <h3 className="mb-4 text-sm font-semibold text-fd-foreground">
                                     {section.title}
                                 </h3>
-                                <ul className="space-y-3 text-sm text-fd-muted-foreground">
+                                <ul className="space-y-2 text-sm text-fd-muted-foreground">
                                     {section.links.map((link, linkIdx) => (
                                         <li key={linkIdx}>
                                             <Link
                                                 href={link.href}
-                                                className="hover:text-fd-foreground transition-colors"
+                                                className="inline-flex min-h-6 min-w-6 items-center hover:text-fd-foreground transition-colors"
                                                 target={link.href.startsWith("http") ? "_blank" : undefined}
                                                 rel={link.href.startsWith("http") ? "noopener noreferrer" : undefined}
                                             >
@@ -177,22 +177,22 @@ export function SiteFooter({
                     <p>{copyright}</p>
                     <ul className="flex flex-wrap items-center gap-x-6 gap-y-3">
                         <li>
-                            <Link href="/privacy" className="hover:text-fd-foreground transition-colors">
+                            <Link href="/privacy" className="inline-flex min-h-6 min-w-6 items-center hover:text-fd-foreground transition-colors">
                                 Privacy
                             </Link>
                         </li>
                         <li>
-                            <Link href="/terms" className="hover:text-fd-foreground transition-colors">
+                            <Link href="/terms" className="inline-flex min-h-6 min-w-6 items-center hover:text-fd-foreground transition-colors">
                                 Terms
                             </Link>
                         </li>
                         <li>
-                            <Link href="/security" className="hover:text-fd-foreground transition-colors">
+                            <Link href="/security" className="inline-flex min-h-6 min-w-6 items-center hover:text-fd-foreground transition-colors">
                                 Security
                             </Link>
                         </li>
                         <li>
-                            <Link href="/support" className="hover:text-fd-foreground transition-colors">
+                            <Link href="/support" className="inline-flex min-h-6 min-w-6 items-center hover:text-fd-foreground transition-colors">
                                 Support
                             </Link>
                         </li>
@@ -200,7 +200,7 @@ export function SiteFooter({
                             <li key={idx}>
                                 <a
                                     href={social.href}
-                                    className="text-fd-muted-foreground hover:text-fd-foreground transition-colors"
+                                    className="flex size-6 items-center justify-center text-fd-muted-foreground hover:text-fd-foreground transition-colors"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     aria-label={social.label}

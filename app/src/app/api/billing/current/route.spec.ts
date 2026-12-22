@@ -109,6 +109,14 @@ describe("current billing subscription display", () => {
     expect(body.usage.k6VuMinutes).toMatchObject({ used: 10, included: 150 });
   });
 
+  it.each([["sub_1", true], [null, false]])("reports whether a subscription ever existed, without its ID (%s)", async (subscriptionId, hasSubscribed) => {
+    (db.query.organization.findFirst as jest.Mock).mockResolvedValue({ id: "org-1", subscriptionId });
+    (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: false, plan: null, status: "none" });
+    const body = await (await GET()).json();
+    expect(body.subscription.hasSubscribed).toBe(hasSubscribed);
+    expect(JSON.stringify(body)).not.toContain("sub_1");
+  });
+
   it("counts pending invitations as reserved team seats", async () => {
     const counts = [0, 0, 0, 2, 3];
     let call = 0;

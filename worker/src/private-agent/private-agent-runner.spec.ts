@@ -128,6 +128,33 @@ describe('private agent connector execution', () => {
     expect(result.evidence[2].summary).not.toContain('supersecret');
   });
 
+  it.each([
+    ['2026-06-22T14:38:36+05:30', '2026-06-22T09:08:36.000Z'],
+    ['2026-06-22T01:38:36-08:00', '2026-06-22T09:38:36.000Z'],
+    ['2026-06-22T09:38:36Z', '2026-06-22T09:38:36.000Z'],
+    ['not a date', baseJob.jobSpec.timeWindow.end],
+  ])(
+    'sends a GitHub commit dated %s to the app as UTC',
+    async (date, expected) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          items: [{ sha: 'abc', commit: { message: 'fix', author: { date } } }],
+        }),
+      });
+      const result = await executePrivateAgentConnectorJob({
+        ...baseJob,
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: 'github',
+          endpointUrl: null,
+        },
+      });
+      expect(result.evidence[0].observedAt).toBe(expected);
+    },
+  );
+
   it('executes Kubernetes jobs without persisting raw pod payloads', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
