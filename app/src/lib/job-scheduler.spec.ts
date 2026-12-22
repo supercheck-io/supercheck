@@ -10,8 +10,6 @@ const queue = {
   getJobSchedulers: jest.fn(),
   upsertJobScheduler: jest.fn(),
   removeJobScheduler: jest.fn(),
-  removeRepeatable: jest.fn(),
-  removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
   getJobState: jest.fn(),
   getJobScheduler: jest.fn(),
@@ -49,7 +47,6 @@ jest.mock("./scheduler/job-scheduler", () => ({
   JOB_SCHEDULE_TZ: "UTC",
   upsertJobSchedule: (q: typeof queue, id: string, data: unknown, pattern: string, tz: string) =>
     q.upsertJobScheduler(id, { pattern, tz }, { name: id, data, opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } } }),
-  removeLegacyJobRepeatable: (q: typeof queue, id: string, pattern: string, tz: string) => q.removeRepeatable(id, { pattern, tz }, id),
   processScheduledJob: jest.fn(),
 }));
 jest.mock("./data-lifecycle-service", () => ({ createDataLifecycleService: jest.fn(), setDataLifecycleInstance: jest.fn() }));
@@ -97,13 +94,11 @@ beforeEach(() => {
   queue.getJobScheduler.mockImplementation(async (key: string) => ((await queue.getJobSchedulers()) as { key: string }[]).find((entry) => entry.key === key));
   queue.upsertJobScheduler.mockResolvedValue({});
   queue.removeJobScheduler.mockResolvedValue(true);
-  queue.removeRepeatable.mockResolvedValue(false);
-  queue.removeRepeatableByKey.mockResolvedValue(true);
   queue.remove.mockResolvedValue(1);
 });
 
 describe("scheduleJob", () => {
-  it("upserts the job's cron scheduler with an identifier-only payload, then removes a legacy repeatable for the same cron", async () => {
+  it("upserts the job's cron scheduler with an identifier-only payload and touches no other schedule", async () => {
     selects.push([jobRow("a")]);
     await expect(scheduleJob({ name: "Job a", cron: CRON, jobId: "a" })).resolves.toBe("a");
     expect(queue.upsertJobScheduler).toHaveBeenCalledWith("scheduled-job-a", { pattern: CRON, tz: "UTC" }, {
@@ -111,8 +106,7 @@ describe("scheduleJob", () => {
       data: { jobId: "a", name: "Job a", retryLimit: 3, projectId: "p", organizationId: "o" },
       opts: { removeOnComplete: true, removeOnFail: 100, attempts: 3, backoff: { type: "exponential", delay: 5000 } },
     });
-    expect(queue.removeRepeatable).toHaveBeenCalledWith("scheduled-job-a", { pattern: CRON, tz: "UTC" }, "scheduled-job-a");
-    expect(queue.upsertJobScheduler.mock.invocationCallOrder[0]).toBeLessThan(queue.removeRepeatable.mock.invocationCallOrder[0]);
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
     expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
   });
 
@@ -134,13 +128,6 @@ describe("scheduleJob", () => {
     await expect(scheduleJob({ name: "x", cron: CRON, jobId: "a" })).rejects.toThrow("not ready");
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
-});
-
-it("keeps the live scheduler when removing a legacy repeatable fails afterwards", async () => {
-  selects.push([jobRow("a")]);
-  queue.removeRepeatable.mockRejectedValue(new Error("blip"));
-  await expect(scheduleJob({ name: "Job a", cron: CRON, jobId: "a" })).resolves.toBe("a");
-  expect(updates).toEqual([{ nextRunAt: new Date("2026-01-01T00:00:00Z") }]);
 });
 
 describe("deleteScheduledJob", () => {
@@ -234,7 +221,7 @@ describe("initializeJobSchedulers", () => {
     selects.push([listed("a")]);
     await initializeJobSchedulers();
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("md5:a");
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("md5:a");
   });
 
   it("reschedules a scheduler on a stale cron or an unrecorded scheduledJobId", async () => {
@@ -256,18 +243,18 @@ describe("initializeJobSchedulers", () => {
   it("migrates a legacy repeatable: upserts the scheduler first, then removes every legacy key of the job", async () => {
     queue.getJobSchedulers.mockResolvedValue([legacy("a"), legacy("a", "md5:old", "*/5 * * * *")]);
     queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
-    queue.removeRepeatableByKey.mockImplementation(async () => void events.push("remove-legacy"));
+    queue.removeJobScheduler.mockImplementation(async () => void events.push("remove-legacy"));
     selects.push([listed("a")], fresh(), [jobRow("a")]);
     await expect(initializeJobSchedulers()).resolves.toMatchObject({ initialized: 1, failed: 0 });
     expect(events.filter((e) => e !== "select")).toEqual(["upsert", "remove-legacy", "remove-legacy"]);
-    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:old"]);
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:old"]);
   });
 
   it("drops a legacy repeatable next to a current scheduler, and one of a job that should not run", async () => {
     queue.getJobSchedulers.mockResolvedValue([scheduler("a"), legacy("a"), legacy("gone")]);
     selects.push([listed("a")]);
     await initializeJobSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:gone"]);
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual(["md5:a", "md5:gone"]);
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 

@@ -45,6 +45,20 @@ describe('GlobalQueueCapabilityGuard', () => {
     expect(worker.resume).toHaveBeenCalledTimes(1);
   });
 
+  it('tries again on the next check when resuming fails', async () => {
+    const execute = jest
+      .fn()
+      .mockResolvedValueOnce([{ supports_browser: false, supports_k6: false }])
+      .mockResolvedValue([{ supports_browser: true, supports_k6: false }]);
+    const { guard, worker } = setup(execute);
+    worker.resume.mockRejectedValueOnce(new Error('redis down'));
+    await guard.check();
+    await guard.check();
+    await guard.check();
+    await guard.check();
+    expect(worker.resume).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves a capable location untouched', async () => {
     const { guard, worker } = setup(
       jest

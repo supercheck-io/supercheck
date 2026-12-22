@@ -95,7 +95,7 @@ export const comparisons: Comparison[] = [
     tagline: "Playwright monitoring, check locations and pricing",
     rows: [
       { ...CLOUD, vendor: "Hosted service with a free Hobby plan" },
-      { ...CLOUD_REGION, vendor: "6 locations on Hobby and Starter, 22 on Team" },
+      { ...CLOUD_REGION, vendor: "6 locations on Hobby and Starter, 21 on Team" },
       {
         name: "Shortest check interval",
         supercheck: INTERVALS,
@@ -110,7 +110,7 @@ export const comparisons: Comparison[] = [
       "You need the source code under an open-source license",
     ],
     chooseVendor: [
-      "You need browser checks from many regions today (22 locations on Team)",
+      "You need browser checks from many regions today (21 locations on Team)",
       "You need checks every 30 seconds",
       "A free plan with 1,000 browser runs a month covers your needs",
     ],
@@ -358,7 +358,7 @@ export const comparisons: Comparison[] = [
     vendorFacts: {
       asOf: COMPETITOR_AS_OF,
       billing:
-        "UptimeRobot has a free plan with 50 monitors at 5-minute intervals. Paid plans start at $10 a month for Solo, $41 for Team and $77 for Scale on monthly billing, about 15% less on annual billing.",
+        "UptimeRobot has a free plan with 50 monitors at 5-minute intervals. On annual billing, paid plans start at $12 a month for Solo, $39 for Team and $79 for Scale. Monthly billing costs more.",
     },
     tagline: "Uptime checks vs Playwright tests, and status pages",
     rows: [

@@ -54,6 +54,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useTests } from "@/hooks/use-tests";
+import { tagStyle } from "@/lib/tag-style";
 
 interface TestSelectorProps {
   selectedTests?: Test[];
@@ -521,15 +522,7 @@ export default function TestSelector({
                                   key={tag.id}
                                   variant="secondary"
                                   className="text-xs whitespace-nowrap flex-shrink-0"
-                                  style={
-                                    tag.color
-                                      ? {
-                                          backgroundColor: tag.color + "20",
-                                          color: tag.color,
-                                          borderColor: tag.color + "40",
-                                        }
-                                      : {}
-                                  }
+                                  style={tagStyle(tag.color)}
                                 >
                                   {tag.name}
                                 </Badge>
@@ -551,15 +544,7 @@ export default function TestSelector({
                                   key={tag.id}
                                   variant="secondary"
                                   className="text-xs"
-                                  style={
-                                    tag.color
-                                      ? {
-                                          backgroundColor: tag.color + "20",
-                                          color: tag.color,
-                                          borderColor: tag.color + "40",
-                                        }
-                                      : {}
-                                  }
+                                  style={tagStyle(tag.color, "--primary-foreground")}
                                 >
                                   {tag.name}
                                 </Badge>
@@ -812,16 +797,7 @@ export default function TestSelector({
                                         key={tag.id}
                                         variant="secondary"
                                         className="text-xs whitespace-nowrap flex-shrink-0"
-                                        style={
-                                          tag.color
-                                            ? {
-                                                backgroundColor:
-                                                  tag.color + "20",
-                                                color: tag.color,
-                                                borderColor: tag.color + "40",
-                                              }
-                                            : {}
-                                        }
+                                        style={tagStyle(tag.color)}
                                       >
                                         {tag.name}
                                       </Badge>
@@ -846,16 +822,7 @@ export default function TestSelector({
                                         key={tag.id}
                                         variant="secondary"
                                         className="text-xs"
-                                        style={
-                                          tag.color
-                                            ? {
-                                                backgroundColor:
-                                                  tag.color + "20",
-                                                color: tag.color,
-                                                borderColor: tag.color + "40",
-                                              }
-                                            : {}
-                                        }
+                                        style={tagStyle(tag.color, "--primary-foreground")}
                                       >
                                         {tag.name}
                                       </Badge>

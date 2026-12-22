@@ -182,7 +182,7 @@ describe('CLI authentication', () => {
       remove.mockRejectedValue(new Error('offline'))
       await logoutCommand.parseAsync(['node', 'logout'])
       expect(clearAuth).toHaveBeenCalled()
-      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false })
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false, note: expect.stringMatching(/may still be valid/) })
       expect(warn.mock.calls.flat().join(' ')).toMatch(/may still be valid.*Organization → CLI Tokens/)
     })
     it('--keep-key removes local credentials without asking the server', async () => {
@@ -190,7 +190,7 @@ describe('CLI authentication', () => {
       await logoutCommand.parseAsync(['node', 'logout', '--keep-key'])
       expect(remove).not.toHaveBeenCalled()
       expect(clearAuth).toHaveBeenCalled()
-      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false })
+      expect(JSON.parse(String(output.mock.calls[0][0]))).toMatchObject({ removedStoredCredentials: true, keyRevoked: false, note: expect.stringMatching(/from this machine only/) })
       expect(info.mock.calls.flat().join(' ')).toMatch(/removed from this machine only.*Organization → CLI Tokens/)
       expect(warn.mock.calls.flat().join(' ')).not.toMatch(/may still be valid/)
     })

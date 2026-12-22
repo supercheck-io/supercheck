@@ -48,6 +48,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { deleteStatusPage } from "@/actions/delete-status-page";
+import { useAccessPaused } from "@/components/subscription-guard";
 import { CreateStatusPageForm } from "./create-status-page-form";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
@@ -119,7 +120,8 @@ export default function StatusPagesList() {
   const { currentProject } = useProjectContext();
   const projectId = currentProject?.id ?? null;
   const normalizedRole = normalizeRole(currentProject?.userRole);
-  const canCreate = canCreateStatusPages(normalizedRole);
+  const accessPaused = useAccessPaused();
+  const canCreate = !accessPaused && canCreateStatusPages(normalizedRole);
   const canDelete = canDeleteStatusPages(normalizedRole);
 
   // Transform API response to local StatusPage type
