@@ -102,7 +102,7 @@ Work on any command, before or after the subcommand.
 | `130` | Interrupted (Ctrl+C during a stream) |
 
 - A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
-- Other invalid values, such as `requirement create --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` with `monitor create --type http_request`.
+- Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
 
