@@ -1,0 +1,118 @@
+/** @jest-environment node */
+// Needs TEST_DATABASE_URL (run with `npm run test:db`).
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import { NextRequest } from "next/server";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+let mockContext: { organizationId: string; project: { id: string } };
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
+jest.mock("@/lib/auth-context", () => ({
+  requireAuthContext: jest.fn(async () => mockContext),
+  isAuthError: jest.fn(() => false),
+}));
+import { GET } from "./route";
+
+const execFileAsync = promisify(execFile);
+const name = `jobs_list_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+let logged: { query: string; params: unknown[] }[] = [];
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${name}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${name}`;
+  const appRoot = path.resolve(__dirname, "../../../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 5, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query, params) => logged.push({ query, params }) } });
+
+}, 100000);
+
+afterAll(async () => {
+  if (client) await client.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+const project = async (name: string) => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name, createdAt: new Date() }).returning();
+  const [row] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name }).returning();
+  mockContext = { organizationId: org.id, project: { id: row.id } };
+  return row;
+};
+
+const lastRuns = async () => {
+  logged = [];
+  const response = await GET(new NextRequest("http://localhost/api/jobs?limit=100"));
+  expect(response.status).toBe(200);
+  const { data } = await response.json();
+  return new Map<string, { id: string; status: string; errorDetails: string | null } | null>(
+    data.map((job: { name: string; lastRun: never }) => [job.name, job.lastRun]));
+};
+
+it("shows the run that started last, and a waiting run only while the job has no started one", async () => {
+  const { id: projectId, organizationId } = await project("Small");
+  const [mixed, waiting] = await mockDatabase.insert(schema.jobs).values(
+    ["Mixed", "Waiting", "Never run"].map((jobName) => ({ organizationId, projectId, name: jobName }))).returning();
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+  const rows = await mockDatabase.insert(schema.runs).values([
+    { projectId, jobId: mixed.id, status: "passed", startedAt: at(30), createdAt: at(10) },
+    // Created before the run above, but it started after it.
+    { projectId, jobId: mixed.id, status: "failed", startedAt: at(5), createdAt: at(40), errorDetails: "expect failed" },
+    { projectId, jobId: mixed.id, status: "queued", startedAt: null, createdAt: at(1) },
+    { projectId, jobId: waiting.id, status: "queued", startedAt: null, createdAt: at(1) },
+  ]).returning();
+  await mockDatabase.insert(schema.reports).values({
+    entityType: "job", entityId: rows[1].id, reportPath: "r", status: "failed", s3Url: "s3://reports/r",
+  });
+
+  const runs = await lastRuns();
+  expect(runs.get("Mixed")).toEqual(expect.objectContaining({ id: rows[1].id, status: "failed", errorDetails: "expect failed" }));
+  expect(runs.get("Waiting")).toEqual(expect.objectContaining({ id: rows[3].id, status: "queued" }));
+  expect(runs.get("Never run")).toBeNull();
+});
+
+it("reads one run per job from the index, however many runs the jobs have", async () => {
+  const { id: projectId, organizationId } = await project("Busy");
+  await client.unsafe(`
+    INSERT INTO jobs (id, organization_id, project_id, name)
+      SELECT gen_random_uuid(), '${organizationId}', '${projectId}', 'Job ' || g FROM generate_series(1, 20) g;
+    INSERT INTO runs (id, project_id, job_id, status, started_at, created_at)
+      SELECT gen_random_uuid(), '${projectId}', j.id, 'passed', now() - g * interval '5 minutes', now() - g * interval '5 minutes'
+      FROM generate_series(1, 1000) g, jobs j WHERE j.project_id = '${projectId}';
+    INSERT INTO reports (id, entity_type, entity_id, report_path, status, s3_url)
+      SELECT gen_random_uuid(), 'job', r.id::text, 'r', 'passed', 's3://reports/r' FROM runs r WHERE r.project_id = '${projectId}';
+    ANALYZE;
+  `);
+
+  expect([...(await lastRuns()).values()].filter(Boolean)).toHaveLength(20);
+
+  const latest = logged.filter(({ query }) => query.includes("started_at\" desc nulls last"));
+  expect(latest).toHaveLength(1);
+  const [{ "QUERY PLAN": [{ Plan: root }] }] = await client.unsafe(
+    `EXPLAIN (ANALYZE, FORMAT JSON) ${latest[0].query}`, latest[0].params as never[]);
+  type PlanNode = { "Node Type": string; "Relation Name"?: string; "Index Name"?: string; "Actual Rows": number; "Actual Loops": number; Plans?: PlanNode[] };
+  const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
+  const runReads = nodes(root).filter((node) => node["Relation Name"] === "runs");
+  const reportReads = nodes(root).filter((node) => node["Relation Name"] === "reports" && node["Actual Loops"] > 0);
+  expect(runReads.map((node) => node["Index Name"])).toEqual(["runs_job_started_idx"]);
+  // One run for each of the 20 jobs, of the 20,000 they have.
+  expect(runReads[0]["Actual Rows"] * runReads[0]["Actual Loops"]).toBe(20);
+  expect(reportReads.map((node) => node["Index Name"])).toEqual(["reports_entity_type_id_idx"]);
+});
