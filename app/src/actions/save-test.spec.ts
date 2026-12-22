@@ -254,6 +254,14 @@ it("rejects a description over the API limit in the save action too", async () =
   expect(mockSet).not.toHaveBeenCalled();
 });
 
+it("counts a supplementary-plane title character once in the save action too", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  expect((await saveTest({ id, title: "😀".repeat(255) })).success).toBe(true);
+  const tooLong = await saveTest({ id, title: "😀".repeat(256) });
+  expect(tooLong.success).toBe(false);
+  expect(tooLong.error).toBe("Invalid test data");
+});
+
 it("ignores ownership columns supplied to the save action", async () => {
   const result = await saveTest({
     id: "00000000-0000-4000-8000-000000000001",

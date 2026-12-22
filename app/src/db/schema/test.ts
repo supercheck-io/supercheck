@@ -79,8 +79,12 @@ export const tests = pgTable(
   })
 );
 
+// Counts characters like the varchar(255) column; z.string().max() counts most emoji as two.
+const titleSchema = z.string().refine((title) => [...title].length <= 255, "Must be 255 characters or fewer");
+
 // Zod schemas for tests
 export const testsInsertSchema = createInsertSchema(tests, {
+  title: titleSchema,
   type: z.enum(TEST_TYPE_VALUES).optional(),
   priority: z.enum(TEST_PRIORITY_VALUES).optional(),
 });
