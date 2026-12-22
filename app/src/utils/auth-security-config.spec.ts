@@ -37,6 +37,7 @@ it.each(["sign-up/email", "sign-in/email", "request-password-reset"])("requires 
       method: "POST",
     }),
     {
+      baseURL: "https://example.com/api/auth",
       options: { basePath: "/api/auth" },
       logger: { error: jest.fn() },
     } as never,
@@ -75,6 +76,7 @@ it.each([false, true])("validates reset CAPTCHA responses (success=%s)", async (
         headers: { "x-captcha-response": "test-response" },
       }),
       {
+        baseURL: "https://example.com/api/auth",
         options: { basePath: "/api/auth" },
         logger: { error: jest.fn(), warn: jest.fn() },
       } as never,

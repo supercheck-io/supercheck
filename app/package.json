@@ -136,7 +136,7 @@
     "ai": "^6.0.5",
     "antd": "^5.24.8",
     "async": "^3.2.6",
-    "better-auth": "^1.7.13",
+    "better-auth": "^1.7.31",
     "bullmq": "^5.81.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
