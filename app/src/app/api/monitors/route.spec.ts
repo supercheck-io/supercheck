@@ -207,8 +207,8 @@ describe("monitor write validation answers 400, never 500", () => {
 describe("collection PUT on a website monitor with SSL Check and an http:// target", () => {
   const { db } = jest.requireMock("@/utils/db") as { db: { select?: unknown } };
   const id = "00000000-0000-4000-8000-000000000001";
-  const store = (target: string, enableSslCheck: boolean) => {
-    const row = { projectId: "project-1", organizationId: "org-1", type: "website", frequencyMinutes: 5, status: "up", alertConfig: null, target, config: { enableSslCheck } };
+  const store = (target: string, enableSslCheck: boolean, type = "website") => {
+    const row = { projectId: "project-1", organizationId: "org-1", type, frequencyMinutes: 5, status: "up", alertConfig: null, target, config: { enableSslCheck } };
     db.select = () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) });
   };
   const put = (fields: object) =>
@@ -230,6 +230,12 @@ describe("collection PUT on a website monitor with SSL Check and an http:// targ
     store("https://example.com", false);
     expect((await put({ config: { enableSslCheck: true } })).status).toBe(200);
     expect(updateMonitorHandler.mock.calls[0][2]).toMatchObject({ expectSecretState: { target: "https://example.com", config: { enableSslCheck: false } } });
+  });
+
+  it("makes another type a website with SSL Check on only while the stored target is the one it checked", async () => {
+    store("https://example.com", false, "http_request");
+    expect((await put({ type: "website", config: { enableSslCheck: true } })).status).toBe(200);
+    expect(updateMonitorHandler.mock.calls[0][2]).toMatchObject({ expectSecretState: { target: "https://example.com" } });
   });
 
   it("refuses an update that creates the combination", async () => {

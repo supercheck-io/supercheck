@@ -240,6 +240,14 @@ describe("a monitor saved with SSL Check on an http:// target", () => {
     expect((await call(PUT, "PUT", { config: { enableSslCheck: true } })).status).toBe(409);
   });
 
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s answers 409 when the target changed while it made another type a website with SSL Check on", async (method, handler) => {
+    findFirst.mockResolvedValue({ ...existing("http_request", {}), target: "https://example.com" });
+    const nothingMatched = { set: () => ({ where: () => ({ returning: async () => [] }) }) };
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => nothingMatched }));
+    update.mockReturnValue(nothingMatched);
+    expect((await call(handler, method, { type: "website", config: { enableSslCheck: true } })).status).toBe(409);
+  });
+
   it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s refuses to turn SSL Check on for it, or to move an https:// monitor to http://", async (method, handler) => {
     findFirst.mockResolvedValue({ ...stored, config: { enableSslCheck: false } });
     const turnedOn = await call(handler, method, { config: { enableSslCheck: true } });

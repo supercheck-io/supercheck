@@ -1016,7 +1016,7 @@ export async function PUT(req: NextRequest) {
             ? { providerSync: { ids: alertConfig?.notificationProviders ?? [], organizationId, projectId: project.id, storedIds: monitorData[0].alertConfig?.notificationProviders } }
             : {}),
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-          ...(writeDependsOnStoredState(monitorData[0], { target: monitorUpdateData.target, config: monitorUpdateData.config })
+          ...(writeDependsOnStoredState(monitorData[0], { type: monitorUpdateData.type, target: monitorUpdateData.target, config: monitorUpdateData.config })
             ? { expectSecretState: { target: monitorData[0].target, config: monitorData[0].config } }
             : {}),
         },

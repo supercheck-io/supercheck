@@ -31,11 +31,15 @@ export function monitorSecretNames(config: unknown): string[] {
  */
 export function writeDependsOnStoredState(
   current: { type: string; target: string; config: unknown },
-  update: { target?: string; config?: unknown },
+  update: { type?: string; target?: string; config?: unknown },
 ): boolean {
+  const becomesWebsite = update.type === "website" && current.type !== "website";
+  const website = current.type === "website" || becomesWebsite;
+  // A new type brings the stored config with it; a website that stays one was checked when its config was saved.
+  const config = update.config ?? (becomesWebsite ? current.config : undefined);
   return (
-    (update.target !== undefined && (update.target !== current.target || current.type === "website")) ||
-    (current.type === "website" && (update.config as { enableSslCheck?: unknown } | null | undefined)?.enableSslCheck === true) ||
+    (update.target !== undefined && (update.target !== current.target || website)) ||
+    (website && (config as { enableSslCheck?: unknown } | null | undefined)?.enableSslCheck === true) ||
     monitorSecretNames(current.config).length > 0 ||
     monitorSecretNames(update.config ?? current.config).length > 0
   );

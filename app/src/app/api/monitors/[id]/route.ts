@@ -432,7 +432,7 @@ export async function PUT(
     // carries notificationProviders (or null), enabled or not, validates the ids and replaces the rows in the same transaction.
     const shouldSyncNotificationProviders = rawData.hasOwnProperty("alertConfig") && alertProvidersSent(rawData.alertConfig);
     // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-    const guardTarget = writeDependsOnStoredState(currentMonitor, { target: updateData.target, config: updateData.config });
+    const guardTarget = writeDependsOnStoredState(currentMonitor, { type: updateData.type, target: updateData.target, config: updateData.config });
 
     let updatedMonitor;
     try {
@@ -854,7 +854,7 @@ export async function PATCH(
             ? { providerSync: { ids: providerIdsToSync, organizationId: authCtx.organizationId, projectId: authCtx.project.id, storedIds: currentMonitor.alertConfig?.notificationProviders } }
             : {}),
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-          ...(writeDependsOnStoredState(currentMonitor, { target: updatePayload.target, config: updatePayload.config })
+          ...(writeDependsOnStoredState(currentMonitor, { type: updatePayload.type, target: updatePayload.target, config: updatePayload.config })
             ? { expectSecretState: { target: currentMonitor.target, config: currentMonitor.config } }
             : {}),
         },
