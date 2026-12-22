@@ -182,11 +182,11 @@ export default async function HomePage() {
                 on status pages.
               </p>
               <div className="mt-6 flex gap-3">
-                <a href={SIGN_UP_URL} className={`${primaryButton} flex-1 sm:flex-none`}>
+                <a href={SIGN_UP_URL} className={`${primaryButton} flex-auto sm:flex-none`}>
                   Start free
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
-                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={`${secondaryButton} flex-1 sm:flex-none`}>
+                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={`${secondaryButton} flex-auto sm:flex-none`}>
                   View on GitHub
                 </a>
               </div>

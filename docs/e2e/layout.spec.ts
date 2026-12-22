@@ -138,7 +138,7 @@ test("home hero: text and buttons sit beside the headline on wide screens and un
   const start = hero.getByRole("link", { name: "Start free" });
   const github = hero.getByRole("link", { name: "View on GitHub" });
 
-  for (const width of [390, 768, 1024, 1440]) {
+  for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const [h, s, g] = await Promise.all([headline.boundingBox(), start.boundingBox(), github.boundingBox()]);
     if (!h || !s || !g) throw new Error("the hero is not visible");
