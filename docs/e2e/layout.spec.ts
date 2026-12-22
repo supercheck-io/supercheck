@@ -43,6 +43,8 @@ for (const path of ["/", "/pricing", "/product/ai-sre", "/solutions/sre", "/comp
   test(`${path}: links and controls are at least 24px tall on mobile`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(path);
+    // Open what waits behind a tap, so its links and controls are measured too.
+    await page.evaluate(() => document.querySelectorAll("main details").forEach((el) => el.setAttribute("open", "")));
     const small = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("main :is(a, button, input, select, summary), footer a")].flatMap((el) => {
         const { width, height } = el.getBoundingClientRect();
@@ -81,6 +83,7 @@ test("/pricing on a phone: the long tables wait behind a tap, and a link to a se
   await page.goto("/changelog");
   await page.goto("/pricing#compare");
   await expect(limits).toBeVisible();
+  await expect(page.locator("#compare")).toBeInViewport();
 });
 
 for (const javaScriptEnabled of [true, false]) {

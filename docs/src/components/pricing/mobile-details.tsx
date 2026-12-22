@@ -42,8 +42,9 @@ export function MobileDetails({ summary, anchor, children }: { summary: string; 
 
   return (
     // The details-content rule shows the content on wide screens before the script above has run.
+    // A browser without it keeps the summary, so the content can still be opened there without JavaScript.
     <details ref={ref} className="group/more mt-6 md:mt-0 md:[&::details-content]:[content-visibility:visible]">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 rounded-xl border border-fd-border px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary md:hidden [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 rounded-xl border border-fd-border px-4 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary md:supports-[selector(::details-content)]:hidden [&::-webkit-details-marker]:hidden">
         {summary}
         <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-fd-muted-foreground transition-transform group-open/more:rotate-180" />
       </summary>
