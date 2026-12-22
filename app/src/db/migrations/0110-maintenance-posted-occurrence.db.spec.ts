@@ -19,7 +19,7 @@ beforeAll(async () => {
   url.pathname = `/${databaseName}`;
   client = postgres(url.toString(), { max: 1 });
   await client.unsafe(`
-    CREATE TABLE maintenance_windows (id text PRIMARY KEY, occurrence_starts_at timestamptz);
+    CREATE TABLE maintenance_windows (id text PRIMARY KEY, occurrence_starts_at timestamptz, cancelled_at timestamptz, completed_at timestamptz);
     CREATE TABLE maintenance_window_status_pages (window_id text, status_page_id text);
     CREATE TABLE incidents (maintenance_window_id text, status_page_id text, scheduled_for timestamptz);
   `);
@@ -33,16 +33,31 @@ afterAll(async () => {
   }
 });
 
-it("records only the pages whose current occurrence is already posted", async () => {
+it("records only the pages of live windows whose upcoming occurrence is already posted", async () => {
   await client.unsafe(`
-    INSERT INTO maintenance_windows VALUES ('posted', '2030-01-02 03:00Z'), ('previous', '2030-01-02 03:00Z');
-    INSERT INTO maintenance_window_status_pages VALUES ('posted', 'a'), ('posted', 'b'), ('previous', 'a');
-    INSERT INTO incidents VALUES ('posted', 'a', '2030-01-02 03:00Z'), ('previous', 'a', '2030-01-01 03:00Z'), (NULL, 'b', '2030-01-02 03:00Z');
+    INSERT INTO maintenance_windows VALUES
+      ('cancelled', '2100-01-02 03:00Z', now(), NULL),
+      ('completed', '2100-01-02 03:00Z', NULL, now()),
+      ('past', '2020-01-02 03:00Z', NULL, NULL),
+      ('posted', '2100-01-02 03:00Z', NULL, NULL),
+      ('previous', '2100-01-02 03:00Z', NULL, NULL);
+    INSERT INTO maintenance_window_status_pages VALUES
+      ('cancelled', 'a'), ('completed', 'a'), ('past', 'a'), ('posted', 'a'), ('posted', 'b'), ('previous', 'a');
+    INSERT INTO incidents VALUES
+      ('cancelled', 'a', '2100-01-02 03:00Z'),
+      ('completed', 'a', '2100-01-02 03:00Z'),
+      ('past', 'a', '2020-01-02 03:00Z'),
+      ('posted', 'a', '2100-01-02 03:00Z'),
+      ('previous', 'a', '2100-01-01 03:00Z'),
+      (NULL, 'b', '2100-01-02 03:00Z');
   `);
   await client.unsafe(migration);
   const rows = await client`SELECT window_id, status_page_id, posted_occurrence_starts_at AS posted FROM maintenance_window_status_pages ORDER BY 1, 2`;
   expect(rows.map((row) => [row.window_id, row.status_page_id, row.posted?.toISOString() ?? null])).toEqual([
-    ["posted", "a", "2030-01-02T03:00:00.000Z"],
+    ["cancelled", "a", null],
+    ["completed", "a", null],
+    ["past", "a", null],
+    ["posted", "a", "2100-01-02T03:00:00.000Z"],
     ["posted", "b", null],
     ["previous", "a", null],
   ]);
