@@ -438,6 +438,16 @@ describe("an incident that groups two failing checks", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it.each([
+    ["paused", { status: "paused" }],
+    ["disabled", { enabled: false }],
+    ["being deleted", { deletingAt: new Date() }],
+  ])("does not wait for the opening check once it is %s while down", async (_name, set) => {
+    await setMonitor(monitorId, set);
+    await recovery(secondId, minutes(5));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
   it("keeps the opening check's auto-resolve switch when the joined check recovers last", async () => {
     await setMonitor(monitorId, { alertConfig: { enabled: false, incidentEnabled: true, autoResolveIncident: false } });
     await recovery(monitorId, minutes(5));

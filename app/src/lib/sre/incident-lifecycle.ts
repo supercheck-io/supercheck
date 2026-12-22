@@ -708,6 +708,13 @@ const linkedSourceMatch = (source: SourceRef) =>
 
 const triggerSourceMatch = (source: SourceRef) => and(linkedSourceMatch(source), eq(sreIncidentAlerts.role, "trigger"));
 
+/** In a query that left-joins the alert's monitor and job: false once that check is paused, disabled or deleted. */
+const sourceStillCounts = () =>
+  or(
+    and(isNotNull(monitors.id), ne(monitors.status, "paused"), eq(monitors.enabled, true), liveMonitor()),
+    and(isNotNull(jobs.id), liveJob()),
+  );
+
 /**
  * The checks grouped into this incident that are still failing. An alert fires until its check has recovered by its own
  * recovery threshold, so one early pass does not count. A paused, disabled or deleted check no longer counts.
@@ -732,10 +739,7 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
         eq(sreIncidentAlerts.incidentId, incidentId),
         eq(sreAlertEvents.status, "firing"),
         recoverableTrigger(),
-        or(
-          and(isNotNull(monitors.id), ne(monitors.status, "paused"), eq(monitors.enabled, true), liveMonitor()),
-          and(isNotNull(jobs.id), liveJob()),
-        ),
+        sourceStillCounts(),
       ),
     )
     .orderBy(asc(sreAlertEvents.firedAt));
@@ -753,12 +757,13 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
   return { failing: [...failing], recoveredAt };
 }
 
-/** Whether a check that only joined this incident may resolve it: its own triggers have all recovered and allow it. */
+/** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
 async function triggersAllowResolve(tx: Executor, incidentId: string) {
   const triggers = await tx
     .select({
       status: sreAlertEvents.status,
       recoverable: sql<boolean>`${recoverableTrigger()}`,
+      counts: sql<boolean>`coalesce(${sourceStillCounts()}, false)`,
       autoResolve: sql<string | null>`coalesce(${monitors.alertConfig}, ${jobs.alertConfig})->>'autoResolveIncident'`,
     })
     .from(sreIncidentAlerts)
@@ -767,7 +772,7 @@ async function triggersAllowResolve(tx: Executor, incidentId: string) {
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
     .where(and(eq(sreIncidentAlerts.incidentId, incidentId), eq(sreIncidentAlerts.role, "trigger")));
   return {
-    recovered: triggers.length > 0 && triggers.every((trigger) => trigger.recoverable && trigger.status === "resolved"),
+    recovered: triggers.length > 0 && triggers.every((trigger) => trigger.recoverable && (trigger.status === "resolved" || !trigger.counts)),
     autoResolve: triggers.every((trigger) => trigger.autoResolve !== "false"),
   };
 }
