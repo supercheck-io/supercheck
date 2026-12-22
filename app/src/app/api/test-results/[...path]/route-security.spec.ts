@@ -148,9 +148,6 @@ describe("report artifact response security", () => {
   );
 
   it.each([
-    "",
-    "index.html",
-    "report/index.html",
     "trace/index.html",
     "report/trace/index.html",
     "trace/snapshot.html",
@@ -166,6 +163,58 @@ describe("report artifact response security", () => {
       expect(await response.text()).toBe(attachment);
     },
   );
+
+  describe("the report document in the in-app viewer", () => {
+    const report = '\n<!DOCTYPE html>\n<html>\n  <head>\n    <script>render()</script></head><body></body></html>';
+
+    function serve(...chunks: string[]) {
+      jest.mocked(fetchFromS3).mockResolvedValue(
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+              controller.close();
+            },
+          }),
+          { headers: { "Content-Type": "text/html", "Content-Length": String(chunks.join("").length), ETag: '"stored"' } },
+        ),
+      );
+    }
+
+    it.each(["", "index.html", "report/index.html"])("opens attachments stored in the report as text at %s", async (file) => {
+      serve(report.slice(0, 27), report.slice(27, 40), report.slice(40));
+      const response = await GET(request(file));
+      const html = await response.text();
+      const guard = /<head><script>(.*?)<\/script>/.exec(html)?.[1] ?? "";
+      expect(html.replace(`<script>${guard}</script>`, "")).toBe(report);
+      expect(response.headers.get("content-security-policy")).toBeNull();
+      expect(response.headers.get("content-length")).toBeNull();
+      expect(response.headers.get("etag")).toBeNull();
+
+      const created: Blob[] = [];
+      const FakeURL = { createObjectURL: (blob: Blob) => `blob:${created.push(blob)}` };
+      new Function("URL", "Blob", guard)(FakeURL, Blob);
+      for (const type of ["text/html", "image/svg+xml", "application/xhtml+xml", "", "image/png", "video/webm"])
+        FakeURL.createObjectURL(new Blob([attachment], { type }));
+      const text = "text/plain;charset=utf-8";
+      expect(created.map((blob) => blob.type)).toEqual([text, text, text, text, "image/png", "video/webm"]);
+      expect(await created[0].text()).toBe(attachment);
+    });
+
+    it("isolates a report document that has no head to guard", async () => {
+      serve(attachment);
+      const response = await GET(request("report/index.html"));
+      expect(response.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
+      expect(response.headers.get("content-security-policy")).not.toContain("allow-same-origin");
+      expect(await response.text()).toBe(attachment);
+    });
+
+    it("reads the report document whole even when a range is requested", async () => {
+      serve(report);
+      await GET(new Request("https://app.example/api/test-results/run-id/report/index.html", { headers: { ...viewerHeaders, Range: "bytes=50-" } }));
+      expect(fetchFromS3).toHaveBeenCalledWith("bucket", "run-id/report/index.html", { range: undefined });
+    });
+  });
 
   it("sandboxes a generated document requested without fetch metadata", async () => {
     const response = await GET(new Request("https://app.example/api/test-results/run-id/report/index.html"));
