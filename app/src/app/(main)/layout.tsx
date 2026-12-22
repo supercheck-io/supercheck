@@ -40,6 +40,7 @@ import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { withDeadline } from "@/lib/with-deadline";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
 import { TrialBanner } from "@/components/trial-banner";
+import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
 import { PendingDeletionBanner } from "@/components/pending-deletion-banner";
 import { checkPermissionWithContext, getUserOrgRole } from "@/lib/rbac/middleware";
@@ -60,8 +61,13 @@ function deriveInitialSubscriptionStatus(
     org.subscriptionPlan === "plus" || org.subscriptionPlan === "pro"
       ? org.subscriptionPlan
       : null;
+  const stored = {
+    status: org.subscriptionStatus,
+    subscriptionEndsAt: org.subscriptionEndsAt,
+    hasSubscribed: org.hasSubscribed,
+  };
   if (!plan) {
-    return { isActive: false, plan: null };
+    return { isActive: false, plan: null, ...stored };
   }
 
   if (org.subscriptionStatus === "active" || org.subscriptionStatus === "past_due") {
@@ -72,10 +78,11 @@ function deriveInitialSubscriptionStatus(
     return {
       isActive: new Date(org.subscriptionEndsAt).getTime() > Date.now(),
       plan,
+      ...stored,
     };
   }
 
-  return { isActive: false, plan };
+  return { isActive: false, plan, ...stored };
 }
 
 export default async function MainLayout({
@@ -164,7 +171,8 @@ export default async function MainLayout({
       preferencesPromise,
       setupSummaryPromise,
     ]);
-    isOrgOwner = role === Role.ORG_OWNER;
+    // A failed role lookup must not tell an owner to ask an owner: the organization row carries the role too.
+    isOrgOwner = (role === undefined ? org.role : role) === Role.ORG_OWNER;
     // Same answers as /api/admin/check: super admin from the user's role, org admin from the active org.
     if (role !== undefined) {
       bootstrap.adminStatus = {
@@ -290,12 +298,13 @@ export default async function MainLayout({
                   </header>
                   <ShellMain className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     {org && <PendingDeletionBanner organizationId={org.id} pending={orgPendingDeletion} isOwner={isOrgOwner} />}
-                    <TrialBanner initialTrial={initialSubscriptionStatus?.trial ?? null} />
+                    <TrialBanner initialStatus={initialSubscriptionStatus} />
                     <SpendingCapBanner enabled={showSpendingCap} canEditCap={canEditSpendingCap} />
                     <SubscriptionGuard
                       initialSubscriptionStatus={initialSubscriptionStatus}
                       initialIsSelfHosted={initialIsSelfHosted}
                     >
+                      <AccessPausedNotice isOwner={isOrgOwner} />
                       {children}
                     </SubscriptionGuard>
                   </ShellMain>

@@ -335,6 +335,23 @@ describe('ConsumerWatchdogService', () => {
     expect(service.isHealthy(10 * MIN)).toBe(true);
   });
 
+  it('finds both clients where BullMQ 6 keeps them', async () => {
+    const blocking = blockingOf('end');
+    const { worker, redis } = fakeWorker();
+    const { client, ...rest } = worker as unknown as Record<string, unknown>;
+    watch({
+      ...rest,
+      backend: { client, blockingClient: Promise.resolve(blocking) },
+    } as unknown as Worker);
+    await service.probe(0);
+    expect(blocking.connect).toHaveBeenCalledTimes(1);
+
+    blocking.status = 'ready';
+    await service.probe(MIN);
+    expect(redis.call).toHaveBeenCalledWith('ROLE');
+    expect(service.isHealthy(10 * MIN)).toBe(true);
+  });
+
   it('never pings a ready blocking connection: the PING would queue behind BZPOPMIN', async () => {
     const blocking = blockingOf('ready');
     const { worker } = fakeWorker(

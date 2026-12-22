@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { useAccessPaused } from "@/components/subscription-guard";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canCreateMonitors } from "@/lib/rbac/client-permissions";
@@ -27,7 +28,8 @@ const MONITORS_LIST_CAP = 200;
 export default function MonitorsList({ tabs }: { tabs?: ReactNode } = {}) {
   const router = useRouter();
   const { currentProject } = useProjectContext();
-  const canCreate = currentProject?.userRole ? canCreateMonitors(normalizeRole(currentProject.userRole)) : false;
+  const accessPaused = useAccessPaused();
+  const canCreate = !accessPaused && !!currentProject?.userRole && canCreateMonitors(normalizeRole(currentProject.userRole));
   const [tableKey, setTableKey] = useState(0);
   const isMounted = useSyncExternalStore(
     () => () => {},

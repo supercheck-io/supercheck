@@ -4,8 +4,6 @@ const queue = {
   getJobSchedulers: jest.fn(),
   upsertJobScheduler: jest.fn(),
   removeJobScheduler: jest.fn(),
-  removeRepeatable: jest.fn(),
-  removeRepeatableByKey: jest.fn(),
   remove: jest.fn(),
   getJobState: jest.fn(),
   getJobScheduler: jest.fn(),
@@ -71,8 +69,6 @@ beforeEach(() => {
   // The lost-tick re-check reads the scheduler again: by default it has not moved since the scan.
   queue.getJobScheduler.mockImplementation(async (key: string) => ((await queue.getJobSchedulers()) as { key: string }[]).find((entry) => entry.key === key));
   queue.removeJobScheduler.mockResolvedValue(true);
-  queue.removeRepeatableByKey.mockResolvedValue(true);
-  queue.removeRepeatable.mockResolvedValue(false);
   queue.remove.mockResolvedValue(1);
 });
 
@@ -133,7 +129,6 @@ describe("orphaned schedule cleanup", () => {
     await initializeMonitorSchedulers();
     expect(events).toEqual(["select"]); // only the active-monitor query
     expect(queue.removeJobScheduler).not.toHaveBeenCalled();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
   });
 
   it("does not touch the queue when another replica holds the init lock", async () => {
@@ -172,7 +167,7 @@ describe("migration from legacy repeatables", () => {
   it("upserts the scheduler of an active monitor that only has a legacy repeatable, then removes the legacy one", async () => {
     queue.getJobSchedulers.mockResolvedValue([legacy(A, 5)]);
     queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
-    queue.removeRepeatableByKey.mockImplementation(async () => void events.push("remove-legacy"));
+    queue.removeJobScheduler.mockImplementation(async () => void events.push("remove-legacy"));
     selects.push([orphanRow(A)], [activeRow(A)], [activeRow(A)]);
     await expect(initializeMonitorSchedulers()).resolves.toEqual({ success: true, scheduled: 1, failed: 0 });
     const [id, repeat, template] = queue.upsertJobScheduler.mock.calls[0];
@@ -180,22 +175,21 @@ describe("migration from legacy repeatables", () => {
     expect(repeat).toEqual({ every: 60_000, offset: monitorOffsetMs(A, 60_000) });
     expect(template).toMatchObject({ name: `scheduled-monitor-${A}`, opts: { removeOnComplete: true, removeOnFail: 100 } });
     expect(events.filter((e) => e !== "select")).toEqual(["upsert", "remove-legacy"]); // never unscheduled in between
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith(`md5:${A}`);
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith(`md5:${A}`);
   });
 
   it("removes a legacy repeatable next to an existing scheduler in the cleanup, and one of a paused monitor", async () => {
     queue.getJobSchedulers.mockResolvedValue([scheduler(A), legacy(A, 5), legacy(B)]);
     selects.push([orphanRow(A), orphanRow(B, { status: "paused" })], [activeRow(A)]);
     await initializeMonitorSchedulers();
-    expect(queue.removeRepeatableByKey.mock.calls.map(([key]) => key).sort()).toEqual([`md5:${A}`, `md5:${B}`]);
-    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler.mock.calls.map(([key]) => key).sort()).toEqual([`md5:${A}`, `md5:${B}`]); // not A's scheduler
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled(); // A's scheduler is current
   });
 
   it("keeps the legacy repeatable next to a lost scheduler until the re-upsert, and still reports success when its removal fails", async () => {
     queue.getJobSchedulers.mockResolvedValue([scheduler(A, 1, { next: Date.now() - 10 * 60_000 }), legacy(A, 5)]);
     queue.upsertJobScheduler.mockImplementation(async () => void events.push("upsert"));
-    queue.removeRepeatableByKey.mockImplementation(async () => {
+    queue.removeJobScheduler.mockImplementation(async () => {
       events.push("remove-legacy");
       throw new Error("redis down");
     });
@@ -295,7 +289,6 @@ describe("init sync against concurrent edits", () => {
       redis.set.mockResolvedValue("OK");
       redis.eval.mockResolvedValue(0);
       redis.zrange.mockResolvedValue([]);
-      queue.removeRepeatable.mockResolvedValue(false);
       queue.getJobSchedulers.mockResolvedValue([]);
       selects.push([activeRow(A), activeRow(B)], [activeRow(A)]);
       queue.upsertJobScheduler.mockImplementation(async () => void jest.setSystemTime(Date.now() + 31_000));
