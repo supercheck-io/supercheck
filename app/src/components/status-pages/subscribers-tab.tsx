@@ -77,6 +77,7 @@ import {
   rotateSubscriberWebhookSecret,
 } from "@/actions/get-status-page-subscribers";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { escapeCSV } from "@/lib/csv";
 
 type Subscriber = {
   id: string;
@@ -308,7 +309,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
         s.createdAt ? format(new Date(s.createdAt), "yyyy-MM-dd HH:mm") : "",
       ]),
     ]
-      .map((row) => row.join(","))
+      .map((row) => row.map(escapeCSV).join(","))
       .join("\n");
 
     const blob = new Blob([csvContent], { type: "text/csv" });
