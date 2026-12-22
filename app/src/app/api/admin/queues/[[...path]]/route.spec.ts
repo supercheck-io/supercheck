@@ -149,6 +149,15 @@ describe("Bull Board replica state", () => {
     expect(Object.keys(labels)).not.toContain("email-template");
   });
 
+  it("hands each board handler the UI config it reads", async () => {
+    await poll();
+    const { apiRoutes, uiConfig } = getBullBoardState().cachedState!;
+    const handler = jest.spyOn(apiRoutes[0], "handler");
+    await poll();
+    expect(uiConfig).toBeDefined();
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ uiConfig }));
+  });
+
   it("registers the purge and setup scan queues and locks capacity-coupled queues read-only", async () => {
     const { BullMQAdapter } = jest.requireMock("@bull-board/api/bullMQAdapter");
     await poll();

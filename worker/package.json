@@ -67,7 +67,7 @@
     "acorn": "^8.19.0",
     "acorn-walk": "^8.3.5",
     "axios": "^1.20.0",
-    "bullmq": "^5.77.6",
+    "bullmq": "^5.81.6",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "drizzle-zod": "^0.8.3",
