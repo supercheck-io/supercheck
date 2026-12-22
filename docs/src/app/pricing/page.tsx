@@ -7,6 +7,7 @@ import { Check, ChevronDown, Code, Database, Gauge, Globe, GraduationCap, Handsh
 import { SiteHeader } from '../../lib/layout.shared';
 import { SiteFooter } from '../../components/site-footer';
 import { primaryButton, secondaryButton } from '../../components/landing/ui';
+import { MobileDetails } from '../../components/pricing/mobile-details';
 import { VendorComparison } from '../../components/pricing/vendor-comparison';
 import { SIGN_UP_URL, UPDATES_FORM_URL } from '../../lib/site-nav';
 import { TrackOnMount } from '../../components/site-analytics';
@@ -290,9 +291,25 @@ export default function PricingPage() {
                     <p className="mt-5 max-w-2xl text-pretty text-lg text-fd-muted-foreground">
                         Start with a {trial.durationDays}-day free trial, no card required. Pick a plan when you are ready.
                     </p>
+                    <details className="group mt-4">
+                        <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary [&::-webkit-details-marker]:hidden">
+                            What the trial includes
+                            <ChevronDown aria-hidden="true" className="size-4 text-fd-muted-foreground transition-transform group-open:rotate-180" />
+                        </summary>
+                        <ul className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+                            {trialHighlights().map((highlight) => (
+                                <li key={highlight} className="flex items-start gap-3 leading-6">
+                                    <CheckIcon />
+                                    <span>{highlight}</span>
+                                </li>
+                            ))}
+                        </ul>
+                        <p className="mt-3 text-sm text-fd-muted-foreground">Custom domains are on paid plans.</p>
+                    </details>
                     <nav aria-label="Pricing sections" className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium">
                         <a href="#compare" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">Compare plans</a>
                         <a href="#overage" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">Overage rates</a>
+                        <a href="#faq" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">Questions</a>
                         <Link href="/docs/app/admin/subscription" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">How billing works</Link>
                     </nav>
                 </div>
@@ -351,137 +368,112 @@ export default function PricingPage() {
                     <a href="#overage" className="underline underline-offset-4 hover:text-fd-foreground">overage rates</a>.
                 </p>
 
-                <section aria-labelledby="managed-testing-heading" className="mt-12 flex flex-col gap-4 rounded-xl border border-fd-border p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
-                    <div className="max-w-2xl">
-                        <h2 id="managed-testing-heading" className="text-lg font-semibold">Want us to write and run your tests?</h2>
-                        <p className="mt-1 text-sm text-fd-muted-foreground">
-                            Managed testing: our team writes your Playwright tests and monitors and runs them in Supercheck for you.
-                        </p>
-                    </div>
-                    <a href={managedTestingHref} className={`w-full shrink-0 sm:w-auto ${secondaryButton}`}>
-                        Talk to us
-                    </a>
-                </section>
-
-                <section aria-labelledby="trial-heading" className="mt-6 rounded-xl border border-fd-border p-6 sm:p-8">
-                    <h2 id="trial-heading" className="text-lg font-semibold">{trial.durationDays}-day free trial, no card required</h2>
-                    <p className="mt-1 text-sm text-fd-muted-foreground">
-                        Custom domains are on paid plans.
-                    </p>
-                    <ul className="mt-5 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                        {trialHighlights().map((highlight) => (
-                            <li key={highlight} className="flex items-start gap-3 leading-6">
-                                <CheckIcon />
-                                <span>{highlight}</span>
-                            </li>
-                        ))}
-                    </ul>
-                </section>
-
                 <section id="compare" aria-labelledby="compare-heading" className="mt-24 scroll-mt-20">
                     <h2 id="compare-heading" className={sectionHeading}>Compare plans</h2>
-                    <div className="mt-8 space-y-6 md:hidden">
-                        {comparisonFeatures.map((category) => (
-                            <div key={category.category} className="rounded-xl border border-fd-border">
-                                <h3 className="flex items-center gap-2 border-b border-fd-border px-4 py-3 text-sm font-medium">
-                                    <category.icon aria-hidden="true" className="size-4 text-fd-muted-foreground" />
-                                    {category.category}
-                                </h3>
-                                <dl className="divide-y divide-fd-border">
-                                    {category.items.map((item) => (
-                                        <div key={item.name} className="px-4 py-3">
-                                            <dt className="text-sm">
-                                                {item.name}
-                                                {item.hint && <span className="block text-xs text-fd-muted-foreground">{item.hint}</span>}
-                                            </dt>
-                                            <dd className="mt-1.5 grid grid-cols-3 gap-2 text-center text-sm">
-                                                {([['Plus', item.plus], ['Pro', item.pro], ['Enterprise', item.enterprise]] as const).map(([plan, value]) => (
-                                                    <span key={plan} className="rounded-md bg-fd-muted/40 px-2 py-1.5">
-                                                        <span className="block text-[11px] text-fd-muted-foreground">{plan}</span>
-                                                        <ComparisonCell value={value} />
-                                                    </span>
-                                                ))}
-                                            </dd>
-                                        </div>
-                                    ))}
-                                </dl>
-                            </div>
-                        ))}
-                    </div>
-                    {/* No overflow wrapper on desktop, so the plan names stay pinned under the site header while scrolling. */}
-                    <table className="mt-6 hidden w-full table-fixed text-sm md:table" aria-label="Full plan feature comparison">
-                        <thead>
-                            <tr>
-                                <th scope="col" className="sticky top-14 z-10 w-2/5 border-b border-fd-border bg-fd-background py-4 pr-6 text-left text-sm font-normal text-fd-muted-foreground">Feature</th>
-                                {['Plus', 'Pro', 'Enterprise'].map((plan) => (
-                                    <th key={plan} scope="col" className="sticky top-14 z-10 border-b border-fd-border bg-fd-background px-4 py-4 text-center text-xl font-medium tracking-tight">{plan}</th>
-                                ))}
-                            </tr>
-                        </thead>
-                        {comparisonFeatures.map((category) => (
-                            <tbody key={category.category}>
+                    <MobileDetails summary="Compare all plan limits" anchor="compare">
+                        <div className="mt-6 space-y-6 md:hidden">
+                            {comparisonFeatures.map((category) => (
+                                <div key={category.category} className="rounded-xl border border-fd-border">
+                                    <h3 className="flex items-center gap-2 border-b border-fd-border px-4 py-3 text-sm font-medium">
+                                        <category.icon aria-hidden="true" className="size-4 text-fd-muted-foreground" />
+                                        {category.category}
+                                    </h3>
+                                    <dl className="divide-y divide-fd-border">
+                                        {category.items.map((item) => (
+                                            <div key={item.name} className="px-4 py-3">
+                                                <dt className="text-sm">
+                                                    {item.name}
+                                                    {item.hint && <span className="block text-xs text-fd-muted-foreground">{item.hint}</span>}
+                                                </dt>
+                                                <dd className="mt-1.5 grid grid-cols-3 gap-2 text-center text-sm">
+                                                    {([['Plus', item.plus], ['Pro', item.pro], ['Enterprise', item.enterprise]] as const).map(([plan, value]) => (
+                                                        <span key={plan} className="rounded-md bg-fd-muted/40 px-2 py-1.5">
+                                                            <span className="block text-[11px] text-fd-muted-foreground">{plan}</span>
+                                                            <ComparisonCell value={value} />
+                                                        </span>
+                                                    ))}
+                                                </dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                </div>
+                            ))}
+                        </div>
+                        {/* No overflow wrapper on desktop, so the plan names stay pinned under the site header while scrolling. */}
+                        <table className="mt-6 hidden w-full table-fixed text-sm md:table" aria-label="Full plan feature comparison">
+                            <thead>
                                 <tr>
-                                    <th scope="colgroup" colSpan={4} className="pt-12 pb-4 text-left font-normal">
-                                        <span className="flex items-center gap-2 text-xl font-medium tracking-tight">
-                                            <category.icon aria-hidden="true" className="size-5 text-fd-muted-foreground" />
-                                            {category.category}
-                                        </span>
-                                        <span className="mt-1 block text-sm text-fd-muted-foreground">{category.description}</span>
-                                    </th>
+                                    <th scope="col" className="sticky top-14 z-10 w-2/5 border-b border-fd-border bg-fd-background py-4 pr-6 text-left text-sm font-normal text-fd-muted-foreground">Feature</th>
+                                    {['Plus', 'Pro', 'Enterprise'].map((plan) => (
+                                        <th key={plan} scope="col" className="sticky top-14 z-10 border-b border-fd-border bg-fd-background px-4 py-4 text-center text-xl font-medium tracking-tight">{plan}</th>
+                                    ))}
                                 </tr>
-                                {category.items.map((item) => (
-                                    <tr key={item.name} className="border-t border-fd-border">
-                                        <th scope="row" className="py-3.5 pr-6 text-left font-normal">
-                                            {item.name}
-                                            {item.hint && <span className="block max-w-sm text-xs text-fd-muted-foreground">{item.hint}</span>}
+                            </thead>
+                            {comparisonFeatures.map((category) => (
+                                <tbody key={category.category}>
+                                    <tr>
+                                        <th scope="colgroup" colSpan={4} className="pt-12 pb-4 text-left font-normal">
+                                            <span className="flex items-center gap-2 text-xl font-medium tracking-tight">
+                                                <category.icon aria-hidden="true" className="size-5 text-fd-muted-foreground" />
+                                                {category.category}
+                                            </span>
+                                            <span className="mt-1 block text-sm text-fd-muted-foreground">{category.description}</span>
                                         </th>
-                                        <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.plus} /></td>
-                                        <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.pro} /></td>
-                                        <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.enterprise} /></td>
                                     </tr>
-                                ))}
-                            </tbody>
-                        ))}
-                    </table>
+                                    {category.items.map((item) => (
+                                        <tr key={item.name} className="border-t border-fd-border">
+                                            <th scope="row" className="py-3.5 pr-6 text-left font-normal">
+                                                {item.name}
+                                                {item.hint && <span className="block max-w-sm text-xs text-fd-muted-foreground">{item.hint}</span>}
+                                            </th>
+                                            <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.plus} /></td>
+                                            <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.pro} /></td>
+                                            <td className="px-4 py-3.5 text-center"><ComparisonCell value={item.enterprise} /></td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            ))}
+                        </table>
+                    </MobileDetails>
                 </section>
 
                 <section id="overage" aria-labelledby="overage-heading" className="mt-24 scroll-mt-20">
-                    <div className="mb-8 max-w-3xl">
+                    <div className="max-w-3xl">
                         <h2 id="overage-heading" className={sectionHeading}>Overage rates</h2>
                         <p className="mt-3 text-fd-muted-foreground">
                             Charged only for usage beyond your monthly allowance. Every paid plan starts with an overage cap and a hard stop.
                         </p>
-                        <ul className="mt-4 list-disc space-y-2 pl-5 text-fd-muted-foreground">
+                    </div>
+                    <MobileDetails summary="Show overage rates and caps" anchor="overage">
+                        <ul className="mt-4 max-w-3xl list-disc space-y-2 pl-5 text-fd-muted-foreground">
                             <li>At the default cap, a month costs at most about {usd(catalog.plus.monthlyPriceCents + catalog.plus.limits.defaultSpendingLimitCents)} on {catalog.plus.name} or {usd(catalog.pro.monthlyPriceCents + catalog.pro.limits.defaultSpendingLimitCents)} on {catalog.pro.name}, before tax and any extra {catalog.pro.name} seats.</li>
                             <li>At the cap, new browser checks, test and job runs, k6 load tests and full AI SRE investigations pause. HTTP, website, ping, port, heartbeat and MCP monitors keep running.</li>
                             <li>Owners can raise the cap or turn off the hard stop. Runs already in progress can go slightly past the cap.</li>
                         </ul>
-                    </div>
-                    <div className="relative max-w-3xl overflow-x-auto rounded-xl border border-fd-border" role="region" aria-label="Usage overage pricing" tabIndex={0}>
-                        <table className="w-full text-sm" aria-label="Usage overage rates">
-                            <thead>
-                                <tr className="border-b border-fd-border">
-                                    <th className="px-6 py-4 text-left font-medium">Usage</th>
-                                    <th className="px-6 py-4 text-right font-medium">Plus</th>
-                                    <th className="px-6 py-4 text-right font-medium">Pro</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {overagePricing.map((item) => (
-                                    <tr key={item.metric} className="border-b border-fd-border last:border-0">
-                                        <th scope="row" className="px-6 py-3 text-left font-normal">{item.metric}</th>
-                                        <td className="px-6 py-3 text-right tabular-nums">{item.plus}</td>
-                                        <td className="px-6 py-3 text-right tabular-nums">{item.pro}</td>
+                        <div className="relative mt-8 max-w-3xl overflow-x-auto rounded-xl border border-fd-border" role="region" aria-label="Usage overage pricing" tabIndex={0}>
+                            <table className="w-full text-sm" aria-label="Usage overage rates">
+                                <thead>
+                                    <tr className="border-b border-fd-border">
+                                        <th className="px-6 py-4 text-left font-medium">Usage</th>
+                                        <th className="px-6 py-4 text-right font-medium">Plus</th>
+                                        <th className="px-6 py-4 text-right font-medium">Pro</th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
+                                </thead>
+                                <tbody>
+                                    {overagePricing.map((item) => (
+                                        <tr key={item.metric} className="border-b border-fd-border last:border-0">
+                                            <th scope="row" className="px-6 py-3 text-left font-normal">{item.metric}</th>
+                                            <td className="px-6 py-3 text-right tabular-nums">{item.plus}</td>
+                                            <td className="px-6 py-3 text-right tabular-nums">{item.pro}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </MobileDetails>
                 </section>
 
-                <VendorComparison />
-
-                <section aria-labelledby="faq-heading" className="mt-24 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+                <section id="faq" aria-labelledby="faq-heading" className="mt-24 grid scroll-mt-20 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
                     <div>
                         <h2 id="faq-heading" className={sectionHeading}>Frequently asked questions</h2>
                         <p className="mt-3 text-fd-muted-foreground">
@@ -501,6 +493,20 @@ export default function PricingPage() {
                             <FAQItem key={faq.question} question={faq.question} answer={faq.answer} />
                         ))}
                     </div>
+                </section>
+
+                <VendorComparison />
+
+                <section aria-labelledby="managed-testing-heading" className="mt-24 flex flex-col gap-4 rounded-xl border border-fd-border p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8">
+                    <div className="max-w-2xl">
+                        <h2 id="managed-testing-heading" className="text-lg font-semibold">Want us to write and run your tests?</h2>
+                        <p className="mt-1 text-sm text-fd-muted-foreground">
+                            Managed testing: our team writes your Playwright tests and monitors and runs them in Supercheck for you.
+                        </p>
+                    </div>
+                    <a href={managedTestingHref} className={`w-full shrink-0 sm:w-auto ${secondaryButton}`}>
+                        Talk to us
+                    </a>
                 </section>
             </main>
 
