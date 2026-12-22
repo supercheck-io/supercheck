@@ -381,10 +381,13 @@
             "description": "A service or monitor is not in the active project"
           },
           "429": {
-            "description": "Too many incidents declared; see Retry-After"
+            "description": "Too many incidents declared, or too many subscriber notifications for the status page; nothing was saved. See Retry-After, or send `statusPage.notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }
@@ -1872,6 +1875,602 @@
         }
       }
     },
+    "/api/sre/integrations": {
+      "get": {
+        "operationId": "listSreIntegrations",
+        "summary": "List AI SRE integrations",
+        "description": "Connectors of the current project, their bindings to notification providers, and the options for setting them up. Requires `sre_connector:view`. Binding fields are empty without `notification:view`. Credentials are never returned.",
+        "tags": [
+          "AI SRE"
+        ],
+        "responses": {
+          "200": {
+            "description": "Integrations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "github",
+                              "kubernetes",
+                              "prometheus",
+                              "grafana",
+                              "datadog",
+                              "splunk",
+                              "newrelic",
+                              "sentry",
+                              "loki",
+                              "elasticsearch",
+                              "tempo",
+                              "jaeger",
+                              "aws_cloudwatch",
+                              "gcp_monitoring",
+                              "azure_monitor",
+                              "gitlab",
+                              "confluence",
+                              "notion",
+                              "pagerduty",
+                              "jira",
+                              "mcp",
+                              "supercheck_native"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "configured",
+                              "valid",
+                              "unreachable",
+                              "missing_credentials",
+                              "disabled"
+                            ]
+                          },
+                          "riskLevel": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "medium",
+                              "high",
+                              "critical"
+                            ]
+                          },
+                          "executionMode": {
+                            "type": "string",
+                            "enum": [
+                              "direct",
+                              "private_agent"
+                            ]
+                          },
+                          "privateAgent": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "connected",
+                                  "disconnected",
+                                  "unhealthy",
+                                  "disabled"
+                                ]
+                              },
+                              "lastHeartbeatAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            }
+                          },
+                          "scopedServiceIds": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uuid"
+                            }
+                          },
+                          "hasCredentials": {
+                            "type": "boolean"
+                          },
+                          "defaultTimeWindowMinutes": {
+                            "type": "integer"
+                          },
+                          "outputLimits": {
+                            "type": "object",
+                            "properties": {
+                              "maxRows": {
+                                "type": "integer"
+                              },
+                              "maxBytes": {
+                                "type": "integer"
+                              },
+                              "maxSeconds": {
+                                "type": "integer"
+                              }
+                            }
+                          },
+                          "endpointUrl": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "latestPrivateAgentJob": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "queued",
+                                  "leased",
+                                  "running",
+                                  "completed",
+                                  "failed",
+                                  "cancelled",
+                                  "timed_out"
+                                ]
+                              },
+                              "createdAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "completedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "errorCode": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "resultHash": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "evidenceCount": {
+                                "type": "integer"
+                              },
+                              "truncated": {
+                                "type": "boolean"
+                              }
+                            }
+                          },
+                          "lastValidatedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          },
+                          "lastValidationStatus": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastValidationError": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "setupOptions": {
+                      "type": "object",
+                      "description": "Services and Private Agents that a connector can use",
+                      "properties": {
+                        "services": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "otelServiceName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "environment": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "ownerTeam": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "privateAgents": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "connected",
+                                  "disconnected",
+                                  "unhealthy",
+                                  "disabled"
+                                ]
+                              },
+                              "version": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "region": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "networkLabel": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "lastHeartbeatAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "bindings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "integrationKey": {
+                            "type": "string",
+                            "enum": [
+                              "pagerduty",
+                              "jsm_ops",
+                              "splunk_on_call",
+                              "better_stack",
+                              "incident_io",
+                              "slack",
+                              "teams",
+                              "generic_webhook"
+                            ]
+                          },
+                          "correlationStrategy": {
+                            "type": "string",
+                            "enum": [
+                              "dedup_key",
+                              "alias",
+                              "entity_id",
+                              "incident_url",
+                              "thread",
+                              "custom"
+                            ]
+                          },
+                          "enabled": {
+                            "type": "boolean"
+                          },
+                          "notificationProvider": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "externalConnector": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "github",
+                                  "kubernetes",
+                                  "prometheus",
+                                  "grafana",
+                                  "datadog",
+                                  "splunk",
+                                  "newrelic",
+                                  "sentry",
+                                  "loki",
+                                  "elasticsearch",
+                                  "tempo",
+                                  "jaeger",
+                                  "aws_cloudwatch",
+                                  "gcp_monitoring",
+                                  "azure_monitor",
+                                  "gitlab",
+                                  "confluence",
+                                  "notion",
+                                  "pagerduty",
+                                  "jira",
+                                  "mcp",
+                                  "supercheck_native"
+                                ]
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "services": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "bindingSetupOptions": {
+                      "type": "object",
+                      "description": "Providers, connectors and services that a binding can use",
+                      "properties": {
+                        "notificationProviders": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "integrationKey": {
+                                "type": "string",
+                                "enum": [
+                                  "pagerduty",
+                                  "jsm_ops",
+                                  "splunk_on_call",
+                                  "better_stack",
+                                  "incident_io",
+                                  "slack",
+                                  "teams",
+                                  "generic_webhook"
+                                ]
+                              },
+                              "defaultCorrelationStrategy": {
+                                "type": "string",
+                                "enum": [
+                                  "dedup_key",
+                                  "alias",
+                                  "entity_id",
+                                  "incident_url",
+                                  "thread",
+                                  "custom"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "connectors": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "github",
+                                  "kubernetes",
+                                  "prometheus",
+                                  "grafana",
+                                  "datadog",
+                                  "splunk",
+                                  "newrelic",
+                                  "sentry",
+                                  "loki",
+                                  "elasticsearch",
+                                  "tempo",
+                                  "jaeger",
+                                  "aws_cloudwatch",
+                                  "gcp_monitoring",
+                                  "azure_monitor",
+                                  "gitlab",
+                                  "confluence",
+                                  "notion",
+                                  "pagerduty",
+                                  "jira",
+                                  "mcp",
+                                  "supercheck_native"
+                                ]
+                              },
+                              "status": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        },
+                        "services": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "A browser session named a project other than the one the request resolved to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A lookup failed. `error` names it, and its list is empty.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "getHealth",
@@ -2081,6 +2680,395 @@
         }
       }
     },
+    "/api/dashboard": {
+      "get": {
+        "operationId": "getDashboard",
+        "summary": "Get dashboard statistics",
+        "description": "Summary of queue, monitor, job, test and k6 activity in the current project. Requires `project:view`. Job figures over 30 days count Playwright jobs; `k6` covers k6 runs.",
+        "tags": [
+          "System"
+        ],
+        "responses": {
+          "200": {
+            "description": "Dashboard statistics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "queue": {
+                      "type": "object",
+                      "properties": {
+                        "running": {
+                          "type": "integer"
+                        },
+                        "runningCapacity": {
+                          "type": "integer"
+                        },
+                        "queued": {
+                          "type": "integer"
+                        },
+                        "queuedCapacity": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "monitors": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "active": {
+                          "type": "integer"
+                        },
+                        "up": {
+                          "type": "integer"
+                        },
+                        "down": {
+                          "type": "integer"
+                        },
+                        "paused": {
+                          "type": "integer"
+                        },
+                        "pending": {
+                          "type": "integer"
+                        },
+                        "maintenance": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": "integer"
+                        },
+                        "uptime": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "Uptime percentage, or null without checks"
+                        },
+                        "recentChecks24h": {
+                          "type": "integer"
+                        },
+                        "byType": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "criticalAlerts": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "lastCheckAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              }
+                            }
+                          },
+                          "description": "Up to five monitors that are down"
+                        },
+                        "availabilityTrend": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "uptime": {
+                                "type": "number"
+                              }
+                            }
+                          }
+                        },
+                        "responseTime": {
+                          "type": "object",
+                          "description": "Milliseconds",
+                          "properties": {
+                            "avg": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "min": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "max": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "jobs": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "active": {
+                          "type": "integer"
+                        },
+                        "scheduled": {
+                          "type": "integer",
+                          "description": "Jobs with a cron schedule"
+                        },
+                        "recentRuns30d": {
+                          "type": "integer"
+                        },
+                        "passedRuns30d": {
+                          "type": "integer"
+                        },
+                        "failedRuns30d": {
+                          "type": "integer"
+                        },
+                        "successfulRuns24h": {
+                          "type": "integer"
+                        },
+                        "failedRuns24h": {
+                          "type": "integer"
+                        },
+                        "byStatus": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "failedRuns7d": {
+                          "type": "object",
+                          "properties": {
+                            "manual": {
+                              "type": "integer"
+                            },
+                            "scheduled": {
+                              "type": "integer"
+                            },
+                            "remote": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "triggerTrend": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "manual": {
+                                "type": "integer"
+                              },
+                              "scheduled": {
+                                "type": "integer"
+                              },
+                              "remote": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "executionTime": {
+                          "type": "object",
+                          "properties": {
+                            "totalMs": {
+                              "type": "integer"
+                            },
+                            "totalSeconds": {
+                              "type": "integer"
+                            },
+                            "totalMinutes": {
+                              "type": "number"
+                            },
+                            "processedRuns": {
+                              "type": "integer"
+                            },
+                            "skippedRuns": {
+                              "type": "integer"
+                            },
+                            "errors": {
+                              "type": "integer"
+                            },
+                            "period": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "tests": {
+                      "type": "object",
+                      "properties": {
+                        "total": {
+                          "type": "integer"
+                        },
+                        "byType": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "playgroundExecutions30d": {
+                          "type": "integer"
+                        },
+                        "playgroundExecutionsTrend": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "format": "date"
+                              },
+                              "count": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "k6": {
+                      "type": "object",
+                      "properties": {
+                        "totalRuns": {
+                          "type": "integer"
+                        },
+                        "totalDurationMs": {
+                          "type": "integer"
+                        },
+                        "totalDurationMinutes": {
+                          "type": "number"
+                        },
+                        "totalVuMinutes": {
+                          "type": "number"
+                        },
+                        "totalRequests": {
+                          "type": "integer"
+                        },
+                        "avgResponseTimeMs": {
+                          "type": "integer"
+                        },
+                        "period": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "system": {
+                      "type": "object",
+                      "properties": {
+                        "timestamp": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "healthy": {
+                          "type": "boolean"
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "type": {
+                                "type": "string",
+                                "enum": [
+                                  "monitor",
+                                  "job",
+                                  "queue"
+                                ]
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "severity": {
+                                "type": "string",
+                                "enum": [
+                                  "low",
+                                  "medium",
+                                  "high",
+                                  "critical"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/locations": {
       "get": {
         "operationId": "listLocations",
@@ -2108,6 +3096,148 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/locations/available": {
+      "get": {
+        "operationId": "listProjectLocations",
+        "summary": "List locations available to a project",
+        "description": "Locations that the current project can use, after any project restriction. A location without an active worker is still listed, with `online: false`.",
+        "tags": [
+          "System"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Must be the project of the credential. Any other project returns 403."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available locations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "hasRestrictions": {
+                          "type": "boolean",
+                          "description": "Whether the project is limited to selected locations"
+                        },
+                        "locations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "region": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "flag": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "coordinates": {
+                                "type": [
+                                  "object",
+                                  "null"
+                                ],
+                                "properties": {
+                                  "lat": {
+                                    "type": "number"
+                                  },
+                                  "lon": {
+                                    "type": "number"
+                                  }
+                                }
+                              },
+                              "isEnabled": {
+                                "type": "boolean"
+                              },
+                              "isDefault": {
+                                "type": "boolean"
+                              },
+                              "supportsBrowser": {
+                                "type": "boolean"
+                              },
+                              "supportsK6": {
+                                "type": "boolean"
+                              },
+                              "sortOrder": {
+                                "type": "integer"
+                              },
+                              "createdAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "updatedAt": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ],
+                                "format": "date-time"
+                              },
+                              "online": {
+                                "type": "boolean",
+                                "description": "A worker for this location is active now"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2258,6 +3388,65 @@
         }
       }
     },
+    "/api/cli-tokens/current": {
+      "delete": {
+        "operationId": "revokeCurrentCliToken",
+        "summary": "Revoke the calling CLI token",
+        "description": "Revokes the CLI token that authenticates the request, whatever its role. A browser session gets 401. Tokens and trigger keys that this token created stay active.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "kept": {
+                      "type": "object",
+                      "description": "Number of CLI tokens and trigger keys created with this token that still work",
+                      "properties": {
+                        "tokens": {
+                          "type": "integer"
+                        },
+                        "triggerKeys": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cli-tokens/{id}": {
       "parameters": [
         {
@@ -2381,6 +3570,104 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/context": {
+      "get": {
+        "operationId": "getContext",
+        "summary": "Get the current context",
+        "description": "Returns the organization, project and user role that the credential resolves to.",
+        "tags": [
+          "Authentication"
+        ],
+        "responses": {
+          "200": {
+            "description": "Current context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "organization": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "slug": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "project": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "isDefault": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "user": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string",
+                          "description": "The user's role in the project"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3441,6 +4728,931 @@
         }
       }
     },
+    "/api/analytics/playwright": {
+      "get": {
+        "operationId": "getPlaywrightAnalytics",
+        "summary": "Get Playwright job analytics",
+        "description": "Run history, totals and daily counts for Playwright jobs in the current project. Requires `project:view`.",
+        "tags": [
+          "Runs"
+        ],
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Limit the report to one job"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "30",
+                "60",
+                "90"
+              ],
+              "default": "30"
+            },
+            "description": "Days to cover. Any other value falls back to 30."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Playwright analytics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "lastRunAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "jobId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "jobName": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "completedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "durationMs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "durationFormatted": {
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "type": "string"
+                          },
+                          "errorDetails": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "description": "Failure reason, cut to 200 characters"
+                          },
+                          "delta": {
+                            "type": "object",
+                            "description": "Change from the previous run in the list",
+                            "properties": {
+                              "durationMs": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "durationPercent": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "description": "The newest 100 runs in the period"
+                    },
+                    "stats": {
+                      "type": "object",
+                      "description": "Totals over every run in the period",
+                      "properties": {
+                        "totalRuns": {
+                          "type": "integer"
+                        },
+                        "passRate": {
+                          "type": "number",
+                          "description": "Percentage of finished runs that passed"
+                        },
+                        "passedRuns": {
+                          "type": "integer"
+                        },
+                        "notPassedRuns": {
+                          "type": "integer"
+                        },
+                        "inFlightRuns": {
+                          "type": "integer"
+                        },
+                        "cancelledRuns": {
+                          "type": "integer"
+                        },
+                        "avgDurationMs": {
+                          "type": "integer"
+                        },
+                        "avgDurationFormatted": {
+                          "type": "string"
+                        },
+                        "p95DurationMs": {
+                          "type": "integer"
+                        },
+                        "p95DurationFormatted": {
+                          "type": "string"
+                        },
+                        "totalDurationMs": {
+                          "type": "integer"
+                        },
+                        "totalDurationMinutes": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "chartData": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "durationMs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "durationSeconds": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "The listed runs, oldest first"
+                    },
+                    "frequencyData": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date"
+                          },
+                          "total": {
+                            "type": "integer"
+                          },
+                          "passed": {
+                            "type": "integer"
+                          },
+                          "failed": {
+                            "type": "integer"
+                          },
+                          "cancelled": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "period": {
+                      "type": "integer"
+                    },
+                    "selectedJobId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid `jobId`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics/k6": {
+      "get": {
+        "operationId": "getK6Analytics",
+        "summary": "Get k6 job analytics",
+        "description": "Run history and totals for k6 jobs in the current project, with an optional comparison of two runs. Requires `project:view`.",
+        "tags": [
+          "Runs"
+        ],
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Limit the report to one job"
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "30",
+                "60",
+                "90"
+              ],
+              "default": "30"
+            },
+            "description": "Days to cover. Any other value falls back to 30."
+          },
+          {
+            "name": "leftRunId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Baseline run of a comparison. Needs `rightRunId`."
+          },
+          {
+            "name": "rightRunId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Run to compare with the baseline. Needs `leftRunId`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "k6 analytics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "lastRunAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "runId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "jobId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid"
+                          },
+                          "jobName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "completedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "durationMs": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "thresholdsPassed": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "metrics": {
+                            "type": "object",
+                            "properties": {
+                              "totalRequests": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "failedRequests": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "requestRate": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "Requests per second"
+                              },
+                              "avgResponseTimeMs": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "p95ResponseTimeMs": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "p99ResponseTimeMs": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              },
+                              "vusMax": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ]
+                              }
+                            }
+                          },
+                          "delta": {
+                            "type": "object",
+                            "properties": {
+                              "p95": {
+                                "type": [
+                                  "integer",
+                                  "null"
+                                ],
+                                "description": "Change in p95 response time from the previous run in the list, in milliseconds"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "description": "The newest runs in the period"
+                    },
+                    "stats": {
+                      "type": "object",
+                      "description": "Totals over the period. Response times are in milliseconds.",
+                      "properties": {
+                        "totalRuns": {
+                          "type": "integer"
+                        },
+                        "passRate": {
+                          "type": "number",
+                          "description": "Percentage of finished runs that passed"
+                        },
+                        "passedRuns": {
+                          "type": "integer"
+                        },
+                        "notPassedRuns": {
+                          "type": "integer"
+                        },
+                        "inFlightRuns": {
+                          "type": "integer"
+                        },
+                        "cancelledRuns": {
+                          "type": "integer"
+                        },
+                        "avgDurationMs": {
+                          "type": "integer"
+                        },
+                        "avgP95": {
+                          "type": "integer"
+                        },
+                        "avgP99": {
+                          "type": "integer"
+                        },
+                        "avgResponseTime": {
+                          "type": "integer"
+                        },
+                        "avgRequestRate": {
+                          "type": "number",
+                          "description": "Requests per second"
+                        },
+                        "totalRequests": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "chartData": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "date": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "p95": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "p99": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "avg": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "requestRate": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "The listed runs, oldest first"
+                    },
+                    "comparison": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Null unless both run IDs are given and found",
+                      "properties": {
+                        "left": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "runId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "jobId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "uuid"
+                            },
+                            "jobName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "startedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "completedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "durationMs": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "thresholdsPassed": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "requestRate": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "description": "Requests per second"
+                            },
+                            "reportS3Url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Path of the report on the Supercheck host"
+                            },
+                            "metrics": {
+                              "type": "object",
+                              "properties": {
+                                "totalRequests": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "failedRequests": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "requestRate": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "description": "Requests per second"
+                                },
+                                "avgResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "p95ResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "p99ResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "vusMax": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "right": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "runId": {
+                              "type": "string",
+                              "format": "uuid"
+                            },
+                            "jobId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "format": "uuid"
+                            },
+                            "jobName": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "status": {
+                              "type": "string"
+                            },
+                            "startedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "completedAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            "durationMs": {
+                              "type": [
+                                "integer",
+                                "null"
+                              ]
+                            },
+                            "thresholdsPassed": {
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
+                            "requestRate": {
+                              "type": [
+                                "number",
+                                "null"
+                              ],
+                              "description": "Requests per second"
+                            },
+                            "reportS3Url": {
+                              "type": [
+                                "string",
+                                "null"
+                              ],
+                              "description": "Path of the report on the Supercheck host"
+                            },
+                            "metrics": {
+                              "type": "object",
+                              "properties": {
+                                "totalRequests": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "failedRequests": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "requestRate": {
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ],
+                                  "description": "Requests per second"
+                                },
+                                "avgResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "p95ResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "p99ResponseTimeMs": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                },
+                                "vusMax": {
+                                  "type": [
+                                    "integer",
+                                    "null"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "deltas": {
+                          "type": "object",
+                          "description": "Right run minus left run",
+                          "properties": {
+                            "p95ResponseTimeMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "p95ResponseTimePercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "p99ResponseTimeMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "p99ResponseTimePercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "avgResponseTimeMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "avgResponseTimePercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "totalRequests": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "totalRequestsPercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "failedRequests": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "requestRate": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "requestRatePercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "vusMax": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "durationMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "durationPercent": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "period": {
+                      "type": "integer"
+                    },
+                    "selectedJobId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`jobId`, `leftRunId` or `rightRunId` is not a valid ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs/{runId}": {
       "parameters": [
         {
@@ -3730,6 +5942,392 @@
           },
           "503": {
             "description": "The cancellation marker could not be stored; retry."
+          }
+        }
+      }
+    },
+    "/api/k6/runs/{runId}": {
+      "parameters": [
+        {
+          "name": "runId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Run ID"
+        }
+      ],
+      "get": {
+        "operationId": "getK6Run",
+        "summary": "Get k6 run metrics",
+        "description": "Metrics, thresholds and report links of one k6 run. Requires `test:view`. While the run is queued or running, the response has only `runId`, `status`, `runStatus`, `startedAt` and `location`.",
+        "tags": [
+          "Runs"
+        ],
+        "responses": {
+          "200": {
+            "description": "k6 run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "runId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "testId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "completedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "durationMs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "location": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "thresholdsPassed": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "totalRequests": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "failedRequests": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "requestRate": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Requests per second multiplied by 100: 1250 means 12.5 requests per second"
+                    },
+                    "avgResponseTimeMs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "p95ResponseTimeMs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "p99ResponseTimeMs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "reportS3Url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Path on the Supercheck host"
+                    },
+                    "summaryS3Url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Path on the Supercheck host"
+                    },
+                    "consoleS3Url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Path on the Supercheck host"
+                    },
+                    "errorDetails": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "consoleOutput": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "summaryJson": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": true,
+                      "description": "The k6 end-of-test summary"
+                    },
+                    "runStatus": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "runReportUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Path on the Supercheck host"
+                    },
+                    "runLogsUrl": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Path on the Supercheck host"
+                    },
+                    "testTitle": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/test-results/{path}": {
+      "parameters": [
+        {
+          "name": "path",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Run or test execution ID followed by the file path, for example `{runId}/report/index.html` for a Playwright report, `{runId}/report/report.html` for a k6 report or `{runId}/console.log`. The value contains slashes: send them unencoded."
+        }
+      ],
+      "get": {
+        "operationId": "getReportFile",
+        "summary": "Get a report file",
+        "description": "Returns one file of a run's report, such as the HTML report, a screenshot, a trace or the console log. The `Range` header is supported. Run and k6 responses link to these paths.",
+        "tags": [
+          "Runs"
+        ],
+        "parameters": [
+          {
+            "name": "forceIframe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "description": "`true` leaves out the inline `Content-Disposition` header on non-HTML files."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File contents, with the content type of the stored file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "The run is still in progress, so the report is not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "408": {
+            "description": "The run timed out without a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "499": {
+            "description": "The run was cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The run failed without a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -4583,6 +7181,48 @@
         }
       }
     },
+    "/api/test-status/events/{testId}": {
+      "parameters": [
+        {
+          "name": "testId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Saved test ID, or the execution ID of a script run in the playground"
+        }
+      ],
+      "get": {
+        "operationId": "streamTestStatus",
+        "summary": "Stream test status (SSE)",
+        "description": "Streams status changes of a test's latest execution as Server-Sent Events. Requires `job:view`. Each `data:` line is JSON with `status`, `derivedStatus` and `testId`, and optionally `queueJobId`, `reportStatus`, `hasReport` and `errorDetails`. The first event is the current state, or `waiting`. The stream closes when `derivedStatus` is `passed`, `failed` or `blocked`, or after 15 minutes. A comment line is sent every 30 seconds to keep the connection open.",
+        "tags": [
+          "Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE event stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/api/monitors": {
       "get": {
         "operationId": "listMonitors",
@@ -5152,6 +7792,217 @@
         ]
       }
     },
+    "/api/monitors/{id}/history": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Monitor ID"
+        }
+      ],
+      "get": {
+        "operationId": "getMonitorHistory",
+        "summary": "Get monitor history",
+        "description": "Check counts and response times in time buckets, with totals for the range. Requires `monitor:view`. A bucket with `total: 0` has no data; it does not mean the monitor was down.",
+        "tags": [
+          "Monitors"
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "24h",
+                "7d",
+                "30d"
+              ],
+              "default": "24h"
+            },
+            "description": "Time range to return"
+          },
+          {
+            "name": "location",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Region code. `all` or empty means no filter."
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "IANA time zone for bucket edges, such as `Europe/Berlin`. UTC when missing or unknown."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monitor history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "range": {
+                          "type": "string",
+                          "enum": [
+                            "24h",
+                            "7d",
+                            "30d"
+                          ]
+                        },
+                        "bucketMs": {
+                          "type": "integer",
+                          "description": "Bucket length in milliseconds"
+                        },
+                        "from": {
+                          "type": "integer",
+                          "description": "Start of the range (epoch milliseconds)"
+                        },
+                        "to": {
+                          "type": "integer",
+                          "description": "End of the range (epoch milliseconds)"
+                        },
+                        "buckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "t": {
+                                "type": "integer",
+                                "description": "Bucket start (epoch milliseconds)"
+                              },
+                              "total": {
+                                "type": "integer"
+                              },
+                              "up": {
+                                "type": "integer"
+                              },
+                              "avgMs": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "firstTokenMs": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "Average time to first token. Only for AI endpoint monitors."
+                              }
+                            }
+                          }
+                        },
+                        "maintenance": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "start": {
+                                "type": "integer"
+                              },
+                              "end": {
+                                "type": "integer"
+                              }
+                            }
+                          },
+                          "description": "Maintenance windows in the range (epoch milliseconds)"
+                        },
+                        "summary": {
+                          "type": "object",
+                          "properties": {
+                            "totalChecks": {
+                              "type": "integer"
+                            },
+                            "upChecks": {
+                              "type": "integer"
+                            },
+                            "uptimePercentage": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "avgResponseTimeMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "p95ResponseTimeMs": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          }
+                        },
+                        "retainedFrom": {
+                          "type": [
+                            "integer",
+                            "null"
+                          ],
+                          "description": "When retention shortened the range, the time from which data is kept (epoch milliseconds)"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown `range` or location",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/variables": {
       "get": {
         "operationId": "listVariables",
@@ -5185,7 +8036,7 @@
       "post": {
         "operationId": "createVariable",
         "summary": "Create a variable",
-        "description": "Create a new text or secret project variable. File-type variables are managed through the project UI upload workflow rather than this public JSON endpoint.",
+        "description": "Create a new text or secret project variable. To upload a file variable, use `POST /api/projects/{id}/variables`.",
         "tags": [
           "Variables"
         ],
@@ -5300,7 +8151,7 @@
       "put": {
         "operationId": "updateVariable",
         "summary": "Update a variable",
-        "description": "Update an existing text or secret variable's key, value, secret flag, or description. File-type variables must be managed through the project UI upload workflow.",
+        "description": "Update an existing text or secret variable's key, value, secret flag, or description. To change a file variable, use `PUT /api/projects/{id}/variables/{variableId}`.",
         "tags": [
           "Variables"
         ],
@@ -5382,6 +8233,773 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/variables": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Project ID. A CLI token works only for its own project."
+        }
+      ],
+      "get": {
+        "operationId": "listProjectVariables",
+        "summary": "List a project's variables",
+        "description": "Lists the variables, secrets and files of a project, with what the caller may do. Requires `variable:view`. Secrets have no `value`.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Variables and permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Variable"
+                      }
+                    },
+                    "canCreate": {
+                      "type": "boolean"
+                    },
+                    "canDelete": {
+                      "type": "boolean"
+                    },
+                    "canViewSecrets": {
+                      "type": "boolean"
+                    },
+                    "canCreateEdit": {
+                      "type": "boolean",
+                      "description": "Same as `canCreate`"
+                    },
+                    "canManage": {
+                      "type": "boolean",
+                      "description": "Same as `canDelete`"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProjectVariable",
+        "summary": "Create a project variable or file",
+        "description": "Creates a text variable or secret from a JSON body, or a file variable from a multipart upload. Requires `variable:create`. A secret comes back with the value `[ENCRYPTED]`.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 20,
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "description": "Uppercase letters, digits, and underscores only; cannot use the SUPERCHECK_ prefix or reserved system names."
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000
+                  },
+                  "isSecret": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "key",
+                  "value"
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 20,
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "description": "Uppercase letters, digits, and underscores only; cannot use the SUPERCHECK_ prefix or reserved system names."
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Up to 5 MB: .csv, .json, .txt, .tsv, .xml, .yaml or .yml"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "key",
+                  "file"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Variable created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Variable"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid field, unsupported or oversized file, or a variable with this key exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "array",
+                            "items": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Set when a field fails validation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "description": "The upload is over the size limit, or the JSON body is over 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/variables/{variableId}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Project ID. A CLI token works only for its own project."
+        },
+        {
+          "name": "variableId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Variable ID"
+        }
+      ],
+      "get": {
+        "operationId": "getProjectVariable",
+        "summary": "Get a project variable",
+        "description": "Returns one variable. Requires `variable:view`. A secret has the value `[ENCRYPTED]`, and a file has metadata only.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Variable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Variable"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateProjectVariable",
+        "summary": "Update a project variable or file",
+        "description": "Changes the fields you send. Use a JSON body for a text variable or secret, and a multipart body for a file. Requires `variable:update`. To turn a secret into plain text, send `isSecret: false` with a new `value`.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 20,
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "description": "Uppercase letters, digits, and underscores only; cannot use the SUPERCHECK_ prefix or reserved system names."
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000
+                  },
+                  "isSecret": {
+                    "type": "boolean"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 20,
+                    "pattern": "^[A-Z][A-Z0-9_]*$",
+                    "description": "Uppercase letters, digits, and underscores only; cannot use the SUPERCHECK_ prefix or reserved system names."
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Up to 5 MB: .csv, .json, .txt, .tsv, .xml, .yaml or .yml"
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Variable updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Variable"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid field, wrong body type for the variable, missing replacement value, or a variable with this key exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "array",
+                            "items": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ]
+                            }
+                          },
+                          "message": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "description": "Set when a field fails validation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Rename or secret-to-plain change refused: a live monitor references the secret. The error names the monitors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload is over the size limit, or the JSON body is over 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProjectVariable",
+        "summary": "Delete a project variable",
+        "description": "Permanently deletes a variable, secret or file. Requires `variable:delete`.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Variable deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Delete refused: a live monitor references the secret. The error names the monitors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/variables/{variableId}/download": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Project ID. A CLI token works only for its own project."
+        },
+        {
+          "name": "variableId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Variable ID"
+        }
+      ],
+      "get": {
+        "operationId": "downloadProjectVariableFile",
+        "summary": "Download a file variable",
+        "description": "Downloads the contents of a file variable. Requires `variable:view`.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File contents as an attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The variable is not a file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/variables/{variableId}/decrypt": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Project ID. A CLI token works only for its own project."
+        },
+        {
+          "name": "variableId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Variable ID"
+        }
+      ],
+      "post": {
+        "operationId": "revealProjectSecret",
+        "summary": "Reveal a secret",
+        "description": "Returns the plaintext value of a secret. Requires `variable:view_secrets` and membership of the project. Reveals are recorded in the audit log on a best-effort basis. The endpoint allows 10 requests per minute per client.",
+        "tags": [
+          "Variables"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Secret value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The variable is not a secret",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -5887,6 +9505,94 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/notification-providers/{id}/usage": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Notification provider ID"
+        }
+      ],
+      "get": {
+        "operationId": "getNotificationProviderUsage",
+        "summary": "Get notification provider usage",
+        "description": "Lists the monitors and jobs that send to a provider. Requires `notification:view`.",
+        "tags": [
+          "Notifications"
+        ],
+        "responses": {
+          "200": {
+            "description": "Provider usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "isInUse": {
+                      "type": "boolean"
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "monitors": {
+                          "type": "integer"
+                        },
+                        "jobs": {
+                          "type": "integer"
+                        },
+                        "details": {
+                          "type": "object",
+                          "properties": {
+                            "monitorIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            },
+                            "jobIds": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -8629,6 +12335,107 @@
         }
       ]
     },
+    "/api/projects/members/{userId}": {
+      "parameters": [
+        {
+          "name": "userId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "User ID"
+        }
+      ],
+      "get": {
+        "operationId": "listUserProjects",
+        "summary": "List a user's project assignments",
+        "description": "Projects in the current organization that a user is assigned to. Requires `member:update`. A CLI token sees only its own project.",
+        "tags": [
+          "Organizations"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project assignments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "projectId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "projectName": {
+                            "type": "string"
+                          },
+                          "projectDescription": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No active organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/projects/deleted": {
       "get": {
         "operationId": "listDeletedProjects",
@@ -10452,6 +14259,238 @@
         }
       }
     },
+    "/api/requirements/{id}/tags": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Requirement ID"
+        }
+      ],
+      "get": {
+        "operationId": "listRequirementTags",
+        "summary": "List requirement tags",
+        "description": "Tags of one requirement, sorted by name. Requires `requirement:view`.",
+        "tags": [
+          "Requirements"
+        ],
+        "responses": {
+          "200": {
+            "description": "Requirement tags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdByUserId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "replaceRequirementTags",
+        "summary": "Replace requirement tags",
+        "description": "Replaces every tag of a requirement with the given ones. An empty array removes them all. Requires `requirement:update`.",
+        "tags": [
+          "Requirements"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tagIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 10,
+                    "uniqueItems": true,
+                    "description": "IDs of tags in the same project"
+                  }
+                },
+                "required": [
+                  "tagIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Requirement tags after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "createdByUserId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON, more than 10 tags, a duplicate, or a tag that is not in the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/documents/{id}/download": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "description": "Document ID: the `sourceDocumentId` of a requirement"
+        }
+      ],
+      "get": {
+        "operationId": "downloadRequirementDocument",
+        "summary": "Download a source document",
+        "description": "Downloads the document that requirements were extracted from. Requires `requirement:view`.",
+        "tags": [
+          "Requirements"
+        ],
+        "responses": {
+          "200": {
+            "description": "Document contents as an attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/requirements/export": {
       "get": {
         "operationId": "exportRequirementsCsv",
@@ -12230,10 +16269,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }
@@ -12689,10 +16731,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       },
@@ -13557,6 +17602,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }
@@ -13694,6 +17745,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }

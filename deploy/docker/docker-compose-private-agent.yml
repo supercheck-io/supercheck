@@ -25,8 +25,16 @@
 #   PRIVATE_AGENT_RETRY_INTERVAL_MS=5000
 #   PRIVATE_AGENT_HEARTBEAT_INTERVAL_MS=30000
 
+# Docker keeps container logs forever by default. Keep at most 50 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   private-agent:
+    logging: *default-logging
     image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
     init: true
     user: "pwuser:pwuser"

@@ -50,6 +50,7 @@ describe('JobNotificationService', () => {
       ),
       finishJobAlert: jest.fn().mockResolvedValue(undefined),
       getOpenJobPages: jest.fn().mockResolvedValue(new Set<string>()),
+      clearPendingJobAlert: jest.fn().mockResolvedValue(undefined),
     };
     const notificationService = {
       sendNotificationToMultipleProviders: jest.fn().mockResolvedValue({
@@ -1020,7 +1021,11 @@ describe('JobNotificationService', () => {
         finalStatus: 'failed',
         durationSeconds: 1,
       });
-      expect(dbService.getRecentRunsForJob).toHaveBeenCalledWith('job-1', 12);
+      expect(dbService.getRecentRunsForJob).toHaveBeenCalledWith(
+        'job-1',
+        12,
+        undefined,
+      );
     });
   });
 });

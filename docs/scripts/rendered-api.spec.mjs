@@ -15,7 +15,9 @@ for (const path of pages) {
   test(`exported API page renders its playground and operations: ${path}`, () => {
     const html = readFileSync(new URL(join('out/docs/api', path.replace(/\.mdx$/, '.html')), docs), 'utf8');
     const buttons = [...html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)];
-    assert.ok(buttons.some(([button]) => button.includes('Try in Playground')), 'API playground control is missing');
+    const hasPlayground = buttons.some(([button]) => button.includes('Try in Playground'));
+    // A revealed secret must not pass through the docs proxy, so that page has no playground.
+    assert.equal(hasPlayground, !path.endsWith('revealProjectSecret.mdx'), 'API playground control is missing or unexpected');
     for (const operation of JSON.parse(match[1])) {
       assert.ok(html.includes(`>${operation.method.toUpperCase()}</`), `${operation.method} label is missing`);
       assert.ok(html.includes(operation.path.split('{')[0]), `${operation.path} endpoint is missing`);

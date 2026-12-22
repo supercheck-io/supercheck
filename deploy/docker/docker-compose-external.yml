@@ -283,9 +283,17 @@ x-common-env: &common-env # Database Configuration - External PostgreSQL
   # QUEUE_FAILURE_RATE_WARNING: ${QUEUE_FAILURE_RATE_WARNING:-5}
   # QUEUE_FAILURE_RATE_CRITICAL: ${QUEUE_FAILURE_RATE_CRITICAL:-15}
 
+# Docker keeps container logs forever by default. Keep at most 50 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # Traefik Reverse Proxy with HTTPS
   traefik:
+    logging: *default-logging
     image: traefik:v3.6.6
     environment:
       # Traefik Configuration using environment variables
@@ -315,6 +323,7 @@ services:
 
   # App (Next.js Frontend) - Handles migrations internally
   app:
+    logging: *default-logging
     image: ghcr.io/supercheck-io/supercheck/app:${SUPERCHECK_VERSION:-1.8.1}
     expose:
       - "3000"
@@ -393,6 +402,7 @@ services:
   # Self-hosted production uses the Kubernetes execution backend so Docker
   # Compose and cloud deployments share the same per-run gVisor Job model.
   worker:
+    logging: *default-logging
     # Compose sends SIGKILL after 10s by default; the worker drains in-flight runs for up to
     # WORKER_SHUTDOWN_DRAIN_MS (default 20s) first. Keep this above that value.
     stop_grace_period: 30s
@@ -460,6 +470,7 @@ services:
   # volumes and no execution privileges: it reads and writes PostgreSQL and sends alerts, with an allowlisted environment.
   # Run exactly one replica; scale to zero only after pending cycles have drained (see the runbook).
   monitor-control:
+    logging: *default-logging
     profiles: [monitor-control]
     image: ghcr.io/supercheck-io/supercheck/worker:${SUPERCHECK_VERSION:-1.8.1}
     pull_policy: always
