@@ -1,7 +1,7 @@
 import { SETUP_FEATURES } from "@/lib/setup/features";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { SubscriptionGuard, hasProductAccess, canBrowseProduct } from "./subscription-guard";
+import { SubscriptionGuard, hasProductAccess, canBrowseProduct, useAccessPaused } from "./subscription-guard";
 import { useAppConfig } from "@/hooks/use-app-config";
 
 const pushMock = jest.fn();
@@ -284,5 +284,49 @@ describe("canBrowseProduct", () => {
     [null, false],
   ])("allows browsing for %j: %s", (status, expected) => {
     expect(canBrowseProduct(status)).toBe(expected);
+  });
+});
+
+describe("useAccessPaused inside the guard", () => {
+  const Probe = () => <p>paused: {String(useAccessPaused())}</p>;
+  const ended = {
+    isActive: false,
+    plan: null,
+    trial: { active: false, expiresAt: "2026-11-15T00:00:00.000Z", daysRemaining: 0 },
+  };
+
+  it.each([
+    [false, "trial"],
+    [true, "null"],
+  ])("reports an ended trial with self-hosted %s as %s", (selfHosted, expected) => {
+    mockUseAppConfig.mockReturnValue(makeAppConfig({ isSelfHosted: selfHosted }));
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ended }) as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SubscriptionGuard initialSubscriptionStatus={ended} initialIsSelfHosted={selfHosted}>
+          <Probe />
+        </SubscriptionGuard>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(`paused: ${expected}`)).toBeInTheDocument();
+  });
+
+  it("turns creating back on when the page is focused after someone chose a plan", async () => {
+    mockUseAppConfig.mockReturnValue(makeAppConfig());
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ended });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SubscriptionGuard initialSubscriptionStatus={ended} initialIsSelfHosted={false}>
+          <Probe />
+        </SubscriptionGuard>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("paused: trial")).toBeInTheDocument();
+
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ isActive: true, plan: "plus", status: "active", trial: null }) });
+    window.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(screen.getByText("paused: null")).toBeInTheDocument());
   });
 });
