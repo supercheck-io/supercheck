@@ -27,12 +27,14 @@ jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
   enqueueSreSourceRecovery: jest.fn(async (recovery: unknown) => ({ data: { sourceRecovery: recovery } })),
 }));
 
-import { openUnsignalledFailures, reconcileRecoveries, relayControlPlaneSignals, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
+import { openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
 import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
-import { enqueueSreSourceFailure, enqueueSreSourceRecovery } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { failStaleSreRuns } from "./stale-run-recovery";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
+import * as triageQueue from "@/sre/lib/background-alert-triage-queue";
+import { relayControlPlaneSignals } from "./control-plane-signal-relay";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { validateAIConfiguration } from "@/lib/ai/ai-provider";
 
@@ -567,7 +569,7 @@ describe("unsignalled monitor failures", () => {
 
 describe("control-plane signals", () => {
   const failureMock = enqueueSreSourceFailure as jest.Mock;
-  const recoveryMock = enqueueSreSourceRecovery as jest.Mock;
+  const recoveryMock = triageQueue.enqueueSreSourceRecovery as jest.Mock;
   const incidentOnly = { enabled: false, incidentEnabled: true, failureThreshold: 1, autoResolveIncident: true, notificationProviders: [] };
 
   // Incidents only: AI triage has its own tests.

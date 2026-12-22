@@ -127,6 +127,20 @@ describe("enqueueSreAlertTriageJob", () => {
     }
   });
 
+  it("queues a recovery under the worker's own job id, and nothing while incidents are off", async () => {
+    const recovery = { sourceType: "monitor" as const, sourceId: "018f0000-0000-7000-8000-000000000011", recoveredAt: "2026-01-01T00:00:00.000Z" };
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(false);
+    expect(await enqueueSreSourceRecovery(recovery)).toBeNull();
+    expect(mockAdd).not.toHaveBeenCalled();
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    await enqueueSreSourceRecovery(recovery);
+    expect(mockAdd).toHaveBeenCalledWith(
+      "source-recovery",
+      { sourceRecovery: recovery },
+      { jobId: `sre-recovery-monitor-${recovery.sourceId}-${Date.parse(recovery.recoveredAt)}` },
+    );
+  });
+
   it("bounds the source-failure add the same way", async () => {
     mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
     mockAdd.mockReturnValueOnce(new Promise(() => {}));
@@ -140,20 +154,6 @@ describe("enqueueSreAlertTriageJob", () => {
     } finally {
       jest.useRealTimers();
     }
-  });
-
-  it("queues a recovery under the worker's own job id, and nothing while incidents are off", async () => {
-    const recovery = { sourceType: "monitor" as const, sourceId: "018f0000-0000-7000-8000-000000000011", recoveredAt: "2026-01-01T00:00:00.000Z" };
-    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(false);
-    expect(await enqueueSreSourceRecovery(recovery)).toBeNull();
-    expect(mockAdd).not.toHaveBeenCalled();
-    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
-    await enqueueSreSourceRecovery(recovery);
-    expect(mockAdd).toHaveBeenCalledWith(
-      "source-recovery",
-      { sourceRecovery: recovery },
-      { jobId: `sre-recovery-monitor-${recovery.sourceId}-${Date.parse(recovery.recoveredAt)}` },
-    );
   });
 
   it("skips non-sent alerts before they reach the background queue", async () => {

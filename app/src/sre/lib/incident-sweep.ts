@@ -1,7 +1,7 @@
-import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
-import { and, asc, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
+import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 
-import { alertHistory, jobs, monitorResults, monitorIncidentSignals, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
+import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
 import { isMultiLocationMonitor, sourceRecoveredSince } from "@/lib/sre/source-recovery";
@@ -11,9 +11,10 @@ import {
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
-import { enqueueSreAlertTriageJob, enqueueSreSourceFailure, enqueueSreSourceRecovery } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { db } from "@/utils/db";
+import { failureJustSignalled, relayControlPlaneSignals } from "./control-plane-signal-relay";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
   warn: (data: unknown, message?: string) => void;
@@ -42,10 +43,6 @@ const MISSED_ALERT_PER_PROJECT = 10;
 // outage is refreshed (one repeat alert) so the recovery reconcile, which only looks back RECOVERY_MAX_AGE_MS, still sees it.
 const SIGNAL_GRACE_MS = 30_000;
 const INCIDENT_REFRESH_MS = 24 * 60 * 60 * 1000;
-// Signals the control plane wrote to its outbox: how many are queued per tick, and how long one is given to reach its
-// incident before the sweep signals the failure itself.
-const SIGNAL_BATCH = 200;
-const SIGNAL_SETTLE_MS = 5 * 60 * 1000;
 const MISSED_ALERT_TYPES = ["monitor_failure", "job_failed", "job_timeout", "ssl_expiring"];
 
 type AlertConfig = { autoResolveIncident?: boolean; recoveryThreshold?: number } | null;
@@ -75,17 +72,17 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Incident recovery reconcile failed");
       return 0;
     });
+    // Before the unsignalled failures, which leave a failure queued here to its own job.
+    const relayed = await relayControlPlaneSignals(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Control-plane signal relay failed");
+      return 0;
+    });
     const retriaged = await retriageStaleRuns(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
       logger.error({ error }, "Incident re-triage failed");
       return 0;
     });
     const requeued = await requeueMissedAlerts(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
       logger.error({ error }, "Missed alert requeue failed");
-      return 0;
-    });
-    // Before the unsignalled failures, which leave a failure queued here to its own job.
-    const relayed = await relayControlPlaneSignals(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
-      logger.error({ error }, "Control-plane signal relay failed");
       return 0;
     });
     const signalled = await openUnsignalledFailures(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
@@ -364,52 +361,6 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
 }
 
 /**
- * Queues the failures and recoveries the monitor-control process wrote to its outbox, oldest first, with the job ids the
- * regional worker would use. A row is stamped only once its job is queued, so an outage of Redis or the app loses nothing;
- * a crash in between queues the same job id again. Unlike the state-based branches it sees every signal: an outage that
- * ended before this tick, a recovery an incident only notes, and each reminder.
- */
-export async function relayControlPlaneSignals(now = new Date(), deadline = Infinity): Promise<number> {
-  const signals = await db
-    .select()
-    .from(monitorIncidentSignals)
-    .where(
-      and(
-        isNull(monitorIncidentSignals.processedAt),
-        // Older ones are left alone, like every other branch here, and purged by age.
-        gte(monitorIncidentSignals.createdAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
-        notInPendingOrganization(sql`(select org_m.organization_id from ${monitors} org_m where org_m.id = ${monitorIncidentSignals.monitorId})`),
-      ),
-    )
-    .orderBy(asc(monitorIncidentSignals.createdAt), asc(monitorIncidentSignals.id))
-    .limit(SIGNAL_BATCH);
-  let count = 0;
-  for (const signal of signals) {
-    if (Date.now() > deadline) break;
-    try {
-      const source = { sourceType: "monitor" as const, sourceId: signal.monitorId };
-      if (signal.kind === "failure") {
-        await enqueueSreSourceFailure({
-          ...source,
-          type: "monitor_failure",
-          message: signal.message ?? "Monitor is down",
-          firedAt: signal.observedAt.toISOString(),
-        });
-      } else {
-        await enqueueSreSourceRecovery({ ...source, recoveredAt: signal.observedAt.toISOString() });
-      }
-      await db.update(monitorIncidentSignals).set({ processedAt: new Date() }).where(eq(monitorIncidentSignals.id, signal.id));
-      count++;
-    } catch (error) {
-      // Redis or the database is down: stop here, so a recovery never overtakes the failure before it.
-      logger.error({ error, sourceId: signal.monitorId }, "Control-plane signal relay stopped");
-      break;
-    }
-  }
-  return count;
-}
-
-/**
  * Opens the incident of a monitor whose failure the worker counted as alerted (its first alert window is used) but that
  * has no incident for the current outage: a lost worker enqueue, or a control plane that predates its outbox
  * (relayControlPlaneSignals). It also refreshes the incident of a long outage daily. The worker counts
@@ -474,10 +425,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
         // The control plane signalled a failure of this outage moments ago: a second signal for a later check would
         // count one alert twice.
-        sql`not exists (select 1 from ${monitorIncidentSignals} s
-          where s.monitor_id = ${monitors.id} and s.kind = 'failure'
-            and s.observed_at >= ${monitors.lastStatusChangeAt}
-            and s.created_at >= ${new Date(now.getTime() - SIGNAL_SETTLE_MS).toISOString()}::timestamptz)`,
+        not(failureJustSignalled(now)),
       ),
     )
     .orderBy(sql`random()`)
