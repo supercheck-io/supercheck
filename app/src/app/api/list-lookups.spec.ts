@@ -33,7 +33,7 @@ function database(rows: Map<unknown, unknown[]>, held?: unknown) {
     let table: unknown;
     const query: Record<string, unknown> = {};
     query.from = (from: unknown) => { table = from; return query; };
-    for (const method of ["innerJoin", "leftJoin", "where", "orderBy", "limit", "offset"]) query[method] = () => query;
+    for (const method of ["innerJoin", "innerJoinLateral", "leftJoin", "where", "orderBy", "limit", "offset", "as"]) query[method] = () => query;
     query.then = (resolve: (value: unknown) => unknown, reject: (error: unknown) => unknown) => {
       started.push(table);
       const result = columns && Object.keys(columns).join() === "count" ? [{ count: 1 }] : rows.get(table) ?? [];
