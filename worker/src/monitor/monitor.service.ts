@@ -2022,6 +2022,14 @@ export class MonitorService {
         ) {
           status = 'timeout';
           isUp = false;
+          // Axios words its own time limit as "canceled" (the wall-clock abort) or "timeout of 5000ms exceeded".
+          if (
+            error.code === 'ERR_CANCELED' ||
+            /^timeout of \d+ms exceeded$/.test(error.message)
+          ) {
+            const seconds = timeout / 1000;
+            details.errorMessage = `Request timed out after ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+          }
           // Keep the actual measured time, don't override with timeout value
           // responseTimeMs already calculated above from startTime
         } else if (
