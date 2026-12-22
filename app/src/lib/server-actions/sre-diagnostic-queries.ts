@@ -7,6 +7,7 @@ import { z } from "zod";
 import { diagnosticQueries, externalConnectors } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext, type ProjectAuthContext, type ProjectContext } from "@/lib/project-context";
+import { permissionDeniedResult } from "@/lib/deletion/org-state";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { DIAGNOSTIC_QUERY_LIMITS } from "@/lib/sre/connectors/diagnostic-query-limits";
 import { isDiagnosticQueryTypeCompatible } from "@/lib/sre/connectors/diagnostic-query-adapters";
@@ -66,11 +67,8 @@ function formatValidationErrors(error: z.ZodError) {
   return Object.fromEntries(Object.entries(flattened).filter(([, errors]) => Array.isArray(errors) && errors.length > 0)) as Record<string, string[]>;
 }
 
-function assertCanConfigureDiagnosticQueries(userId: string, organizationId: string, orgPendingDeletion: boolean, project: ProjectContext) {
-  const canConfigure = checkPermissionWithContext("sre_connector", "configure", { userId, organizationId, orgPendingDeletion, project });
-  if (!canConfigure) {
-    throw new Error("Insufficient permissions to configure SRE diagnostic queries");
-  }
+function canConfigureDiagnosticQueries(userId: string, organizationId: string, orgPendingDeletion: boolean, project: ProjectContext) {
+  return checkPermissionWithContext("sre_connector", "configure", { userId, organizationId, orgPendingDeletion, project });
 }
 
 async function getDiagnosticQueryListItem(id: string, organizationId: string, projectId: string): Promise<SreDiagnosticQueryListItem | null> {
@@ -106,7 +104,10 @@ export async function getSreDiagnosticQueries(requestContext?: ProjectAuthContex
 > {
   try {
     const { userId, organizationId, orgPendingDeletion, project } = requestContext ?? await requireProjectContext();
-    assertCanConfigureDiagnosticQueries(userId, organizationId, false, project); // read: stays available while the organization is pending deletion
+    // read: stays available while the organization is pending deletion
+    if (!canConfigureDiagnosticQueries(userId, organizationId, false, project)) {
+      return { success: false, error: "Insufficient permissions to manage saved queries", queries: [] };
+    }
 
     const rows = await db
       .select({
@@ -147,7 +148,10 @@ export async function getSreDiagnosticQuerySetupOptions(requestContext?: Project
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = requestContext ?? await requireProjectContext();
-    assertCanConfigureDiagnosticQueries(userId, organizationId, false, project); // read: stays available while the organization is pending deletion
+    // read: stays available while the organization is pending deletion
+    if (!canConfigureDiagnosticQueries(userId, organizationId, false, project)) {
+      return { success: false, error: "Insufficient permissions to manage saved queries", options: emptyOptions };
+    }
 
     const connectors = await db
       .select({ id: externalConnectors.id, name: externalConnectors.name, type: externalConnectors.type, status: externalConnectors.status })
@@ -170,7 +174,9 @@ export async function createSreDiagnosticQuery(input: z.infer<typeof createDiagn
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    assertCanConfigureDiagnosticQueries(userId, organizationId, orgPendingDeletion, project);
+    if (!canConfigureDiagnosticQueries(userId, organizationId, orgPendingDeletion, project)) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to manage saved queries");
+    }
 
     const [connector] = await db
       .select({ id: externalConnectors.id, type: externalConnectors.type, status: externalConnectors.status })
@@ -295,7 +301,9 @@ export async function disableSreDiagnosticQuery(input: z.infer<typeof disableDia
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    assertCanConfigureDiagnosticQueries(userId, organizationId, orgPendingDeletion, project);
+    if (!canConfigureDiagnosticQueries(userId, organizationId, orgPendingDeletion, project)) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to manage saved queries");
+    }
 
     const [updated] = await db
       .update(diagnosticQueries)

@@ -10,6 +10,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: jest.fn(() => true),
 }));
 
+jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResult: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 
 jest.mock("@/utils/db", () => ({
