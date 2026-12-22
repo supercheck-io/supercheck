@@ -35,7 +35,7 @@ import {
 } from "@/lib/s3-cleanup";
 import { createLogger } from "@/lib/logger/index";
 import { validateMonitorConfiguration } from "@/lib/monitor-validation";
-import { monitorSecretNames, validateMonitorSecretRefs } from "@/lib/monitor-secret-refs";
+import { validateMonitorSecretRefs, writeDependsOnStoredState } from "@/lib/monitor-secret-refs";
 import { validateMonitorTargetAddress } from "@/lib/monitor-target-policy";
 import {
   alertProvidersSent,
@@ -432,10 +432,7 @@ export async function PUT(
     // carries notificationProviders (or null), enabled or not, validates the ids and replaces the rows in the same transaction.
     const shouldSyncNotificationProviders = rawData.hasOwnProperty("alertConfig") && alertProvidersSent(rawData.alertConfig);
     // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-    const guardTarget =
-      (updateData.target !== undefined && updateData.target !== currentMonitor.target) ||
-      monitorSecretNames(currentMonitor.config).length > 0 ||
-      monitorSecretNames(updateData.config ?? currentMonitor.config).length > 0;
+    const guardTarget = writeDependsOnStoredState(currentMonitor, { target: updateData.target, config: updateData.config });
 
     let updatedMonitor;
     try {
@@ -857,9 +854,7 @@ export async function PATCH(
             ? { providerSync: { ids: providerIdsToSync, organizationId: authCtx.organizationId, projectId: authCtx.project.id, storedIds: currentMonitor.alertConfig?.notificationProviders } }
             : {}),
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-          ...((updatePayload.target !== undefined && updatePayload.target !== currentMonitor.target) ||
-          monitorSecretNames(currentMonitor.config).length > 0 ||
-          monitorSecretNames(updatePayload.config ?? currentMonitor.config).length > 0
+          ...(writeDependsOnStoredState(currentMonitor, { target: updatePayload.target, config: updatePayload.config })
             ? { expectSecretState: { target: currentMonitor.target, config: currentMonitor.config } }
             : {}),
         },

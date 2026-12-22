@@ -26,6 +26,22 @@ export function monitorSecretNames(config: unknown): string[] {
 }
 
 /**
+ * Whether an update must be written only while the row still matches what its checks read (`secretStateUnchanged`):
+ * secrets are involved, the target moves, or the write could pair SSL Check with an http:// target that someone else saves meanwhile.
+ */
+export function writeDependsOnStoredState(
+  current: { type: string; target: string; config: unknown },
+  update: { target?: string; config?: unknown },
+): boolean {
+  return (
+    (update.target !== undefined && (update.target !== current.target || current.type === "website")) ||
+    (current.type === "website" && (update.config as { enableSslCheck?: unknown } | null | undefined)?.enableSslCheck === true) ||
+    monitorSecretNames(current.config).length > 0 ||
+    monitorSecretNames(update.config ?? current.config).length > 0
+  );
+}
+
+/**
  * Every secret a client-sent config names must be a secret variable of the monitor's own project, and the caller must
  * be allowed to use secrets: variable:view_secrets, and not an impersonated browser session (CLI tokens are exempt, as in
  * the decrypt route). Only the incoming config is checked, so a stored reference to a since-deleted secret never blocks an unrelated edit.

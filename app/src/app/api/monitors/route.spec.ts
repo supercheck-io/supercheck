@@ -226,6 +226,12 @@ describe("collection PUT on a website monitor with SSL Check and an http:// targ
     expect(updateMonitorHandler).toHaveBeenCalledTimes(2);
   });
 
+  it("turns SSL Check on only while the stored target is the one it checked", async () => {
+    store("https://example.com", false);
+    expect((await put({ config: { enableSslCheck: true } })).status).toBe(200);
+    expect(updateMonitorHandler.mock.calls[0][2]).toMatchObject({ expectSecretState: { target: "https://example.com", config: { enableSslCheck: false } } });
+  });
+
   it("refuses an update that creates the combination", async () => {
     store("http://example.com", false);
     const turnedOn = await put({ config: { enableSslCheck: true } });
