@@ -15,6 +15,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Fixed
 
 - **Automatic investigations in large outages.** With **Investigate new incidents automatically** on, an incident that opens while your organization already has the maximum AI runs in progress is investigated once a run finishes. Supercheck tries for up to 30 minutes, then says so in the incident's Activity. It was skipped without a note.
+- **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 
 ## [1.8.1] - 2026-12-19
 

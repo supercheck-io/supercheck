@@ -266,6 +266,40 @@ describe("AppStep", () => {
     expect(d.get().app?.url).toBeUndefined();
   });
 
+  it("reads an address typed without https:// as https", () => {
+    const d = drafting();
+    render(<AppStep {...makeStepProps({ patchDraft: d.patchDraft })} />);
+    const input = screen.getByLabelText<HTMLInputElement>("App URL");
+    fireEvent.change(input, { target: { value: "app.example.com/login?x=1" } });
+    expect(d.get().app?.url).toBe("https://app.example.com/login");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Scan" }).disabled).toBe(false);
+    // Typing is never rewritten; leaving the field shows the address that is used.
+    expect(input.value).toBe("app.example.com/login?x=1");
+    fireEvent.blur(input);
+    expect(input.value).toBe("https://app.example.com/login");
+  });
+
+  it.each(["ftp://example.com", "user@example.com", "mailto:me@example.com", "localhost", "example"])("does not guess an address from %s", (value) => {
+    const d = drafting();
+    render(<AppStep {...makeStepProps({ patchDraft: d.patchDraft })} />);
+    const input = screen.getByLabelText<HTMLInputElement>("App URL");
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+    expect(d.get().app).toBeUndefined();
+    expect(input.value).toBe(value);
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+  });
+
+  it("refuses an address that is too long once https:// is added", () => {
+    const d = drafting();
+    render(<AppStep {...makeStepProps({ patchDraft: d.patchDraft })} />);
+    const input = screen.getByLabelText("App URL");
+    fireEvent.change(input, { target: { value: `example.com/${"a".repeat(2036)}` } });
+    fireEvent.blur(input);
+    expect(d.get().app).toBeUndefined();
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+  });
+
   it("saves the test account as project secrets and keeps only the secret name in the draft", async () => {
     fetchMock.mockImplementation(() => json({ id: "v-1" }, 201));
     const d = drafting();
