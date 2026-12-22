@@ -12,6 +12,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 
+### Fixed
+
+- **CloudWatch connector.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
+
 ## [1.8.1] - 2026-12-19
 
 This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.

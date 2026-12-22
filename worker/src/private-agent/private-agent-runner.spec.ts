@@ -853,6 +853,50 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it('reads every CloudWatch metric page and marks an unfinished one truncated', async () => {
+    const page = (value: number, minute: number, next?: string) =>
+      new Response(
+        `<GetMetricDataResponse><GetMetricDataResult>${next ? `<NextToken>${next}</NextToken>` : ''}<MetricDataResults><member><Id>m1</Id><Label>CPUUtilization</Label><StatusCode>${next ? 'PartialData' : 'Complete'}</StatusCode><Timestamps><member>2026-06-22T09:${minute}:00Z</member></Timestamps><Values><member>${value}</member></Values></member></MetricDataResults></GetMetricDataResult></GetMetricDataResponse>`,
+      );
+    const run = () =>
+      executePrivateAgentConnectorJob({
+        ...baseJob,
+        credential: {
+          credentialType: 'api_key',
+          value: { apiKey: 'AKIA_TEST', secret: 'cloudwatch_secret' },
+        },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: 'aws_cloudwatch',
+          endpointUrl: 'https://monitoring.us-east-1.amazonaws.com',
+          query: 'namespace:AWS/EC2 metric:CPUUtilization',
+        },
+      });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(page(1, 59, 'token-2'))
+      .mockResolvedValueOnce(page(99, 10));
+    global.fetch = fetchMock;
+    const complete = await run();
+    expect(complete.truncated).toBe(false);
+    expect(complete.evidence).toHaveLength(1);
+    expect(Date.parse(complete.evidence[0].observedAt)).toBe(
+      Date.parse('2026-06-22T09:59:00Z'),
+    );
+    expect(complete.evidence[0]).toMatchObject({
+      summary:
+        '2 datapoints - latest 1 - min 1 - max 99 at 2026-06-22T09:10:00Z - avg 50',
+    });
+    expect(fetchMock.mock.calls[1][1].body).toContain('NextToken=token-2');
+
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async () => page(1, 59, 'again'));
+    const unfinished = await run();
+    expect(unfinished.truncated).toBe(true);
+    expect(unfinished.evidence[0].summary).toContain('incomplete');
+  });
+
   it('blocks localhost connector endpoints in private-agent mode', async () => {
     await expect(
       executePrivateAgentConnectorJob({
