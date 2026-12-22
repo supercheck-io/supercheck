@@ -48,7 +48,7 @@ import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
-import { heartbeatSummary } from "@/lib/heartbeat/state";
+import { heartbeatSummary, monitorStatusForRead } from "@/lib/heartbeat/state";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { runHasReportSql } from "@/lib/run-report";
@@ -404,7 +404,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         name: safeText(m.name, 255),
         type: m.type,
         target: safeTarget(m.target),
-        status: m.status,
+        status: monitorStatusForRead(m),
         lastCheckAt: iso(m.lastCheckAt),
         silentLocations: silentLocationsOf(m.config),
         ...thresholdFields(m.alertConfig),
@@ -644,7 +644,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         description: safeText(m.description),
         type: m.type,
         target: safeTarget(m.target),
-        status: m.status,
+        status: monitorStatusForRead(m),
         enabled: m.enabled,
         frequencyMinutes: m.frequencyMinutes,
         lastCheckAt: iso(m.lastCheckAt),

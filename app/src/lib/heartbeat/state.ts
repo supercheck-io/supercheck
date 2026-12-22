@@ -112,6 +112,17 @@ export function heartbeatDisplayState(monitor: HeartbeatMonitorLike, now: Date =
   return "up";
 }
 
+/**
+ * The `status` readers get. The stored one of a heartbeat follows a ping only at the worker's next sweep, so it would
+ * contradict `heartbeat.state` until then. "Late" is still up; a pending or disabled monitor keeps its stored status.
+ */
+export function monitorStatusForRead<T extends HeartbeatMonitorLike & { type: string }>(monitor: T, now: Date = new Date()): T["status"] {
+  if (monitor.type !== "heartbeat") return monitor.status;
+  const state = heartbeatDisplayState(monitor, now);
+  if (state === "down") return "down";
+  return state === "up" || state === "late" ? "up" : monitor.status;
+}
+
 /** Read-only heartbeat summary returned by monitor GET routes and MCP. Never contains the token. */
 export function heartbeatSummary(monitor: HeartbeatMonitorLike & { type: string }, now: Date = new Date()) {
   if (monitor.type !== "heartbeat") return undefined;
