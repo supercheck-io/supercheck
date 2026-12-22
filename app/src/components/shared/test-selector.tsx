@@ -544,7 +544,7 @@ export default function TestSelector({
                                   key={tag.id}
                                   variant="secondary"
                                   className="text-xs"
-                                  style={tagStyle(tag.color)}
+                                  style={tagStyle(tag.color, "--primary-foreground")}
                                 >
                                   {tag.name}
                                 </Badge>
@@ -822,7 +822,7 @@ export default function TestSelector({
                                         key={tag.id}
                                         variant="secondary"
                                         className="text-xs"
-                                        style={tagStyle(tag.color)}
+                                        style={tagStyle(tag.color, "--primary-foreground")}
                                       >
                                         {tag.name}
                                       </Badge>
