@@ -158,12 +158,12 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
     case "assign_incident":
     case "resolve_incident": {
       const incident = await incidentFor(context, args.id as string);
+      const label = `INC-${incident.number}: ${clip(incident.title)}`;
+      const href = `/incidents/${args.id as string}`;
       // The same state rule the action applies, so a card that can only fail or do nothing is never shown.
       if (incident.status === "resolved") {
         throw new CopilotActionError("invalid", tool === "assign_incident" ? "This incident is resolved. Reopen it before changing its assignee or commander." : "This incident is already resolved.");
       }
-      const label = `INC-${incident.number}: ${clip(incident.title)}`;
-      const href = `/incidents/${args.id as string}`;
       if (tool === "acknowledge_incident") {
         return { title: `Acknowledge ${label}`, effects: [`${incident.severity} · ${incident.status.replace(/_/g, " ")}`, "Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href };
       }
