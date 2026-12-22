@@ -272,6 +272,70 @@ suite('Job alerts after a worker crash (PostgreSQL)', () => {
     });
   });
 
+  it('does not hold back the first alert of the next streak', async () => {
+    await finish('failed');
+    await worker().handleJobNotifications(await finish('passed'));
+    await sweep();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    const next = await finish('failed');
+    await worker().handleJobNotifications(next);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][1]).toMatchObject({
+      metadata: { runId: next.runId },
+    });
+  });
+
+  it.each(['getNotificationProviders', 'getRecentRunsForJob'] as const)(
+    'keeps the alert owed when %s cannot read the database',
+    async (method) => {
+      await newJob({ failureThreshold: 2 });
+      await worker().handleJobNotifications(await finish('failed'));
+      const run = await finish('failed');
+      const broken = new DbService(
+        {
+          query: new Proxy(testDb.db.query, {
+            get: (query, table) => {
+              if (table === 'notificationProviders')
+                throw new Error('database unavailable');
+              return query[table as keyof typeof query];
+            },
+          }),
+          select: () => {
+            throw new Error('database unavailable');
+          },
+          update: testDb.db.update.bind(testDb.db),
+        } as never,
+        {} as never,
+      );
+      // Only the named lookup fails; the rest is the real thing.
+      const flaky = jest
+        .spyOn(db, method)
+        .mockImplementation((...args: unknown[]) =>
+          (broken[method] as (...a: unknown[]) => Promise<never>)(...args),
+        );
+      try {
+        await worker().handleJobNotifications(run);
+      } finally {
+        flaky.mockRestore();
+        jest
+          .spyOn(db, 'getNotificationProviders')
+          .mockImplementation(async () => providers as never);
+      }
+      expect(send).not.toHaveBeenCalled();
+      await sweep();
+      expect(send).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('keeps a delivery recorded as sent when an earlier sender reports late', async () => {
+    const run = await finish('failed');
+    await sweep();
+    const [row] = await alertsOf(run.runId);
+    await db.finishJobAlert(row.id, 'failed', 'timed out');
+    expect(await alertsOf(run.runId)).toMatchObject([{ status: 'sent' }]);
+  });
+
   it('does not repeat an alert a later failure of the same streak already sent', async () => {
     await finish('failed');
     await worker().handleJobNotifications(await finish('failed'));

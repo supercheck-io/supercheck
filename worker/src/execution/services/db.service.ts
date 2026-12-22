@@ -514,7 +514,8 @@ export class DbService implements OnModuleInit {
       this.logger.error(
         `Failed to get notification providers: ${(error as Error).message}`,
       );
-      return [];
+      // Not an empty list: the caller would take the alert as not called for instead of keeping it owed.
+      throw error;
     }
   }
 
@@ -626,7 +627,7 @@ export class DbService implements OnModuleInit {
       this.logger.error(
         `Failed to get recent runs for job ${jobId}: ${(error as Error).message}`,
       );
-      return [];
+      throw error; // An empty history would decide the alert wrongly; see getNotificationProviders.
     }
   }
 
@@ -677,11 +678,10 @@ export class DbService implements OnModuleInit {
           .map((row) => row.provider),
       );
     } catch (error) {
-      // Unknown history: no resolve (a stray resolve is harmless, but a lookup failure must not throw here).
       this.logger.error(
         `Failed to read open pages for job ${jobId}: ${(error as Error).message}`,
       );
-      return new Set();
+      throw error; // Nothing is sent yet, so the owed alert is retried and the page still gets its resolve.
     }
   }
 
@@ -743,6 +743,8 @@ export class DbService implements OnModuleInit {
     );
     const until =
       at && nonFailingRun(sql`min(${endedAt})`, sql`${endedAt} > ${at}`);
+    // An alert belongs to the streak its run finished in: a redelivered one is sent much later, maybe after a pass.
+    const alertAt = sql`coalesce(${alertHistory.observedAt}, ${alertHistory.sentAt})`;
     const perProvider = await database
       .select({
         sent: sql<number>`count(*)::int`,
@@ -757,9 +759,9 @@ export class DbService implements OnModuleInit {
             'job_failed',
             'job_timeout',
           ]),
-          sql`${alertHistory.sentAt} > coalesce((${since}), '-infinity'::timestamptz)`,
+          sql`${alertAt} > coalesce((${since}), '-infinity'::timestamptz)`,
           until
-            ? sql`${alertHistory.sentAt} < coalesce((${until}), 'infinity'::timestamptz)`
+            ? sql`${alertAt} < coalesce((${until}), 'infinity'::timestamptz)`
             : undefined,
           // A re-driven run is judged as if it had not alerted, so its failed provider can be reclaimed.
           excludeRunId
@@ -872,7 +874,8 @@ export class DbService implements OnModuleInit {
         errorMessage: errorMessage ?? null,
         deliveryMetadata: deliveryMetadata ?? null,
       })
-      .where(eq(alertHistory.id, id));
+      // A sender that outlived its lease must not turn its successor's delivery into a failure.
+      .where(and(eq(alertHistory.id, id), ne(alertHistory.status, 'sent')));
   }
 
   /**
