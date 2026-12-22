@@ -35,16 +35,18 @@ function cloudWatchServer(points: number[], serverPage = Infinity) {
   return requests;
 }
 
-const search = (maxSeconds = 10) =>
+const createConnector = () =>
   createDirectConnector({
     id: "c1", type: "aws_cloudwatch", riskLevel: "low", permissionLevel: "read", sideEffectLevel: "none",
     surfaces: ["metrics"], evidenceTypes: ["metric"], requires: [], status: "configured", scopedServiceIds: [],
     defaultTimeWindowMinutes: 60, outputLimits: { maxRows: 5, maxBytes: 1024, maxSeconds: 10 },
     endpointUrl: "https://monitoring.us-east-1.amazonaws.com", credential: { apiKey: "access-key", secret: "secret-key" },
-  }).search({
-    serviceId: "s1", query: "namespace:AWS/EC2 metric:CPUUtilization", timeWindow: { start, end },
-    budget: { maxRows: 5, maxBytes: 100_000, maxSeconds, maxCost: 0 },
   });
+const searchParams = (maxSeconds = 10) => ({
+  serviceId: "s1", query: "namespace:AWS/EC2 metric:CPUUtilization", timeWindow: { start, end },
+  budget: { maxRows: 5, maxBytes: 100_000, maxSeconds, maxCost: 0 },
+});
+const search = (maxSeconds = 10) => createConnector().search(searchParams(maxSeconds));
 
 describe("CloudWatch metric data", () => {
   const originalFetch = global.fetch;
@@ -90,6 +92,21 @@ describe("CloudWatch metric data", () => {
 
     global.fetch = jest.fn().mockResolvedValue(new Response(page({ values: [], from: 0, status: "InternalError" }))) as unknown as typeof fetch;
     expect((await search())[0].summary).toMatch(/^0 datapoints · incomplete/);
+  });
+
+  it("marks the search as truncated only while the last read was incomplete", async () => {
+    const connector = createConnector();
+    cloudWatchServer(Array(20).fill(1), 1);
+    await connector.search(searchParams());
+    expect(connector.lastSearchTruncated).toBe(true);
+    cloudWatchServer([1, 2]);
+    await connector.search(searchParams());
+    expect(connector.lastSearchTruncated).toBe(false);
+    cloudWatchServer(Array(20).fill(1), 1);
+    await connector.search(searchParams());
+    global.fetch = jest.fn(async () => new Response("<DescribeAlarmsResponse/>")) as unknown as typeof fetch;
+    await connector.search({ ...searchParams(), query: "cpu" });
+    expect(connector.lastSearchTruncated).toBe(false);
   });
 
   it("still fails when the first page fails", async () => {

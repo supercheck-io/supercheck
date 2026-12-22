@@ -2034,6 +2034,8 @@ type CloudWatchQueryShape = {
 };
 
 export class AwsCloudWatchConnector extends BaseDirectConnector {
+  lastSearchTruncated = false;
+
   constructor(
     options: Omit<
       DirectConnectorOptions,
@@ -2080,6 +2082,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
   async search(
     params: ConnectorSearchParams,
   ): Promise<ConnectorEvidenceItem[]> {
+    this.lastSearchTruncated = false;
     const query = this.parseQuery(params.query);
 
     if (query.namespace && query.metricName) {
@@ -2371,6 +2374,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       budgetMs: this.timeoutMs(params),
       xml: { text: xmlText, blocks: xmlBlocks },
     });
+    this.lastSearchTruncated = incomplete;
     const region = cloudWatchRegion(this.endpointUrl, this.region());
 
     return series.slice(0, params.budget.maxRows).map((result) => {
