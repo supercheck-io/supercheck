@@ -1,8 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ClipboardList } from "lucide-react";
+import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
+import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Runs } from "@/components/runs";
@@ -75,7 +78,21 @@ export function RunsViewTabs() {
         }
       />
       <TabsContent value="all">
-        <Runs />
+        <Runs
+          emptyState={
+            <DashboardEmptyState
+              className="min-h-[420px]"
+              title="No runs yet"
+              description="Each time a job runs, from Run, its schedule or CI/CD, the result shows here."
+              icon={<NAV.runs.icon className="h-10 w-10" />}
+              action={
+                <Button asChild>
+                  <Link href="/jobs">Go to jobs</Link>
+                </Button>
+              }
+            />
+          }
+        />
       </TabsContent>
       <TabsContent value="k6">
         <K6AnalyticsView key={currentProject?.id ?? "no-project"} />
