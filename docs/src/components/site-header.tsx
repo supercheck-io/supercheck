@@ -37,13 +37,13 @@ function SearchButton() {
     <button
       type="button"
       onClick={() => setOpenSearch(true)}
-      className={`${focusRing} inline-flex items-center gap-2 rounded-md p-2 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground lg:border lg:border-fd-border lg:px-2.5 lg:py-1.5`}
+      className={`${focusRing} inline-flex items-center gap-2 rounded-md p-2 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground xl:border xl:border-fd-border xl:px-2.5 xl:py-1.5`}
     >
       <Search className="size-4" aria-hidden="true" />
-      {/* Visible text names the button; the sr-only copy covers the icon-only mobile layout. */}
-      <span className="sr-only lg:hidden">Search docs</span>
-      <span className="hidden pr-4 lg:inline">Search docs</span>
-      <span className="hidden items-center gap-0.5 lg:inline-flex" aria-hidden="true">
+      {/* Visible text names the button; the sr-only copy covers the icon-only layout below xl. */}
+      <span className="sr-only xl:hidden">Search docs</span>
+      <span className="hidden pr-4 xl:inline">Search docs</span>
+      <span className="hidden items-center gap-0.5 xl:inline-flex" aria-hidden="true">
         {hotKey.map((k, i) => (
           <kbd
             key={i}
@@ -141,12 +141,12 @@ const TOP_LINKS = [
 
 function DesktopNav({ pathname }: { pathname: string | null }) {
   return (
-    <NavigationMenu aria-label="Primary" className="hidden md:block">
+    <NavigationMenu aria-label="Primary" className="hidden lg:block">
       <NavigationMenuList className="flex items-center gap-1">
         {navMenus.map((menu) => (
           <NavigationMenuItem key={menu.label}>
             <NavigationMenuTrigger
-              className={`${focusRing} group inline-flex items-center gap-1 rounded-md px-2 py-1.5 lg:px-3 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground data-[state=open]:text-fd-foreground`}
+              className={`${focusRing} group inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground data-[state=open]:text-fd-foreground`}
             >
               {menu.label}
               <ChevronDown className="size-3.5 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
@@ -165,7 +165,7 @@ function DesktopNav({ pathname }: { pathname: string | null }) {
                 <Link
                   href={link.href}
                   aria-current={active ? "page" : undefined}
-                  className={`${focusRing} inline-flex rounded-md px-2 py-1.5 text-sm transition-colors lg:px-3 hover:text-fd-foreground ${
+                  className={`${focusRing} inline-flex rounded-md px-3 py-1.5 text-sm transition-colors hover:text-fd-foreground ${
                     active ? "text-fd-foreground" : "text-fd-muted-foreground"
                   }`}
                 >
@@ -189,7 +189,7 @@ function MobileNav({ open, onClose }: { open: boolean; onClose: () => void }) {
     <div
       id="mobile-nav"
       hidden={!open}
-      className="absolute inset-x-0 top-full max-h-[calc(100svh-3.5rem)] overflow-y-auto border-b border-fd-border bg-fd-background md:hidden"
+      className="absolute inset-x-0 top-full max-h-[calc(100svh-3.5rem)] overflow-y-auto border-b border-fd-border bg-fd-background lg:hidden"
     >
       <nav aria-label="Mobile" className="mx-auto max-w-6xl space-y-6 px-4 py-5 sm:px-6">
         {navMenus.map((menu) => (
@@ -251,8 +251,8 @@ export function SiteHeader() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeMobile();
     };
-    // The panel is md:hidden; close it so it does not reappear open after a resize.
-    const desktop = window.matchMedia("(min-width: 768px)");
+    // The panel is lg:hidden; close it so it does not reappear open after a resize.
+    const desktop = window.matchMedia("(min-width: 1024px)");
     const onDesktop = () => desktop.matches && setMobileOpen(false);
     window.addEventListener("keydown", onKey);
     desktop.addEventListener("change", onDesktop);
@@ -273,7 +273,7 @@ export function SiteHeader() {
           <DesktopNav pathname={pathname} />
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           <SearchButton />
           <a
             href={GITHUB_URL}
@@ -306,7 +306,7 @@ export function SiteHeader() {
             aria-expanded={mobileOpen}
             aria-controls="mobile-nav"
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            className={`${focusRing} inline-flex rounded-md p-2 text-fd-muted-foreground transition-colors hover:text-fd-foreground md:hidden`}
+            className={`${focusRing} inline-flex rounded-md p-2 text-fd-muted-foreground transition-colors hover:text-fd-foreground lg:hidden`}
           >
             {mobileOpen ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
           </button>
