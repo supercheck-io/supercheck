@@ -1849,6 +1849,7 @@ export async function searchSreConnectorEvidence(
       decision.effectiveLimits,
       connectorCredentialSecrets(credential),
     );
+    const truncated = sanitized.truncated || directConnector.lastSearchTruncated === true;
     const durationMs = Date.now() - startedAt;
     const inputSummary = JSON.stringify({
       connectorId: connector.id,
@@ -1869,7 +1870,7 @@ export async function searchSreConnectorEvidence(
       }),
       inputSummary: redactConnectorText(inputSummary),
       outputHash: sanitized.resultHash,
-      outputSummary: `Returned ${sanitized.items.length} evidence item(s)${sanitized.rawCount > sanitized.items.length ? ` from ${sanitized.rawCount} raw row(s)` : ""}${sanitized.truncated ? " (truncated)" : ""}`,
+      outputSummary: `Returned ${sanitized.items.length} evidence item(s)${sanitized.rawCount > sanitized.items.length ? ` from ${sanitized.rawCount} raw row(s)` : ""}${truncated ? " (truncated)" : ""}`,
       status: "success",
       durationMs,
       costEstimateCents: 0,
@@ -1887,7 +1888,7 @@ export async function searchSreConnectorEvidence(
         connectorType: connector.type,
         serviceId: parsed.data.serviceId,
         evidenceCount: sanitized.items.length,
-        truncated: sanitized.truncated,
+        truncated,
         durationMs,
       },
       success: true,
@@ -1904,7 +1905,7 @@ export async function searchSreConnectorEvidence(
         observedAt: item.metadata.timestamp.toISOString(),
         resultHash: item.citation.resultHash,
       })),
-      truncated: sanitized.truncated,
+      truncated,
       message: `Returned ${sanitized.items.length} evidence item(s)`,
     };
   } catch (error) {

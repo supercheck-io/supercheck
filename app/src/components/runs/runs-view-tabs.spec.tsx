@@ -10,7 +10,7 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams({ view: mockView, job: "job-1" }),
 }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: mockProjectId } }) }));
-jest.mock("@/components/runs", () => ({ Runs: () => null }));
+jest.mock("@/components/runs", () => ({ Runs: ({ emptyState }: { emptyState?: React.ReactNode }) => <>{emptyState}</> }));
 jest.mock("./analytics/analytics-filters", () => ({
   AnalyticsFilters: ({ jobs, children }: { jobs: Array<{ name: string }>; children?: React.ReactNode }) => (
     <div><span data-testid="jobs">{jobs.map((j) => j.name).join(",")}</span>{children}</div>
@@ -56,6 +56,13 @@ describe("RunsViewTabs", () => {
     expect(within(screen.getByRole("tab", { name: "Performance (k6)" })).getByText("Performance")).toBeInTheDocument();
     expect(within(screen.getByRole("tab", { name: "Browser (Playwright)" })).getByText("Browser")).toBeInTheDocument();
   });
+});
+
+it("explains where runs come from when a project has none", () => {
+  mockView = "all";
+  render(<RunsViewTabs />);
+  expect(screen.getByRole("heading", { name: "No runs yet" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to jobs" })).toHaveAttribute("href", "/jobs");
 });
 
 it("drops the job param when switching tabs, since a job belongs to one view", () => {

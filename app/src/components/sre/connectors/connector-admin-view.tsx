@@ -1343,12 +1343,12 @@ export function ConnectorAdminView({
                           searchResult.truncated ? (
                           <div className="space-y-2">
                             <p className="text-sm font-medium">
-                              Matches were found, but they are too large to
-                              show.
+                              Nothing to show, but the search was incomplete.
                             </p>
                             <p className="text-xs text-muted-foreground">
-                              The size limit on this connector hid them. Narrow the
-                              query to return smaller results.
+                              Matches may be too large to show, or the provider
+                              stopped before checking everything. Narrow the query or
+                              use a shorter time window.
                             </p>
                             <Button
                               type="button"
