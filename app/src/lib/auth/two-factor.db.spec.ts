@@ -413,6 +413,48 @@ describe("an authenticator code works once", () => {
   });
 });
 
+describe("a code the sign-in never looked at", () => {
+  it("stays usable after a challenge that is out of attempts", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const spent = (await call("/sign-in/email", { email, password })).jar;
+    for (let i = 0; i < 5; i++) await call("/two-factor/verify-totp", { code: "abcdef" }, spent);
+    const code = await currentCode(userId);
+    expect((await call("/two-factor/verify-totp", { code }, spent)).json.code).toBe("TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE");
+    const fresh = await call("/sign-in/email", { email, password });
+    expect((await call("/two-factor/verify-totp", { code }, fresh.jar)).status).toBe(200);
+  });
+
+  it("stays usable after a lock refused it", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const { jar } = await call("/sign-in/email", { email, password });
+    const code = await currentCode(userId);
+    const lockUntil = (lockedUntil: Date | null) =>
+      mockDatabase.update(schema.twoFactor).set({ lockedUntil }).where(eq(schema.twoFactor.userId, userId));
+    await lockUntil(new Date(Date.now() + 60_000));
+    expect((await call("/two-factor/verify-totp", { code }, jar)).status).toBe(429);
+    await lockUntil(null);
+    expect((await call("/two-factor/verify-totp", { code }, jar)).status).toBe(200);
+  });
+
+  it("a failed lock lookup stops an authenticator code but not a backup code", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const { jar } = await call("/sign-in/email", { email, password });
+    const code = await currentCode(userId);
+    const [backup] = await backupCodes(userId);
+    const select = mockDatabase.select.bind(mockDatabase) as (fields?: object) => unknown;
+    const spy = jest.spyOn(mockDatabase, "select").mockImplementation(((fields?: object) => {
+      if (fields && Object.keys(fields).join() === "lockedUntil") throw new Error("db down");
+      return select(fields);
+    }) as never);
+    try {
+      expect((await call("/two-factor/verify-totp", { code }, jar).catch(() => ({ status: 500 }))).status).toBe(500);
+      expect((await call("/two-factor/verify-backup-code", { code: backup }, jar)).status).toBe(200);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("changing the second factor", () => {
   it("turning 2FA off needs the password and a current code, then clears trusted devices and other sessions", async () => {
     const { userId, email, password, jar } = await enrolledUser();

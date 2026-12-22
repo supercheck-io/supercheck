@@ -100,14 +100,26 @@ async function claimTotpCode(ctx: AuthHookContext, factor: { id: string; secret:
   return claimed.length === 1;
 }
 
+/** Wrong codes the plugin allows per sign-in challenge, and where it counts them. */
+const CHALLENGE_ATTEMPTS = 5;
+async function attemptsSpent(ctx: AuthHookContext, challengeId: string): Promise<boolean> {
+  const row = await ctx.context.internalAdapter.findVerificationValue(`2fa-attempts-${challengeId}`);
+  return Number(row?.value) >= CHALLENGE_ATTEMPTS;
+}
+
 /**
  * The plugin checks the code itself in verify-totp but would accept it again. Claim it first, and blank any code that
  * is wrong or already used: the plugin then refuses it like every wrong code, under the same attempt limit and lockout,
  * and the answer never tells that a used code was right. Errors propagate, so an unclaimed code is never accepted.
+ * `refused`: the plugin will turn this attempt down before it looks at the code, so the code stays unused.
  */
-async function claimSubmittedTotpCode(ctx: AuthHookContext, userId: string): Promise<void> {
+async function claimSubmittedTotpCode(ctx: AuthHookContext, userId: string, refused: boolean): Promise<void> {
   const body = ctx.body as Record<string, unknown> | undefined;
   if (typeof body?.code !== "string") return; // The plugin's own validation answers.
+  if (refused) {
+    body.code = "";
+    return;
+  }
   const [factor] = await db.select({ id: twoFactorTable.id, secret: twoFactorTable.secret }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
   if (!factor || !(await claimTotpCode(ctx, factor, body.code))) body.code = "";
 }
@@ -204,16 +216,23 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
     }
     let userId = session?.user.id;
     if (session && ctx.path === "/two-factor/verify-totp") enrolling.set(ctx.context, session.user as SessionUser);
+    let refused = false;
     if (!session) {
-      // A failed lookup fails the request: without the user the code could not be claimed.
-      const identifier = await ctx.getSignedCookie(ctx.context.createAuthCookie(TWO_FACTOR_COOKIE).name, ctx.context.secret);
-      const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
-      if (challenge?.value) {
-        userId = challenge.value;
-        challenges.set(ctx.context, { userId, wasLocked: await isLocked(userId) });
+      try {
+        const identifier = await ctx.getSignedCookie(ctx.context.createAuthCookie(TWO_FACTOR_COOKIE).name, ctx.context.secret);
+        const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
+        if (challenge?.value) {
+          userId = challenge.value;
+          const wasLocked = await isLocked(userId);
+          challenges.set(ctx.context, { userId, wasLocked });
+          refused = wasLocked || (await attemptsSpent(ctx, identifier as string));
+        }
+      } catch (error) {
+        // A backup code needs this only for the lock notice. An authenticator code that cannot be claimed must fail.
+        if (ctx.path === "/two-factor/verify-totp") throw error;
       }
     }
-    if (userId && ctx.path === "/two-factor/verify-totp") await claimSubmittedTotpCode(ctx, userId);
+    if (userId && ctx.path === "/two-factor/verify-totp") await claimSubmittedTotpCode(ctx, userId, refused);
     return;
   }
   if (!SENSITIVE_PATHS.has(ctx.path) || !session) return; // Without a session the endpoint answers 401 itself.
