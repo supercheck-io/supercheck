@@ -435,6 +435,134 @@ it("starts and completes maintenance, and catches up an expired window without a
   );
 });
 
+describe("a component without monitors after maintenance ends", () => {
+  type Status = "operational" | "degraded_performance" | "major_outage" | "under_maintenance";
+  const MINUTE = 60_000;
+  const componentStatus = async () => (await mockDatabase.query.statusPageComponents.findFirst({ where: eq(schema.statusPageComponents.id, componentId) }))?.status;
+  const setByHand = (status: Status) => mockDatabase.update(schema.statusPageComponents).set({ status, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  /** Posts through the real create path, so the saved status is the one production would store. */
+  async function post(status: "investigating" | "scheduled", componentStatus: Status, startsInMinutes = 0) {
+    const page = await mockDatabase.query.statusPages.findFirst();
+    const start = Date.now() + startsInMinutes * MINUTE;
+    const result = await createStatusPageIncident(
+      { userId: (await mockDatabase.query.user.findFirst())!.id, organizationId: page!.organizationId, orgPendingDeletion: false, project: { id: page!.projectId!, userRole: "org_owner" } },
+      { statusPageId: pageId, name: status, status, impact: "minor", affectedComponentIds: [componentId], componentStatus, deliverNotifications: false, ...(status === "scheduled" ? { scheduledFor: new Date(start), scheduledUntil: new Date(start + 60 * MINUTE) } : {}) },
+    );
+    if (!result.success) throw new Error(result.message);
+    return result.incident.id;
+  }
+  const maintenance = (startsInMinutes = -1) => post("scheduled", "under_maintenance", startsInMinutes);
+  const makeDue = (id: string, column: "scheduledFor" | "scheduledUntil") => mockDatabase.update(schema.incidents).set({ [column]: new Date(Date.now() - 1000) }).where(eq(schema.incidents.id, id));
+  async function end(id: string) {
+    await makeDue(id, "scheduledUntil");
+    await reconcileStatusPages();
+    // A second tick must not bring anything back.
+    await reconcileStatusPages();
+  }
+  const resolve = (incidentId: string, restoreComponentStatus: boolean) =>
+    updateIncidentStatus({ incidentId, statusPageId: pageId, status: "resolved", body: "Fixed", deliverNotifications: false, restoreComponentStatus });
+
+  beforeEach(() => client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`);
+
+  it("does not return to an outage resolved while the maintenance ran", async () => {
+    const outage = await post("investigating", "major_outage");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    expect(await resolve(outage, true)).toMatchObject({ success: true });
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("under_maintenance");
+    await end(window);
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("does not return to an outage resolved just as the tick that ends the maintenance runs", async () => {
+    const outage = await post("investigating", "major_outage");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    await makeDue(window, "scheduledUntil");
+    await tickWithEditAfterListing(() => resolve(outage, true));
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("does not return to an outage deleted while the maintenance ran", async () => {
+    const outage = await post("investigating", "major_outage");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    expect(await deleteIncident(outage, pageId)).toMatchObject({ success: true });
+    await end(window);
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("keeps the outage status when the outage was resolved without restoring components", async () => {
+    const outage = await post("investigating", "major_outage");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    expect(await resolve(outage, false)).toMatchObject({ success: true });
+    await end(window);
+    expect(await componentStatus()).toBe("major_outage");
+  });
+
+  it("returns to an outage that is still open, until it is resolved", async () => {
+    const outage = await post("investigating", "major_outage");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    await end(window);
+    expect(await componentStatus()).toBe("major_outage");
+    await resolve(outage, true);
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("does not stay under maintenance after two overlapping maintenances", async () => {
+    const first = await maintenance();
+    await reconcileStatusPages();
+    // Posted while the first one runs, so the status seen at that moment is under_maintenance.
+    const second = await maintenance();
+    await reconcileStatusPages();
+    await end(first);
+    expect(await componentStatus()).toBe("under_maintenance");
+    await end(second);
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("does not return to an outage that was over before overlapping maintenances began", async () => {
+    const outage = await post("investigating", "major_outage");
+    const second = await maintenance(30);
+    await resolve(outage, true);
+    const first = await maintenance();
+    await reconcileStatusPages();
+    await makeDue(second, "scheduledFor");
+    await reconcileStatusPages();
+    await end(first);
+    await end(second);
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("keeps a status set by hand through overlapping maintenances", async () => {
+    await setByHand("degraded_performance");
+    const first = await maintenance();
+    await reconcileStatusPages();
+    const second = await maintenance();
+    await reconcileStatusPages();
+    await end(first);
+    await end(second);
+    expect(await componentStatus()).toBe("degraded_performance");
+  });
+
+  it("recovers when its last monitor is removed while the maintenance covers its automatic outage", async () => {
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId, monitorId });
+    await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+    await reconcileStatusPages();
+    const window = await maintenance();
+    await reconcileStatusPages();
+    await client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`;
+    await mockDatabase.update(schema.statusPageComponents).set({ updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    await reconcileStatusPages();
+    await end(window);
+    expect(await componentStatus()).toBe("operational");
+  });
+});
+
 it("persists delivery history and never queues a resolution ahead of an earlier pending update", async () => {
   const [subscriber] = await mockDatabase
     .insert(schema.statusPageSubscribers)
