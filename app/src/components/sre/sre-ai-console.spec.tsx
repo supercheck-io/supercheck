@@ -26,13 +26,18 @@ jest.mock("@/components/sre/sre-assistant-ui-thread", () => ({
     incidentId,
     onError,
     onReplyReplaced,
+    onReplyKept,
   }: {
     initialMessages: Array<{ content: string }>;
     incidentId?: string | null;
     onError?: (message: string) => void;
     onReplyReplaced?: () => void;
+    onReplyKept?: () => void;
   }) => (
     <div data-testid="chat-thread" data-incident={incidentId ?? ""}>
+      {/* Uncontrolled, so it shows whether the thread was remounted. */}
+      <input aria-label="Thread state" defaultValue="" />
+      <button type="button" onClick={() => onReplyKept?.()}>Reply kept</button>
       <button type="button" onClick={() => onError?.("Rate limited")}>Fail send</button>
       <button type="button" onClick={() => onReplyReplaced?.()}>Reply replaced</button>
       {initialMessages.map((message, index) => (
@@ -58,6 +63,29 @@ describe("SreAiConsole", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it("shows the saved reply again after a regeneration that produced nothing", () => {
+    render(
+      <SreAiConsole
+        initialHistories={[
+          {
+            conversationId: "c1",
+            incidentId: null,
+            title: "Chat",
+            updatedAt: "2026-10-09",
+            messages: [
+              { id: "u1", role: "user", content: "Question", modelId: null },
+              { id: "a1", role: "assistant", content: "Good answer", modelId: null },
+            ],
+          },
+        ]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Thread state"), { target: { value: "trimmed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reply kept" }));
+    expect(screen.getByLabelText("Thread state")).toHaveValue("");
+    expect(screen.getByText("Good answer")).toBeInTheDocument();
   });
 
   it("keeps New chat incident-scoped and preserves that scope in history", () => {

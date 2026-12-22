@@ -240,39 +240,42 @@ describe("historyMessagesToUiMessages", () => {
   });
 });
 
-describe("regenerate request", () => {
-  const prepare = (initialMessages: React.ComponentProps<typeof SreAssistantUiThread>["initialMessages"]) => {
-    jest.mocked(useProjectContext).mockReturnValue({
-      currentProject: { userRole: "project_admin" },
-    } as ReturnType<typeof useProjectContext>);
-    render(
-      <SreAssistantUiThread
-        conversationId="c1"
-        incidentId={null}
-        initialMessages={initialMessages}
-        onConversationResolved={jest.fn()}
-        onClearError={jest.fn()}
-        onError={jest.fn()}
-      />,
-    );
-    const init = jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as {
-      prepareSendMessagesRequest: (o: Record<string, unknown>) => { body: Record<string, unknown> };
-    };
-    const runtimeOptions = jest.mocked(useChatRuntime).mock.lastCall![0] as unknown as {
-      onFinish: (e: unknown) => void;
-    };
-    const request = (trigger: string, messageId?: string) =>
-      init.prepareSendMessagesRequest({
-        id: "c1",
-        messages: [],
-        trigger,
-        messageId,
-        body: { conversationId: "c1", system: "s" },
-        requestMetadata: undefined,
-      }).body;
-    return { request, runtimeOptions };
+const prepare = (initialMessages: React.ComponentProps<typeof SreAssistantUiThread>["initialMessages"]) => {
+  jest.mocked(useProjectContext).mockReturnValue({
+    currentProject: { userRole: "project_admin" },
+  } as ReturnType<typeof useProjectContext>);
+  const onConversationResolved = jest.fn();
+  const onReplyKept = jest.fn();
+  render(
+    <SreAssistantUiThread
+      conversationId="c1"
+      incidentId={null}
+      initialMessages={initialMessages}
+      onConversationResolved={onConversationResolved}
+      onReplyKept={onReplyKept}
+      onClearError={jest.fn()}
+      onError={jest.fn()}
+    />,
+  );
+  const init = jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as {
+    prepareSendMessagesRequest: (o: Record<string, unknown>) => { body: Record<string, unknown> };
   };
+  const runtimeOptions = jest.mocked(useChatRuntime).mock.lastCall![0] as unknown as {
+    onFinish: (e: unknown) => void;
+  };
+  const request = (trigger: string, messageId?: string) =>
+    init.prepareSendMessagesRequest({
+      id: "c1",
+      messages: [],
+      trigger,
+      messageId,
+      body: { conversationId: "c1", system: "s" },
+      requestMetadata: undefined,
+    }).body;
+  return { request, runtimeOptions, onConversationResolved, onReplyKept };
+};
 
+describe("regenerate request", () => {
   it("sends the id of the last reply after a reload, with the rest of the body unchanged", () => {
     const { request } = prepare([
       { id: "u1", role: "user", content: "q", modelId: null },
@@ -314,6 +317,29 @@ describe("regenerate request", () => {
     // A limit reached before any text stores its explanation under the new id.
     runtimeOptions.onFinish({ message: { id: "a5", role: "assistant", parts: [] }, messages: [], isAbort: false, isError: false, finishReason: "tool-calls" });
     expect(request("regenerate-message").messageId).toBe("a5");
+  });
+});
+
+describe("a regeneration that produced nothing", () => {
+  it("asks for the earlier reply back and leaves the cached transcript alone", () => {
+    const { request, runtimeOptions, onConversationResolved, onReplyKept } = prepare([
+      { id: "u1", role: "user", content: "q", modelId: null },
+      { id: "a1", role: "assistant", content: "a", modelId: null },
+    ]);
+    const user = { id: "u1", role: "user", parts: [{ type: "text", text: "q" }] };
+    const reply = (text: string) => ({ id: "a2", role: "assistant", metadata: { conversationId: "c1" }, parts: text ? [{ type: "text", text }] : [] });
+    const finish = (text: string) =>
+      runtimeOptions.onFinish({ message: reply(text), messages: [user, reply(text)], isAbort: false, isError: false, finishReason: "stop" });
+
+    request("regenerate-message");
+    finish("");
+    expect(onReplyKept).toHaveBeenCalledTimes(1);
+    expect(onConversationResolved).not.toHaveBeenCalled();
+
+    request("regenerate-message");
+    finish("better");
+    expect(onReplyKept).toHaveBeenCalledTimes(1);
+    expect(onConversationResolved).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -443,6 +443,12 @@ export function SreAiConsole({
                   }
                 : undefined
             }
+            onReplyKept={() => {
+              // `activeMessages` still ends with the earlier reply: remount the thread on it.
+              if (!conversationId || activeMessages.at(-1)?.role !== "assistant") return;
+              reloadCount.current += 1;
+              setThreadKey(`${conversationId}:reload-${reloadCount.current}`);
+            }}
           />
         </section>
         <footer className="shrink-0 border-t px-3 py-2 text-center text-xs text-muted-foreground sm:px-5">

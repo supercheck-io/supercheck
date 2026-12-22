@@ -136,6 +136,8 @@ type SreAssistantUiThreadProps = {
   onError: (message: string) => void;
   /** The reply this chat names was replaced in another tab; reload the saved replies and their ids. */
   onReplyReplaced?: () => void;
+  /** A regeneration produced nothing, so the earlier reply stays saved; show it again. */
+  onReplyKept?: () => void;
 };
 
 /** Error code the chat route returns when the reply to regenerate was replaced elsewhere. */
@@ -866,6 +868,7 @@ export function SreAssistantUiThread({
   onClearError,
   onError,
   onReplyReplaced,
+  onReplyKept,
 }: SreAssistantUiThreadProps) {
   const { currentProject } = useProjectContext();
   const canUseLiveConnectors = canUseSreLiveConnectors(
@@ -916,6 +919,11 @@ export function SreAssistantUiThread({
       }
       const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect });
       if (emptyReplyError) onError(emptyReplyError);
+      if (emptyRegeneration) {
+        // The SDK already dropped the earlier reply from `messages`; it is still saved, so show it again.
+        onReplyKept?.();
+        return;
+      }
       const resolvedConversationId = message.metadata?.conversationId;
       if (!resolvedConversationId) {
         return;
