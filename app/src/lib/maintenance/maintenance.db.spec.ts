@@ -514,7 +514,12 @@ describe("window lifecycle (M10, AC12)", () => {
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S4', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
     await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id)
       VALUES (uuidv7(), ${page!.id}, 'm', 'scheduled', 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id})`;
-    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict", error: "This window is on a status page. Cancel it first." });
+    // An active window cannot be cancelled, only ended.
+    const at = async (from: number, to: number) => client`UPDATE maintenance_windows SET occurrence_starts_at = ${new Date(Date.now() + from).toISOString()}::timestamptz, occurrence_ends_at = ${new Date(Date.now() + to).toISOString()}::timestamptz WHERE id = ${created.window.id}`;
+    await at(-60_000, 3600_000);
+    expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: false, code: "conflict", error: "End the window before deleting it" });
+    await at(7200_000, 10800_000);
     await client`UPDATE incidents SET status = 'resolved' WHERE maintenance_window_id = ${created.window.id}`;
     expect(await deleteMaintenanceWindow(admin, created.window.id)).toMatchObject({ ok: true });
   });
