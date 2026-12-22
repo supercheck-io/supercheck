@@ -1,13 +1,13 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
-import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
+import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
+import { isMultiLocationMonitor, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
-  sourceRecoveredSince,
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
@@ -88,19 +88,25 @@ export async function sweepSreIncidents(now = new Date()) {
 }
 
 // Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
-// unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), trigger source in the same org/project, autoResolve not off.
+// unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
+// with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
+// A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
+// last one was paused or deleted; until then it would hold a batch slot for nothing.
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date) =>
   and(
     ne(sreIncidents.status, "resolved"),
     isNull(sreIncidents.createdByUserId),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
-    eq(sreIncidentAlerts.role, "trigger"),
     recoverableTrigger(),
     eq(sreAlertEvents.organizationId, sreIncidents.organizationId),
     eq(sreAlertEvents.projectId, sreIncidents.projectId),
     eq(sreAlertEvents.sourceType, sourceType),
-    sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`,
+    or(
+      and(eq(sreIncidentAlerts.role, "trigger"), sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`),
+      eq(sreIncidentAlerts.role, "related"),
+    ),
+    or(eq(sreAlertEvents.status, "firing"), not(incidentHasFailingCheck())),
   );
 
 type RecoveryCandidate = {
@@ -110,10 +116,11 @@ type RecoveryCandidate = {
   sourceId: string;
   name: string;
   alertConfig: AlertConfig;
-  lastAlertAt: Date;
+  firedAt: Date;
 };
 
-const latestAlertAt = sql<string>`max(${sreIncidents.lastAlertAt})`;
+// The source's own latest failure: the incident's last alert can belong to another check that joined later.
+const latestFiredAt = sql<string>`max(${sreAlertEvents.firedAt})`;
 
 async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
   const monitorRows = await db
@@ -123,7 +130,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       sourceId: monitors.id,
       name: monitors.name,
       alertConfig: monitors.alertConfig,
-      lastAlertAt: latestAlertAt,
+      firedAt: latestFiredAt,
     })
     .from(sreIncidents)
     .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
@@ -144,8 +151,8 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(monitors.id)
-    // Actionable only if every open incident of the source alerted before the recovery.
-    .having(sql`max(${sreIncidents.lastAlertAt}) < ${monitors.lastStatusChangeAt}`)
+    // Actionable only if the source's latest failure in an open incident came before the recovery.
+    .having(sql`${latestFiredAt} < ${monitors.lastStatusChangeAt}`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   const jobRows = await db
@@ -155,7 +162,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       sourceId: jobs.id,
       name: jobs.name,
       alertConfig: jobs.alertConfig,
-      lastAlertAt: latestAlertAt,
+      firedAt: latestFiredAt,
     })
     .from(sreIncidents)
     .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
@@ -175,7 +182,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(jobs.id)
-    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > max(${sreIncidents.lastAlertAt}) order by r.completed_at desc limit 1) = 'passed'`)
+    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} order by r.completed_at desc limit 1) = 'passed'`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   return [
@@ -183,7 +190,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     ...jobRows.map((row) => ({ ...row, sourceType: "job" as const })),
   ].flatMap((row) =>
     row.organizationId && row.projectId
-      ? [{ ...row, organizationId: row.organizationId, projectId: row.projectId, lastAlertAt: new Date(row.lastAlertAt) }]
+      ? [{ ...row, organizationId: row.organizationId, projectId: row.projectId, firedAt: new Date(row.firedAt) }]
       : [],
   );
 }
@@ -193,10 +200,9 @@ export async function reconcileRecoveries(now = new Date(), deadline = Infinity)
   let count = 0;
   for (const source of await findRecoveryCandidates(now)) {
     if (Date.now() > deadline) break;
-    if (source.alertConfig?.autoResolveIncident === false) continue;
     try {
       // Source still down, its recovery threshold not met yet, or a failure newer than its recovery: null, nothing is touched.
-      const recoveredAt = await sourceRecoveredSince(source.sourceType, source.sourceId, source.lastAlertAt, source.alertConfig?.recoveryThreshold);
+      const recoveredAt = await sourceRecoveredSince(source.sourceType, source.sourceId, source.firedAt, source.alertConfig?.recoveryThreshold);
       if (!recoveredAt) continue;
       const recovery = await handleSourceRecovery({
         organizationId: source.organizationId,
@@ -204,7 +210,7 @@ export async function reconcileRecoveries(now = new Date(), deadline = Infinity)
         sourceType: source.sourceType,
         sourceId: source.sourceId,
         targetName: source.name,
-        autoResolve: true,
+        autoResolve: source.alertConfig?.autoResolveIncident !== false,
         recoveredAt,
         // Deterministic per recovery, so a repeat dedupes its notification.
         discriminator: `${source.sourceType}:${source.sourceId}:${recoveredAt.toISOString()}:sweep`,
@@ -356,16 +362,6 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity)
  * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
  */
 export async function openUnsignalledFailures(now = new Date(), deadline = Infinity): Promise<number> {
-  // Mirrors the worker's isMultiLocationEvaluation (several configured locations, or a cycle with results from several
-  // regions, as default regions give): multi-location counters live on the monitor, single-location ones on the latest row.
-  const locations = sql`${monitors.config}->'locationConfig'->'locations'`;
-  const multiLocation = sql`((${monitors.config}->'locationConfig'->>'enabled' = 'true'
-    and jsonb_typeof(${locations}) = 'array'
-    and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${locations}) = 'array' then ${locations} else '[]'::jsonb end) l) > 1)
-    or (select count(distinct g.location) from ${monitorResults} g
-      where g.monitor_id = ${monitors.id}
-        and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
-          where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1)) > 1)`;
   // Incidents of this monitor that took an alert since the current outage began.
   const outageIncidents = sql`select 1 from ${sreIncidentAlerts} ia
     join ${sreIncidents} i on i.id = ia.incident_id
@@ -395,7 +391,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         // past: a multi-location cycle closes in the control plane, which never signals, and an earlier check of this
         // outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
         sql`(${monitors.lastCheckAt} < ${graceCutoff}::timestamptz
-          or ${multiLocation}
+          or ${isMultiLocationMonitor}
           or exists (select 1 from ${monitorResults} r where r.monitor_id = ${monitors.id}
             and r.checked_at >= greatest(${monitors.lastStatusChangeAt}, ${recentCutoff}::timestamptz)
             and r.checked_at < ${graceCutoff}::timestamptz
@@ -407,7 +403,7 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         sql`case when ${monitors.alertConfig}->>'enabled' = 'true'
           then ${monitors.alertConfig}->>'incidentEnabled' is distinct from 'false'
           else ${monitors.alertConfig}->>'incidentEnabled' = 'true' end`,
-        sql`case when ${multiLocation}
+        sql`case when ${isMultiLocationMonitor}
           then case when jsonb_typeof(${aggregated}->'alertsSentForFailure') = 'number'
               and jsonb_typeof(${aggregated}->'consecutiveFailureCount') = 'number'
             then (${aggregated}->>'alertsSentForFailure')::numeric >= 1

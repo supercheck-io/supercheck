@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import Jobs from "./index";
+import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useJobsMock = jest.fn();
 const useJobMock = jest.fn((_id: string | null) => ({ data: undefined as unknown, error: null as Error | null }));
@@ -17,7 +18,8 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(search),
 }));
 jest.mock("./job-context", () => ({ useJobContext: () => ({}) }));
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: null }) }));
+let mockProject: { userRole: string } | null = null;
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: mockProject }) }));
 jest.mock("./columns", () => ({ columns: [] }));
 let tableProps: { onRowClick?: (row: { original: { id: string } }) => void } = {};
 jest.mock("./data-table", () => ({ DataTable: (p: typeof tableProps) => { tableProps = p; return <div data-testid="table" />; } }));
@@ -171,5 +173,17 @@ describe("?job= deep link", () => {
     useJobMock.mockReturnValue({ data: undefined, error: new Error("Failed to fetch job") });
     render(<Jobs />);
     expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("after the trial ended", () => {
+  beforeEach(() => { mockProject = { userRole: "project_editor" }; });
+  afterEach(() => { mockProject = null; });
+
+  it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])("offers Create job when access paused is %s: %s", (paused, enabled) => {
+    useJobsMock.mockReturnValue(base);
+    render(<AccessPausedProvider value={paused}><Jobs /></AccessPausedProvider>);
+    const button = screen.getByRole("button", { name: "Create job" }) as HTMLButtonElement;
+    expect(!button.disabled).toBe(enabled);
   });
 });
