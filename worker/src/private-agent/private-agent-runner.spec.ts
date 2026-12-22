@@ -754,6 +754,39 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it.each([
+    [
+      'ApiKey',
+      Buffer.from('VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw').toString(
+        'base64',
+      ),
+    ],
+    ['Bearer', 'token'],
+  ])('authenticates to Elasticsearch with %s', async (scheme, secret) => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ hits: { hits: [] } }),
+    });
+    await executePrivateAgentConnectorJob({
+      ...baseJob,
+      credential: { credentialType: 'api_key', value: { secret } },
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'elasticsearch',
+        endpointUrl: 'https://elasticsearch.internal',
+      },
+    });
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `${scheme} ${secret}`,
+        }),
+      }),
+    );
+  });
+
   it('executes Tempo jobs and preserves trace evidence shape', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

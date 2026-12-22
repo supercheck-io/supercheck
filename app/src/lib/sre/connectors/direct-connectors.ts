@@ -12,6 +12,7 @@ import { isValidKubernetesLabelSelector } from "./kubernetes-label-selector";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
 import { NotionConnector } from "./providers/notion";
+import { elasticsearchAuthHeaders } from "./providers/provider-core";
 import { ConnectorQueryRejectedError } from "./providers/provider-query-guards";
 
 import {
@@ -1741,7 +1742,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       throw new Error("Elasticsearch endpoint URL is required");
     return fetchJson({
       url: `${this.endpointUrl}/_cluster/health`,
-      secret: this.secret(),
+      headers: elasticsearchAuthHeaders(this.secret()),
       timeoutMs: this.timeoutMs(),
     });
   }
@@ -1780,7 +1781,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       this.timeoutMs(params),
       (rows, timeoutMs) => {
         url.searchParams.set("size", String(rows));
-        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
+        return fetchJson({ url: url.toString(), headers: elasticsearchAuthHeaders(this.secret()), timeoutMs });
       },
     );
     const hits = Array.isArray(

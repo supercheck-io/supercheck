@@ -203,6 +203,7 @@ Use dedicated, read-only credentials limited to the service scope.
 | **Kubernetes** | ServiceAccount with read-only permissions scoped to application namespaces |
 | **Grafana** | Service Account token with `Viewer` role. Never use administrative accounts |
 | **Prometheus / Loki** | Read-only bearer token or gateway credential for query endpoints |
+| **Elasticsearch / OpenSearch** | Read-only API key or bearer token limited to the log indices. Paste an Elasticsearch API key in its encoded form. If your key is rejected, add `ApiKey ` before it |
 | **Sentry** | Read-only integration token restricted to relevant project IDs |
 | **Datadog** | API key plus application key with read-only event access. The endpoint selects the site (`api.datadoghq.com` US, `api.datadoghq.eu` EU). Validation checks both keys. A `403` names the site to check |
 | **MCP** | A token for a read-only account on the MCP server, limited to the tools you allowlist |
