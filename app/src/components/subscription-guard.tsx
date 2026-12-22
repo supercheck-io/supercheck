@@ -30,6 +30,9 @@ export interface SubscriptionStatus {
   plan: string | null;
   /** The stored subscription status, sent by the status endpoint. */
   status?: string | null;
+  subscriptionEndsAt?: string | Date | null;
+  /** Whether a paid subscription ever existed. The plan is cleared when one is revoked, so it cannot tell. */
+  hasSubscribed?: boolean;
   /** Present when the organization has (or had) a free trial. Not a paid subscription. */
   trial?: TrialStatus | null;
 }
@@ -49,19 +52,31 @@ export function canBrowseProduct(status: SubscriptionStatus | null | undefined):
 }
 
 /**
- * Whether the organization can still look around while nothing runs: its free trial, or a plan it subscribed to
- * later, has ended. False while it has access, and while a subscription exists but needs billing attention.
+ * Why an organization with a trial on record can look around but not create or run anything:
+ * - "trial": its free trial ended and it never subscribed
+ * - "subscription": a plan it subscribed to later ended
+ * - "billing": a subscription is on record, but access to it could not be confirmed
+ * Null while it has access. Without a trial on record the guard sends it to /subscribe instead.
  */
-export function accessPaused(status: SubscriptionStatus | null | undefined): boolean {
-  if (!status?.trial || hasProductAccess(status)) return false;
-  return status.status !== "active" && status.status !== "past_due";
+export type AccessPaused = "trial" | "subscription" | "billing" | null;
+
+export function accessPaused(status: SubscriptionStatus | null | undefined): AccessPaused {
+  if (!status?.trial || hasProductAccess(status)) return null;
+  const stillRunning =
+    status.status === "active" ||
+    status.status === "past_due" ||
+    (status.status === "canceled" &&
+      !!status.subscriptionEndsAt &&
+      new Date(status.subscriptionEndsAt).getTime() > Date.now());
+  if (stillRunning) return "billing";
+  return status.hasSubscribed ? "subscription" : "trial";
 }
 
-const AccessPausedContext = createContext(false);
+const AccessPausedContext = createContext<AccessPaused>(null);
 export const AccessPausedProvider = AccessPausedContext.Provider;
 
-/** Whether creating and running are off because the trial or subscription ended. */
-export function useAccessPaused(): boolean {
+/** Why creating and running are off for this organization, or null when they are available. */
+export function useAccessPaused(): AccessPaused {
   return useContext(AccessPausedContext);
 }
 
@@ -148,7 +163,7 @@ export function SubscriptionGuard({
     staleTime: 0,
     refetchOnMount: "always",
     // An owner may choose a plan elsewhere while this page still shows the paused state.
-    refetchOnWindowFocus: (query) => accessPaused(query.state.data),
+    refetchOnWindowFocus: (query) => accessPaused(query.state.data) !== null,
     refetchOnReconnect: false,
     enabled: shouldQuerySubscriptionStatus,
     retry: 2,
@@ -184,7 +199,7 @@ export function SubscriptionGuard({
   // Show a full-screen overlay when loading in cloud mode.
   // All API routes have their own server-side auth/subscription checks.
   return (
-    <AccessPausedProvider value={!isSelfHosted && accessPaused(subscriptionStatus)}>
+    <AccessPausedProvider value={isSelfHosted ? null : accessPaused(subscriptionStatus)}>
       {needsOverlay && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
           <SupercheckLoading size="md" message={loadingMessage} />

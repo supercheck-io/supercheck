@@ -47,7 +47,7 @@ it("opens from ?create=true, drops the param on close, and reopens on the next d
 it("turns creating off after the trial ended, also from ?create=true", async () => {
   useStatusPagesMock.mockReturnValue(base);
   mockSearch = "create=true";
-  render(<AccessPausedProvider value={true}><StatusPagesList /></AccessPausedProvider>);
+  render(<AccessPausedProvider value="trial"><StatusPagesList /></AccessPausedProvider>);
   // The deep link opens the dialog from a queued microtask; let it run before looking for the dialog.
   await act(async () => {});
   expect(screen.getByRole("button", { name: "Create status page" })).toBeDisabled();

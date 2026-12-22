@@ -61,8 +61,13 @@ function deriveInitialSubscriptionStatus(
     org.subscriptionPlan === "plus" || org.subscriptionPlan === "pro"
       ? org.subscriptionPlan
       : null;
+  const stored = {
+    status: org.subscriptionStatus,
+    subscriptionEndsAt: org.subscriptionEndsAt,
+    hasSubscribed: org.hasSubscribed,
+  };
   if (!plan) {
-    return { isActive: false, plan: null, status: org.subscriptionStatus };
+    return { isActive: false, plan: null, ...stored };
   }
 
   if (org.subscriptionStatus === "active" || org.subscriptionStatus === "past_due") {
@@ -73,11 +78,11 @@ function deriveInitialSubscriptionStatus(
     return {
       isActive: new Date(org.subscriptionEndsAt).getTime() > Date.now(),
       plan,
-      status: org.subscriptionStatus,
+      ...stored,
     };
   }
 
-  return { isActive: false, plan, status: org.subscriptionStatus };
+  return { isActive: false, plan, ...stored };
 }
 
 export default async function MainLayout({
@@ -166,7 +171,8 @@ export default async function MainLayout({
       preferencesPromise,
       setupSummaryPromise,
     ]);
-    isOrgOwner = role === Role.ORG_OWNER;
+    // A failed role lookup must not tell an owner to ask an owner: the organization row carries the role too.
+    isOrgOwner = (role === undefined ? org.role : role) === Role.ORG_OWNER;
     // Same answers as /api/admin/check: super admin from the user's role, org admin from the active org.
     if (role !== undefined) {
       bootstrap.adminStatus = {
@@ -298,7 +304,7 @@ export default async function MainLayout({
                       initialSubscriptionStatus={initialSubscriptionStatus}
                       initialIsSelfHosted={initialIsSelfHosted}
                     >
-                      <AccessPausedNotice isOwner={isOrgOwner} hasSubscribed={!!org?.hasSubscribed} />
+                      <AccessPausedNotice isOwner={isOrgOwner} />
                       {children}
                     </SubscriptionGuard>
                   </ShellMain>

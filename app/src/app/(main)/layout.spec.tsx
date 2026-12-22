@@ -168,14 +168,22 @@ describe("MainLayout data fetching", () => {
     (getUserOrgRole as jest.Mock).mockResolvedValue(role);
     (getTrialSummary as jest.Mock).mockResolvedValue(undefined);
     const tree = await MainLayout({ children: null });
-    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner, hasSubscribed: false });
+    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner });
   });
 
-  it("tells the paused notice about an earlier subscription, although revoking it cleared the plan", async () => {
+  it("seeds an earlier subscription, although revoking it cleared the plan", async () => {
     signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: "none", hasSubscribed: true });
     (getTrialSummary as jest.Mock).mockResolvedValue({ active: false });
     const tree = await MainLayout({ children: null });
-    expect(findProps(tree, AccessPausedNotice)).toMatchObject({ hasSubscribed: true });
+    expect(findProps(tree, TrialBanner)).toMatchObject({ initialStatus: { status: "none", hasSubscribed: true } });
+  });
+
+  it("does not tell an owner to ask an owner when the role lookup fails", async () => {
+    signedIn({ id: "o1", role: "org_owner", subscriptionPlan: null, subscriptionStatus: null });
+    (getTrialSummary as jest.Mock).mockResolvedValue(undefined);
+    (getUserOrgRole as jest.Mock).mockRejectedValue(new Error("db down"));
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner: true });
   });
 
   it.each(["active", "past_due"])("seeds the stored %s status when the plan is missing", async (status) => {
