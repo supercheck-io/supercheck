@@ -6,9 +6,10 @@ import {
   trialDaysLabel,
   TRIAL_ENDING_SOON_DAYS,
 } from "./trial-banner";
+import type { TrialStatus } from "./subscription-guard";
 
 function renderBanner(
-  initialTrial: Parameters<typeof TrialBanner>[0]["initialTrial"],
+  initialTrial: TrialStatus | null,
 ) {
   global.fetch = jest
     .fn()
@@ -21,7 +22,7 @@ function renderBanner(
   });
   return render(
     <QueryClientProvider client={client}>
-      <TrialBanner initialTrial={initialTrial} />
+      <TrialBanner initialStatus={{ isActive: false, plan: null, trial: initialTrial }} />
     </QueryClientProvider>,
   );
 }

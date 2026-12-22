@@ -25,6 +25,16 @@ describe("normalizePrivateAgentEvidenceSummaries", () => {
     });
   });
 
+  it("reads a timestamp with a timezone offset", () => {
+    const [item] = normalizePrivateAgentEvidenceSummaries({
+      evidence: [{
+        id: "e1", sourceUri: "https://github.com/a/b/commit/c", title: "fix", summary: "a/b", evidenceType: "deployment",
+        observedAt: "2026-06-22T14:38:36-08:00", resultHash: "a".repeat(64),
+      }],
+    });
+    expect(item.observedAtDate).toEqual(new Date("2026-06-22T22:38:36.000Z"));
+  });
+
   it("drops malformed summaries and unsupported evidence types", () => {
     const result = normalizePrivateAgentEvidenceSummaries({
       evidence: [

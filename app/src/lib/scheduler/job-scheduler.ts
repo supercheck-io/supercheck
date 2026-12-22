@@ -55,11 +55,6 @@ export function upsertJobSchedule(
   });
 }
 
-/** Removes the legacy (pre-job-scheduler) repeatable of a job at the given cron; its key is an md5 of the options. */
-export function removeLegacyJobRepeatable(queue: Queue, schedulerId: string, pattern: string, tz: string) {
-  return queue.removeRepeatable(schedulerId, { pattern, tz }, schedulerId);
-}
-
 // A run queued this long never reached the worker; stop it blocking future ticks.
 
 // A redelivery follows within minutes; the bound keeps the lookup off a job's whole history.
@@ -116,7 +111,7 @@ async function removeOrphanedSchedule(jobId: string, reason: string, tick: Job):
   // The tick's own schedule too: a legacy repeatable (md5 key) is not found by the scheduler id.
   if (tick.repeatJobKey && tick.repeatJobKey !== jobSchedulerId(jobId)) {
     const { jobSchedulerQueue } = await getQueues();
-    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey);
+    await jobSchedulerQueue.removeJobScheduler(tick.repeatJobKey);
   }
   logger.warn({ jobId, removed, reason }, 'Removed schedule for job that should no longer run');
 }
@@ -135,9 +130,11 @@ async function dropDuplicateLegacyTick(jobId: string, tick: Job, cron: string | 
     // Decided before the best-effort removal, and only on the first attempt: a retry was admitted already.
     // A legacy tick on a cron the job no longer has (left from before an edit) is never this job's slot.
     // A cleared cron is not stale: that tick goes on to the schedule_cleared cleanup.
-    const staleCron = !!cron && !!tick.opts?.repeat?.pattern && tick.opts.repeat.pattern !== cron;
+    // Typed here because BullMQ 6 drops `repeat` from its job options; a stored legacy tick still carries it.
+    const tickPattern = (tick.opts as { repeat?: { pattern?: string } } | undefined)?.repeat?.pattern;
+    const staleCron = !!cron && !!tickPattern && tickPattern !== cron;
     const duplicate = tick.attemptsMade === 0 && (staleCron || schedulerCoversTick(scheduler, tick));
-    await jobSchedulerQueue.removeRepeatableByKey(tick.repeatJobKey).catch((error: unknown) => {
+    await jobSchedulerQueue.removeJobScheduler(tick.repeatJobKey).catch((error: unknown) => {
       logger.warn({ jobId, error }, 'Unable to remove a legacy repeatable next to the job scheduler');
     });
     logger.warn({ jobId, duplicate }, 'Legacy repeatable found next to the job scheduler');

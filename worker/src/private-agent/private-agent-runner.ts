@@ -344,6 +344,12 @@ function ipv4FromPossiblyMappedHostname(hostname: string): string {
   return hostname;
 }
 
+/** The app accepts UTC timestamps; providers may send any offset, or a value that is not a date. */
+function isoTimestamp(value: unknown, fallback: string) {
+  const date = new Date(typeof value === 'string' ? value : NaN);
+  return Number.isNaN(date.getTime()) ? fallback : date.toISOString();
+}
+
 function dateFromUnixNs(value: string | number | undefined, fallback: string) {
   if (typeof value !== 'string' && typeof value !== 'number') return fallback;
   const numeric = Number(value);
@@ -1827,7 +1833,7 @@ export async function executePrivateAgentConnectorJob(
       title: clip(item.title, 500, secrets).trim() || 'Untitled evidence',
       summary: clip(item.summary, 2000, secrets),
       evidenceType: item.evidenceType,
-      observedAt: item.observedAt,
+      observedAt: isoTimestamp(item.observedAt, job.jobSpec.timeWindow.end),
     };
     // Hashed from the sanitized fields only: a hash of the raw payload would let a reader confirm a
     // guess at a redacted secret.
