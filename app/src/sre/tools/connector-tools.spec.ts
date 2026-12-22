@@ -208,6 +208,28 @@ describe("MCP connectors in the AI tool layer", () => {
     );
   });
 
+  it("says an empty direct search is incomplete when the provider had more to read", async () => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.select
+      .mockReset()
+      .mockReturnValueOnce(selectRows([{ connector: {
+        id: connectorId, type: "gcp_monitoring", status: "configured", config: {},
+        permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+        outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+      } }]))
+      .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]));
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.mocked(createDirectConnector).mockImplementation((definition) => ({
+      ...definition, search: jest.fn().mockResolvedValue([]), lastSearchTruncated: true, validate: jest.fn(), metadata: jest.fn(),
+    }));
+    jest.mocked(sanitizeConnectorEvidence).mockReturnValue({
+      items: [], truncated: false, resultHash: "hash", rawCount: 0,
+    } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
+    db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
+    const result = await searchIncidentLiveConnectorEvidence({ ...scope, serviceId }, { ...search, query: "logs: severity>=ERROR" });
+    expect(result).toMatchObject({ truncated: true, evidence: [], message: expect.stringContaining("not a complete list") });
+  });
+
   describe("windows and policy rejections", () => {
     const lokiRow = {
       id: connectorId, type: "loki", status: "configured", config: { endpointUrl: "https://loki.example" },
@@ -1001,6 +1023,83 @@ describe("Copilot connector service scope", () => {
       ? "Connector credential expired — re-authenticate the connector"
       : "Private Agent connector search failed";
     await expect(searchIncidentLiveConnectorEvidence(scope, search)).rejects.toThrow(expected);
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: expected }));
+  });
+
+  it.each([
+    // Exactly what agents report, cut at 100 characters.
+    ["connector request failed with HTTP 400", true],
+    ["connector request failed with HTTP 422", true],
+    ["Splunk rejected the search: Error in 'stats' command: The argument 'foo' is invalid.", true],
+    ["New Relic rejected the query: NRQL Syntax Error: Error at line 1 position 8, unexpected 'FORM'", true],
+    ["connector request failed with HTTP 503", false],
+    ["credentials rejected with HTTP 401", false],
+    ["The operation was aborted due to timeout", false],
+    // AWS answers throttling with HTTP 400 as well, and the agent reports only the status.
+    ["connector request failed with HTTP 400", false, "aws_cloudwatch"],
+  ])("retries a Private Agent connector only when the query was at fault (%s, retryable %s)", async (errorCode, retryable, type = "prometheus") => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+    const connectorRows = selectRows([{ connector: {
+      id: connectorId, type, privateAgentId: "private-agent",
+      config: { endpointUrl: "https://prometheus.example" }, status: "configured",
+      permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+      outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+    } }]);
+    const serviceRows = selectRows([{ connectorId, serviceId }]);
+    db.select
+      .mockReturnValueOnce(connectorRows).mockReturnValueOnce(serviceRows)
+      .mockReturnValueOnce(connectorRows).mockReturnValueOnce(serviceRows);
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery.mockReturnValue({
+      routed: true, privateAgentId: "private-agent", jobClass: "connector-query",
+      jobSpec: {}, jobSpecHash: "hash", idempotencyKey: "job-key",
+    });
+    const wait = jest.requireMock("@/lib/sre/private-agent-job-waiter").waitForPrivateAgentConnectorJob;
+    wait.mockReset().mockResolvedValue({ state: "failed", job: { errorCode } });
+    db.insert.mockReturnValue({
+      values: jest.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "job" }] }) })),
+    });
+    const tools = createSreConnectorTools(scope);
+    const call = () => tools.searchLiveConnectorEvidence.execute!(search, { toolCallId: "pa", messages: [] });
+    const first = await call();
+    expect(first).toMatchObject({ error: true, retryable });
+    if (retryable) expect((first as { message: string }).message).toContain(errorCode);
+    await call();
+    expect(wait).toHaveBeenCalledTimes(retryable ? 2 : 1);
+    db.select.mockReset();
+  });
+
+  it.each([
+    ["the credential", async () => ({ value: { secret: "Opaque9Q7x" } }), "Splunk rejected the search: bad token Opaque9Q7x near", "Splunk rejected the search: bad token [REDACTED] near"],
+    ["a credential the agent cut short", async () => ({ value: { secret: "Opaque9Q7x" } }), "Splunk rejected the search: bad token Opaque9", "Splunk rejected the search: bad token [REDACTED]"],
+    ["everything when the credential cannot be read", async () => { throw new Error("expired"); }, "Splunk rejected the search: bad token Opaque9Q7x near", "the data source did not accept the query"],
+  ])("removes %s from a rejection reported by an older Private Agent", async (_label, resolve, errorCode, reason) => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+    db.select
+      .mockReturnValueOnce(selectRows([{ connector: {
+        id: connectorId, type: "splunk", privateAgentId: "private-agent",
+        config: { endpointUrl: "https://splunk.example" }, status: "configured",
+        permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+        outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+      } }]))
+      .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]));
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery.mockReturnValue({
+      routed: true, privateAgentId: "private-agent", jobClass: "connector-query",
+      jobSpec: {}, jobSpecHash: "hash", idempotencyKey: "job-key",
+    });
+    jest.requireMock("@/lib/sre/private-agent-job-waiter").waitForPrivateAgentConnectorJob.mockResolvedValue({
+      state: "failed", job: { errorCode },
+    });
+    jest.mocked(resolveConnectorCredential).mockImplementationOnce(resolve as never);
+    const values = jest.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "job" }] }) }));
+    db.insert.mockReturnValue({ values });
+    const expected = `Private Agent query rejected: ${reason}`;
+    await expect(searchIncidentLiveConnectorEvidence(scope, search)).rejects.toMatchObject({
+      name: "ConnectorQueryRejectedError", message: expected,
+    });
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: expected }));
   });
 

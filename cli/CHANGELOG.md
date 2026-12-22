@@ -6,6 +6,21 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
+
+### Changed
+
+- **`job get` leaves out test scripts.** They were printed Base64-encoded. Add `--include-script` to get them, now as plain text, including with `--json`.
+
+### Fixed
+
+- **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
+- **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.
+- **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
+- **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
+
 ## [0.9.0] - 2026-12-19
 
 This release adds `tag update`, lets `var upload` replace a file variable, and fixes alert settings and validation.

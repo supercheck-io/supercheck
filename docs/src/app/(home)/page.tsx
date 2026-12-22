@@ -188,7 +188,7 @@ export default async function HomePage() {
             href="https://github.com/supercheck-io/supercheck"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
+            className="inline-flex min-h-6 items-center text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
           >
             Open source under AGPLv3 · View on GitHub
           </a>

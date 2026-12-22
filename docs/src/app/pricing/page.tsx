@@ -291,9 +291,9 @@ export default function PricingPage() {
                         Start with a {trial.durationDays}-day free trial, no card required. Pick a plan when you are ready.
                     </p>
                     <nav aria-label="Pricing sections" className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium">
-                        <a href="#compare" className="text-fd-primary hover:underline">Compare plans</a>
-                        <a href="#overage" className="text-fd-primary hover:underline">Overage rates</a>
-                        <Link href="/docs/app/admin/subscription" className="text-fd-primary hover:underline">How billing works</Link>
+                        <a href="#compare" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">Compare plans</a>
+                        <a href="#overage" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">Overage rates</a>
+                        <Link href="/docs/app/admin/subscription" className="inline-flex min-h-6 items-center text-fd-primary hover:underline">How billing works</Link>
                     </nav>
                 </div>
 

@@ -48,7 +48,7 @@ export default async function ComparePage({ params }: { params: Promise<{ vendor
 
       <main>
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-14 sm:px-6 md:pt-24">
-          <Link href="/compare" className="text-sm font-medium text-fd-primary hover:underline">
+          <Link href="/compare" className="inline-flex min-h-6 items-center text-sm font-medium text-fd-primary hover:underline">
             Compare
           </Link>
           <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{c.title}</h1>
