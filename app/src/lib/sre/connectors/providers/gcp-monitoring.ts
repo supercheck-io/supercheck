@@ -258,6 +258,54 @@ export function hasBalancedParentheses(filter: string) {
   return depth === 0 && quote === null;
 }
 
+// With the FULL view, timeSeries.list counts points, not series, against pageSize.
+const METRIC_PAGE_POINTS = 2000;
+const METRIC_MIN_PAGE_POINTS = 100;
+const MAX_METRIC_PAGES = 10;
+// entries.list has a low per-minute request quota, so follow fewer pages.
+const MAX_LOG_PAGES = 5;
+const MIN_PAGE_MS = 1000;
+
+/**
+ * Reads pages until `onPage` returns false, no page token is left, or the page or time budget is used up.
+ * Returns true when results may be missing. A failure after some results were read keeps those results.
+ */
+async function readPages(
+  ctx: ProviderContext,
+  params: ProviderSearchParams,
+  maxPages: number,
+  request: (pageToken: string | null, timeoutMs: number) => Promise<unknown>,
+  onPage: (payload: Record<string, unknown>) => boolean,
+  hasResults: () => boolean,
+): Promise<boolean> {
+  const deadline = nowMs(ctx) + params.maxSeconds * 1000;
+  let pageToken: string | null = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const remainingMs = deadline - nowMs(ctx);
+    if (page > 0 && remainingMs < MIN_PAGE_MS) return true;
+    let payload: unknown;
+    try {
+      payload = await request(pageToken, remainingMs);
+    } catch (error) {
+      if (page > 0 && hasResults()) return true;
+      throw error;
+    }
+    const body = isRecord(payload) ? payload : {};
+    const wantsMore = onPage(body);
+    pageToken =
+      typeof body.nextPageToken === 'string' && body.nextPageToken
+        ? body.nextPageToken
+        : null;
+    if (!pageToken) return false;
+    if (!wantsMore) return true;
+  }
+  return true;
+}
+
+function isTooLarge(error: unknown) {
+  return error instanceof Error && /response exceeded/i.test(error.message);
+}
+
 function pointNumber(point: unknown): number | null {
   if (!isRecord(point) || !isRecord(point.value)) return null;
   const value = point.value;
@@ -266,6 +314,18 @@ function pointNumber(point: unknown): number | null {
   return typeof numeric === 'number' && Number.isFinite(numeric)
     ? numeric
     : null;
+}
+
+function seriesKey(entry: Record<string, unknown>) {
+  const identity = (value: unknown) => {
+    if (!isRecord(value)) return null;
+    const labels = isRecord(value.labels) ? value.labels : {};
+    return [
+      value.type,
+      Object.entries(labels).sort(([a], [b]) => (a < b ? -1 : 1)),
+    ];
+  };
+  return JSON.stringify([identity(entry.metric), identity(entry.resource)]);
 }
 
 async function searchMetrics(
@@ -286,83 +346,129 @@ async function searchMetrics(
   );
   url.searchParams.set('interval.endTime', params.timeWindow.end.toISOString());
   url.searchParams.set('view', 'FULL');
-  url.searchParams.set('pageSize', String(Math.min(limit + 1, 100)));
-  const payload = await requestJson(ctx, PROVIDER, {
-    url: url.toString(),
-    method: 'GET',
-    headers: authHeaders(token),
-    timeoutMs: params.maxSeconds * 1000,
-    maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
-    target: 'vendor',
-  });
-  const series = (
-    isRecord(payload) && Array.isArray(payload.timeSeries)
-      ? payload.timeSeries
-      : []
-  ).filter(isRecord);
+  let pageSize = METRIC_PAGE_POINTS;
+  const fetchPage = async (
+    pageToken: string | null,
+    timeoutMs: number,
+  ): Promise<unknown> => {
+    url.searchParams.set('pageSize', String(pageSize));
+    if (pageToken) url.searchParams.set('pageToken', pageToken);
+    const startedAt = nowMs(ctx);
+    try {
+      return await requestJson(ctx, PROVIDER, {
+        url: url.toString(),
+        method: 'GET',
+        headers: authHeaders(token),
+        timeoutMs,
+        maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
+        target: 'vendor',
+      });
+    } catch (error) {
+      // Distribution points can be large: ask for fewer instead of failing.
+      const remainingMs = timeoutMs - (nowMs(ctx) - startedAt);
+      if (
+        !isTooLarge(error) ||
+        pageSize <= METRIC_MIN_PAGE_POINTS ||
+        remainingMs < MIN_PAGE_MS
+      ) {
+        throw error;
+      }
+      pageSize = METRIC_MIN_PAGE_POINTS;
+      return fetchPage(pageToken, remainingMs);
+    }
+  };
 
-  const records = series.slice(0, limit).map((entry): ProviderRecord => {
-    const metric = isRecord(entry.metric) ? entry.metric : {};
-    const resource = isRecord(entry.resource) ? entry.resource : {};
-    const points = asArray(entry.points).slice(0, 1000);
-    const values = points
-      .map(pointNumber)
-      .filter((value): value is number => value !== null);
-    const first = points[points.length - 1];
-    const last = points[0];
-    const stats = values.length
-      ? {
-          points: values.length,
-          latest: values[0],
-          min: Math.min(...values),
-          max: Math.max(...values),
-          avg: values.reduce((sum, value) => sum + value, 0) / values.length,
-        }
-      : { points: points.length };
-    const labels = {
-      ...(isRecord(resource.labels) ? resource.labels : {}),
-      ...(isRecord(metric.labels) ? metric.labels : {}),
-    };
-    const lastInterval =
-      isRecord(last) && isRecord(last.interval) ? last.interval : {};
-    const type = stringOf(metric.type, 200) ?? 'metric';
-    return {
-      title: `Google Cloud metric: ${type}`,
-      summary: [
-        summarizeFields(labels, 6, 60),
-        values.length
-          ? `latest ${stats.latest} · min ${(stats as { min: number }).min} · max ${(stats as { max: number }).max} · ${values.length} points`
-          : `${points.length} points`,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-      rawContent: boundedJson({
-        metric: type,
-        resourceType: resource.type,
-        labels,
-        metricKind: entry.metricKind,
-        valueType: entry.valueType,
-        stats,
-        firstPointAt:
-          isRecord(first) && isRecord(first.interval)
-            ? first.interval.endTime
-            : undefined,
-      }),
-      evidenceType: 'metric',
-      observedAt: toIso(lastInterval.endTime, params.timeWindow.end),
-      tags: [
-        'gcp',
-        'metric',
-        type,
-        ...Object.entries(labels)
-          .slice(0, 8)
-          .map(([k, v]) => `${k}:${stringOf(v, 60)}`),
-      ],
-      sourceUri: `https://console.cloud.google.com/monitoring/metrics-explorer?project=${encodeURIComponent(account.projectId)}`,
-      hashInput: { type, labels, stats },
-    };
-  });
-  return { records, truncated: series.length > records.length };
+  // A page can end in the middle of a series; the next page continues it.
+  const seriesByKey = new Map<
+    string,
+    { entry: Record<string, unknown>; points: unknown[] }
+  >();
+  let queryErrors = false;
+  const morePages = await readPages(
+    ctx,
+    params,
+    MAX_METRIC_PAGES,
+    fetchPage,
+    (payload) => {
+      if (asArray(payload.executionErrors).length > 0) queryErrors = true;
+      for (const entry of asArray(payload.timeSeries).filter(isRecord)) {
+        const key = seriesKey(entry);
+        const known = seriesByKey.get(key);
+        if (known) known.points = known.points.concat(asArray(entry.points));
+        else seriesByKey.set(key, { entry, points: asArray(entry.points) });
+      }
+      return seriesByKey.size <= limit;
+    },
+    () => seriesByKey.size > 0,
+  );
+  const series = [...seriesByKey.values()];
+
+  const records = series
+    .slice(0, limit)
+    .map(({ entry, points }): ProviderRecord => {
+      const metric = isRecord(entry.metric) ? entry.metric : {};
+      const resource = isRecord(entry.resource) ? entry.resource : {};
+      const values = points
+        .map(pointNumber)
+        .filter((value): value is number => value !== null);
+      const first = points[points.length - 1];
+      const last = points[0];
+      const stats = values.length
+        ? {
+            points: values.length,
+            latest: values[0],
+            min: values.reduce((a, b) => Math.min(a, b)),
+            max: values.reduce((a, b) => Math.max(a, b)),
+            avg: values.reduce((sum, value) => sum + value, 0) / values.length,
+          }
+        : { points: points.length };
+      const labels = {
+        ...(isRecord(resource.labels) ? resource.labels : {}),
+        ...(isRecord(metric.labels) ? metric.labels : {}),
+      };
+      const lastInterval =
+        isRecord(last) && isRecord(last.interval) ? last.interval : {};
+      const type = stringOf(metric.type, 200) ?? 'metric';
+      return {
+        title: `Google Cloud metric: ${type}`,
+        summary: [
+          summarizeFields(labels, 6, 60),
+          values.length
+            ? `latest ${stats.latest} · min ${(stats as { min: number }).min} · max ${(stats as { max: number }).max} · ${values.length} points`
+            : `${points.length} points`,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        rawContent: boundedJson({
+          metric: type,
+          resourceType: resource.type,
+          labels,
+          metricKind: entry.metricKind,
+          valueType: entry.valueType,
+          stats,
+          firstPointAt:
+            isRecord(first) && isRecord(first.interval)
+              ? first.interval.endTime
+              : undefined,
+        }),
+        evidenceType: 'metric',
+        observedAt: toIso(lastInterval.endTime, params.timeWindow.end),
+        tags: [
+          'gcp',
+          'metric',
+          type,
+          ...Object.entries(labels)
+            .slice(0, 8)
+            .map(([k, v]) => `${k}:${stringOf(v, 60)}`),
+        ],
+        sourceUri: `https://console.cloud.google.com/monitoring/metrics-explorer?project=${encodeURIComponent(account.projectId)}`,
+        hashInput: { type, labels, stats },
+      };
+    });
+  return {
+    records,
+    truncated: morePages || queryErrors || series.length > records.length,
+  };
 }
 
 const LOG_SEVERITY: Record<string, string> = {
@@ -385,23 +491,34 @@ async function searchLogs(
 ): Promise<ProviderResult> {
   const limit = logRowLimit(params);
   const window = `timestamp>="${params.timeWindow.start.toISOString()}" AND timestamp<="${params.timeWindow.end.toISOString()}"`;
-  const payload = await requestJson(ctx, PROVIDER, {
-    url: 'https://logging.googleapis.com/v2/entries:list',
-    method: 'POST',
-    headers: authHeaders(token, true),
-    body: JSON.stringify({
-      resourceNames: [`projects/${account.projectId}`],
-      filter: filter ? `(${filter}) AND ${window}` : window,
-      orderBy: 'timestamp desc',
-      pageSize: clampInt(limit + 1, 1, PROVIDER_MAX_LOG_ROWS + 1),
-    }),
-    timeoutMs: params.maxSeconds * 1000,
-    maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
-    target: 'vendor',
-  });
-  const entries = (
-    isRecord(payload) && Array.isArray(payload.entries) ? payload.entries : []
-  ).filter(isRecord);
+  const entries: Array<Record<string, unknown>> = [];
+  // A page can be empty while the search is still running; its token continues the search.
+  const morePages = await readPages(
+    ctx,
+    params,
+    MAX_LOG_PAGES,
+    (pageToken, timeoutMs) =>
+      requestJson(ctx, PROVIDER, {
+        url: 'https://logging.googleapis.com/v2/entries:list',
+        method: 'POST',
+        headers: authHeaders(token, true),
+        body: JSON.stringify({
+          resourceNames: [`projects/${account.projectId}`],
+          filter: filter ? `(${filter}) AND ${window}` : window,
+          orderBy: 'timestamp desc',
+          pageSize: clampInt(limit + 1, 1, PROVIDER_MAX_LOG_ROWS + 1),
+          ...(pageToken ? { pageToken } : {}),
+        }),
+        timeoutMs,
+        maxBytes: PROVIDER_MAX_RESPONSE_BYTES,
+        target: 'vendor',
+      }),
+    (payload) => {
+      entries.push(...asArray(payload.entries).filter(isRecord));
+      return entries.length <= limit;
+    },
+    () => entries.length > 0,
+  );
 
   const records = entries.slice(0, limit).map((entry): ProviderRecord => {
     const json = isRecord(entry.jsonPayload) ? entry.jsonPayload : null;
@@ -455,7 +572,7 @@ async function searchLogs(
       },
     };
   });
-  return { records, truncated: entries.length > records.length };
+  return { records, truncated: morePages || entries.length > records.length };
 }
 
 export async function searchGcp(
