@@ -175,10 +175,10 @@ const runningMaintenanceLinks = (tx: Tx) =>
  * it back at its end. Without monitors nothing would clear it again, so the saved status becomes operational here.
  * `statuses` limits this to those the outage explains; any other was set by hand and is kept.
  */
-async function forgetOutageSavedByMaintenance(tx: Tx, componentId: string, statuses?: string[]) {
+async function forgetOutageSavedByMaintenance(tx: Tx, componentId: string, statuses: string[]) {
   await tx.update(incidentComponents).set({ oldStatus: "operational" }).where(and(
     eq(incidentComponents.componentId, componentId),
-    statuses ? inArray(incidentComponents.oldStatus, statuses) : undefined,
+    inArray(incidentComponents.oldStatus, statuses),
     inArray(incidentComponents.id, runningMaintenanceLinks(tx)),
   ));
 }
@@ -578,7 +578,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
           })
           .where(eq(incidents.id, automatic.id));
         await repointSreStatusPageSlot(tx, automatic.id);
-        await forgetOutageSavedByMaintenance(tx, component.id);
+        if (ownOutage?.link.newStatus) await forgetOutageSavedByMaintenance(tx, component.id, [ownOutage.link.newStatus]);
         const [update] = await tx
           .insert(incidentUpdates)
           .values({

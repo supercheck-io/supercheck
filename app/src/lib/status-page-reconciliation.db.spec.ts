@@ -548,6 +548,19 @@ describe("a component without monitors after maintenance ends", () => {
     expect(await componentStatus()).toBe("degraded_performance");
   });
 
+  it("keeps a status set by hand after its last monitor was removed, when its automatic outage resolves during the maintenance", async () => {
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId, monitorId });
+    await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+    await reconcileStatusPages();
+    await client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`;
+    await setByHand("degraded_performance");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    await end(window);
+    expect(await componentStatus()).toBe("degraded_performance");
+  });
+
   it("recovers when its last monitor is removed while the maintenance covers its automatic outage", async () => {
     await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId, monitorId });
     await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
