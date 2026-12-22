@@ -115,6 +115,19 @@ it("refuses to propose an assignee the confirm step would refuse", async () => {
   });
 });
 
+it("offers no acknowledge, resolve or assign card for a resolved incident", async () => {
+  await client`UPDATE sre_incidents SET status = 'resolved' WHERE id = ${incident}`;
+  try {
+    const refused = (tool: Parameters<typeof proposeCopilotAction>[2], args: Record<string, unknown>) => expect(proposeCopilotAction(ctx(), conversation, tool, { id: incident, ...args })).rejects;
+    await refused("acknowledge_incident", {}).toMatchObject({ code: "invalid", message: "This incident is already resolved." });
+    await refused("resolve_incident", { resolutionSummary: "done" }).toMatchObject({ code: "invalid", message: "This incident is already resolved." });
+    await refused("assign_incident", { assigneeUserId: bob }).toMatchObject({ code: "invalid", message: expect.stringContaining("Reopen it") });
+    expect(await client`SELECT id FROM sre_copilot_actions`).toHaveLength(0);
+  } finally {
+    await client`UPDATE sre_incidents SET status = 'triggered' WHERE id = ${incident}`;
+  }
+});
+
 it("confirms once: a second confirm or a parallel click does not run it again", async () => {
   const { actionId } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
   const results = await Promise.allSettled([decideCopilotAction(ctx(), actionId, "confirm"), decideCopilotAction(ctx(), actionId, "confirm")]);
