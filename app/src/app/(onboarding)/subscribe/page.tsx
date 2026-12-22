@@ -111,6 +111,8 @@ export default function SubscribePage() {
     status: "active" | "past_due" | "canceled" | "none" | null;
     reason: string;
     subscriptionEndsAt?: string | null;
+    /** Whether a paid subscription ever existed. The plan is cleared when one is revoked. */
+    hasSubscribed?: boolean;
     trial?: {
       active: boolean;
       expiresAt: string;
@@ -148,13 +150,13 @@ export default function SubscribePage() {
   const hasBillingContext = hasCurrentSubscription || billingNeedsAttention;
   const overdue = access?.status === "past_due";
   const trialActive = !hasBillingContext && access?.trial?.active === true;
-  const trialEnded = !hasBillingContext && access?.trial?.active === false;
   // A running trial wins over an ended subscription: the visitor is in a trial, not "restoring".
   const expired =
     !hasBillingContext &&
     !trialActive &&
-    !trialEnded &&
-    Boolean(access?.status === "canceled" || access?.subscriptionEndsAt);
+    Boolean(access?.hasSubscribed || access?.status === "canceled" || access?.subscriptionEndsAt);
+  // The trial stays on record after someone subscribes, so an ended paid plan is decided first.
+  const trialEnded = !hasBillingContext && !expired && access?.trial?.active === false;
   const canSubscribe =
     activeOrganization?.role === "org_owner" &&
     Boolean(access) &&

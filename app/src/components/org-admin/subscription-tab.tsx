@@ -45,6 +45,8 @@ interface SubscriptionData {
     subscriptionEndsAt?: string | null;
     hasBillingCustomer?: boolean;
     accessReason?: string;
+    /** Whether a paid subscription ever existed. The plan is cleared when one is revoked. */
+    hasSubscribed?: boolean;
     // Pricing info from API
     basePriceCents?: number | null;
     planName?: string | null;
@@ -284,12 +286,15 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
     );
   }
 
+  // Still on record as running, although access to it could not be confirmed: nothing ended.
+  const unconfirmed = data.subscription.status === "active" || data.subscription.status === "past_due";
   const expired = data.subscription.accessReason === "canceled_expired" ||
-    (!data.subscription.plan && Boolean(data.subscription.subscriptionEndsAt || data.subscription.status === "canceled"));
+    (!data.subscription.plan && !unconfirmed &&
+      Boolean(data.subscription.hasSubscribed || data.subscription.subscriptionEndsAt || data.subscription.status === "canceled"));
   const hasSubscription = data.subscription.plan !== null;
   const onTrial = !hasSubscription && Boolean(data.trial?.active);
   // Never paid: the trial ended, not a subscription.
-  const trialEnded = !hasSubscription && !expired && data.trial?.active === false;
+  const trialEnded = !hasSubscription && !expired && !unconfirmed && data.trial?.active === false;
   const plan = data.subscription.plan
     ? planDetails[data.subscription.plan]
     : null;

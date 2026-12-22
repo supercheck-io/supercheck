@@ -219,7 +219,7 @@ describe("SubscriptionTab", () => {
     expect(screen.queryByText("$29.00")).not.toBeInTheDocument();
   });
 
-  const showTrial = (trial: { active: boolean; daysRemaining: number }, paid: Partial<typeof subscription> & { accessReason?: string } = {}) => {
+  const showTrial = (trial: { active: boolean; daysRemaining: number }, paid: Partial<typeof subscription> & { accessReason?: string; hasSubscribed?: boolean } = {}) => {
     fetchMock.mockImplementation(async (url: string) => ({
       ok: true,
       json: async () => url.endsWith("/current")
@@ -249,6 +249,20 @@ describe("SubscriptionTab", () => {
     showTrial({ active: false, daysRemaining: 0 }, { status: "canceled", accessReason: "canceled_expired" });
     expect(await screen.findByText("Subscription ended")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Resubscribe" })).toBeInTheDocument();
+  });
+
+  it("says the subscription ended when a plan was revoked with no end date", async () => {
+    showTrial({ active: false, daysRemaining: 0 }, { status: "none", hasSubscribed: true });
+    expect(await screen.findByText("Subscription ended")).toBeInTheDocument();
+    expect(screen.getByText(/Your subscription has ended/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Resubscribe" })).toBeInTheDocument();
+    expect(screen.queryByText(/trial has ended|Trial ended/)).not.toBeInTheDocument();
+  });
+
+  it.each(["active", "past_due"])("does not call a %s subscription ended when its access could not be confirmed", async (status) => {
+    showTrial({ active: false, daysRemaining: 0 }, { status, hasSubscribed: true });
+    expect(await screen.findByText("No active plan")).toBeInTheDocument();
+    expect(screen.queryByText(/Trial ended|Subscription ended|has ended|Resubscribe/)).not.toBeInTheDocument();
   });
 
   it("shows a lapsed organization the ended state, not exhausted usage", async () => {
