@@ -217,6 +217,27 @@ describe("an upcoming post that someone deleted or changed", () => {
     expect(await posts(window.id)).toHaveLength(0);
   });
 
+  it("is not posted again when the window moved while it was still being created", async () => {
+    const [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S2', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [{ id: secondComponent }] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
+    const { createStatusPageIncident: create } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+    // The first page's post is linked by the time the second page is posted to; someone moves the window right then.
+    jest.mocked(createStatusPageIncident).mockImplementationOnce(create).mockImplementationOnce(async (...args) => {
+      const [row] = await client`SELECT id, occurrence_starts_at FROM maintenance_windows`;
+      expect(await updateMaintenanceWindow(admin, row!.id, { localStartTime: hm(new Date(new Date(row!.occurrence_starts_at).getTime() + 10 * MIN)) }, "api")).toMatchObject({ ok: true });
+      return create(...args);
+    });
+    try {
+      const window = await seriesOn(180, { statusPages: [...pages(), { statusPageId: secondPage, componentIds: [secondComponent] }] });
+      await client`DELETE FROM incidents WHERE status_page_id = ${pageId}`;
+      // Only the second page, whose post was taken down as stale, is still to be posted to.
+      expect(await publishMaintenanceOccurrences()).toBe(1);
+      expect(await client`SELECT id FROM incidents WHERE maintenance_window_id = ${window.id} AND status_page_id = ${pageId}`).toHaveLength(0);
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${secondPage}`;
+    }
+  });
+
   it("is still posted by the tick when posting it at create failed", async () => {
     jest.mocked(createStatusPageIncident).mockResolvedValueOnce({ success: false, message: "failed" });
     const window = await seriesOn(180);

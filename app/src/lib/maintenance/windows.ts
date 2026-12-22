@@ -423,10 +423,16 @@ export async function createMaintenanceWindow(
   // A series is posted per occurrence by the tick. Saved after the first post is linked, so the tick cannot post the
   // same occurrence twice; a first post that failed above is retried by the tick while the start is still ahead.
   if (data.statusPages.length > 0 && data.recurrence !== "once") {
-    await db.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
-      windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
-      postedOccurrenceStartsAt: postedPageIds.has(page.statusPageId) ? occurrence.startsAt : null,
-    })));
+    await db.transaction(async (tx) => {
+      // Under the window lock: an edit since the first post was linked moved that post, so record its new start.
+      const [current] = await tx.select({ startsAt: maintenanceWindows.occurrenceStartsAt }).from(maintenanceWindows)
+        .where(eq(maintenanceWindows.id, created.window.id)).for("update");
+      const postedStartsAt = occurrence.startsAt > new Date() ? (current?.startsAt ?? occurrence.startsAt) : occurrence.startsAt;
+      await tx.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
+        windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
+        postedOccurrenceStartsAt: postedPageIds.has(page.statusPageId) ? postedStartsAt : null,
+      })));
+    });
   }
   await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
   // Re-read: linking a post advances the version, and the response must carry the stored one.
