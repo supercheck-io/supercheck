@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { tagNameError } from "@/lib/tag-validation";
 import { toast } from "sonner";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { tagStyle } from "@/lib/tag-style";
 
 export interface Tag {
   id: string;
@@ -247,15 +248,7 @@ export function TagSelector({
                     key={tag.id}
                     variant="secondary"
                     className="text-xs pr-1"
-                    style={
-                      tag.color
-                        ? {
-                          backgroundColor: tag.color + "20",
-                          color: tag.color,
-                          borderColor: tag.color + "40",
-                        }
-                        : {}
-                    }
+                    style={tagStyle(tag.color)}
                   >
                     <span className="max-w-[10rem] truncate" title={tag.name}>{tag.name}</span>
                     <button

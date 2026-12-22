@@ -67,3 +67,20 @@ test('plan cards are built from the catalog', () => {
   const page = sources['pricing/page.tsx'];
   for (const id of paidPlans) assert.match(page, new RegExp(`planFeatureList\\('${id}', catalog\\.${id}\\.limits\\)`));
 });
+
+test('plan figures in the billing guide match the catalog', () => {
+  const guide = read('../content/docs/app/admin/subscription.mdx');
+  const { plus, pro } = catalog;
+  const usd = (cents) => `$${(cents / 100).toLocaleString('en-US')}`;
+  const cap = (plan) => plan.limits.defaultSpendingLimitCents;
+  for (const text of [
+    `The default cap is ${usd(cap(plus))} on Plus and ${usd(cap(pro))} on Pro.`,
+    `about ${usd(plus.monthlyPriceCents + cap(plus))} on Plus or ${usd(pro.monthlyPriceCents + cap(pro))} on Pro before taxes`,
+    `Pro includes ${pro.limits.maxTeamMembers} members`,
+    `sets the total, up to ${pro.maxTotalMembers}.`,
+    `costs ${usd(pro.extraMemberPriceCents)} per month`,
+    `For more than ${pro.maxTotalMembers} members`,
+  ]) {
+    assert.ok(guide.includes(text), `subscription.mdx should say "${text}"`);
+  }
+});

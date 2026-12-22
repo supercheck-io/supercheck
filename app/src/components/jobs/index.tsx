@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
+import { useAccessPaused } from "@/components/subscription-guard";
 import { columns } from "./columns";
 import { DataTable } from "./data-table";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
@@ -76,6 +77,7 @@ const JOBS_LIST_CAP = 100;
 export default function Jobs() {
   const router = useRouter();
   const { canCreateJob } = useJobPermissions();
+  const accessPaused = useAccessPaused();
   const searchParams = useSearchParams();
   const [selectedJobOverride, setSelectedJobOverride] = useState<Job | null>(null);
   const [isEditTestDialogOpen, setIsEditTestDialogOpen] = useState(false);
@@ -312,7 +314,7 @@ export default function Jobs() {
   const createButton = (
     <Button
       onClick={() => router.push("/jobs/create")}
-      disabled={!canCreateJob}
+      disabled={!canCreateJob || !!accessPaused}
       data-testid="create-job-button"
     >
       <Plus className="h-4 w-4 mr-2" />
