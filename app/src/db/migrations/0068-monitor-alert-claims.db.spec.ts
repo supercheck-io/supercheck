@@ -62,7 +62,7 @@ beforeAll(async () => {
   try {
     cpSync(path.join(APP_ROOT, "src/db/migrations"), path.join(work, "src/db/migrations"), {
       recursive: true,
-      filter: (src) => !/\/00(6[8-9]|[7-9]\d)_[^/]*\.sql$/.test(src),
+      filter: (src) => !/\/(00(6[8-9]|[7-9]\d)|0[1-9]\d\d)_[^/]*\.sql$/.test(src),
     });
     await migrate(work);
   } finally {

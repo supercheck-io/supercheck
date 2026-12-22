@@ -173,6 +173,8 @@ export const twoFactor = pgTable(
     verified: boolean("verified").default(true),
     failedVerificationCount: integer("failed_verification_count").default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    // Not a plugin column: the 30-second step of the last accepted authenticator code, so a code works once.
+    lastTotpStep: integer("last_totp_step"),
   },
   (table) => ({
     // The plugin flags `secret` as indexed, but nothing looks a row up by its encrypted secret.

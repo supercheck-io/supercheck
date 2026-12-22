@@ -153,7 +153,9 @@ async function call(route: string, body: unknown, jar: Jar = new Map()) {
 const sessionCookie = "better-auth.session_token";
 const hasSession = (jar: Jar) => jar.has(sessionCookie);
 
+/** A code the user has not used yet: forgets the last used step, as if it was used longer ago. Keep the result to replay it. */
 async function currentCode(userId: string): Promise<string> {
+  await mockDatabase.update(schema.twoFactor).set({ lastTotpStep: null }).where(eq(schema.twoFactor.userId, userId));
   const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
   const secret = await symmetricDecrypt({ key: SECRET, data: row.secret });
   return createOTP(secret, { period: 30, digits: 6 }).totp();
@@ -337,6 +339,77 @@ describe("two-factor sign-in", () => {
   it("refuses ID-token social sign-in", async () => {
     const res = await call("/sign-in/social", { provider: "google", idToken: { token: "x" } });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("an authenticator code works once", () => {
+  const challenge = async (user: { email: string; password: string }) => (await call("/sign-in/email", user)).jar;
+  const failures = async (userId: string) =>
+    (await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId)))[0].failedVerificationCount;
+
+  it("refuses a used code at the next sign-in, as an ordinary wrong code", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const code = await currentCode(userId);
+    expect((await call("/two-factor/verify-totp", { code }, await challenge({ email, password }))).status).toBe(200);
+
+    const second = await challenge({ email, password });
+    const wrong = await call("/two-factor/verify-totp", { code: "abcdef" }, second);
+    const replay = await call("/two-factor/verify-totp", { code }, second);
+    expect(replay.status).toBe(401);
+    expect(replay.json).toEqual(wrong.json);
+    expect(hasSession(replay.jar)).toBe(false);
+    expect(await failures(userId)).toBe(2); // Counts toward the lockout.
+  });
+
+  it("accepts one of several parallel sign-ins with the same code", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const jars = await Promise.all([1, 2, 3, 4].map(() => challenge({ email, password })));
+    const code = await currentCode(userId);
+    const results = await Promise.all(jars.map((jar) => call("/two-factor/verify-totp", { code }, jar)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401, 401, 401]);
+  });
+
+  it("refuses the code that turned 2FA on, and earlier codes, but accepts the next one", async () => {
+    const password = "correct-horse-battery";
+    const email = `${randomUUID()}@example.com`;
+    const signUp = await call("/sign-up/email", { email, password, name: "Ada" });
+    const userId = (signUp.json.user as { id: string }).id;
+    await call("/two-factor/enable", { password }, signUp.jar);
+    // Fixed at mid-step, so the test cannot cross a 30-second boundary.
+    const step = Math.floor(Date.now() / 30_000);
+    const clock = jest.spyOn(Date, "now").mockReturnValue(step * 30_000 + 15_000);
+    try {
+      const [row] = await mockDatabase.select().from(schema.twoFactor).where(eq(schema.twoFactor.userId, userId));
+      const otp = createOTP(await symmetricDecrypt({ key: SECRET, data: row.secret }), { period: 30, digits: 6 });
+      expect((await call("/two-factor/verify-totp", { code: await otp.hotp(step) }, signUp.jar)).status).toBe(200);
+      const jar = await challenge({ email, password });
+      expect((await call("/two-factor/verify-totp", { code: await otp.hotp(step) }, jar)).status).toBe(401);
+      expect((await call("/two-factor/verify-totp", { code: await otp.hotp(step - 1) }, jar)).status).toBe(401);
+      expect((await call("/two-factor/verify-totp", { code: await otp.hotp(step + 1) }, jar)).status).toBe(200);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("refuses a used code in settings, whether it was used there or at sign-in", async () => {
+    const { userId, email, password, jar } = await enrolledUser();
+    const signInCode = await currentCode(userId);
+    expect((await call("/two-factor/verify-totp", { code: signInCode }, await challenge({ email, password }))).status).toBe(200);
+    expect((await call("/two-factor/generate-backup-codes", { password, code: signInCode }, jar)).json.code).toBe("INVALID_CODE");
+
+    const settingsCode = await currentCode(userId);
+    expect((await call("/two-factor/generate-backup-codes", { password, code: settingsCode }, jar)).status).toBe(200);
+    expect((await call("/two-factor/disable", { password, code: settingsCode }, jar)).json.code).toBe("INVALID_CODE");
+    expect((await call("/two-factor/verify-totp", { code: settingsCode }, await challenge({ email, password }))).status).toBe(401);
+  });
+
+  it("does not spend a code that arrives without a valid challenge, and leaves a malformed one to the plugin", async () => {
+    const { userId, email, password } = await enrolledUser();
+    const code = await currentCode(userId);
+    expect((await call("/two-factor/verify-totp", { code })).status).toBe(401);
+    const jar = await challenge({ email, password });
+    expect((await call("/two-factor/verify-totp", {}, jar)).status).toBe(400);
+    expect((await call("/two-factor/verify-totp", { code }, jar)).status).toBe(200);
   });
 });
 
