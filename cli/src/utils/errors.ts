@@ -45,6 +45,8 @@ export class ConfigurationError extends CLIError {
 export class ApiRequestError extends CLIError {
   public readonly statusCode?: number
   public readonly responseBody?: unknown
+  /** The rejected credential was a job's trigger key, not the CLI token. */
+  public triggerKey?: boolean
 
   constructor(message: string, statusCode?: number, responseBody?: unknown) {
     // A rejected credential is an auth failure on every command, not just the ones that check for it.
@@ -84,10 +86,12 @@ export function networkErrorMessage(error: unknown): string {
   return codes.size ? `${message} (${[...codes].join(', ')})` : message
 }
 
+export const TRIGGER_KEY_HINT = 'The trigger key was rejected: it is expired, disabled, revoked or belongs to another job. Set SUPERCHECK_TRIGGER_KEY to an active trigger key of this job.'
 export const AUTH_HINT = 'Run `supercheck login --reauth` to sign in again (or set a valid SUPERCHECK_TOKEN).'
 /** One recovery line for a rejected credential; JSON mode carries the same advice in nextActions. */
 export function authHint(error: unknown): string | null {
   if (!(error instanceof ApiRequestError) || error.statusCode !== 401) return null
+  if (error.triggerKey) return TRIGGER_KEY_HINT
   // A set SUPERCHECK_TOKEN outranks any stored login, so re-running login would not help.
   return process.env.SUPERCHECK_TOKEN
     ? 'SUPERCHECK_TOKEN is set and was rejected; browser login cannot override it. Replace it with a valid CLI token or unset it.'
