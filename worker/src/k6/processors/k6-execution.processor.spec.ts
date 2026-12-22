@@ -10,6 +10,8 @@ import {
   getFailedHttpRequestCount,
   K6ExecutionProcessor,
 } from './k6-execution.processor';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import { DelayedError, Job, UnrecoverableError } from 'bullmq';
 import { attachBillableMs } from '../../common/billable-ms';
 import { RunInterruptedError } from '../../common/run-interrupted.error';
@@ -605,6 +607,35 @@ describe('k6 container-start metering', () => {
     );
   });
 
+  it.each([
+    ['a crash', new UnrecoverableError('bad script'), true],
+    ['a restart', new RunInterruptedError('interrupted'), false],
+  ])(
+    'saves the alert owed for %s with the failed status',
+    async (_name, error, owes) => {
+      const { processor, set } = build(jest.fn().mockRejectedValue(error));
+      (
+        processor as unknown as {
+          jobNotificationService: { handleJobNotifications: jest.Mock };
+        }
+      ).jobNotificationService = {
+        handleJobNotifications: jest.fn().mockResolvedValue(undefined),
+      };
+      const queued = job();
+      Object.assign(queued.data, { jobId: 'job-1' });
+      await expect(processor.process(queued)).rejects.toThrow();
+
+      const [final] = set.mock.calls
+        .map(([values]) => values as { completedAt?: Date; metadata?: SQL })
+        .filter((values) => values.completedAt);
+      expect(final).toBeDefined();
+      if (!owes) return expect(final.metadata).toBeUndefined();
+      expect(
+        new PgDialect().sqlToQuery(final.metadata!).params.join(),
+      ).toContain('"finalStatus":"failed"');
+    },
+  );
+
   it('records a genuine failure of a job being deleted as cancelled and sends no alert', async () => {
     const runK6Test = jest.fn().mockResolvedValue({
       success: false,
@@ -1116,7 +1147,19 @@ describe('k6 result text of a job deleted mid-run', () => {
 });
 
 describe('k6 requirement coverage after a run', () => {
-  async function runOnce(jobId: string | null) {
+  const passed = {
+    success: true,
+    durationMs: 1000,
+    billableMs: 1000,
+    billingVirtualUsers: 1,
+    thresholdsPassed: true,
+    summary: {},
+  };
+  async function runOnce(
+    jobId: string | null,
+    runK6Test: jest.Mock = jest.fn().mockResolvedValue(passed),
+  ) {
+    const saved = jest.fn().mockReturnValue({ where: jest.fn() });
     const tx = {
       query: { k6PerformanceRuns: { findFirst: jest.fn() } },
       select: jest.fn().mockReturnValue({
@@ -1127,9 +1170,7 @@ describe('k6 requirement coverage after a run', () => {
         }),
       }),
       insert: jest.fn().mockReturnValue({ values: jest.fn() }),
-      update: jest.fn().mockReturnValue({
-        set: jest.fn().mockReturnValue({ where: jest.fn() }),
-      }),
+      update: jest.fn().mockReturnValue({ set: saved }),
     };
     const db = {
       update: jest.fn().mockReturnValue({
@@ -1168,14 +1209,7 @@ describe('k6 requirement coverage after a run', () => {
     type Dependencies = ConstructorParameters<typeof K6ExecutionProcessor>;
     const processor = new K6ExecutionProcessor(
       {
-        runK6Test: jest.fn().mockResolvedValue({
-          success: true,
-          durationMs: 1000,
-          billableMs: 1000,
-          billingVirtualUsers: 1,
-          thresholdsPassed: true,
-          summary: {},
-        }),
+        runK6Test,
         hasActiveExecution: jest.fn().mockResolvedValue(false),
       } as unknown as Dependencies[0],
       {
@@ -1210,7 +1244,17 @@ describe('k6 requirement coverage after a run', () => {
       id: 'queue-id',
       data,
     } as unknown as Job<K6ExecutionTask>);
-    return { updateRequirementCoverageAfterRun, order };
+    // The alert saved in the same write as the final status, if any.
+    const { metadata } = saved.mock.calls[0][0] as { metadata?: SQL };
+    const json = metadata
+      ? new PgDialect()
+          .sqlToQuery(metadata)
+          .params.find((param) => String(param).includes('finalStatus'))
+      : undefined;
+    const owed = json
+      ? (JSON.parse(json as string) as Record<string, unknown>)
+      : undefined;
+    return { updateRequirementCoverageAfterRun, order, owed };
   }
 
   it('refreshes coverage after the terminal status commits for a job run', async () => {
@@ -1230,5 +1274,39 @@ describe('k6 requirement coverage after a run', () => {
   it('does not touch coverage for a single-test or playground run', async () => {
     const { updateRequirementCoverageAfterRun } = await runOnce(null);
     expect(updateRequirementCoverageAfterRun).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a pass', passed, { finalStatus: 'passed', passedTests: 1 }],
+    [
+      'a failed threshold',
+      { ...passed, success: false },
+      { finalStatus: 'failed', passedTests: 0 },
+    ],
+    [
+      'a timeout',
+      { ...passed, success: false, timedOut: true, error: 'timed out' },
+      { finalStatus: 'timeout', withReason: true },
+    ],
+    ['a cancelled run', { ...passed, success: false, cancelled: true }, null],
+    [
+      'an interrupted run',
+      { ...passed, success: false, interrupted: true },
+      null,
+    ],
+  ])(
+    'saves the owed alert with the final status of %s',
+    async (_name, result, expected) => {
+      const { owed } = await runOnce(
+        'job-id',
+        jest.fn().mockResolvedValue(result),
+      );
+      if (expected) expect(owed).toMatchObject({ jobType: 'k6', ...expected });
+      else expect(owed).toBeUndefined();
+    },
+  );
+
+  it('owes no alert for a single-test run', async () => {
+    expect((await runOnce(null)).owed).toBeUndefined();
   });
 });

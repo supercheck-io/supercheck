@@ -115,6 +115,37 @@ const normalizeMethod = (method: HTTPMethod): string => method.toUpperCase();
 
 const ensureArray = <T>(value: T | T[]): T[] => (Array.isArray(value) ? value : [value]);
 
+/**
+ * The dashboard writes we allow. Anything else a Bull Board release adds is refused until it is reviewed: wiping a
+ * queue, editing or removing a schedule and capping a queue's concurrency (all new in 8.x) can stop deletions,
+ * retention or status page updates until the app restarts, because only job and monitor schedules are repaired.
+ */
+const ALLOWED_WRITES = new Set([
+  "/api/queues/pause",
+  "/api/queues/resume",
+  "/api/queues/:queueName/add",
+  "/api/queues/:queueName/retry/:queueStatus",
+  "/api/queues/:queueName/promote",
+  "/api/queues/:queueName/clean/:queueStatus",
+  "/api/queues/:queueName/pause",
+  "/api/queues/:queueName/resume",
+  "/api/queues/:queueName/empty",
+  "/api/queues/:queueName/:jobId/retry",
+  "/api/queues/:queueName/:jobId/clean",
+  "/api/queues/:queueName/:jobId/promote",
+  "/api/queues/:queueName/:jobId/update-data",
+]);
+
+const isAllowedRoute = ({ method, route }: AppControllerRoute): boolean =>
+  ensureArray(method).every((name) => normalizeMethod(name) === "GET") ||
+  ensureArray(route).every((path) => ALLOWED_WRITES.has(path));
+
+/** The body the dashboard shows as "Method not allowed on read only queue". */
+const refuseWrite: AppControllerRoute["handler"] = async () => ({
+  status: 405,
+  body: { error: { key: "ERRORS.QUEUE_READ_ONLY" } },
+});
+
 export class NextBullBoardAdapter implements IServerAdapter {
   private basePath = "/";
   private queues: BullBoardQueues | null = null;
@@ -167,7 +198,7 @@ export class NextBullBoardAdapter implements IServerAdapter {
     this.apiRoutes = routes.map((route) => ({
       methods: new Set(ensureArray(route.method).map(normalizeMethod)),
       matchers: ensureArray(route.route).map(createRouteMatcher),
-      handler: route.handler,
+      handler: isAllowedRoute(route) ? route.handler : refuseWrite,
     }));
     return this;
   }
