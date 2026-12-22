@@ -53,6 +53,7 @@ import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-
 import { normalizePrivateAgentEvidenceSummaries, parsePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import { joinPrivateAgentJob, releasePrivateAgentJobWaiter } from "@/lib/sre/private-agent-job-cancel";
 import { waitForPrivateAgentConnectorJob } from "@/lib/sre/private-agent-job-waiter";
+import { QUERY_REJECTED_MESSAGE } from "@/lib/sre/connectors/providers/provider-connectors";
 import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
 import { describeConnectionError } from "@/lib/sre/connectors/connection-error";
 import { createLogger } from "@/lib/logger/index";
@@ -233,6 +234,29 @@ function directConnectorCredential(value: ConnectorCredentialValue | null) {
     fields: flatCredentialFields(value),
     email: credentialString(value, ["email", "username"]),
   };
+}
+
+/**
+ * Agents report a failure as text: HTTP 400/422 or a provider's own query error means the query can be corrected.
+ * CloudWatch is excluded, as in the direct connector: AWS answers throttling with HTTP 400 too.
+ */
+function isPrivateAgentQueryRejection(errorCode: string | null, connectorType: string) {
+  if (errorCode === null || connectorType === "aws_cloudwatch") return false;
+  return /\bHTTP (?:400|422)\b/.test(errorCode) || QUERY_REJECTED_MESSAGE.test(errorCode);
+}
+
+/** The rejection text for the model. Older agents do not remove the connector's credential from it, so it is removed here. */
+async function privateAgentRejectionReason(
+  errorCode: string,
+  connector: Parameters<typeof resolveConnectorCredential>[0],
+) {
+  try {
+    const credential = await resolveConnectorCredential(connector);
+    return redactConnectorText(redactExactSecrets(errorCode, connectorCredentialSecrets(credential?.value))).slice(0, 100);
+  } catch {
+    // The credential expired or cannot be decrypted, so the text cannot be checked against it.
+    return "the data source did not accept the query";
+  }
 }
 
 function normalizeOutputLimits(value: Record<string, unknown> | null) {
@@ -1016,9 +1040,17 @@ export async function searchIncidentLiveConnectorEvidence(
     });
 
     if (waitResult.state === "missing" || waitResult.state === "failed") {
-      const errorMessage = waitResult.state === "failed" && waitResult.job.errorCode === "connector_credential_expired"
+      const errorCode = waitResult.state === "failed" ? waitResult.job.errorCode : null;
+      const queryRejected = isPrivateAgentQueryRejection(errorCode, connector.type);
+      const errorMessage = errorCode === "connector_credential_expired"
         ? "Connector credential expired — re-authenticate the connector"
-        : "Private Agent connector search failed";
+        : queryRejected
+          ? `Private Agent query rejected: ${await privateAgentRejectionReason(errorCode ?? "", {
+              organizationId: scope.organizationId,
+              projectId: scope.projectId,
+              connectorId: connector.id,
+            })}`
+          : "Private Agent connector search failed";
       await db.insert(sreInvestigationToolCalls).values({
         investigationRunId: scope.investigationRunId ?? null,
         connectorId: connector.id,
@@ -1034,7 +1066,7 @@ export async function searchIncidentLiveConnectorEvidence(
         costEstimateCents: 0,
         executedAt: new Date(),
       });
-      throw new Error(errorMessage);
+      throw queryRejected ? new ConnectorQueryRejectedError(errorMessage) : new Error(errorMessage);
     }
 
     if (waitResult.state === "completed") {
