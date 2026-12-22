@@ -87,7 +87,7 @@ beforeEach(async () => {
 
 it("builds the card from the database and runs nothing until confirmed", async () => {
   const { actionId, preview } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
-  expect(preview).toEqual(expect.objectContaining({ title: "Acknowledge INC-7: Checkout slow", confirmLabel: "Acknowledge", href: `/incidents/${incident}` }));
+  expect(preview).toEqual(expect.objectContaining({ title: "Acknowledge #7: Checkout slow", confirmLabel: "Acknowledge", href: `/incidents/${incident}` }));
   expect(mockHandler).not.toHaveBeenCalled();
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "pending" }));
 });

@@ -9,6 +9,16 @@ describe("describeTimelineEvent notification rows", () => {
   });
 });
 
+describe("describeTimelineEvent notes", () => {
+  it("tells a note posted to the status page from an internal one", () => {
+    expect(describeTimelineEvent({ eventType: "comment", eventData: { text: "Checking logs" } })).toEqual({ title: "Note", body: "Checking logs" });
+    const title = "Note · Posted to status page";
+    expect(describeTimelineEvent({ eventType: "comment", eventData: { text: "We are on it", postedToStatusPage: true } })).toEqual({ title, body: "We are on it" });
+    // A post-mortem draft line with that title keeps the note's icon.
+    expect(parsePostmortemTimeline(`- 4 Sep 2026, 05:46 UTC: ${title}: We are on it`)?.[0]).toMatchObject({ title, detail: "We are on it", event: { eventType: "comment" } });
+  });
+});
+
 describe("describeTimelineEvent system rows", () => {
   it("names a skipped AI triage with its reason", () => {
     const event = { eventType: "state_change", eventData: { state: "triage_skipped", reason: "daily_limit", comment: "Daily AI usage limit reached." } };

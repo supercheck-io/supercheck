@@ -15,11 +15,13 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: (resourc
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
 const addIncidentUpdate = jest.fn();
+const markIncidentUpdatePosted = jest.fn();
 const resolveIncident = jest.fn();
 jest.mock("@/lib/sre/incident-lifecycle", () => ({
   MAX_INCIDENT_UPDATE_LENGTH: 2000,
   MAX_RESOLUTION_SUMMARY_LENGTH: 2000,
   addIncidentUpdate: (...a: unknown[]) => addIncidentUpdate(...a),
+  markIncidentUpdatePosted: (...a: unknown[]) => markIncidentUpdatePosted(...a),
   resolveIncident: (...a: unknown[]) => resolveIncident(...a),
 }));
 jest.mock("@/lib/sre/incident-watchers", () => ({}));
@@ -51,7 +53,8 @@ beforeEach(() => {
   permitted.add("sre_incident");
   permitted.add("status_page");
   listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1)]);
-  addIncidentUpdate.mockResolvedValue({ ok: true, incident: { id: ids.incident } });
+  addIncidentUpdate.mockResolvedValue({ ok: true, incident: { id: ids.incident }, eventId: "event-1" });
+  markIncidentUpdatePosted.mockResolvedValue(undefined);
   updateStatusPageIncident.mockResolvedValue({ success: true });
   notifyLimitFailure.mockResolvedValue(null);
 });
@@ -91,6 +94,23 @@ it("posts the note through the status page path, keeping the page incident's sta
     expect.objectContaining({ incidentId: page(1).id, statusPageId: page(1).statusPageId, status: "investigating", body: input.text, deliverNotifications: true }),
     { expectedStatus: "investigating", skipNotifyLimit: true },
   );
+});
+
+it("marks the note as posted only once a page took it", async () => {
+  updateStatusPageIncident.mockResolvedValue({ success: false, message: "no" });
+  await addSreIncidentUpdate(input);
+  await addSreIncidentUpdate({ incidentId: ids.incident, text: "internal" });
+  expect(markIncidentUpdatePosted).not.toHaveBeenCalled();
+  listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1), page(2)]);
+  updateStatusPageIncident.mockResolvedValueOnce({ success: true });
+  await addSreIncidentUpdate(input);
+  expect(markIncidentUpdatePosted).toHaveBeenCalledTimes(1);
+  expect(markIncidentUpdatePosted).toHaveBeenCalledWith("event-1");
+});
+
+it("still reports a published note as posted when marking it fails", async () => {
+  markIncidentUpdatePosted.mockRejectedValue(new Error("db"));
+  expect(await addSreIncidentUpdate(input)).toEqual({ success: true, message: "Update added and posted to the status page" });
 });
 
 it("posts to every open linked page, each with its own notify setting", async () => {

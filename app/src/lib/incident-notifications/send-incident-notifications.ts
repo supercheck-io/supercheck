@@ -180,7 +180,12 @@ export async function sendIncidentNotifications(
           ? formatMaintenanceWindow(getLocaleForLanguage(language), incident.scheduledFor, incident.scheduledUntil, timeZone)
           : undefined,
       incidentName: incident.name,
-      incidentStatus: cancelled ? "cancelled" : incidentStatus,
+      // Maintenance in progress is stored as "monitoring"; the mail says what the status page shows.
+      incidentStatus: cancelled
+        ? "cancelled"
+        : incident.scheduledFor && incidentStatus === "monitoring"
+          ? "under_maintenance"
+          : incidentStatus,
       // A window survives the scheduled -> monitoring -> resolved transitions, so it also marks maintenance in
       // progress and completed maintenance as maintenance, not an incident.
       maintenance: Boolean(incident.scheduledFor),
