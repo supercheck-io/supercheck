@@ -14,6 +14,17 @@ import { checkSetupProject, fetchJson, postJson, responseError, type StepProps }
 const TEST_ACCOUNT_USER = "SETUP_TEST_USER";
 const TEST_ACCOUNT_PASSWORD = "SETUP_TEST_PASS";
 
+/** A bare host such as example.com/login, with an optional port. */
+const BARE_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?#]|$)/i;
+
+/** The address to use for what was typed. People often leave out https://, so a bare host is read as https. */
+function typedUrl(value: string): string | null {
+  const text = value.trim();
+  const url = stripUrl(BARE_HOST.test(text) ? `https://${text}` : text);
+  // The added https:// must not push the address past what the draft and the scan accept.
+  return url && url.length <= SETUP_LIMITS.maxUrlChars ? url : null;
+}
+
 export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }: StepProps) {
   const [url, setUrl] = useState(draft.app?.url ?? "");
   const [touched, setTouched] = useState(false);
@@ -28,12 +39,12 @@ export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }
   // A secret with one of these names was already in the project before this attempt.
   const [existsAlready, setExistsAlready] = useState(false);
 
-  const stripped = url.trim() ? stripUrl(url) : null;
+  const stripped = typedUrl(url);
   const invalid = touched && url.trim() !== "" && !stripped;
 
   const commitUrl = (value: string) => {
     setUrl(value);
-    const next = value.trim() ? stripUrl(value) : undefined;
+    const next = typedUrl(value);
     if (value.trim() === "" || next) patchDraft((d) => ({ ...d, app: { ...d.app, url: next ?? undefined } }));
   };
 
@@ -104,7 +115,10 @@ export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }
           aria-invalid={invalid}
           aria-describedby="setup-app-url-help"
           onChange={(event) => commitUrl(event.target.value)}
-          onBlur={() => setTouched(true)}
+          onBlur={() => {
+            setTouched(true);
+            if (stripped && BARE_HOST.test(url.trim())) setUrl(stripped);
+          }}
         />
         <p id="setup-app-url-help" className={invalid ? "text-xs text-failure" : "text-xs text-muted-foreground"}>
           {invalid
