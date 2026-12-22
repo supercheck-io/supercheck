@@ -773,7 +773,8 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
     )
     .orderBy(asc(sreAlertEvents.firedAt));
   const failing = new Set<string>();
-  const settled: string[] = [];
+  // One name per check: a job can have both a failure and a timeout alert in the incident.
+  const settled = new Map<string, string>();
   let recoveredAt: Date | null = null;
   for (const row of rows) {
     const at = await sourceRecoveredSince(row.sourceType as SourceRef["sourceType"], row.sourceId!, row.firedAt, row.recoveryThreshold ?? undefined, tx);
@@ -782,10 +783,10 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
       continue;
     }
     await tx.update(sreAlertEvents).set({ status: "resolved", resolvedAt: at }).where(eq(sreAlertEvents.id, row.alertEventId));
-    settled.push(row.name);
+    settled.set(`${row.sourceType}:${row.sourceId}`, row.name);
     if (!recoveredAt || at > recoveredAt) recoveredAt = at;
   }
-  return { failing: [...failing], settled, recoveredAt };
+  return { failing: [...failing], settled: [...settled.values()], recoveredAt };
 }
 
 /** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */

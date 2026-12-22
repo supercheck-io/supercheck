@@ -377,6 +377,28 @@ describe("an incident that groups a check and a job", () => {
     expect((await incidents())[0].status).toBe("triggered");
   });
 
+  it("notes a job once when both its failure and its timeout end", async () => {
+    await link();
+    const [row] = await incidents();
+    const [second] = await mockDatabase
+      .insert(schema.monitors)
+      .values({ organizationId: orgId, projectId, name: "Checkout API EU", type: "http_request", target: "https://example.com/web", status: "down" })
+      .returning();
+    const events = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values([
+        { organizationId: orgId, projectId, fingerprintHash: "d".repeat(64), dedupKey: [projectId, "job", jobId, "job_timeout"].join(":"), severity: "sev2", status: "firing", sourceType: "job", sourceId: jobId, title: "Nightly export: Job timed out", firedAt: minutes(2) },
+        // Keeps the incident open.
+        { organizationId: orgId, projectId, fingerprintHash: "e".repeat(64), dedupKey: [projectId, "monitor", second.id, "monitor_failure"].join(":"), severity: "sev2", status: "firing", sourceType: "monitor", sourceId: second.id, title: "Checkout API EU: Monitor down", firedAt: minutes(1) },
+      ] as never)
+      .returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values(events.map(({ id }) => ({ incidentId: row.id, alertEventId: id, role: "related" as const })));
+    await mockDatabase.insert(schema.runs).values({ jobId, projectId, status: "passed", completedAt: minutes(4) } as never);
+    await monitorRecovers();
+    // One for the check that signalled and one for the job.
+    expect((await states(row.id)).filter((state) => state === "source_recovered")).toHaveLength(2);
+  });
+
   it("does not wait for a job that is being deleted", async () => {
     await link();
     await mockDatabase.update(schema.jobs).set({ deletingAt: new Date() }).where(eq(schema.jobs.id, jobId));
