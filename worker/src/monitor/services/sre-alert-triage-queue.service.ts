@@ -37,15 +37,6 @@ export type AlertHistoryTriageCandidate = {
   status: string;
 };
 
-/**
- * Opening/deduping incidents from alerts needs only SRE_ENABLED (default on). AI triage
- * (SRE_AUTOMATION_ENABLED) is gated app-side. Keep in sync with isSreEnabled in app/src/sre/lib/feature-gates.ts.
- */
-export function isSreEnabled(configService: ConfigService): boolean {
-  const sre = configService.get<string>('SRE_ENABLED')?.trim().toLowerCase();
-  return sre !== 'false' && sre !== '0';
-}
-
 @Injectable()
 export class SreAlertTriageQueueService implements OnModuleDestroy {
   private readonly logger = new Logger(SreAlertTriageQueueService.name);
@@ -162,8 +153,15 @@ export class SreAlertTriageQueueService implements OnModuleDestroy {
     }
   }
 
+  // Opening/deduping incidents from alerts needs only SRE_ENABLED (default on).
+  // AI triage (SRE_AUTOMATION_ENABLED) is gated app-side. Keep in sync with
+  // isSreEnabled in app/src/sre/lib/feature-gates.ts.
   private isEnabled() {
-    return isSreEnabled(this.configService);
+    const sre = this.configService
+      .get<string>('SRE_ENABLED')
+      ?.trim()
+      .toLowerCase();
+    return sre !== 'false' && sre !== '0';
   }
 
   private getQueue() {

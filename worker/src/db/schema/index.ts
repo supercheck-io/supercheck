@@ -32,7 +32,6 @@ export * from './monitor';
 export * from './monitor-aggregates';
 export * from './monitor-cycles';
 export * from './monitor-group-evaluations';
-export * from './monitor-incident-signals';
 
 // Notification and alert tables
 export * from './notification';

@@ -66,12 +66,6 @@ export const TELEMETRY_RETENTION_RULES: readonly TelemetryRetentionRule[] = [
     // receipt is mirrored onto a result row; keep receipts past that window (at least 2 days) so a purge never re-applies a group.
   },
   {
-    // Incident signals from monitor-control. The incident sweep reads only the last two days of them.
-    table: "monitor_incident_signals",
-    timeColumn: "created_at",
-    defaultDays: 7,
-  },
-  {
     // Recorded deploys feed the service views and AI SRE evidence; 13 months covers a year-on-year look.
     table: "sre_service_deployments",
     timeColumn: "deployed_at",

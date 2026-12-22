@@ -169,13 +169,6 @@ describe("telemetry retention purge", () => {
     expect(await purge("sre_service_deployments")).toBe(0);
   });
 
-  it("incident signals: purges by age, queued or not", async () => {
-    const signal = (days: number) =>
-      `INSERT INTO monitor_incident_signals (id, monitor_id, kind, observed_at, created_at) VALUES ('${id()}','${id()}','failure',${ago(days)},${ago(days)})`;
-    await seed([signal(8), signal(6), signal(0)]);
-    expect(await purge("monitor_incident_signals")).toBe(1);
-  });
-
   it("monitor group receipts: purges by age only, leaving recent receipts and every check result", async () => {
     const monitor = id();
     const receipt = (days: number, processed: boolean) =>

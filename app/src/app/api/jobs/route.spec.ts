@@ -192,11 +192,12 @@ describe("Jobs route regressions", () => {
     };
     const encoded = Buffer.from("test('a', async () => {});").toString("base64");
 
-    // In call order: count, jobs, the latest-run lookup, the jobs' tests, the latest runs, tags.
+    // In call order: count, jobs, the latest-run lookup (two parts), the jobs' tests, the latest runs, tags.
     function mockJobWithTest(latestRuns: unknown[] = []) {
       mockDb.select
         .mockReturnValueOnce(chain([{ count: 1 }]))
         .mockReturnValueOnce(chain([{ id: "job-1", name: "Nightly", createdAt: new Date() }]))
+        .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([{ jobId: "job-1", testId: "t-1", title: "A", type: "browser", script: encoded }]))
         .mockReturnValueOnce(chain(latestRuns))

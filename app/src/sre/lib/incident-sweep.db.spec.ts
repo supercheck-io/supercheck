@@ -24,12 +24,11 @@ jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(),
 jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
   enqueueSreAlertTriageJob: jest.fn(async () => null),
   enqueueSreSourceFailure: jest.fn(async (failure: unknown) => ({ data: { sourceFailure: failure } })),
-  enqueueSreSourceRecovery: jest.fn(async (recovery: unknown) => ({ data: { sourceRecovery: recovery } })),
 }));
 
-import { openUnsignalledFailures, reconcileRecoveries, relayControlPlaneSignals, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
+import { openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
 import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
-import { enqueueSreSourceFailure, enqueueSreSourceRecovery } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { failStaleSreRuns } from "./stale-run-recovery";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -417,7 +416,7 @@ describe("unsignalled monitor failures", () => {
     expect(await sweepAndProcess()).toBe(0);
   });
 
-  it("signals a multi-location monitor whose cycles close just before the tick (an older control plane never signals)", async () => {
+  it("signals a multi-location monitor whose cycles close just before the tick (the control plane never signals)", async () => {
     const t = await tenant();
     const locationConfig = { enabled: true, locations: ["eu-central", "us-east"] };
     await failing(t, {
@@ -557,129 +556,11 @@ describe("unsignalled monitor failures", () => {
     await failing(t, { downMinutesAgo: 30 });
     await sweepAndProcess();
     const [first] = await monitorIncidents(t);
-    // Recovery: its signal was lost, so the recovery reconcile resolves it.
+    // Recovery: the control plane sends no signal, so the recovery reconcile resolves it.
     await setMonitor(t, "up", 0.5);
     await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, status: "up", isUp: true, consecutiveSuccessCount: 1 });
     expect(await reconcileRecoveries()).toBe(1);
     expect((await statusOf(first.id))[first.id]).toBe("resolved");
-  });
-});
-
-describe("control-plane signals", () => {
-  const failureMock = enqueueSreSourceFailure as jest.Mock;
-  const recoveryMock = enqueueSreSourceRecovery as jest.Mock;
-  const incidentOnly = { enabled: false, incidentEnabled: true, failureThreshold: 1, autoResolveIncident: true, notificationProviders: [] };
-
-  // Incidents only: AI triage has its own tests.
-  beforeEach(() => {
-    process.env.SRE_AUTOMATION_ENABLED = "false";
-  });
-
-  /** Writes a signal as the monitor-control process does. */
-  async function signal(t: Tenant, kind: "failure" | "recovery", observedAt: Date, createdAt = new Date()) {
-    await mockDatabase.insert(schema.monitorIncidentSignals).values({ monitorId: t.monitorId, kind, message: kind === "failure" ? "Monitor is down in 2/2 locations" : null, observedAt, createdAt });
-  }
-  const pending = async () =>
-    (await mockDatabase.select().from(schema.monitorIncidentSignals)).filter((row) => row.processedAt === null).map((row) => row.kind);
-
-  /** One real tick, then every job it queued, in order, through the real processor. */
-  async function tick() {
-    const jobs: unknown[] = [];
-    failureMock.mockImplementation(async (sourceFailure: unknown) => ({ id: jobs.push({ sourceFailure }) }));
-    recoveryMock.mockImplementation(async (sourceRecovery: unknown) => ({ id: jobs.push({ sourceRecovery }) }));
-    const result = await sweepSreIncidents();
-    for (const job of jobs) await processSreBackgroundAlertTriageJob(job);
-    return { result, jobs };
-  }
-  const incidents = (t: Tenant) => mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.organizationId, t.orgId));
-  async function timelineStates(incidentId: string) {
-    const rows = await mockDatabase.select().from(schema.sreIncidentTimelineEvents).where(eq(schema.sreIncidentTimelineEvents.incidentId, incidentId));
-    return rows.map((row) => (row.eventData as { state?: string }).state);
-  }
-
-  it("opens and resolves the incident of an outage that ended before the tick", async () => {
-    const t = await tenant();
-    await setMonitor(t, "up", 0.5, incidentOnly);
-    await signal(t, "failure", minutesAgo(1), minutesAgo(1));
-    await signal(t, "recovery", minutesAgo(0.5));
-    await tick();
-    const [only, ...rest] = await incidents(t);
-    expect(rest).toHaveLength(0);
-    expect(only).toMatchObject({ status: "resolved", alertCount: 1 });
-    expect(await pending()).toEqual([]);
-    // The rows are spent: the next tick queues nothing.
-    expect((await tick()).jobs).toEqual([]);
-  });
-
-  it.each([
-    ["acknowledged", { acked: true }, incidentOnly],
-    ["autoResolveIncident: false", {}, { ...incidentOnly, autoResolveIncident: false }],
-  ])("notes the recovery on an incident it must leave open (%s)", async (_name, opts, alertConfig) => {
-    const t = await tenant();
-    const id = await incident(t, { alertMinutesAgo: 10, ...opts });
-    await setMonitor(t, "up", 1, alertConfig);
-    await signal(t, "recovery", minutesAgo(1));
-    await tick();
-    expect((await statusOf(id))[id]).not.toBe("resolved");
-    expect(await timelineStates(id)).toContain("recovered");
-  });
-
-  it("counts each reminder once, and does not signal the same outage again for a later check", async () => {
-    const t = await tenant();
-    await mockDatabase
-      .update(schema.monitors)
-      .set({ status: "down", lastStatusChangeAt: minutesAgo(10), lastCheckAt: minutesAgo(1), alertConfig: incidentOnly as never })
-      .where(eq(schema.monitors.id, t.monitorId));
-    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, checkedAt: minutesAgo(1), status: "down", isUp: false, consecutiveFailureCount: 9, alertsSentForFailure: 1 });
-    await signal(t, "failure", minutesAgo(9));
-    expect((await tick()).result).toMatchObject({ relayed: 1, signalled: 0 });
-    expect(await incidents(t)).toMatchObject([{ alertCount: 1 }]);
-    await signal(t, "failure", minutesAgo(4));
-    await tick();
-    await tick();
-    expect(await incidents(t)).toMatchObject([{ alertCount: 2 }]);
-  });
-
-  it("signals the failure itself when a relayed one never reached an incident", async () => {
-    const t = await tenant();
-    await mockDatabase
-      .update(schema.monitors)
-      .set({ status: "down", lastStatusChangeAt: minutesAgo(10), lastCheckAt: minutesAgo(1), alertConfig: incidentOnly as never })
-      .where(eq(schema.monitors.id, t.monitorId));
-    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, checkedAt: minutesAgo(1), status: "down", isUp: false, consecutiveFailureCount: 9, alertsSentForFailure: 1 });
-    await mockDatabase.insert(schema.monitorIncidentSignals).values({ monitorId: t.monitorId, kind: "failure", observedAt: minutesAgo(9), createdAt: minutesAgo(9), processedAt: minutesAgo(8) });
-    expect((await tick()).result).toMatchObject({ relayed: 0, signalled: 1 });
-    expect(await incidents(t)).toHaveLength(1);
-  });
-
-  it("keeps every signal, in order, while the queue is unreachable", async () => {
-    const t = await tenant();
-    await setMonitor(t, "up", 0.5, incidentOnly);
-    await signal(t, "failure", minutesAgo(1), minutesAgo(1));
-    await signal(t, "recovery", minutesAgo(0.5));
-    failureMock.mockRejectedValueOnce(new Error("redis down"));
-    expect(await relayControlPlaneSignals()).toBe(0);
-    expect(recoveryMock).not.toHaveBeenCalled();
-    expect(await pending()).toEqual(["failure", "recovery"]);
-    expect((await tick()).jobs).toMatchObject([{ sourceFailure: { sourceId: t.monitorId } }, { sourceRecovery: { sourceId: t.monitorId } }]);
-  });
-
-  it("holds the signals of an organization that is pending deletion", async () => {
-    const t = await tenant();
-    await signal(t, "failure", minutesAgo(1));
-    await client`UPDATE organization SET deletion_requested_at = now() WHERE id = ${t.orgId}`;
-    expect(await relayControlPlaneSignals()).toBe(0);
-    await client`UPDATE organization SET deletion_requested_at = NULL WHERE id = ${t.orgId}`;
-    expect(await relayControlPlaneSignals()).toBe(1);
-  });
-
-  it("leaves signals older than two days alone, and stops at its deadline", async () => {
-    const t = await tenant();
-    await signal(t, "failure", minutesAgo(3 * 24 * 60), minutesAgo(3 * 24 * 60));
-    expect(await relayControlPlaneSignals()).toBe(0);
-    await signal(t, "failure", minutesAgo(1));
-    expect(await relayControlPlaneSignals(new Date(), Date.now() - 1)).toBe(0);
-    expect(await relayControlPlaneSignals()).toBe(1);
   });
 });
 
@@ -802,7 +683,7 @@ describe("sweepSreIncidents", () => {
     const t = await tenant();
     const id = await incident(t, { withAlert: false });
     await run(t, id, { status: "running", startedMinutesAgo: 30 });
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 1, reconciled: 0, retriaged: 1, requeued: 0, signalled: 0 });
   });
 
   it("runs both branches end to end", async () => {
@@ -811,7 +692,7 @@ describe("sweepSreIncidents", () => {
     const recovered = await incident(t, { alertMinutesAgo: 30 });
     const retry = await incident(t, { withAlert: false });
     await staleAuto(t, retry);
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 1, requeued: 0, signalled: 0 });
     expect((await statusOf(recovered))[recovered]).toBe("resolved");
   });
 
@@ -841,7 +722,7 @@ describe("sweepSreIncidents", () => {
       release();
       await other;
     }
-    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0, relayed: 0, signalled: 0 });
+    expect(await sweepSreIncidents()).toEqual({ failedStale: 0, reconciled: 1, retriaged: 0, requeued: 0, signalled: 0 });
   });
 });
 

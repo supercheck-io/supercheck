@@ -38,6 +38,10 @@ import { runHasReportSql } from "@/lib/run-report";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+
+/** How many of a job's newest runs are searched for the one that started last. */
+const LATEST_RUN_LOOKBACK = 20;
+
 /** A non-numeric or absurdly large value (?limit=abc, ?page=1e20) would otherwise reach Postgres and fail the request with a 500. */
 function integerParam(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -177,19 +181,27 @@ export async function GET(request: Request) {
     }
 
     const jobIds = jobsResult.map((job) => job.id);
-    // By start time; a run still waiting to start counts only while the job has no started one.
-    const latestRun = db
+    // Latest by start time; a run still waiting to start counts only while the job has no started one. Runs start in about
+    // the order they were created, so the newest few hold it, and runs_job_created_idx finds those without a sort.
+    const recentRuns = db
       .select({
         id: runs.id,
         status: runs.status,
         startedAt: runs.startedAt,
+        createdAt: runs.createdAt,
         completedAt: runs.completedAt,
         durationMs: runs.durationMs,
         errorDetails: runs.errorDetails,
       })
       .from(runs)
       .where(eq(runs.jobId, jobs.id))
-      .orderBy(sql`${runs.startedAt} desc nulls last`)
+      .orderBy(desc(runs.createdAt))
+      .limit(LATEST_RUN_LOOKBACK)
+      .as("recent_runs");
+    const latestRun = db
+      .select()
+      .from(recentRuns)
+      .orderBy(sql`${recentRuns.startedAt} desc nulls last`, desc(recentRuns.createdAt))
       .limit(1)
       .as("latest_run");
 
@@ -215,7 +227,7 @@ export async function GET(request: Request) {
         .where(inArray(jobTests.jobId, jobIds))
         .orderBy(asc(jobTests.orderPosition)),
 
-      // Query 4: latest run per job, looked up job by job: one read of runs_job_started_idx each, however many runs it has.
+      // Query 4: latest run per job, looked up job by job: a few reads of runs_job_created_idx each, however many runs it has.
       db
         .select({
           jobId: jobs.id,

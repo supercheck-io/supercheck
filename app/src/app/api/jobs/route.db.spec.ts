@@ -88,7 +88,7 @@ it("shows the run that started last, and a waiting run only while the job has no
   expect(runs.get("Never run")).toBeNull();
 });
 
-it("reads one run per job from the index, however many runs the jobs have", async () => {
+it("reads a few runs per job from the index, however many runs the jobs have", async () => {
   const { id: projectId, organizationId } = await project("Busy");
   await client.unsafe(`
     INSERT INTO jobs (id, organization_id, project_id, name)
@@ -103,7 +103,7 @@ it("reads one run per job from the index, however many runs the jobs have", asyn
 
   expect([...(await lastRuns()).values()].filter(Boolean)).toHaveLength(20);
 
-  const latest = logged.filter(({ query }) => query.includes("started_at\" desc nulls last"));
+  const latest = logged.filter(({ query }) => query.includes("run_report"));
   expect(latest).toHaveLength(1);
   const [{ "QUERY PLAN": [{ Plan: root }] }] = await client.unsafe(
     `EXPLAIN (ANALYZE, FORMAT JSON) ${latest[0].query}`, latest[0].params as never[]);
@@ -111,8 +111,8 @@ it("reads one run per job from the index, however many runs the jobs have", asyn
   const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
   const runReads = nodes(root).filter((node) => node["Relation Name"] === "runs");
   const reportReads = nodes(root).filter((node) => node["Relation Name"] === "reports" && node["Actual Loops"] > 0);
-  expect(runReads.map((node) => node["Index Name"])).toEqual(["runs_job_started_idx"]);
-  // One run for each of the 20 jobs, of the 20,000 they have.
-  expect(runReads[0]["Actual Rows"] * runReads[0]["Actual Loops"]).toBe(20);
+  expect(runReads.map((node) => node["Index Name"])).toEqual(["runs_job_created_idx"]);
+  // The newest 20 runs of each of the 20 jobs, of the 20,000 they have.
+  expect(runReads[0]["Actual Rows"] * runReads[0]["Actual Loops"]).toBe(400);
   expect(reportReads.map((node) => node["Index Name"])).toEqual(["reports_entity_type_id_idx"]);
 });
