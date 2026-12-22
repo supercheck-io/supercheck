@@ -131,7 +131,8 @@ suite("scheduler upgrade (real Redis, BullMQ)", () => {
     const tick = await queue.add(name, data, { ...opts, jobId: tickId, timestamp: now, delay: next - now + offset });
     await redis.hset(queue.toKey(tickId), { rjk: key, opts: JSON.stringify({ ...tick.opts, prevMillis: next, repeat: { ...repeat, jobId, count: 1 } }) });
   };
-  const schedules = (queue: Queue) => queue.getJobSchedulers(0, -1, true);
+  /** BullMQ returns undefined for a schedule that is removed while the list is read. */
+  const schedules = async (queue: Queue) => (await queue.getJobSchedulers(0, -1, true)).filter((entry) => entry !== undefined);
 
   const oldScheduleCleanup = async (config: CleanupStrategyConfig) => {
     const existing = (await schedules(lifecycleQueue)).find((j) => j.name === `${config.entityType}-cleanup`);
