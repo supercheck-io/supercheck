@@ -1024,20 +1024,6 @@ it("leaves the alert firing when the recovery is older than the latest failure",
   expect(rows.map((r) => r.status)).toEqual(["firing"]);
 });
 
-it("records a skipped AI triage once per open period, also when two writers race (INC-6)", async () => {
-  await alert("monitor_failure", minutes(0));
-  const [row] = await incidents();
-  const skips = async () => (await states(row.id)).filter((state) => state === "triage_skipped");
-  await Promise.all([recordTriageSkipped(row.id, "daily_limit"), recordTriageSkipped(row.id, "daily_limit")]);
-  await recordTriageSkipped(row.id, "ai_not_configured");
-  expect(await skips()).toHaveLength(1);
-  // A reopened incident is a new open period: it says why it got no triage either.
-  await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date(Date.now() + 1000) }).where(eq(schema.sreIncidents.id, row.id));
-  await new Promise((resolve) => setTimeout(resolve, 1100));
-  await recordTriageSkipped(row.id, "daily_limit");
-  expect(await skips()).toHaveLength(2);
-});
-
 it("a person's resolve takes the organization lock first, so alert processing cannot deadlock with it", async () => {
   await alert("ssl_expiring", minutes(0)); // an alert type the resolve also ends, so it locks the alert row
   const [row] = await incidents();
@@ -1054,6 +1040,20 @@ it("a person's resolve takes the organization lock first, so alert processing ca
     await tx.update(schema.sreIncidents).set({ alertCount: 2 }).where(eq(schema.sreIncidents.id, row.id));
   });
   expect(await resolving).toMatchObject({ ok: true, changed: true });
+});
+
+it("records a skipped AI triage once per open period, also when two writers race (INC-6)", async () => {
+  await alert("monitor_failure", minutes(0));
+  const [row] = await incidents();
+  const skips = async () => (await states(row.id)).filter((state) => state === "triage_skipped");
+  await Promise.all([recordTriageSkipped(row.id, "daily_limit"), recordTriageSkipped(row.id, "daily_limit")]);
+  await recordTriageSkipped(row.id, "ai_not_configured");
+  expect(await skips()).toHaveLength(1);
+  // A reopened incident is a new open period: it says why it got no triage either.
+  await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date(Date.now() + 1000) }).where(eq(schema.sreIncidents.id, row.id));
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await recordTriageSkipped(row.id, "daily_limit");
+  expect(await skips()).toHaveLength(2);
 });
 
 it("raises severity when a more severe failure reopens an incident (INC-8)", async () => {
