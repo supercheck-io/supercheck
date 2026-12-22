@@ -3,9 +3,16 @@
   "icon": "Variable",
   "pages": [
     "listVariables",
+    "listProjectVariables",
     "getVariable",
+    "getProjectVariable",
+    "downloadProjectVariableFile",
     "createVariable",
+    "createProjectVariable",
+    "revealProjectSecret",
     "updateVariable",
-    "deleteVariable"
+    "updateProjectVariable",
+    "deleteVariable",
+    "deleteProjectVariable"
   ]
 }

@@ -214,4 +214,4 @@ sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE"
 sudo docker compose -f docker-compose-worker.yml up -d --wait --wait-timeout 300
 ```
 
-Workers keep no data, so they need no backup; keep their `.env` private.
+Workers keep no data, so they need no backup; keep their `.env` private. If `setup-k3s.sh` says K3s is older than the version this release installs, [upgrade K3s](/docs/app/deployment/self-hosted#upgrade-k3s) on that worker too.

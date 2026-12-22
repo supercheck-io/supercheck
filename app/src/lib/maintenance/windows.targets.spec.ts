@@ -2,18 +2,22 @@
 let rows: unknown[][] = [];
 jest.mock("@/utils/db", () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "from", "where", "limit"]) chain[m] = () => chain;
+  for (const m of ["select", "from", "leftJoin", "innerJoin", "where", "orderBy", "limit"]) chain[m] = () => chain;
   chain.then = (res: (v: unknown) => unknown) => Promise.resolve(rows.shift() ?? []).then(res);
+  // No insert or update: a write inside the transaction throws.
+  chain.execute = async () => [];
+  chain.transaction = (run: (tx: unknown) => unknown) => run({ select: chain.select, execute: chain.execute });
   return { db: chain };
 });
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit: async () => ({ allowed: true }) }));
-jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn() }));
+jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn(), notifyLimitFailure: jest.fn() }));
 jest.mock("@/lib/sre/incident-resources", () => ({ resolveIncidentResources: jest.fn() }));
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: async () => null }));
 
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
+import { createStatusPageIncident, notifyLimitFailure } from "@/lib/status-page-incident-core";
 import { createMaintenanceWindow, updateMaintenanceWindow } from "./windows";
 
 const actor = { userId: "u", organizationId: "org-1", orgPendingDeletion: false, project: { id: "p", userRole: "project_editor" } } as never;
@@ -47,4 +51,16 @@ describe("maintenance window targets", () => {
     rows = [[scheduled], [], []];
     await expect(updateMaintenanceWindow(actor, id, { scope: "monitors", targets: { monitorIds: [monitorId] } }, "api")).resolves.toEqual(unknown);
   });
+});
+
+it("create: over the subscriber notification limit, or without the limiter, nothing is written", async () => {
+  const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
+  jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });
+  const input = { title: "Deploy", scope: "project", ...schedule, notifySubscribers: true, statusPages: [{ statusPageId: id, componentIds: [monitorId] }] };
+  await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toEqual({ ok: false, code: "rate_limited", error: "Too many subscriber notifications", retryAfterSeconds: 90 });
+  expect(notifyLimitFailure).toHaveBeenCalledWith([id]);
+  expect(createStatusPageIncident).not.toHaveBeenCalled();
+
+  jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Subscribers cannot be notified right now", limit: { ...limit, unavailable: true } });
+  await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toMatchObject({ ok: false, code: "unavailable" });
 });

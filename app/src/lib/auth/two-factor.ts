@@ -1,8 +1,9 @@
+import { timingSafeEqual } from "node:crypto";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { createOTP } from "@better-auth/utils/otp";
-import { and, eq, isNull, like, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { session as sessionTable, twoFactor as twoFactorTable, user as userTable, verification } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -72,6 +73,57 @@ function lockedError() {
   return new APIError("TOO_MANY_REQUESTS", { message: "Too many wrong codes. Try again in 15 minutes.", code: "ACCOUNT_TEMPORARILY_LOCKED" });
 }
 
+const TOTP_PERIOD_SECONDS = 30;
+const TOTP_DIGITS = 6;
+
+/**
+ * Accepts an authenticator code once. Finds the 30-second step the code belongs to, in the plugin's own window of one
+ * step either side, and records it with one atomic update, so of two uses (parallel ones too) only the first wins.
+ * That step and every earlier one are refused from then on.
+ */
+async function claimTotpCode(ctx: AuthHookContext, factor: { id: string; secret: string }, code: string): Promise<boolean> {
+  if (!/^\d{6}$/.test(code)) return false;
+  const otp = createOTP(await symmetricDecrypt({ key: ctx.context.secretConfig, data: factor.secret }), { period: TOTP_PERIOD_SECONDS, digits: TOTP_DIGITS });
+  const current = Math.floor(Date.now() / 1000 / TOTP_PERIOD_SECONDS);
+  let step: number | null = null;
+  // Keeps the latest match, so a code that happens to repeat within the window cannot be used again.
+  for (const candidate of [current - 1, current, current + 1]) {
+    if (timingSafeEqual(Buffer.from(await otp.hotp(candidate)), Buffer.from(code))) step = candidate;
+  }
+  if (step === null) return false;
+  const t = twoFactorTable;
+  const claimed = await db
+    .update(t)
+    .set({ lastTotpStep: step })
+    .where(and(eq(t.id, factor.id), or(isNull(t.lastTotpStep), lt(t.lastTotpStep, step))))
+    .returning({ id: t.id });
+  return claimed.length === 1;
+}
+
+/** Wrong codes the plugin allows per sign-in challenge, and where it counts them. */
+const CHALLENGE_ATTEMPTS = 5;
+async function attemptsSpent(ctx: AuthHookContext, challengeId: string): Promise<boolean> {
+  const row = await ctx.context.internalAdapter.findVerificationValue(`2fa-attempts-${challengeId}`);
+  return Number(row?.value) >= CHALLENGE_ATTEMPTS;
+}
+
+/**
+ * The plugin checks the code itself in verify-totp but would accept it again. Claim it first, and blank any code that
+ * is wrong or already used: the plugin then refuses it like every wrong code, under the same attempt limit and lockout,
+ * and the answer never tells that a used code was right. Errors propagate, so an unclaimed code is never accepted.
+ * `refused`: the plugin will turn this attempt down before it looks at the code, so the code stays unused.
+ */
+async function claimSubmittedTotpCode(ctx: AuthHookContext, userId: string, refused: boolean): Promise<void> {
+  const body = ctx.body as Record<string, unknown> | undefined;
+  if (typeof body?.code !== "string") return; // The plugin's own validation answers.
+  if (refused) {
+    body.code = "";
+    return;
+  }
+  const [factor] = await db.select({ id: twoFactorTable.id, secret: twoFactorTable.secret }).from(twoFactorTable).where(eq(twoFactorTable.userId, userId)).limit(1);
+  if (!factor || !(await claimTotpCode(ctx, factor, body.code))) body.code = "";
+}
+
 /**
  * The current authenticator code or an unused backup code, under the same columns and limit as the plugin's sign-in
  * lockout: 10 failures lock for 15 minutes. Each check first reserves an attempt with one atomic update, so parallel
@@ -102,11 +154,7 @@ async function verifyCurrentFactor(ctx: AuthHookContext, userId: string, code: s
     throw lockedError();
   }
   const key = ctx.context.secretConfig;
-  let ok = false;
-  if (/^\d{6}$/.test(code)) {
-    const secret = await symmetricDecrypt({ key, data: slot.secret });
-    ok = await createOTP(secret, { period: 30, digits: 6 }).verify(code);
-  }
+  let ok = await claimTotpCode(ctx, slot, code);
   if (!ok) {
     try {
       const codes = JSON.parse(await symmetricDecrypt({ key, data: slot.backupCodes })) as unknown;
@@ -147,6 +195,7 @@ async function assertPassword(ctx: AuthHookContext, userId: string): Promise<voi
  *   in the last 10 minutes.
  * - Turning 2FA off or replacing the backup codes also needs a current code, checked after the password and under
  *   the plugin's lockout; the secret is never revealed again after setup.
+ * - An authenticator code is accepted once, whether it was used to turn 2FA on, to sign in or in settings.
  */
 export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
   const body = (ctx.body ?? {}) as Record<string, unknown>;
@@ -165,17 +214,25 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
     if (session?.user.twoFactorEnabled) {
       throw new APIError("FORBIDDEN", { message: "Two-factor authentication is already on", code: "TWO_FACTOR_ALREADY_ENABLED" });
     }
+    let userId = session?.user.id;
     if (session && ctx.path === "/two-factor/verify-totp") enrolling.set(ctx.context, session.user as SessionUser);
+    let refused = false;
     if (!session) {
-      // Only for the lock notice: a failed lookup must never change the sign-in answer.
       try {
         const identifier = await ctx.getSignedCookie(ctx.context.createAuthCookie(TWO_FACTOR_COOKIE).name, ctx.context.secret);
         const challenge = identifier ? await ctx.context.internalAdapter.findVerificationValue(identifier) : null;
-        if (challenge?.value) challenges.set(ctx.context, { userId: challenge.value, wasLocked: await isLocked(challenge.value) });
-      } catch {
-        // No notice for this request.
+        if (challenge?.value) {
+          userId = challenge.value;
+          const wasLocked = await isLocked(userId);
+          challenges.set(ctx.context, { userId, wasLocked });
+          refused = wasLocked || (await attemptsSpent(ctx, identifier as string));
+        }
+      } catch (error) {
+        // A backup code needs this only for the lock notice. An authenticator code that cannot be claimed must fail.
+        if (ctx.path === "/two-factor/verify-totp") throw error;
       }
     }
+    if (userId && ctx.path === "/two-factor/verify-totp") await claimSubmittedTotpCode(ctx, userId, refused);
     return;
   }
   if (!SENSITIVE_PATHS.has(ctx.path) || !session) return; // Without a session the endpoint answers 401 itself.
