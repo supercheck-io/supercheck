@@ -50,6 +50,15 @@ describe("observability provider connectors", () => {
   beforeEach(() => { jest.clearAllMocks(); delete process.env.SELF_HOSTED; });
   afterAll(() => { if (original === undefined) delete process.env.SELF_HOSTED; else process.env.SELF_HOSTED = original; });
 
+  it("tells the caller when a provider had more data than was read", async () => {
+    for (const isPartial of [true, false]) {
+      const http: ProviderHttp = async () => ({ status: 200, text: JSON.stringify(isPartial ? { data: Array.from({ length: 12 }, (_, i) => ({ traceID: `a${i}`, spans: [{ spanID: "s", operationName: "GET", startTime: Date.parse("2026-10-27T11:30:00Z") * 1000, duration: 1, processID: "p1" }], processes: { p1: { serviceName: "checkout" } } })) } : { data: [] }), truncated: false });
+      const connector = new ObservabilityProviderConnector({ ...definition, type: "jaeger", endpointUrl: "https://x.example.com" }, http);
+      await connector.search(searchParams());
+      expect(connector.lastSearchTruncated).toBe(isPartial);
+    }
+  });
+
   it("the factory builds all five providers as read-only connectors", () => {
     for (const type of ["jaeger", "newrelic", "splunk", "gcp_monitoring", "azure_monitor"] as const) {
       const connector = createDirectConnector({ ...definition, type, endpointUrl: "https://x.example.com" });
