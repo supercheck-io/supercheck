@@ -5,7 +5,12 @@ jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonito
 jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
-jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
+// Like the real panel, whose expiry alert always follows SSL Check.
+jest.mock("@/components/alerts/alert-settings", () => ({
+  AlertSettings: ({ value, onChange, sslCheckEnabled }: { value: object; onChange: (config: object) => void; sslCheckEnabled: boolean }) => (
+    <button type="button" onClick={() => onChange({ ...value, alertOnSslExpiration: sslCheckEnabled })}>Load alerts panel</button>
+  ),
+}));
 const mockParams = new URLSearchParams("type=website");
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
@@ -138,6 +143,36 @@ describe("website monitor SSL check while creating", () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.config.enableSslCheck).toBe(true);
       expect(body.alertConfig).toMatchObject({ enabled: true, alertOnSslExpiration: expected });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("keeps the expiry alert when SSL Check is turned off, Alerts is opened, and SSL Check is turned on again", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { container } = render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: true } as never}
+          initialConfig={{ enableSslCheck: true }}
+          alertConfig={{ enabled: true, notificationProviders: [], alertOnFailure: true, alertOnSslExpiration: true } as never}
+        />,
+      );
+      fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.submit(container.querySelector("form")!);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.config.enableSslCheck).toBe(true);
+      expect(body.alertConfig.alertOnSslExpiration).toBe(true);
     } finally {
       global.fetch = originalFetch;
     }

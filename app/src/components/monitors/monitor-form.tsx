@@ -1220,8 +1220,11 @@ export function MonitorForm({
       // Alerts can only be accessed via the "Configure Alerts" button in edit mode
       if (editMode) {
         // Turning SSL Check on turns its expiry alert on too, as the Alerts panel does; otherwise the settings are kept as stored.
-        const turnsSslOn = config.enableSslCheck === true && initialConfig?.enableSslCheck !== true;
-        await handleDirectSave({ ...apiData, alertConfig: turnsSslOn ? { ...alertConfig, alertOnSslExpiration: true } : alertConfig });
+        // The panel clears the alert while SSL Check is off, so a stored alert is put back when the check ends up on again.
+        const sslAlertOn =
+          config.enableSslCheck === true &&
+          (initialConfig?.enableSslCheck !== true || initialAlertConfigValue.alertOnSslExpiration === true);
+        await handleDirectSave({ ...apiData, alertConfig: sslAlertOn ? { ...alertConfig, alertOnSslExpiration: true } : alertConfig });
         return;
       }
 
