@@ -31,6 +31,9 @@ export const betterAuthRateLimitRules: NonNullable<NonNullable<BetterAuthOptions
   "/polar/webhooks": false,
   "/sign-in/*": { window: 10, max: 30 },
   "/sign-up/*": { window: 60, max: 10 },
+  // Better Auth's 3 per minute per IP would stop the fourth teammate behind one NAT; each address keeps its own limit of 3.
+  "/send-verification-email": { window: 60, max: 10 },
+  "/request-password-reset": { window: 60, max: 10 },
   // Only the sign-in checks: the plugin's 3 per 10 s per IP would block the fourth person behind one NAT. The signed-in
   // endpoints (enable, disable, new backup codes) check the password, so they keep the plugin's tight limit.
   "/two-factor/verify-totp": { window: 10, max: 10 },

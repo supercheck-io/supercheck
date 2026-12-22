@@ -30,6 +30,7 @@ import { sendExistingAccountNotice } from "@/lib/auth/existing-account-notice";
 import { revokeCredentialsAfterPasswordResetSafely } from "@/lib/security/password-reset-cleanup";
 import catalog from "@/lib/billing/plan-catalog.json";
 import {
+  AUTH_EMAILS_PER_IP,
   checkPasswordResetRateLimit,
   checkEmailVerificationRateLimit,
   getClientIP,
@@ -127,7 +128,7 @@ async function deliverPasswordResetEmail({
 
   // Rate limit by IP address as additional protection. An unknown address would put every such
   // request in one shared bucket that anyone could fill to block other people's resets.
-  const ipRateLimit = clientIP === "unknown" ? { allowed: true } : await checkPasswordResetRateLimit(clientIP);
+  const ipRateLimit = clientIP === "unknown" ? { allowed: true } : await checkPasswordResetRateLimit(clientIP, AUTH_EMAILS_PER_IP);
   if (!ipRateLimit.allowed) {
     const resetTime = "resetTime" in ipRateLimit && ipRateLimit.resetTime ? new Date(ipRateLimit.resetTime) : new Date();
     const remainingTime = Math.ceil((resetTime.getTime() - Date.now()) / 1000 / 60);
@@ -242,24 +243,27 @@ export const auth = betterAuth({
             const remainingTime = Math.ceil(
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
-            throw new Error(
-              `Too many verification email requests. Please try again in ${remainingTime} minutes.`,
-            );
+            throw new APIError("TOO_MANY_REQUESTS", {
+              message: `Too many verification email requests. Please try again in ${remainingTime} minutes.`,
+            });
           }
 
-          // Rate limit by IP address as additional protection
+          // Rate limit by IP address as additional protection. As for password resets, an unknown address
+          // is skipped: one shared bucket would let a few sign-ups block everyone else's.
           const clientIP = request ? getClientIP(request.headers) : "unknown";
-          const ipRateLimit = await checkEmailVerificationRateLimit(clientIP);
+          const ipRateLimit = clientIP === "unknown"
+            ? { allowed: true }
+            : await checkEmailVerificationRateLimit(clientIP, AUTH_EMAILS_PER_IP);
           if (!ipRateLimit.allowed) {
-            const resetTime = ipRateLimit.resetTime
+            const resetTime = "resetTime" in ipRateLimit && ipRateLimit.resetTime
               ? new Date(ipRateLimit.resetTime)
               : new Date();
             const remainingTime = Math.ceil(
               (resetTime.getTime() - Date.now()) / 1000 / 60,
             );
-            throw new Error(
-              `Too many verification email requests from this location. Please try again in ${remainingTime} minutes.`,
-            );
+            throw new APIError("TOO_MANY_REQUESTS", {
+              message: `Too many verification email requests from this location. Please try again in ${remainingTime} minutes.`,
+            });
           }
 
           const emailService = EmailService.getInstance();

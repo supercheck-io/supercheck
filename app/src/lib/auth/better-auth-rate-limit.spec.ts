@@ -107,6 +107,8 @@ describe("betterAuthRateLimitRules", () => {
     expect(betterAuthRateLimitRules["/polar/webhooks"]).toBe(false);
     expect((betterAuthRateLimitRules["/sign-in/*"] as { max: number }).max).toBeGreaterThanOrEqual(30);
     expect(betterAuthRateLimitRules["/sign-up/*"]).toEqual({ window: 60, max: 10 });
+    expect(betterAuthRateLimitRules["/send-verification-email"]).toEqual({ window: 60, max: 10 });
+    expect(betterAuthRateLimitRules["/request-password-reset"]).toEqual({ window: 60, max: 10 });
     // Only the sign-in code checks get more room than the plugin's 3 per 10 s; password-checking 2FA endpoints keep it.
     expect(betterAuthRateLimitRules["/two-factor/verify-totp"]).toEqual({ window: 10, max: 10 });
     expect(betterAuthRateLimitRules["/two-factor/verify-backup-code"]).toEqual({ window: 10, max: 10 });
