@@ -789,7 +789,7 @@ describe('AI SRE CLI Commands', () => {
   })
 
   it('test get --include-script prints the decoded script without the table row that repeats the flag', async () => {
-    mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from('const k = "x"').toString('base64') } })
+    mockGet.mockResolvedValue({ data: { id: 't1', script: 'const k = "x"\n' } })
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: 't1' })
     expect(mockOutput).toHaveBeenCalledWith('const k = "x"\n', { redact: true })
@@ -807,10 +807,36 @@ describe('AI SRE CLI Commands', () => {
 
   it('test get --include-script warns only when redaction actually changes the script', async () => {
     const token = `sck_live_${'a'.repeat(32)}`
-    mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from(`const k = "${token}"`).toString('base64') } })
+    mockGet.mockResolvedValue({ data: { id: 't1', script: `const k = "${token}"\n` } })
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     mockGet.mockReset()
+  })
+
+  it.each([false, true])('test get --include-script keeps stored control characters from overwriting the terminal line (exact: %s)', async (exact) => {
+    mockGet.mockResolvedValue({ data: { id: 't1', script: 'const a = 1\r\nhidden()\rshown()\u009b2K\n' } })
+    setRevealSecrets(exact)
+    try { await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script']) } finally { setRevealSecrets(false); mockGet.mockReset() }
+    expect(mockOutput).toHaveBeenCalledWith('const a = 1\nhidden() shown() 2K\n', { redact: !exact })
+  })
+
+  // "YWJjZA==" is a script in its own right here; decoding what is already decoded would print "abcd".
+  it.each(['table', 'json'])('--include-script decodes a script once in %s output, even when its source is valid Base64', async (format) => {
+    outputFormat = format
+    const source = 'YWJjZA==\n'
+    try {
+      mockGet.mockResolvedValue({ data: { id: 't1', script: source } }) // the test route has decoded it
+      await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
+      if (format === 'json') expect(mockOutputDetail).toHaveBeenLastCalledWith({ id: 't1', script: source })
+      else expect(mockOutput).toHaveBeenLastCalledWith(source, { redact: true })
+      mockGet.mockResolvedValue({ data: { id: 'j1', tests: [{ id: 't1', name: 'Login', script: Buffer.from(source).toString('base64') }] } })
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      if (format === 'json') expect(mockOutputDetail).toHaveBeenLastCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login', script: source }] })
+      else expect(mockOutput).toHaveBeenLastCalledWith(`// Login\n${source}`, { redact: true })
+    } finally {
+      mockGet.mockReset()
+      jobCommand.commands.find((command) => command.name() === 'get')!.setOptionValue('includeScript', undefined)
+    }
   })
 
   describe('test scripts in JSON output', () => {
@@ -828,7 +854,7 @@ describe('AI SRE CLI Commands', () => {
 
     // GET returns the script decoded; create and update return it as stored.
     it.each([
-      ['get', () => { mockGet.mockResolvedValue({ data: { id: 't1', script: source } }); return ['get', 't1', '--include-script'] }],
+      ['get', () => { mockGet.mockResolvedValue({ data: { id: 't1', script: `${source}\n` } }); return ['get', 't1', '--include-script'] }],
       ['create', () => { mockPost.mockResolvedValue({ data: { test: { id: 't1', script: stored } } }); return ['create', '--title', 'Login', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
       ['update', () => { mockPatch.mockResolvedValue({ data: { id: 't1', script: stored } }); return ['update', 't1', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
     ])('test %s masks credentials in URL query strings, exact with --show-secrets', async (_name, arrange) => {

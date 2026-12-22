@@ -18,7 +18,7 @@ import { runCommand } from '../utils/exec.js'
 import { createTempPlaywrightConfig } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
 import { getSse } from '../utils/sse.js'
-import { decodeStoredTestScript, displayTestScript, encodeStoredTestScript } from '../utils/script.js'
+import { displayTestScript, encodeStoredTestScript, terminalText } from '../utils/script.js'
 import { readScriptMetadata, remoteOnlyTestType, scriptTestType, stripTitleMetadata } from '../utils/slug.js'
 import type { ApiTestType } from '../utils/validation.js'
 import { addAssignedTags, getAssignedTags, removeAssignedTags } from '../utils/tag-assignment.js'
@@ -237,19 +237,19 @@ testCommand
       () => client.get<Record<string, unknown>>(`/api/tests/${encodeURIComponent(id)}`, params),
     )
     if (options.includeScript && getOutputFormat() === 'table' && typeof data.script === 'string') {
-      // The table row would tell the reader to pass --include-script again, and its length is the stored
-      // encoding: print the decoded source below and leave the row out.
+      // The table row would tell the reader to pass --include-script again: print the source below and leave the row out.
+      // This route returns it decoded, and decoding again would corrupt a source that is itself valid Base64.
       // Redaction can alter a script that is redirected to a file, so the exact source needs the same opt-in as other secrets.
-      const script = decodeStoredTestScript(data.script) ?? ''
+      const script = data.script
       const exact = canRevealSecrets()
       const summary = { ...data }
       delete summary.script
       outputDetail(summary)
       if (!exact && redactText(script) !== script) logger.warn('Script output is redacted. Use --show-secrets to print the exact script.')
-      logger.output(script, { redact: !exact })
+      logger.output(terminalText(script), { redact: !exact })
       return
     }
-    outputDetail(typeof data.script === 'string' ? { ...data, script: displayTestScript(data.script) } : data)
+    outputDetail(typeof data.script === 'string' ? { ...data, script: redactText(data.script) } : data)
   })
 
 testCommand
