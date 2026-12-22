@@ -9191,7 +9191,7 @@
       "put": {
         "operationId": "updateTag",
         "summary": "Update a tag",
-        "description": "Rename a tag or change its color. The change applies wherever the tag is used.",
+        "description": "Rename a tag, change its color or both. Send only the fields you want to change. The change applies wherever the tag is used.",
         "tags": [
           "Tags"
         ],
@@ -9201,9 +9201,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "name"
-                ],
                 "properties": {
                   "name": {
                     "type": "string"
@@ -9231,7 +9228,7 @@
             }
           },
           "400": {
-            "description": "Tag name is missing, or a new name breaks the create rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), or a changed color is not a `#RRGGBB` hex value"
+            "description": "Neither a name nor a color was sent, or a new name breaks the create rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), or a changed color is not a `#RRGGBB` hex value"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
