@@ -563,7 +563,7 @@ describe("scheduled job bookkeeping", () => {
 });
 
 describe("legacy repeatables during the job scheduler rollout", () => {
-  const schedulerQueue = { getJobScheduler: jest.fn(), removeRepeatableByKey: jest.fn() };
+  const schedulerQueue = { getJobScheduler: jest.fn(), removeJobScheduler: jest.fn() };
   const nextMinute = Math.ceil(Date.now() / 60_000) * 60_000 + 60_000;
   const coveringScheduler = { key: "scheduled-job-job-1", iterationCount: 4, pattern: "* * * * *", tz: "UTC", next: nextMinute };
   const legacyTick = { ...scheduledJob, id: "repeat:md5:1", repeatJobKey: "md5", attemptsMade: 0, timestamp: Date.now(), opts: { delay: 0 } } as unknown as Parameters<typeof processScheduledJob>[0];
@@ -571,7 +571,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(jest.requireMock("@/lib/queue").getQueues).mockResolvedValue({ jobSchedulerQueue: schedulerQueue });
-    schedulerQueue.removeRepeatableByKey.mockResolvedValue(true);
+    schedulerQueue.removeJobScheduler.mockResolvedValue(true);
   });
 
   it("a legacy tick next to the job's scheduler removes itself and creates no run", async () => {
@@ -580,13 +580,13 @@ describe("legacy repeatables during the job scheduler rollout", () => {
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
     await expect(processScheduledJob(legacyTick)).resolves.toEqual({ success: true });
     expect(schedulerQueue.getJobScheduler).toHaveBeenCalledWith("scheduled-job-job-1");
-    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(schedulerQueue.removeJobScheduler).toHaveBeenCalledWith("md5");
     expect(db.select).toHaveBeenCalledTimes(1);
   });
 
   it("still skips a covered legacy tick when removing its repeatable fails", async () => {
     schedulerQueue.getJobScheduler.mockResolvedValue(coveringScheduler);
-    schedulerQueue.removeRepeatableByKey.mockRejectedValue(new Error("redis down"));
+    schedulerQueue.removeJobScheduler.mockRejectedValue(new Error("redis down"));
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
     await expect(processScheduledJob(legacyTick)).resolves.toEqual({ success: true });
     expect(db.select).toHaveBeenCalledTimes(1);
@@ -617,7 +617,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
       .mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: null }]))
       .mockReturnValueOnce(selectRows([{ status: "active" }]));
     await processScheduledJob(legacyTick);
-    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(schedulerQueue.removeJobScheduler).toHaveBeenCalledWith("md5");
     expect(deleteScheduledJob).toHaveBeenCalled(); // went on past the duplicate check (here: cron cleared)
   });
 
@@ -626,7 +626,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *" }]));
     const stale = { ...legacyTick, opts: { delay: 0, repeat: { pattern: "0 * * * *" } } } as typeof legacyTick;
     await expect(processScheduledJob(stale)).resolves.toEqual({ success: true });
-    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(schedulerQueue.removeJobScheduler).toHaveBeenCalledWith("md5");
     expect(db.select).toHaveBeenCalledTimes(1); // no run
   });
 
@@ -646,7 +646,7 @@ describe("legacy repeatables during the job scheduler rollout", () => {
     await processScheduledJob(tick);
     expect(schedulerQueue.getJobScheduler).not.toHaveBeenCalled();
     expect(deleteScheduledJob).toHaveBeenCalledWith("job-1", { throwOnError: true });
-    expect(schedulerQueue.removeRepeatableByKey).not.toHaveBeenCalled(); // removeJobScheduler already covered it
+    expect(schedulerQueue.removeJobScheduler).not.toHaveBeenCalled(); // deleteScheduledJob already covered it
   });
 
   it("drops its own legacy repeatable along with the scheduler when the job should no longer run", async () => {
@@ -654,6 +654,6 @@ describe("legacy repeatables during the job scheduler rollout", () => {
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "job-1", projectId: "project-1", organizationId: "org-1", cronSchedule: "*/5 * * * *", deletingAt: new Date() }]));
     await expect(processScheduledJob(legacyTick)).resolves.toEqual({ success: true });
     expect(deleteScheduledJob).toHaveBeenCalledWith("job-1", { throwOnError: true });
-    expect(schedulerQueue.removeRepeatableByKey).toHaveBeenCalledWith("md5");
+    expect(schedulerQueue.removeJobScheduler).toHaveBeenCalledWith("md5");
   });
 });
