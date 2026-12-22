@@ -359,6 +359,22 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
   });
 
+  it("spends no allowance on a request that is refused as a duplicate or out of date", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 2', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const publish = (offset: number, notifySubscribers: boolean) => createMaintenanceWindow(admin, oneOff(offset, 60, { notifySubscribers, statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    expect(await publish(120, true)).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+    expect(await publish(120, true)).toMatchObject({ ok: false, code: "conflict" });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+
+    const other = await publish(600, false);
+    if (!other.ok) throw new Error(other.error);
+    const [first] = await client`SELECT to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(local_start_time, 'HH24:MI') AS "localStartTime" FROM maintenance_windows WHERE id <> ${other.window.id}`;
+    expect(await updateMaintenanceWindow(admin, other.window.id, { ...first, notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "conflict" });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
   it("counts turning notices on against the page's limit once, and writes nothing when it is refused", async () => {
     const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
     const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;

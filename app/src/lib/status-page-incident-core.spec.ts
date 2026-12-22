@@ -82,6 +82,28 @@ it("changes it for maintenance in progress, whose end notice is still to come", 
   expect(written[0]).toEqual(expect.objectContaining({ autoTransitionDeliverNotificationsAtEnd: false }));
 });
 
+it("counts turning the start and end notices on against the page's limit, once", async () => {
+  const off = { ...scheduled, deliverNotifications: false, autoTransitionDeliverNotificationsAtStart: false, autoTransitionDeliverNotificationsAtEnd: false };
+  const quiet = { ...input, deliverNotifications: false };
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue(off);
+  checkAndIncrement.mockClear();
+  checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 });
+  expect(await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: true } as never)).toMatchObject({ success: false, limit: { retryAfter: 90 } });
+  expect(db.transaction).not.toHaveBeenCalled();
+
+  // One unit, also when the update itself notifies.
+  checkAndIncrement.mockClear();
+  expect((await updateStatusPageIncident(actor, { ...quiet, deliverNotifications: true, maintenanceNotifications: true } as never)).success).toBe(true);
+  expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+
+  // Turning them off, or leaving them on, is free.
+  checkAndIncrement.mockClear();
+  expect((await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: false } as never)).success).toBe(true);
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...off, deliverNotifications: true, autoTransitionDeliverNotificationsAtStart: true, autoTransitionDeliverNotificationsAtEnd: true });
+  expect((await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: true } as never)).success).toBe(true);
+  expect(checkAndIncrement).not.toHaveBeenCalled();
+});
+
 it("leaves the stored choice alone when the caller does not send one", async () => {
   expect((await updateStatusPageIncident(actor, input as never)).success).toBe(true);
   expect(written[0]).not.toHaveProperty("autoTransitionDeliverNotificationsAtStart");

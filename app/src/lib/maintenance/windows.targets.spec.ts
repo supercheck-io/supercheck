@@ -2,8 +2,11 @@
 let rows: unknown[][] = [];
 jest.mock("@/utils/db", () => {
   const chain: Record<string, unknown> = {};
-  for (const m of ["select", "from", "where", "limit"]) chain[m] = () => chain;
+  for (const m of ["select", "from", "leftJoin", "innerJoin", "where", "orderBy", "limit"]) chain[m] = () => chain;
   chain.then = (res: (v: unknown) => unknown) => Promise.resolve(rows.shift() ?? []).then(res);
+  // No insert or update: a write inside the transaction throws.
+  chain.execute = async () => [];
+  chain.transaction = (run: (tx: unknown) => unknown) => run({ select: chain.select, execute: chain.execute });
   return { db: chain };
 });
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
@@ -54,7 +57,6 @@ it("create: over the subscriber notification limit, or without the limiter, noth
   const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });
   const input = { title: "Deploy", scope: "project", ...schedule, notifySubscribers: true, statusPages: [{ statusPageId: id, componentIds: [monitorId] }] };
-  // The mocked db has no transaction(), so reaching the write would throw.
   await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toEqual({ ok: false, code: "rate_limited", error: "Too many subscriber notifications", retryAfterSeconds: 90 });
   expect(notifyLimitFailure).toHaveBeenCalledWith(id);
   expect(createStatusPageIncident).not.toHaveBeenCalled();

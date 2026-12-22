@@ -360,13 +360,8 @@ export async function createMaintenanceWindow(
     const error = await findStatusPageTargetError({ organizationId: actor.organizationId, projectId: actor.project.id }, page.statusPageId, page.componentIds);
     if (error) return { ok: false, code: "not_found", error };
   }
-  // Taken before anything is written, so a refusal never leaves a window without its post.
-  if (data.notifySubscribers) {
-    const refused = await takeNotifyAllowance(data.statusPages);
-    if (refused) return refused;
-  }
 
-  const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" }> => {
+  const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" } | { refused: WindowResult<never> }> => {
     // Serialises creates per project so the cap holds.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`maintenance:${actor.project.id}`}))`);
     const [live] = await tx.select({ n: count() }).from(maintenanceWindows).where(and(
@@ -375,6 +370,9 @@ export async function createMaintenanceWindow(
     if (Number(live?.n ?? 0) >= MAX_LIVE_WINDOWS) return { error: "capped" };
     const { overlaps, identical } = await findOverlaps(tx, actor.project.id, { scope: data.scope, targets, schedule, occurrence, statusPageIds: data.statusPages.map((page) => page.statusPageId) });
     if (identical) return { error: "identical" };
+    // Taken after the checks, so a request refused as a conflict costs nothing, and before any write, so a refusal never leaves a window without its post.
+    const refused = data.notifySubscribers ? await takeNotifyAllowance(data.statusPages) : null;
+    if (refused) return { refused };
     const [row] = await tx.insert(maintenanceWindows).values({
       organizationId: actor.organizationId,
       projectId: actor.project.id,
@@ -398,6 +396,7 @@ export async function createMaintenanceWindow(
     }
     return { window: row!, overlaps };
   });
+  if ("refused" in created) return created.refused;
   if ("error" in created) {
     return {
       ok: false,
@@ -527,6 +526,11 @@ export async function linkStatusPagePost(
 }
 
 class PostGoneError extends Error {}
+class NotifyRefusedError extends Error {
+  constructor(readonly result: WindowResult<never>) {
+    super("Subscriber notification refused");
+  }
+}
 const CHANGED = { ok: false as const, code: "conflict" as const, error: "The window changed meanwhile. Reload and try again." };
 
 /** Moves linked scheduled status-page incidents to a new end; the status-page reconciler completes them with their notices. */
@@ -581,15 +585,6 @@ export async function updateMaintenanceWindow(
   let identical = false;
   let overlapsWith: WindowOverlap[] = [];
   let updated: typeof maintenanceWindows.$inferSelect | undefined;
-  // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
-  if (data.notifySubscribers) {
-    const pages = await db.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
-      .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))
-      .union(db.select({ statusPageId: maintenanceWindowStatusPages.statusPageId }).from(maintenanceWindowStatusPages)
-        .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.notifySubscribers, false))));
-    const refused = await takeNotifyAllowance(pages);
-    if (refused) return refused;
-  }
   try {
     [updated] = await db.transaction(async (tx) => {
     // The same per-project lock create takes, so a duplicate cannot slip in beside a create.
@@ -604,6 +599,16 @@ export async function updateMaintenanceWindow(
     }
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
+    // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
+    // Taken once this edit is known to apply; a refusal rolls it back.
+    if (data.notifySubscribers) {
+      const pages = await tx.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))
+        .union(tx.select({ statusPageId: maintenanceWindowStatusPages.statusPageId }).from(maintenanceWindowStatusPages)
+          .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.notifySubscribers, false))));
+      const refused = await takeNotifyAllowance(pages);
+      if (refused) throw new NotifyRefusedError(refused);
+    }
     if (targets !== undefined) {
       await tx.delete(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
       if (targets.length) await tx.insert(maintenanceWindowTargets).values(targets.map((t) => ({ windowId: row.id, targetType: t.type, targetId: t.id })));
@@ -668,6 +673,7 @@ export async function updateMaintenanceWindow(
     }).where(eq(maintenanceWindows.id, row.id)).returning();
     });
   } catch (error) {
+    if (error instanceof NotifyRefusedError) return error.result;
     if (error instanceof PostGoneError) return { ok: false, code: "conflict", error: "This window is no longer on a status page. Reload and try again." };
     throw error;
   }

@@ -520,7 +520,11 @@ export async function updateStatusPageIncident(
       return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
     }
 
-    const limited = validatedData.deliverNotifications && !options?.skipNotifyLimit ? await notifyLimitFailure(validatedData.statusPageId) : null;
+    // Turning the later start and end notices on counts too, as it does on a maintenance window.
+    const turnsNoticesOn = validatedData.maintenanceNotifications === true &&
+      [existingIncident.deliverNotifications, existingIncident.autoTransitionDeliverNotificationsAtStart, existingIncident.autoTransitionDeliverNotificationsAtEnd].includes(false);
+    const notifies = validatedData.deliverNotifications || turnsNoticesOn;
+    const limited = notifies && !options?.skipNotifyLimit ? await notifyLimitFailure(validatedData.statusPageId) : null;
     if (limited) return limited;
 
     // A caller that sent no explicit choice restores components only when this update first resolves the incident.
