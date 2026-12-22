@@ -737,6 +737,18 @@ describe('NotificationService', () => {
       expect(result.results[0].error).toContain('must use HTTPS');
     });
 
+    it('sends to a Telegram channel saved with white space around its token', async () => {
+      const pasted: NotificationProvider = {
+        id: 'p-tg',
+        type: 'telegram',
+        config: { botToken: ' 123456:ABC-def\n', chatId: 'c' },
+      };
+      await service.sendNotificationToMultipleProviders([pasted], basePayload);
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        'https://api.telegram.org/bot123456:ABC-def/sendMessage',
+      );
+    });
+
     it('rejects a Telegram bot token that could alter the URL path', async () => {
       const bad: NotificationProvider = {
         id: 'p-bad-tg',
