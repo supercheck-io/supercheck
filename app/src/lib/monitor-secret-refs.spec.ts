@@ -13,7 +13,7 @@ const logAuditEvent = jest.fn();
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
 
 import type { AuthContext } from "@/lib/auth-context";
-import { monitorSecretNames, validateMonitorSecretRefs } from "./monitor-secret-refs";
+import { monitorSecretNames, validateMonitorSecretRefs, writeDependsOnStoredState } from "./monitor-secret-refs";
 
 const ctx = (over: Partial<AuthContext> = {}) =>
   ({ userId: "u", organizationId: "o", project: { id: "p" }, isCliAuth: false, ...over }) as unknown as AuthContext;
@@ -35,6 +35,25 @@ describe("monitorSecretNames", () => {
     expect(monitorSecretNames({ mcp: { auth: { type: "none" } } })).toEqual([]);
     expect(monitorSecretNames(null)).toEqual([]);
     expect(monitorSecretNames("x")).toEqual([]);
+  });
+});
+
+describe("writeDependsOnStoredState", () => {
+  const website = { type: "website", target: "https://example.com", config: {} };
+  it.each([
+    ["turning SSL Check on", website, { config: { enableSslCheck: true } }, true],
+    ["resending a website's target", website, { target: website.target }, true],
+    ["moving any target", { ...website, type: "http_request" }, { target: "https://other.example" }, true],
+    ["becoming a website with SSL Check on", { ...website, type: "http_request" }, { type: "website", config: { enableSslCheck: true } }, true],
+    ["becoming a website whose stored config has SSL Check on", { ...website, type: "http_request", config: { enableSslCheck: true } }, { type: "website" }, true],
+    ["becoming a website and resending the target", { ...website, type: "http_request" }, { type: "website", target: website.target }, true],
+    ["becoming a website without SSL Check", { ...website, type: "http_request", config: { enableSslCheck: true } }, { type: "website", config: {} }, false],
+    ["a secret in the stored config", { ...website, config: { auth: { secretKey: "K" } } }, {}, true],
+    ["a secret in the new config", website, { config: { auth: { secretKey: "K" } } }, true],
+    ["an unrelated edit", website, {}, false],
+    ["resending another type's target", { ...website, type: "http_request" }, { target: website.target }, false],
+  ])("%s", (_name, current, update, expected) => {
+    expect(writeDependsOnStoredState(current, update)).toBe(expected);
   });
 });
 

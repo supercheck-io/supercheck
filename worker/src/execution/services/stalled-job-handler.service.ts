@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import { DbService } from './db.service';
 import { JobNotificationService } from './job-notification.service';
+import { withPendingJobAlert } from './pending-job-alert';
 import {
   and,
   asc,
@@ -181,6 +182,21 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    // Also before the scan: these runs are already finished, so it never returns them.
+    try {
+      const redelivered =
+        await this.jobNotificationService.redeliverPendingAlerts();
+      if (redelivered > 0) {
+        this.logger.warn(
+          `Took over ${redelivered} job alerts their worker did not finish`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to redeliver job alerts: ${(error as Error).message}`,
+      );
+    }
+
     try {
       const recoverQueuedCancellations =
         this.configService.get<string>('CANCELLED_QUEUED_RECOVERY_ENABLED') ===
@@ -348,6 +364,11 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
               completedAt: now,
               // A cancelled run keeps its marker while callback recovery locks protect its artifacts.
               errorDetails: sql`CASE WHEN ${schema.runs.errorDetails} = ${RUN_CANCELLATION_MARKER} THEN ${schema.runs.errorDetails} ELSE ${STALLED_ERROR_MESSAGE} END`,
+              // The job alert this owes, as notifyStalledRuns sends it below; none for a cancelled run.
+              metadata: sql`CASE WHEN ${schema.runs.jobId} IS NULL OR ${schema.runs.errorDetails} IS NOT DISTINCT FROM ${RUN_CANCELLATION_MARKER} THEN ${schema.runs.metadata} ELSE ${withPendingJobAlert(
+                schema.runs.metadata,
+                sql`jsonb_build_object('finalStatus', 'error', 'durationSeconds', greatest(0, floor(extract(epoch from now() - coalesce(${schema.runs.startedAt}, ${schema.runs.createdAt}))))::int, 'location', ${schema.runs.location}, 'totalTests', 1, 'passedTests', 0, 'withReason', true)`,
+              )} END`,
             })
             .where(
               and(

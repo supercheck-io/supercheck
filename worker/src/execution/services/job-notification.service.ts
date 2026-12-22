@@ -29,6 +29,8 @@ export interface JobNotificationParams {
   errorMessage?: string | null;
   /** The user cancelled the run: it is neither a failure to alert on nor part of a streak. */
   cancelled?: boolean;
+  /** Set when the worker that finished the run died before alerting: when the run finished. */
+  redeliveredFor?: Date;
 }
 
 // A user-cancelled run is stored as 'error'; it must not count toward or reset a streak.
@@ -135,12 +137,20 @@ export class JobNotificationService {
     jobId: string,
     runId: string,
     recoveryThreshold: number,
+    redeliveredFor?: Date,
   ): Promise<void> {
-    const recentRuns = await this.dbService.getRecentRunsForJob(
+    let recentRuns = await this.dbService.getRecentRunsForJob(
       jobId,
       recoveryThreshold + 1,
     );
     if (hasNewerFailure(recentRuns, runId, recoveryThreshold + 1)) return;
+    // Later passes must not hide that this run was the one that recovered the job.
+    if (redeliveredFor)
+      recentRuns = await this.dbService.getRecentRunsForJob(
+        jobId,
+        recoveryThreshold + 1,
+        redeliveredFor,
+      );
     // The passing run's finish time: failures are compared on run time, not on when this code ran.
     const recoveredAt =
       recentRuns.find((run) => run.id === runId)?.completedAt ?? new Date();
@@ -170,7 +180,45 @@ export class JobNotificationService {
     }
   }
 
-  async handleJobNotifications({
+  async handleJobNotifications(params: JobNotificationParams): Promise<void> {
+    try {
+      await this.deliver(params);
+    } catch {
+      return; // Already logged. The alert stays owed, so the sweep sends it.
+    }
+    try {
+      await this.dbService.clearPendingJobAlert(params.runId);
+    } catch (error) {
+      this.logger.warn(
+        `Could not mark the alert of run ${params.runId} as handled; the sweep checks it again: ${getErrorMessage(error)}`,
+      );
+    }
+  }
+
+  /** Sends the job alerts of finished runs whose worker died, or failed, before it sent them. */
+  async redeliverPendingAlerts(): Promise<number> {
+    const due = await this.dbService.claimDueJobAlerts();
+    await Promise.all(
+      due.map(({ runId, jobId, completedAt, errorDetails, alert }) =>
+        this.handleJobNotifications({
+          jobId: jobId ?? '',
+          runId,
+          finalStatus: alert.finalStatus,
+          durationSeconds: alert.durationSeconds,
+          results: Array.from({ length: alert.totalTests }, (_, i) => ({
+            success: i < alert.passedTests,
+          })),
+          jobType: alert.jobType,
+          location: alert.location,
+          errorMessage: alert.withReason ? errorDetails : undefined,
+          redeliveredFor: completedAt ?? undefined,
+        }),
+      ),
+    );
+    return due.length;
+  }
+
+  private async deliver({
     jobId,
     organizationId,
     projectId,
@@ -182,6 +230,7 @@ export class JobNotificationService {
     location,
     errorMessage,
     cancelled,
+    redeliveredFor,
   }: JobNotificationParams): Promise<void> {
     try {
       if (!jobId || cancelled) {
@@ -224,6 +273,7 @@ export class JobNotificationService {
           jobId,
           runId,
           job.alertConfig?.recoveryThreshold || 1,
+          redeliveredFor,
         );
       }
 
@@ -269,7 +319,12 @@ export class JobNotificationService {
       const recentRuns = await this.dbService.getRecentRunsForJob(
         jobId,
         recentRunsLimit,
+        redeliveredFor,
       );
+      // What finished after the run of a redelivered alert; the same list otherwise.
+      const latestRuns = redeliveredFor
+        ? await this.dbService.getRecentRunsForJob(jobId, recentRunsLimit)
+        : recentRuns;
 
       // A timeout is a failed run for the streak; alertOnTimeout only picks the alert type.
       const normalizedStatus =
@@ -280,7 +335,7 @@ export class JobNotificationService {
       let consecutiveSuccesses = normalizedStatus === 'passed' ? 1 : 0;
       // A newer run may already have alerted: this run counts as "since the alert" only if it finished after it.
       const currentRun = recentRuns.find((run) => run.id === runId);
-      const currentAt = currentRun?.completedAt ?? new Date();
+      const currentAt = currentRun?.completedAt ?? redeliveredFor ?? new Date();
 
       const countFailureStreak = (lastSentAt: Date | null) => {
         let consecutiveFailures = 1;
@@ -323,7 +378,10 @@ export class JobNotificationService {
       let alertState: Awaited<ReturnType<DbService['getJobAlertStreakState']>> =
         { sent: 0, lastSentAt: null };
       if (normalizedStatus === 'failed') {
-        alertState = await this.dbService.getJobAlertStreakState(jobId);
+        alertState = await this.dbService.getJobAlertStreakState(
+          jobId,
+          redeliveredFor && { runId, finishedAt: redeliveredFor },
+        );
         consecutiveFailures = countFailureStreak(
           alertState.lastSentAt,
         ).consecutiveFailures;
@@ -343,7 +401,7 @@ export class JobNotificationService {
       // A pass finishing after a newer failure must neither alert success nor resolve that failure's page.
       const supersededPass =
         normalizedStatus === 'passed' &&
-        hasNewerFailure(recentRuns, runId, recentRunsLimit);
+        hasNewerFailure(latestRuns, runId, recentRunsLimit);
       const shouldNotifySuccess =
         alertConfig.alertOnSuccess &&
         normalizedStatus === 'passed' &&
@@ -443,7 +501,7 @@ export class JobNotificationService {
         targetName: job.name,
         targetId: job.id,
         severity,
-        timestamp: new Date(),
+        timestamp: redeliveredFor ?? new Date(),
         projectId: job.projectId,
         projectName,
         metadata: {
@@ -496,6 +554,25 @@ export class JobNotificationService {
           );
         }
       }
+      if (redeliveredFor) {
+        if (alertType === 'job_success') {
+          const alerted =
+            await this.dbService.getSuccessAlertedProviders(runId);
+          sendTo = sendTo.filter((provider) => !alerted.has(provider.id));
+        } else if (
+          latestRuns.some(
+            (run) =>
+              run.status === 'passed' &&
+              !!run.completedAt &&
+              run.completedAt > redeliveredFor,
+          )
+        ) {
+          // The job has passed since: that pass sent no resolve, so a page opened now would stay open.
+          sendTo = sendTo.filter(
+            (provider) => !isPagingPreset(provider.config?.preset),
+          );
+        }
+      }
       if (sendTo.length === 0) return;
       const reservedRows = new Map<string, string>();
       if (alertType === 'job_failed' || alertType === 'job_timeout') {
@@ -504,10 +581,11 @@ export class JobNotificationService {
             jobId,
             runId,
             type: alertType,
-            providerIds: providers.map((provider) => provider.id),
+            providerIds: sendTo.map((provider) => provider.id),
             message: payload.message,
             jobName: job.name,
             observedAt: currentAt,
+            redelivery: !!redeliveredFor,
             shouldAlert: (state) => shouldAlertOnStreak(state),
           });
           if (claimed.size === 0) {
@@ -517,7 +595,7 @@ export class JobNotificationService {
             return;
           }
           claimed.forEach((id, providerId) => reservedRows.set(providerId, id));
-          sendTo = providers.filter((provider) => claimed.has(provider.id));
+          sendTo = sendTo.filter((provider) => claimed.has(provider.id));
         } catch (claimError) {
           this.logger.error(
             `Failed to reserve alert slot for job ${jobId}; sending unreserved: ${getErrorMessage(claimError)}`,
@@ -598,6 +676,7 @@ export class JobNotificationService {
       this.logger.error(
         `Failed to handle job notifications for job ${jobId}: ${getErrorMessage(error)}`,
       );
+      throw error;
     }
   }
 }

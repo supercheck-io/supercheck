@@ -5,6 +5,7 @@
     "listOrganizations",
     "listProjects",
     "listProjectMembers",
+    "listUserProjects",
     "listDeletedProjects",
     "listOrganizationMembers",
     "listOrganizationInvitations",

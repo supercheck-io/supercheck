@@ -18,6 +18,7 @@ const files = [
   "splunk",
   "gcp-monitoring",
   "azure-monitor",
+  "cloudwatch-metrics",
 ];
 
 if (!existsSync(prettier)) {

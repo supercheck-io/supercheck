@@ -35,6 +35,11 @@ jest.mock("@/lib/services/subscription-service", () => {
   };
 });
 jest.mock("@/utils/db", () => ({ db: {} }));
+const updateMonitorHandler = jest.fn();
+jest.mock("@/lib/monitor-service", () => ({
+  ...jest.requireActual("@/lib/monitor-service"),
+  updateMonitorHandler: (...args: unknown[]) => updateMonitorHandler(...args),
+}));
 jest.mock("@/lib/rbac/middleware", () => ({
   checkPermissionWithContext: jest.fn(() => true),
 }));
@@ -196,5 +201,52 @@ describe("monitor write validation answers 400, never 500", () => {
     );
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({ error: "Invalid input" });
+  });
+});
+
+describe("collection PUT on a website monitor with SSL Check and an http:// target", () => {
+  const { db } = jest.requireMock("@/utils/db") as { db: { select?: unknown } };
+  const id = "00000000-0000-4000-8000-000000000001";
+  const store = (target: string, enableSslCheck: boolean, type = "website") => {
+    const row = { projectId: "project-1", organizationId: "org-1", type, frequencyMinutes: 5, status: "up", alertConfig: null, target, config: { enableSslCheck } };
+    db.select = () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) });
+  };
+  const put = (fields: object) =>
+    PUT(new NextRequest("http://localhost/api/monitors", { method: "PUT", body: JSON.stringify({ id, ...fields }), headers: { "content-type": "application/json" } }));
+  beforeEach(() => {
+    updateMonitorHandler.mockReset().mockResolvedValue({ id, type: "website", target: "http://example.com", config: { enableSslCheck: true } });
+    requireAuthContext.mockResolvedValue({ userId: "user-1", organizationId: "org-1", project: { id: "project-1", name: "Project" }, isCliAuth: true });
+  });
+  afterEach(() => { delete db.select; });
+
+  it("keeps a monitor already saved that way editable", async () => {
+    store("http://example.com", true);
+    expect((await put({ name: "Renamed" })).status).toBe(200);
+    expect((await put({ target: "http://example.com", config: { enableSslCheck: true } })).status).toBe(200);
+    expect(updateMonitorHandler).toHaveBeenCalledTimes(2);
+  });
+
+  it("turns SSL Check on only while the stored target is the one it checked", async () => {
+    store("https://example.com", false);
+    expect((await put({ config: { enableSslCheck: true } })).status).toBe(200);
+    expect(updateMonitorHandler.mock.calls[0][2]).toMatchObject({ expectSecretState: { target: "https://example.com", config: { enableSslCheck: false } } });
+  });
+
+  it("makes another type a website with SSL Check on only while the stored target is the one it checked", async () => {
+    store("https://example.com", false, "http_request");
+    expect((await put({ type: "website", config: { enableSslCheck: true } })).status).toBe(200);
+    expect(updateMonitorHandler.mock.calls[0][2]).toMatchObject({ expectSecretState: { target: "https://example.com" } });
+  });
+
+  it("refuses an update that creates the combination", async () => {
+    store("http://example.com", false);
+    const turnedOn = await put({ config: { enableSslCheck: true } });
+    store("https://example.com", true);
+    const moved = await put({ target: "http://example.com" });
+    for (const response of [turnedOn, moved]) {
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ details: expect.stringContaining("needs an https:// target") });
+    }
+    expect(updateMonitorHandler).not.toHaveBeenCalled();
   });
 });
