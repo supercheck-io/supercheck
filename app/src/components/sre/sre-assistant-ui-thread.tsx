@@ -60,7 +60,8 @@ import {
   toolProgressLabel,
   type SreToolActivity,
 } from "@/lib/sre/chat-activity";
-import { extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { ACTION_ONLY_REPLY, extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { CopilotActionCard } from "@/components/sre/sre-copilot-action-card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/utils/auth-client";
@@ -135,6 +136,11 @@ type SreAssistantUiThreadProps = {
   onError: (message: string) => void;
   /** The reply this chat names was replaced in another tab; reload the saved replies and their ids. */
   onReplyReplaced?: () => void;
+  /** A regeneration produced nothing, so the earlier reply stays saved; show it again. */
+  onReplyKept?: () => void;
+  /** The chat's Live sources choice, kept by the parent because it remounts this thread to show other messages. */
+  initialUseLiveConnectorTools?: boolean;
+  onUseLiveConnectorToolsChange?: (enabled: boolean) => void;
 };
 
 /** Error code the chat route returns when the reply to regenerate was replaced elsewhere. */
@@ -256,7 +262,8 @@ export function uiMessagesToHistoryMessages(
       return [];
     }
 
-    const content = textFromUiMessage(message);
+    // A live reply with only an action card has no text; the server saves it with this one.
+    const content = textFromUiMessage(message) || (message.role === "assistant" && messageActionIds(message).length ? ACTION_ONLY_REPLY : "");
     if (!content) {
       return [];
     }
@@ -865,12 +872,15 @@ export function SreAssistantUiThread({
   onClearError,
   onError,
   onReplyReplaced,
+  onReplyKept,
+  initialUseLiveConnectorTools = true,
+  onUseLiveConnectorToolsChange,
 }: SreAssistantUiThreadProps) {
   const { currentProject } = useProjectContext();
   const canUseLiveConnectors = canUseSreLiveConnectors(
     currentProject?.userRole,
   );
-  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(true);
+  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(initialUseLiveConnectorTools);
   const uiMessages = useMemo(
     () => historyMessagesToUiMessages(initialMessages),
     [initialMessages],
@@ -904,15 +914,22 @@ export function SreAssistantUiThread({
       onError(formatCopilotError(error));
       if (isReplyReplacedError(error)) onReplyReplaced?.();
     },
-    onFinish: ({ message, messages, isAbort, isError, isDisconnect }) => {
-      // A regeneration stopped before any text is not stored and the replaced reply stays, so keep naming that reply.
-      const emptyStoppedRegeneration = isAbort && lastAssistant.regenerating && !textFromUiMessage(message);
-      if (message.role === "assistant" && !emptyStoppedRegeneration) lastAssistant.set(message.id);
+    onFinish: ({ message, messages, isAbort, isError, isDisconnect, finishReason }) => {
+      // An empty regeneration is not stored and the replaced reply stays, so keep naming that reply.
+      const emptyRegeneration =
+        lastAssistant.regenerating &&
+        regenerationIsEmpty({ text: textFromUiMessage(message), actionCount: messageActionIds(message).length, ended: isAbort || isError, finishReason });
+      if (message.role === "assistant" && !emptyRegeneration) lastAssistant.set(message.id);
       if (!isActiveRef.current) {
         return;
       }
       const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect });
       if (emptyReplyError) onError(emptyReplyError);
+      if (emptyRegeneration) {
+        // The SDK already dropped the earlier reply from `messages`; it is still saved, so show it again.
+        onReplyKept?.();
+        return;
+      }
       const resolvedConversationId = message.metadata?.conversationId;
       if (!resolvedConversationId) {
         return;
@@ -948,7 +965,10 @@ export function SreAssistantUiThread({
         incidentId={incidentId}
         useLiveConnectorTools={useLiveConnectorTools && canUseLiveConnectors}
         canUseLiveConnectors={canUseLiveConnectors}
-        onUseLiveConnectorToolsChange={setUseLiveConnectorTools}
+        onUseLiveConnectorToolsChange={(enabled) => {
+          setUseLiveConnectorTools(enabled);
+          onUseLiveConnectorToolsChange?.(enabled);
+        }}
         onClearError={onClearError}
       />
     </AssistantRuntimeProvider>
