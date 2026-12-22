@@ -45,6 +45,7 @@ const STATE_VISUAL: Record<string, { icon: LucideIcon; tone: IconTone }> = {
   acknowledged: { icon: UserCheck, tone: "amber" },
   resolved: { icon: CircleCheck, tone: "emerald" },
   recovered: { icon: HeartPulse, tone: "emerald" },
+  source_recovered: { icon: HeartPulse, tone: "slate" },
   reopened: { icon: RotateCcw, tone: "rose" },
   failure_returned: { icon: RotateCcw, tone: "rose" },
   assigned: { icon: ArrowRightLeft, tone: "slate" },

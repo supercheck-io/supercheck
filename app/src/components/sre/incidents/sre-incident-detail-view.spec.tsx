@@ -496,6 +496,19 @@ describe("SreIncidentDetailView", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("lets the router see the tab change, so its next refresh does not bring the old ?tab= back", () => {
+    // Next's patched replaceState ignores a call that carries its own state marker, and later rewrites the address from its stale copy.
+    window.history.replaceState({ __NA: true }, "", "/incidents/42?tab=investigation");
+    const replaceState = jest.spyOn(window.history, "replaceState");
+    render(<SreIncidentDetailView detail={detailFixture()} services={[]} initialTab="investigation" />);
+    openTab("Overview");
+    expect(window.location.search).toBe("");
+    expect(replaceState).toHaveBeenCalled();
+    expect(replaceState.mock.calls.filter(([state]) => state?.__NA)).toEqual([]);
+    replaceState.mockRestore();
+    window.history.replaceState(null, "", "/");
+  });
+
   it.each([
     ["investigation", "Mock AI investigation panel"],
     ["evidence", "Monitor timeout"],

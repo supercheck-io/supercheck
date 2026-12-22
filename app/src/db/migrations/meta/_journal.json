@@ -771,6 +771,13 @@
       "when": 1797533597847,
       "tag": "0109_status_page_domain_claim_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797908544961,
+      "tag": "0110_maintenance_posted_occurrence",
+      "breakpoints": true
     }
   ]
 }
