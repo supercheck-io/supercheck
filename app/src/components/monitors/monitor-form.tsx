@@ -1255,6 +1255,14 @@ export function MonitorForm({
     }
   }
 
+  const submitForm = form.handleSubmit(onSubmit, (errors) => {
+    invalidSubmitMessageRef.current =
+      firstErrorMessage(errors) ?? "Please fix the highlighted fields";
+    // The fields to fix are in the form, not in the Alerts or Locations panel.
+    setShowAlerts(false);
+    setShowLocationSettings(false);
+  });
+
   async function handleDirectSave(
     apiData: Record<string, unknown>
   ) {
@@ -1283,7 +1291,7 @@ export function MonitorForm({
 
       toast.success(editMode ? "Monitor updated" : "Monitor created", {
         description: editMode
-          ? `Monitor "${apiData.name}" has been updated.`
+          ? `Monitor "${apiData.name ?? form.getValues("name")}" has been updated.`
           : `Monitor "${apiData.name}" has been created.`,
       });
 
@@ -1372,6 +1380,11 @@ export function MonitorForm({
     // Save alerts and/or location config
     // IMPORTANT: Merge with existing config to preserve fields like testId
     if (editMode && id) {
+      // Unsaved edits in the form are saved too; without any, stored values are not validated again.
+      if (form.formState.isDirty) {
+        await submitForm();
+        return;
+      }
       const updateData = {
         alertConfig: alertConfig,
         config: {
@@ -1554,11 +1567,7 @@ export function MonitorForm({
         <CardContent className="space-y-4">
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(onSubmit, (errors) => {
-                invalidSubmitMessageRef.current =
-                  firstErrorMessage(errors) ??
-                  "Please fix the highlighted fields";
-              })}
+              onSubmit={submitForm}
               ref={formRef}
               // The schema validates every field with an inline message; the browser's own check (min on
               // number inputs) would block submit first with a bubble that is easy to miss.

@@ -177,4 +177,64 @@ describe("website monitor SSL check while creating", () => {
       global.fetch = originalFetch;
     }
   });
+
+  it.each([
+    ["saves edits made in the form together with the alerts", true],
+    ["leaves the stored settings alone when only the alerts changed", false],
+  ])("%s when saved from Alerts", async (_name, editForm) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: false } as never}
+          initialConfig={{ enableSslCheck: false }}
+          alertConfig={{ enabled: true, notificationProviders: ["n1"], alertOnFailure: true, alertOnSslExpiration: true } as never}
+        />,
+      );
+      if (editForm) {
+        fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
+        fireEvent.click(screen.getByRole("switch"));
+      }
+      fireEvent.click(await screen.findByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.name).toBe(editForm ? "Renamed" : undefined);
+      expect(body.config.enableSslCheck).toBe(editForm);
+      expect(body.alertConfig.alertOnSslExpiration).toBe(editForm);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("returns to the form when an edit made there is not valid", async () => {
+    const fetchMock = jest.fn();
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300" } as never}
+          initialConfig={{}}
+          alertConfig={{ enabled: true, notificationProviders: ["n1"], alertOnFailure: true } as never}
+        />,
+      );
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      expect(await screen.findByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
 });
