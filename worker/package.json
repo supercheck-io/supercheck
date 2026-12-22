@@ -76,7 +76,7 @@
     "ip-address": "10.7.4",
     "mongodb": "^7.9.0",
     "mssql": "^12.8.4",
-    "mysql2": "^3.24.6",
+    "mysql2": "^3.27.0",
     "nestjs-pino": "^4.5.0",
     "nodemailer": "^10.1.7",
     "oracledb": "^6.10.0",
