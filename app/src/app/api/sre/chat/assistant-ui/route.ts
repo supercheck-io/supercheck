@@ -709,10 +709,13 @@ export async function POST(request: NextRequest) {
       "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
     onFinish: async ({ responseMessage, isAborted, outcome, finishReason }) => {
       // On a client disconnect onFinish can run from cancel() with isAborted false, so check the outcome too.
-      if (isAborted || outcome?.status === "aborted") {
-        const partial = getTextFromUiMessage(responseMessage);
-        const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
-        // A stopped regeneration that produced nothing leaves the original reply in place.
+      const partial = getTextFromUiMessage(responseMessage);
+      const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
+      // A provider error ends a reply like a stop does: a cut-off text is not a finished answer. A first reply that
+      // failed before any text falls through and stores the explanation below.
+      const failed = outcome?.status === "failed" && Boolean(partial || supersede);
+      if (isAborted || outcome?.status === "aborted" || failed) {
+        // A stopped or failed regeneration that produced nothing leaves the original reply in place.
         if (supersede && !partial) return;
         try {
           await appendSreMessage(

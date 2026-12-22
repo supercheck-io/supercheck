@@ -186,6 +186,7 @@ describe("Copilot assistant-ui chat API", () => {
   let streamAborted = false;
   let streamFinishReason = "stop";
   let streamOutcomeAborted = false;
+  let streamOutcomeFailed = false;
 
   beforeEach(() => {
     jest.mocked(subscriptionService.blockUntilSubscribed).mockReset().mockResolvedValue();
@@ -198,6 +199,7 @@ describe("Copilot assistant-ui chat API", () => {
     streamAborted = false;
     streamFinishReason = "stop";
     streamOutcomeAborted = false;
+    streamOutcomeFailed = false;
     mockListSreMessages.mockResolvedValue([]);
     mockListSreMessagesByIds.mockResolvedValue([]);
     mockRequireProjectContext.mockResolvedValue({
@@ -248,7 +250,7 @@ describe("Copilot assistant-ui chat API", () => {
             messages: [],
             isContinuation: false,
             isAborted: streamAborted,
-            outcome: { status: streamOutcomeAborted ? "aborted" : "completed" },
+            outcome: { status: streamOutcomeAborted ? "aborted" : streamOutcomeFailed ? "failed" : "completed" },
             finishReason: streamFinishReason,
           }),
         );
@@ -558,7 +560,8 @@ describe("Copilot assistant-ui chat API", () => {
   it.each([
     ["isAborted", () => { streamAborted = true; }],
     ["an aborted outcome", () => { streamOutcomeAborted = true; }],
-  ])("stores the partial reply flagged as interrupted when aborted via %s", async (_name, abort) => {
+    ["a provider error", () => { streamOutcomeFailed = true; streamFinishReason = "error"; }],
+  ])("stores the partial reply flagged as interrupted when ended by %s", async (_name, abort) => {
     abort();
     assistantResponseText = "Partial find";
     await POST(
@@ -797,13 +800,25 @@ describe("Copilot assistant-ui chat API", () => {
     );
   });
 
-  it("a regeneration stopped before any text persists nothing and keeps the original reply", async () => {
-    streamOutcomeAborted = true;
+  it.each([
+    ["stopped", () => { streamOutcomeAborted = true; }],
+    ["failed", () => { streamOutcomeFailed = true; streamFinishReason = "error"; }],
+  ])("a regeneration that %s before any text persists nothing and keeps the original reply", async (_name, end) => {
+    end();
     assistantResponseText = "";
     mockListSreMessagesByIds.mockResolvedValue([storedRow(AID(1), "assistant", "a1"), storedRow(AID(2), "assistant", "a2")]);
     await regenerate(AID(1));
     await onFinishPromise;
     expect(mockAppendSreMessage).not.toHaveBeenCalled();
+  });
+
+  it("still explains a first reply that failed before any text", async () => {
+    streamOutcomeFailed = true;
+    streamFinishReason = "error";
+    assistantResponseText = "";
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: expect.stringMatching(/could not complete/) }));
   });
 
   it("records the token usage of every model step against the organization's daily cap", async () => {

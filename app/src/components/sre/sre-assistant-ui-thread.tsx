@@ -905,8 +905,8 @@ export function SreAssistantUiThread({
       if (isReplyReplacedError(error)) onReplyReplaced?.();
     },
     onFinish: ({ message, messages, isAbort, isError, isDisconnect }) => {
-      // A regeneration stopped before any text is not stored and the replaced reply stays, so keep naming that reply.
-      const emptyStoppedRegeneration = isAbort && lastAssistant.regenerating && !textFromUiMessage(message);
+      // A regeneration stopped or failed before any text is not stored and the replaced reply stays, so keep naming that reply.
+      const emptyStoppedRegeneration = (isAbort || isError) && lastAssistant.regenerating && !textFromUiMessage(message);
       if (message.role === "assistant" && !emptyStoppedRegeneration) lastAssistant.set(message.id);
       if (!isActiveRef.current) {
         return;
