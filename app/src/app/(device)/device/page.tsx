@@ -23,10 +23,10 @@ import {
 } from "@/lib/auth/device-auth-rate-limit";
 import { buildDeviceReturnPath } from "@/lib/auth/safe-next-path";
 import { AuthCallout, AuthCard, AuthHeader } from "@/components/auth/auth-shell";
+import { WorkspaceSetup } from "@/components/auth/workspace-setup";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DeviceApproval, type DeviceProjectOption } from "./device-approval";
-import { WorkspaceSetup } from "./workspace-setup";
 
 export const dynamic = "force-dynamic";
 
