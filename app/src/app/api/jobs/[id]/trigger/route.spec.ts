@@ -50,6 +50,30 @@ jest.mock("@/lib/deletion/org-state", () => ({
 import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
 import { ExecutionQueueError } from "@/lib/execution-errors";
+import { apiKeyRateLimiter } from "@/lib/api-key-rate-limiter";
+
+const trigger = () =>
+  POST(
+    new NextRequest(`http://localhost/api/jobs/${JOB_ID}/trigger`, { method: "POST", headers: { authorization: "Bearer sk_test_0123456789" } }),
+    { params: Promise.resolve({ id: JOB_ID }) },
+  );
+
+it.each([
+  ["503 when the limiter cannot be reached", true, 503],
+  ["429 when the key is over its limit", undefined, 429],
+])("answers %s", async (_name, unavailable, status) => {
+  selects = [[keyRow], [jobRow]];
+  (addJobToQueue as jest.Mock).mockClear();
+  (apiKeyRateLimiter.checkAndIncrement as jest.Mock).mockResolvedValueOnce({
+    allowed: false, unavailable, remaining: 0, limit: 10, resetAt: new Date(), retryAfter: 60,
+  });
+  const res = await trigger();
+  expect(res.status).toBe(status);
+  const body = await res.json();
+  expect(body.code).toBe(unavailable ? "EXECUTION_ADMISSION_UNAVAILABLE" : undefined);
+  if (unavailable) expect(res.headers.get("Retry-After")).toBe("60");
+  expect(addJobToQueue).not.toHaveBeenCalled();
+});
 
 it("answers 503 AGENT_WORKERS_PENDING with Retry-After and fails the run when the queue gate refuses an agent test", async () => {
   selects = [[keyRow], [jobRow]];

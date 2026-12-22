@@ -35,6 +35,7 @@ import {
 import { buildBillingBlockedResponse } from "@/lib/billing-errors";
 import {
   buildExecutionQueueErrorResponse,
+  buildExecutionRateLimitResponse,
   getSafeExecutionQueueErrorDetails,
   buildExecutionPolicyFailureResponse,
 } from "@/lib/execution-api-responses";
@@ -191,6 +192,11 @@ export async function POST(
       key.id,
       rateLimitConfig
     );
+
+    // The limiter failed after the queue check passed: the key is not over its limit.
+    if (rateLimitResult.unavailable) {
+      return buildExecutionRateLimitResponse({ allowed: false, reason: "unavailable", retryAfter: rateLimitResult.retryAfter ?? 60 })!;
+    }
 
     if (!rateLimitResult.allowed) {
       console.warn(

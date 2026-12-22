@@ -233,7 +233,7 @@ export type SreIncidentDetail = {
   /** Set when the source's checks passed again after the incident opened and no failure has returned since. */
   recoveredAt?: string | null;
   /** Public incidents linked to this incident, one per status page, oldest first. */
-  publicIncidents?: Array<{ id: string; statusPageId: string; statusPageName: string; status: string; deliverNotifications: boolean }>;
+  publicIncidents?: Array<{ id: string; statusPageId: string; statusPageName: string; status: string; resolvedAt?: Date | null; deliverNotifications: boolean }>;
   /** Services and monitors a person listed as affected (deleted ones left out). */
   affectedResources?: IncidentResourceView[];
   incident: SreIncidentListItem & {
@@ -241,6 +241,7 @@ export type SreIncidentDetail = {
     confidenceScore: string | null;
     resolutionSummary: string | null;
     mitigatedAt: Date | null;
+    reopenedAt?: Date | null;
     acknowledgedByName: string | null;
     commanderUserId: string | null;
     commanderName: string | null;
@@ -883,6 +884,7 @@ export async function getSreIncidentDetails(
         commanderName: commander.name,
         commanderImage: commander.image,
         mitigatedAt: sreIncidents.mitigatedAt,
+        reopenedAt: sreIncidents.reopenedAt,
         resolutionSummary: sreIncidents.resolutionSummary,
         createdAt: sreIncidents.createdAt,
         updatedAt: sreIncidents.updatedAt,
@@ -1161,7 +1163,7 @@ export async function getSreIncidentDetails(
       .orderBy(desc(linkedAlertFields.firedAt))
       .limit(20);
     const publicIncidents = await db
-      .select({ id: statusPageIncidents.id, statusPageId: statusPageIncidents.statusPageId, statusPageName: statusPages.name, status: statusPageIncidents.status, deliverNotifications: sql<boolean>`coalesce(${statusPageIncidents.deliverNotifications}, true)` })
+      .select({ id: statusPageIncidents.id, statusPageId: statusPageIncidents.statusPageId, statusPageName: statusPages.name, status: statusPageIncidents.status, resolvedAt: statusPageIncidents.resolvedAt, deliverNotifications: sql<boolean>`coalesce(${statusPageIncidents.deliverNotifications}, true)` })
       .from(statusPageIncidents)
       .innerJoin(statusPages, eq(statusPages.id, statusPageIncidents.statusPageId))
       .where(and(eq(statusPageIncidents.sreIncidentId, incident.id), eq(statusPages.organizationId, organizationId), eq(statusPages.projectId, project.id)))

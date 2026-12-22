@@ -7,7 +7,7 @@ const lapsedWriteBlock = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: (...a: unknown[]) => lapsedWriteBlock(...a) }));
 jest.mock("@/lib/sre/incident-watchers", () => ({ watchIncident: jest.fn() }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreIncidentCreateRateLimit: jest.fn() }));
-jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn() }));
+jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn(), notifyLimitFailure: jest.fn() }));
 jest.mock("@/sre/lib/auto-investigate", () => ({ maybeAutoInvestigateOnOpen: jest.fn().mockResolvedValue({ handled: false }) }));
 jest.mock("@/lib/sre/incident-resources", () => ({
   MAX_INCIDENT_RESOURCES: 50,
@@ -26,7 +26,7 @@ import { getDefaultAssigneeId, isAssignableUser, lockOwnerMemberships } from "@/
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { createStatusPageIncident, findStatusPageTargetError } from "@/lib/status-page-incident-core";
+import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
 import { db } from "@/utils/db";
 import { createManualIncident, updateIncidentResources } from "./manual-incident";
@@ -63,6 +63,7 @@ beforeEach(() => {
   jest.mocked(getDefaultAssigneeId).mockResolvedValue(null);
   jest.mocked(isAssignableUser).mockResolvedValue(true);
   jest.mocked(findStatusPageTargetError).mockResolvedValue(null);
+  jest.mocked(notifyLimitFailure).mockResolvedValue(null);
 });
 
 describe("createManualIncident", () => {
@@ -164,8 +165,32 @@ describe("createManualIncident", () => {
     expect(createStatusPageIncident).toHaveBeenCalledWith(actor(), expect.objectContaining({
       sreIncidentId: id(9), statusPageId: id(20), status: "investigating", impact: "major", body: "Looking into it",
       affectedComponentIds: [id(21)], componentStatus: "partial_outage", deliverNotifications: false,
-    }));
+    }), { skipNotifyLimit: true });
     expect(result).toMatchObject({ ok: true, statusPageIncidentId: id(30) });
+  });
+
+  it.each([
+    ["is used up", undefined, "rate_limited", 420],
+    ["cannot be checked", true, "unavailable", 5],
+  ])("declares nothing when the page's subscriber allowance %s, so a retry makes no duplicate", async (_label, unavailable, code, retryAfter) => {
+    const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter, unavailable };
+    jest.mocked(notifyLimitFailure).mockResolvedValue({ success: false, message: "Refused", limit });
+    const statusPage = { statusPageId: id(20), componentIds: [id(21)], notifySubscribers: true };
+    expect(await createManualIncident(actor(), { title: "t", statusPage }, "api")).toEqual({ ok: false, code, error: "Refused", retryAfterSeconds: retryAfter });
+    expect(notifyLimitFailure).toHaveBeenCalledWith(id(20));
+    expect(values).toEqual([]);
+    expect(createStatusPageIncident).not.toHaveBeenCalled();
+    expect(notifyIncidentEvent).not.toHaveBeenCalled();
+  });
+
+  it("charges the subscriber allowance once, and only for a post that notifies", async () => {
+    jest.mocked(createStatusPageIncident).mockResolvedValue({ success: true, message: "ok", incident: { id: id(30) } as never });
+    const statusPage = { statusPageId: id(20), componentIds: [id(21)] };
+    await createManualIncident(actor(), { title: "t", statusPage }, "api");
+    expect(notifyLimitFailure).not.toHaveBeenCalled();
+    await createManualIncident(actor(), { title: "t", statusPage: { ...statusPage, notifySubscribers: true } }, "api");
+    expect(notifyLimitFailure).toHaveBeenCalledTimes(1);
+    expect(createStatusPageIncident).toHaveBeenLastCalledWith(actor(), expect.objectContaining({ deliverNotifications: true }), { skipNotifyLimit: true });
   });
 
   it.each([
@@ -278,6 +303,6 @@ describe("updateIncidentResources", () => {
   it("dedupes repeated status page components (I1)", async () => {
     jest.mocked(createStatusPageIncident).mockResolvedValue({ success: true, message: "ok", incident: { id: id(30) } as never });
     await createManualIncident(actor(), { title: "t", statusPage: { statusPageId: id(20), componentIds: [id(21), id(21), id(21).toUpperCase()] } }, "cli");
-    expect(createStatusPageIncident).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ affectedComponentIds: [id(21)] }));
+    expect(createStatusPageIncident).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ affectedComponentIds: [id(21)] }), { skipNotifyLimit: true });
   });
 });

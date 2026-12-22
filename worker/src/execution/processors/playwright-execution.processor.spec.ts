@@ -497,6 +497,9 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.anything(),
           undefined,
           expect.anything(),
+          ...(kind === 'job'
+            ? [expect.objectContaining({ finalStatus: 'passed' })]
+            : []),
         );
       },
     );
@@ -826,6 +829,7 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.anything(),
           'Interrupted by worker restart',
           expect.anything(),
+          undefined,
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -850,6 +854,7 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.anything(),
           RUN_CANCELLATION_MARKER,
           expect.anything(),
+          undefined,
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -898,6 +903,8 @@ describe('PlaywrightExecutionProcessor', () => {
           'error',
           expect.anything(),
           RUN_CANCELLATION_MARKER,
+          undefined,
+          undefined,
         );
         expect(
           mockJobNotificationService.handleJobNotifications,
@@ -1042,6 +1049,7 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.any(String),
           'Tests failed',
           mockDbService.db,
+          expect.objectContaining({ finalStatus: 'failed' }),
         );
       });
 
@@ -1423,6 +1431,9 @@ describe('PlaywrightExecutionProcessor', () => {
             expect.any(String),
             undefined,
             expect.anything(),
+            ...(kind === 'job'
+              ? [expect.objectContaining({ finalStatus: 'passed' })]
+              : []),
           );
         },
       );
@@ -1836,6 +1847,42 @@ describe('PlaywrightExecutionProcessor', () => {
           '0',
           undefined,
           mockDbService.db,
+        );
+      });
+
+      it('saves the owed alert with the final status, before it sends the alert', async () => {
+        const order: string[] = [];
+        mockExecutionService.runJob.mockRejectedValue(
+          new UnrecoverableError('Container failed'),
+        );
+        mockDbService.updateRunStatus.mockImplementation(async () => {
+          order.push('saved');
+        });
+        mockJobNotificationService.handleJobNotifications.mockImplementation(
+          async () => {
+            order.push('alerted');
+          },
+        );
+
+        await expect(
+          processor.process(createMockJob(mockJobTask)),
+        ).rejects.toThrow('Container failed');
+
+        expect(order).toEqual(['saved', 'alerted']);
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          mockJobTask.runId,
+          'failed',
+          '0',
+          'Container failed',
+          undefined,
+          {
+            finalStatus: 'error',
+            durationSeconds: expect.any(Number),
+            totalTests: 1,
+            passedTests: 0,
+            jobType: 'playwright',
+            withReason: true,
+          },
         );
       });
 

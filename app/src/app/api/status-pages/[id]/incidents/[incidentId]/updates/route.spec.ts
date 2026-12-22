@@ -72,4 +72,12 @@ describe("status page incident updates route", () => {
     updateStatusPageIncident.mockResolvedValueOnce({ success: false, message: "The public incident changed since it was read" });
     expect((await post({ status: "monitoring", message: "m" })).status).toBe(409);
   });
+
+  it("answers 503 with Retry-After when the notification limiter is unavailable", async () => {
+    const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 60, unavailable: true };
+    updateStatusPageIncident.mockResolvedValueOnce({ success: false, message: "Subscribers cannot be notified right now.", limit });
+    const response = await post({ status: "monitoring", message: "m", notifySubscribers: true });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("60");
+  });
 });

@@ -26,6 +26,7 @@ import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { tagStyle } from "@/lib/tag-style";
 
 // Meta type for row actions (passed from parent)
 export interface RequirementsTableMeta {
@@ -119,7 +120,7 @@ function TagsCell({ tags }: { tags: Array<{ id: string; name: string; color: str
                         key={tag.id}
                         variant="secondary"
                         className="text-xs whitespace-nowrap flex-shrink-0"
-                        style={(() => { const color = getTagColor(tag); return color ? { backgroundColor: color + "20", color: color } : {}; })()}
+                        style={tagStyle(getTagColor(tag))}
                     >
                         {tag.name}
                     </Badge>
@@ -141,7 +142,7 @@ function TagsCell({ tags }: { tags: Array<{ id: string; name: string; color: str
                             key={tag.id}
                             variant="secondary"
                             className="text-xs whitespace-nowrap flex-shrink-0"
-                            style={(() => { const color = getTagColor(tag); return color ? { backgroundColor: color + "20", color: color } : {}; })()}
+                            style={tagStyle(getTagColor(tag))}
                         >
                             {tag.name}
                         </Badge>
@@ -160,7 +161,7 @@ function TagsCell({ tags }: { tags: Array<{ id: string; name: string; color: str
                             key={tag.id}
                             variant="secondary"
                             className="text-xs"
-                            style={(() => { const color = getTagColor(tag); return color ? { backgroundColor: color + "20", color: color } : {}; })()}
+                            style={tagStyle(getTagColor(tag))}
                         >
                             {tag.name}
                         </Badge>

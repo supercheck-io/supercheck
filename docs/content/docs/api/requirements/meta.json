@@ -4,10 +4,13 @@
   "pages": [
     "listRequirements",
     "listRequirementTests",
+    "listRequirementTags",
     "getRequirement",
+    "downloadRequirementDocument",
     "exportRequirementsCsv",
     "createRequirement",
     "linkRequirementTests",
+    "replaceRequirementTags",
     "updateRequirement",
     "deleteRequirement",
     "unlinkRequirementTests"

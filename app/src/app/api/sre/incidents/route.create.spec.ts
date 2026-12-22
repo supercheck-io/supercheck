@@ -99,6 +99,10 @@ describe("POST /api/sre/incidents", () => {
     const limited = await POST(post({ title: "x" }));
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("12");
+    mockCreate.mockResolvedValueOnce({ ok: false, code: "unavailable", error: "Subscribers cannot be notified right now.", retryAfterSeconds: 5 });
+    const unavailable = await POST(post({ title: "x" }));
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("Retry-After")).toBe("5");
     mockCreate.mockResolvedValueOnce({ ok: true, incident: { id: "i-2", incidentNumber: 4, title: "x" }, warning: "status_page_failed" });
     expect(await (await POST(post({ title: "x" }))).json()).toMatchObject({ success: true, warning: "status_page_failed" });
     mockCreate.mockRejectedValueOnce(new Error("db down"));

@@ -27,11 +27,17 @@ published JSON/YAML copies and the app's copy. `npm run generate-docs` explicitl
 syncs those copies and regenerates API pages, excluding deployment-specific pages.
 `npm run check:openapi` checks semantic parity without writing files.
 
+Every route under `app/src/app` needs an entry in `openapi.json` or, when it is
+internal, in `app/src/lib/openapi/undocumented-routes.ts` with a reason. The app test
+`src/lib/openapi/route-coverage.spec.ts` fails when a route has neither, and when an
+entry has no route.
+
 The docs use the compatible `fumadocs-core`/`fumadocs-ui` 16.17.8 and
 `fumadocs-openapi` 12.5.5 integration. `fumadocs-mdx` remains at 13.0.8, and the
 `mdast-util-to-markdown` 2.1.2 override preserves the custom Markdown handler.
 The API page bundles its OpenAPI document and keeps playground requests behind
-`/api/proxy` with a 30-second timeout.
+`/api/proxy` with a 30-second timeout. The page that reveals a secret has no playground,
+so the secret never passes through that proxy.
 
 Run `npm run test:openapi`, `npm run lint`, `npm run typecheck`, and `npm run build`.
 After the production build, run `npm run test:rendered-api` to check the generated

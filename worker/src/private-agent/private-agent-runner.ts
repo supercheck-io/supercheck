@@ -11,7 +11,12 @@ import {
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
+import { elasticsearchAuthHeaders } from './providers/provider-core';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
+import {
+  cloudWatchSummary,
+  readCloudWatchMetricData,
+} from './providers/cloudwatch-metrics';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -587,15 +592,6 @@ function xmlBlocks(xml: string, tag: string) {
   return blocks;
 }
 
-function xmlMemberValues(xml: string, containerTag: string) {
-  const container = xmlText(xml, containerTag)
-    ? xmlBlocks(xml, containerTag)[0]
-    : '';
-  return container
-    ? xmlBlocks(container, 'member').map((block) => xmlDecode(block))
-    : [];
-}
-
 function cloudWatchSeverity(state: string) {
   if (state === 'ALARM') return 'critical';
   if (state === 'INSUFFICIENT_DATA') return 'warning';
@@ -708,6 +704,7 @@ async function fetchJson(
 async function cloudWatchRequest(
   job: LeasedJob,
   parameters: Record<string, string>,
+  timeoutMs = job.jobSpec.budget.maxSeconds * 1000,
 ): Promise<string> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
@@ -781,7 +778,7 @@ async function cloudWatchRequest(
         ...(sessionToken ? { 'X-Amz-Security-Token': sessionToken } : {}),
       },
       body,
-      signal: AbortSignal.timeout(spec.budget.maxSeconds * 1000),
+      signal: AbortSignal.timeout(timeoutMs),
       redirect: 'error',
     },
     async (response) => {
@@ -798,13 +795,19 @@ async function cloudWatchRequest(
   );
 }
 
+/** Rows to keep. Searches ask the provider for one more, so a capped result is known to be capped. */
+function rowLimit(spec: ConnectorJobSpec, providerMax = MAX_RESULT_ITEMS) {
+  return Math.min(spec.budget.maxRows, providerMax, MAX_RESULT_ITEMS);
+}
+
 function bounded(
   items: EvidenceSummary[],
   maxRows: number,
+  providerHasMore = false,
 ): ConnectorExecutionResult {
   const limit = Math.min(maxRows, MAX_RESULT_ITEMS);
   const evidence = items.slice(0, limit);
-  const truncated = items.length > evidence.length;
+  const truncated = providerHasMore || items.length > evidence.length;
   return {
     evidence,
     truncated,
@@ -817,7 +820,8 @@ async function executeGitHub(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
-  const url = `${endpoint}/search/commits?q=${encodeURIComponent(spec.query)}&per_page=${Math.min(spec.budget.maxRows, 20)}`;
+  const limit = rowLimit(spec, 20);
+  const url = `${endpoint}/search/commits?q=${encodeURIComponent(spec.query)}&per_page=${limit + 1}`;
   const payload = await fetchJson(
     url,
     secretFromCredential(job),
@@ -869,7 +873,9 @@ async function executeGitHub(
         resultHash: hashPayload(commit),
       };
     }),
-    spec.budget.maxRows,
+    limit,
+    // GitHub sets this when its search timed out before finding every match.
+    (payload as { incomplete_results?: unknown }).incomplete_results === true,
   );
 }
 
@@ -974,9 +980,10 @@ async function executeGrafana(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec, 50);
   const url = new URL(`${endpoint}/api/search`);
   url.searchParams.set('query', spec.query);
-  url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 50)));
+  url.searchParams.set('limit', String(limit + 1));
   const payload = await fetchJson(
     url.toString(),
     secretFromCredential(job),
@@ -1004,7 +1011,7 @@ async function executeGrafana(
         resultHash: hashPayload(item),
       };
     }),
-    spec.budget.maxRows,
+    limit,
   );
 }
 
@@ -1013,13 +1020,14 @@ async function executeKubernetes(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec, 50);
   const namespace =
     typeof spec.filters.namespace === 'string' ? spec.filters.namespace : null;
   const basePath = namespace
     ? `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods`
     : '/api/v1/pods';
   const url = new URL(`${endpoint}${basePath}`);
-  url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 50)));
+  url.searchParams.set('limit', String(limit + 1));
   if (spec.query.trim() && spec.query.trim() !== '*') {
     url.searchParams.set('labelSelector', spec.query.trim());
   }
@@ -1077,7 +1085,10 @@ async function executeKubernetes(
         resultHash: hashPayload(item),
       };
     }),
-    spec.budget.maxRows,
+    limit,
+    Boolean(
+      (payload as { metadata?: { continue?: string } }).metadata?.continue,
+    ),
   );
 }
 
@@ -1086,9 +1097,10 @@ async function executeSentry(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec, 50);
   const url = new URL(`${endpoint}/issues/`);
   url.searchParams.set('query', spec.query);
-  url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 50)));
+  url.searchParams.set('limit', String(limit + 1));
   const payload = await fetchJson(
     url.toString(),
     secretFromCredential(job),
@@ -1134,7 +1146,7 @@ async function executeSentry(
         resultHash: hashPayload(item),
       };
     }),
-    spec.budget.maxRows,
+    limit,
   );
 }
 
@@ -1237,6 +1249,7 @@ async function executeDatadog(
 async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec);
   const lokiPath = spec.instant ? 'query' : 'query_range';
   const url = new URL(`${endpoint}/loki/api/v1/${lokiPath}`);
   url.searchParams.set('query', spec.query);
@@ -1256,7 +1269,7 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
       String(new Date(spec.timeWindow.end).getTime() * 1_000_000),
     );
   }
-  url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 100)));
+  url.searchParams.set('limit', String(limit + 1));
   url.searchParams.set('direction', 'backward');
 
   const payload = await fetchJson(
@@ -1298,8 +1311,8 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
         ? [...(item.values ?? [])].reverse()
         : (item.values ?? []);
     for (const [timestampNs, line] of samples) {
-      if (evidence.length >= spec.budget.maxRows) {
-        return bounded(evidence, spec.budget.maxRows);
+      if (evidence.length > limit) {
+        return bounded(evidence, limit);
       }
 
       const observedAt = isMetric
@@ -1335,7 +1348,7 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
     }
   }
 
-  return bounded(evidence, spec.budget.maxRows);
+  return bounded(evidence, limit);
 }
 
 // A field name only; anything else could rewrite the time-range clause of the query string.
@@ -1355,6 +1368,7 @@ async function executeElasticsearch(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec);
   const index =
     typeof spec.filters.index === 'string' && spec.filters.index.trim()
       ? spec.filters.index.trim()
@@ -1370,14 +1384,15 @@ async function executeElasticsearch(
     'q',
     `(${spec.query}) AND ${timestampField}:[${spec.timeWindow.start} TO ${spec.timeWindow.end}]`,
   );
-  url.searchParams.set('size', String(Math.min(spec.budget.maxRows, 100)));
+  url.searchParams.set('size', String(limit + 1));
   url.searchParams.set('ignore_unavailable', 'true');
   url.searchParams.set('allow_no_indices', 'true');
 
   const payload = await fetchJson(
     url.toString(),
-    secretFromCredential(job),
+    null,
     spec.budget.maxSeconds * 1000,
+    elasticsearchAuthHeaders(secretFromCredential(job)),
   );
   const hits = Array.isArray(
     (payload as { hits?: { hits?: unknown[] } }).hits?.hits,
@@ -1446,13 +1461,14 @@ async function executeElasticsearch(
         resultHash: hashPayload(item),
       };
     }),
-    spec.budget.maxRows,
+    limit,
   );
 }
 
 async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec);
   const normalizedQuery = normalizeTempoSearchQuery(spec.query);
   const url = new URL(`${endpoint}/api/search`);
   url.searchParams.set(
@@ -1463,7 +1479,7 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
     'end',
     String(Math.floor(new Date(spec.timeWindow.end).getTime() / 1000)),
   );
-  url.searchParams.set('limit', String(Math.min(spec.budget.maxRows, 100)));
+  url.searchParams.set('limit', String(limit + 1));
   if (normalizedQuery.q) {
     url.searchParams.set('q', normalizedQuery.q);
   } else if (normalizedQuery.tags) {
@@ -1555,7 +1571,7 @@ async function executeTempo(job: LeasedJob): Promise<ConnectorExecutionResult> {
         resultHash: hashPayload(trace),
       };
     }),
-    spec.budget.maxRows,
+    limit,
   );
 }
 
@@ -1565,9 +1581,10 @@ async function executeCloudWatchAlarms(
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
+  const limit = rowLimit(spec);
   const body: Record<string, string> = {
     Action: 'DescribeAlarms',
-    MaxRecords: String(Math.min(spec.budget.maxRows, 100)),
+    MaxRecords: String(Math.min(limit + 1, 100)),
   };
   const prefix = query.alarmPrefix ?? query.freeText;
   if (prefix && prefix !== '*') body.AlarmNamePrefix = prefix.slice(0, 255);
@@ -1612,7 +1629,8 @@ async function executeCloudWatchAlarms(
         resultHash: hashPayload(alarm),
       };
     }),
-    spec.budget.maxRows,
+    limit,
+    Boolean(xmlText(xml, 'NextToken')),
   );
 }
 
@@ -1632,7 +1650,6 @@ async function executeCloudWatchMetricData(
     Action: 'GetMetricData',
     StartTime: spec.timeWindow.start,
     EndTime: spec.timeWindow.end,
-    MaxDatapoints: String(Math.min(Math.max(spec.budget.maxRows * 2, 1), 1000)),
     'MetricDataQueries.member.1.Id': 'm1',
     'MetricDataQueries.member.1.ReturnData': 'true',
     'MetricDataQueries.member.1.MetricStat.Metric.Namespace': query.namespace,
@@ -1651,25 +1668,19 @@ async function executeCloudWatchMetricData(
     ] = dimension.value;
   });
 
-  const xml = await cloudWatchRequest(job, body);
-  const resultsContainer = xmlBlocks(xml, 'MetricDataResults')[0] ?? '';
-  const results = xmlBlocks(resultsContainer, 'member');
+  const { series, incomplete } = await readCloudWatchMetricData({
+    request: (parameters, timeoutMs) =>
+      cloudWatchRequest(job, parameters, timeoutMs),
+    parameters: body,
+    budgetMs: spec.budget.maxSeconds * 1000,
+    xml: { text: xmlText, blocks: xmlBlocks },
+  });
   const region = cloudWatchRegion(endpoint, regionFromCredential(job));
 
-  return bounded(
-    results.map((result) => {
-      const label =
-        xmlText(result, 'Label') || `${query.namespace}/${query.metricName}`;
-      const values = xmlMemberValues(result, 'Values').slice(
-        0,
-        spec.budget.maxRows,
-      );
-      const timestamps = xmlMemberValues(result, 'Timestamps').slice(
-        0,
-        spec.budget.maxRows,
-      );
-      const latestValue = values[0];
-      const latestTimestamp = timestamps[0];
+  const evidence = bounded(
+    series.map((result) => {
+      const label = result.label || `${query.namespace}/${query.metricName}`;
+      const latestTimestamp = result.timestamps[0];
       const title = `CloudWatch metric: ${label}`;
       const sourceUri = `https://${region}.console.aws.amazon.com/cloudwatch/home?region=${awsEncode(region)}#metricsV2`;
 
@@ -1678,8 +1689,7 @@ async function executeCloudWatchMetricData(
         sourceUri,
         title,
         summary: [
-          `${values.length} datapoint${values.length === 1 ? '' : 's'}`,
-          latestValue ? `latest ${latestValue}` : null,
+          ...cloudWatchSummary(result, incomplete),
           query.dimensions.length
             ? query.dimensions
                 .map((dimension) => `${dimension.name}=${dimension.value}`)
@@ -1695,6 +1705,7 @@ async function executeCloudWatchMetricData(
     }),
     spec.budget.maxRows,
   );
+  return { ...evidence, truncated: evidence.truncated || incomplete };
 }
 
 async function executeCloudWatch(
@@ -1760,6 +1771,7 @@ async function executeKnowledge(
   if (spec.connectorType !== 'jira' && spec.connectorType !== 'confluence') {
     throw new Error('Unsupported knowledge connector');
   }
+  let providerHasMore = false;
   const items = await executeKnowledgeJob(
     {
       connectorType: spec.connectorType,
@@ -1778,9 +1790,12 @@ async function executeKnowledge(
         fetchBoundedJson(url, headers, timeoutMs),
       evidenceId,
       hash: hashPayload,
+      onMoreResults: () => {
+        providerHasMore = true;
+      },
     },
   );
-  return bounded(items, spec.budget.maxRows);
+  return bounded(items, spec.budget.maxRows, providerHasMore);
 }
 
 async function executeMcp(job: LeasedJob): Promise<ConnectorExecutionResult> {
