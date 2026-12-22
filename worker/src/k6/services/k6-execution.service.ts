@@ -1484,15 +1484,8 @@ globalThis.getFile = function getFile(key) {
     // Buffer.from(value, 'base64'), so we use k6's native b64decode instead.
     const k6EncodingImport = `import { b64decode as __scB64Decode } from 'k6/encoding';\n`;
 
-    const importBlockRegex = /^(\s*import[\s\S]*?;\s*)+/;
-    const importBlock = script.match(importBlockRegex);
-
-    if (importBlock && importBlock.index === 0) {
-      const imports = importBlock[0];
-      const rest = script.slice(imports.length);
-      return `${k6EncodingImport}${imports}\n${helperCode}\n${rest}`;
-    }
-
+    // Always first: imports are hoisted, so the helpers never need to go after the script's own. Looking for
+    // the end of the import block broke scripts whose imports have no semicolons.
     return `${k6EncodingImport}${helperCode}\n${script}`;
   }
 

@@ -22,7 +22,8 @@ jest.mock("@/lib/status-page-incident-core", () => {
 
 import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "./status-page-posts";
 import { createStatusPageIncident } from "@/lib/status-page-incident-core";
-import { advanceMaintenanceWindows, createMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow } from "./windows";
+import { reconcileStatusPages } from "@/lib/status-page-reconciliation";
+import { advanceMaintenanceWindows, cancelMaintenanceWindow, createMaintenanceWindow, deleteMaintenanceWindow, getMaintenanceWindow, updateMaintenanceWindow } from "./windows";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `maintenance_posts_${randomUUID().replaceAll("-", "")}`;
@@ -304,6 +305,42 @@ describe("published state, tenancy and the actor path", () => {
     expect(await client`SELECT new_status FROM incident_components WHERE incident_id = ${id}`).toMatchObject([{ new_status: "under_maintenance" }]);
     // Never reminded: it is not a window post.
     expect(await sendMaintenanceReminders(new Date(start.getTime() - 30 * MIN))).toBe(0);
+  });
+});
+
+describe("a component without monitors when its window goes away", () => {
+  const componentStatus = async () => (await client`SELECT status FROM status_page_components WHERE id = ${componentId}`)[0]!.status;
+  /** A series whose current occurrence, and its post, are running. */
+  async function running() {
+    const window = await seriesOn(180);
+    await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '1 minute' WHERE id = ${window.id}`;
+    await client`UPDATE incidents SET scheduled_for = now() - interval '1 minute' WHERE maintenance_window_id = ${window.id}`;
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("under_maintenance");
+    return window;
+  }
+  afterEach(() => client`UPDATE status_page_components SET status = 'operational' WHERE id = ${componentId}`);
+
+  it("leaves maintenance when a running series is cancelled", async () => {
+    const window = await running();
+    expect(await cancelMaintenanceWindow(admin, window.id)).toMatchObject({ ok: true });
+    expect(await componentStatus()).toBe("operational");
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("leaves maintenance when a window that is over is deleted with its post still open", async () => {
+    const window = await running();
+    await client`UPDATE maintenance_windows SET completed_at = now() WHERE id = ${window.id}`;
+    expect(await deleteMaintenanceWindow(admin, window.id)).toMatchObject({ ok: true });
+    expect(await componentStatus()).toBe("operational");
+  });
+
+  it("keeps a status set by hand when an occurrence that has not started is cancelled", async () => {
+    const window = await seriesOn(180);
+    await client`UPDATE status_page_components SET status = 'under_maintenance' WHERE id = ${componentId}`;
+    expect(await cancelMaintenanceWindow(admin, window.id)).toMatchObject({ ok: true });
+    expect(await componentStatus()).toBe("under_maintenance");
   });
 });
 
