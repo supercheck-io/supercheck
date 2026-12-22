@@ -1,0 +1,162 @@
+/** What a Playwright job reports about each of its tests. */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import * as path from 'node:path';
+import type { ConfigService } from '@nestjs/config';
+import { ExecutionService } from './execution.service';
+
+const TIME_LIMIT_ERRORS = [
+  { message: 'Timed out waiting 300s for the test suite to run' },
+  { message: 'Timed out waiting 300s for the teardown for test suite to run' },
+];
+
+const spec = (file: string, status: string) => ({
+  file,
+  specs: [
+    {
+      title: file,
+      file,
+      tests: [{ projectName: 'chromium', results: [{ status }] }],
+    },
+  ],
+});
+
+function runJob(
+  report: Record<string, unknown> | null,
+  container: Record<string, unknown>,
+) {
+  const service = new ExecutionService(
+    { get: () => undefined } as unknown as ConfigService,
+    {
+      getBaseUrlForEntity: () => 'https://s3/run',
+      prepareFileVariables: jest
+        .fn()
+        .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+    } as never,
+    {
+      storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+      mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
+    } as never,
+    {} as never,
+    {
+      uploadReport: jest
+        .fn()
+        .mockResolvedValue({ success: true, reportUrl: 'https://s3/r' }),
+    } as never,
+    {
+      resolveWorkerDir: jest.fn().mockResolvedValue('/worker'),
+      resolveBrowsersPath: jest.fn().mockResolvedValue(null),
+      executeInContainer: jest.fn(
+        async (_script, _command, options: { extractToHost: string }) => {
+          if (report) {
+            mkdirSync(options.extractToHost, { recursive: true });
+            writeFileSync(
+              path.join(options.extractToHost, 'results.json'),
+              JSON.stringify(report),
+            );
+          }
+          return {
+            success: false,
+            exitCode: 1,
+            stdout: 'done',
+            stderr: '',
+            duration: 1,
+            started: true,
+            timedOut: false,
+            ...container,
+          };
+        },
+      ),
+    } as never,
+    { isCancelled: jest.fn().mockResolvedValue(false) } as never,
+    {} as never,
+    {
+      resolveProjectVariables: jest
+        .fn()
+        .mockResolvedValue({ variables: {}, secrets: {}, files: {} }),
+    } as never,
+    {} as never,
+  );
+  return service['runJobReserved']({
+    jobId: 'job-1',
+    runId: 'run-1',
+    organizationId: 'org-1',
+    projectId: 'project-1',
+    testScripts: ['a', 'b'].map((id) => ({
+      id,
+      script: 'test("x", async () => {});',
+    })),
+  } as never).finally(() => service.onModuleDestroy());
+}
+
+describe('Playwright job results', () => {
+  it('reports each test on its own instead of failing them all', async () => {
+    const result = await runJob(
+      {
+        suites: [
+          spec('001-a.spec.ts', 'passed'),
+          spec('002-b.spec.ts', 'failed'),
+        ],
+      },
+      { stdout: '1 failed' },
+    );
+    expect(result).toMatchObject({ success: false, timedOut: false });
+    expect(result.results.map((r) => r.success)).toEqual([true, false]);
+    expect(result.results[0].error).toBeNull();
+    expect(result.results[1].error).toContain('1 failed');
+  });
+
+  it('marks a run Playwright stopped at its time limit, and the tests it never finished', async () => {
+    const result = await runJob(
+      {
+        errors: TIME_LIMIT_ERRORS,
+        suites: [
+          spec('001-a.spec.ts', 'passed'),
+          spec('002-b.spec.ts', 'skipped'),
+        ],
+      },
+      {},
+    );
+    expect(result).toMatchObject({
+      success: false,
+      timedOut: true,
+      error: 'Execution timed out after 300000ms',
+    });
+    expect(result.results.map((r) => r.success)).toEqual([true, false]);
+  });
+
+  it('does not count a test as passed when the run ended before it finished', async () => {
+    const partly = spec('001-a.spec.ts', 'passed');
+    partly.specs.push({
+      title: 'never finished',
+      file: '001-a.spec.ts',
+      tests: [
+        {
+          projectName: 'chromium',
+          status: 'skipped',
+          expectedStatus: 'passed',
+          results: [],
+        },
+      ],
+    } as never);
+    const result = await runJob(
+      {
+        errors: TIME_LIMIT_ERRORS,
+        suites: [partly, spec('002-b.spec.ts', 'passed')],
+      },
+      {},
+    );
+    expect(result.results.map((r) => r.success)).toEqual([false, true]);
+  });
+
+  it('marks a run the worker stopped before any report was written', async () => {
+    const result = await runJob(null, {
+      timedOut: true,
+      error: 'Execution timed out after 3600000ms',
+    });
+    expect(result).toMatchObject({
+      timedOut: true,
+      error: 'Execution timed out after 3600000ms',
+    });
+    expect(result.results.map((r) => r.success)).toEqual([false, false]);
+  });
+});

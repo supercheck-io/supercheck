@@ -649,8 +649,9 @@ export class PlaywrightExecutionProcessor
         finalStatus = result.success ? 'passed' : 'failed';
       }
       // The run is stored as failed; its alert says that it ran out of time.
-      const timedOut = finalStatus === 'failed' && result.timedOut === true;
-      const alertStatus = timedOut ? 'timeout' : finalStatus;
+      const alertStatus =
+        finalStatus === 'failed' && result.timedOut ? 'timeout' : finalStatus;
+      const hasReport = Boolean(result.reportUrl);
 
       // Update the run status with duration first
       await this.persistWithRetry(runId, () =>
@@ -681,7 +682,8 @@ export class PlaywrightExecutionProcessor
                       result.results?.filter((test) => test.success).length ??
                       0,
                     jobType: jobData.jobType ?? 'playwright',
-                    ...(timedOut ? { withReason: true } : {}),
+                    withReason: Boolean(result.error),
+                    hasReport,
                   }
                 : undefined,
             ),
@@ -746,7 +748,8 @@ export class PlaywrightExecutionProcessor
         durationSeconds,
         results: result.results ?? [],
         jobType: jobData.jobType ?? 'playwright',
-        errorMessage: timedOut ? result.error : undefined,
+        errorMessage: result.error,
+        hasReport,
       });
 
       return result;

@@ -1228,14 +1228,20 @@ export class ExecutionService implements OnModuleDestroy {
         success: overallSuccess,
         error: overallSuccess ? null : finalError,
         reportUrl: s3Url,
-        // Individual results are less meaningful with a combined report,
-        // but we can pass overall status for now.
-        results: testScripts.map((ts) => ({
-          testId: ts.id,
-          success: overallSuccess,
-          error: overallSuccess ? null : finalError,
-          reportUrl: s3Url, // Link to the combined job report
-        })),
+        results: testScripts.map((ts) => {
+          const status = testStatuses[ts.id];
+          // Playwright marks tests the time limit stopped or never reached as skipped.
+          const success =
+            overallSuccess ||
+            status === 'passed' ||
+            (status === 'skipped' && !execResult.timedOut);
+          return {
+            testId: ts.id,
+            success,
+            error: success ? null : finalError,
+            reportUrl: s3Url, // Link to the combined job report
+          };
+        }),
         timestamp,
         duration: durationStr,
         billableMs: jobBillableMs,
@@ -1728,6 +1734,7 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<Record<string, 'passed' | 'failed' | 'skipped'>> {
     const known = new Set(testIds);
     const statuses: Record<string, 'passed' | 'failed' | 'skipped'> = {};
+    const unfinished = new Set<string>();
     try {
       const parsed = await report;
       const visit = (node: unknown, file?: string) => {
@@ -1743,6 +1750,12 @@ export class ExecutionService implements OnModuleDestroy {
             if (!test) continue;
             if (statuses[testId] === 'failed') continue;
             const attempts = this.extractPlaywrightAttemptStatuses(test);
+            // Not skipped by the script: the run ended before this test finished or started.
+            const cut =
+              test.status === 'skipped' &&
+              typeof test.expectedStatus === 'string' &&
+              test.expectedStatus !== 'skipped';
+            if (cut) unfinished.add(testId);
             const entry = this.isPlaywrightTestFailure(test)
               ? 'failed'
               : attempts.includes('skipped') && !attempts.includes('passed')
@@ -1764,6 +1777,10 @@ export class ExecutionService implements OnModuleDestroy {
       visit(parsed);
     } catch {
       return {};
+    }
+    // Part of the test never ran to its end, so the parts that passed do not make it a pass.
+    for (const id of unfinished) {
+      if (statuses[id] === 'passed') statuses[id] = 'skipped';
     }
     return statuses;
   }

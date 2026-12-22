@@ -14,7 +14,7 @@ export const JOB_ALERT_MAX_REDELIVERIES = 5;
 
 export type PendingJobAlert = Pick<
   JobNotificationParams,
-  'finalStatus' | 'durationSeconds' | 'jobType' | 'location'
+  'finalStatus' | 'durationSeconds' | 'jobType' | 'location' | 'hasReport'
 > & {
   totalTests: number;
   passedTests: number;

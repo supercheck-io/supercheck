@@ -1098,6 +1098,58 @@ describe('PlaywrightExecutionProcessor', () => {
         );
       });
 
+      it.each([
+        [true, 'timeout'],
+        [false, 'failed'],
+      ])(
+        'alerts with per-test counts and the reason (timed out: %s)',
+        async (timedOut, alertStatus) => {
+          const error = '1 failed. First failure: Checkout: expected 200';
+          const results = [
+            { testId: 'a', success: true, error: null },
+            { testId: 'b', success: false, error },
+          ];
+          mockExecutionService.runJob.mockResolvedValue({
+            ...mockJobSuccessResult,
+            success: false,
+            error,
+            timedOut,
+            results,
+            reportUrl: 'https://s3/r',
+          });
+
+          await processor.process(createMockJob(mockJobTask));
+
+          // The run itself stays failed; a worker that dies now leaves the same alert behind.
+          expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+            runId,
+            'failed',
+            expect.any(String),
+            error,
+            mockDbService.db,
+            {
+              finalStatus: alertStatus,
+              durationSeconds: expect.any(Number),
+              totalTests: 2,
+              passedTests: 1,
+              jobType: 'playwright',
+              withReason: true,
+              hasReport: true,
+            },
+          );
+          expect(
+            mockJobNotificationService.handleJobNotifications,
+          ).toHaveBeenCalledWith(
+            expect.objectContaining({
+              finalStatus: alertStatus,
+              results,
+              errorMessage: error,
+              hasReport: true,
+            }),
+          );
+        },
+      );
+
       it('should handle execution service error', async () => {
         mockExecutionService.runJob.mockRejectedValue(
           new Error('Docker error'),

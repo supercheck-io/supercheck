@@ -48,6 +48,41 @@ import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report'
 import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
+/** Names the crossed thresholds and failed checks of a finished k6 run; null when neither is why it failed. */
+export function k6FailureReason(
+  summary: Record<string, unknown>,
+  exitCode: number,
+): string | null {
+  // 99 is k6's code for crossed thresholds; any other nonzero exit has its own error.
+  if (exitCode !== 0 && exitCode !== 99) return null;
+  const metrics = (summary.metrics ?? {}) as Record<
+    string,
+    { fails?: number; thresholds?: Record<string, unknown> } | null
+  >;
+  // `--summary-export` writes true for a crossed threshold; handleSummary data has { ok: false }.
+  const crossed = Object.entries(metrics).flatMap(([name, metric]) =>
+    Object.entries(metric?.thresholds ?? {})
+      .filter(
+        ([, value]) =>
+          value === true || (value as { ok?: unknown } | null)?.ok === false,
+      )
+      .map(([expression]) => `${name} ${expression}`),
+  );
+  const failedChecks = metrics.checks?.fails ?? 0;
+  const parts: string[] = [];
+  if (crossed.length)
+    parts.push(
+      `${crossed.length} ${crossed.length === 1 ? 'threshold' : 'thresholds'} crossed: ${crossed.slice(0, 5).join(', ')}${crossed.length > 5 ? ` and ${crossed.length - 5} more` : ''}`,
+    );
+  if (failedChecks > 0)
+    parts.push(
+      `${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} failed`,
+    );
+  return parts.length
+    ? `${parts.join('. ')}. See the report for details.`
+    : null;
+}
+
 // Utility function to safely get error message
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
@@ -800,6 +835,9 @@ export class K6ExecutionService {
 
       // A non-zero exit with no summary is an execution error even when stderr was empty.
       const executionError =
+        (summary && !timedOut && !interrupted && !execResult.cancelled
+          ? k6FailureReason(summary, exitCode)
+          : null) ||
         execResult.error ||
         (!summary && !execResult.cancelled && exitCode !== 0
           ? `k6 exited with code ${exitCode} before producing a summary`

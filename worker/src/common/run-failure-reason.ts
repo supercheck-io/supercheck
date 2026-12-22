@@ -26,14 +26,17 @@ const WORKER_FAILURE_PATTERNS = [
 /**
  * The run error as a job-failure alert may carry it. Raw execution errors can name internal infrastructure
  * (addresses, cluster errors), so on Cloud anything the worker did not write itself becomes the generic reason
- * the run page shows; self-hosted users get their own infrastructure's text.
+ * the run page shows; self-hosted users get their own infrastructure's text. A run with a report keeps its text
+ * (the user's own test failure), as on the run page.
  */
 export function publicJobFailureReason(
   errorMessage: string | null | undefined,
+  hasReport = false,
 ): string | undefined {
   if (!errorMessage) return undefined;
   if (
     isSelfHostedEnvironment() ||
+    hasReport ||
     WORKER_FAILURE_MESSAGES.has(errorMessage) ||
     WORKER_FAILURE_PATTERNS.some((p) => p.test(errorMessage))
   ) {
