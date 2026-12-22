@@ -74,6 +74,19 @@ function SignUpPageContent() {
   // it is only resumed when the new account is signed in straight away; the email-verification round
   // trip outlives it, and the app then reconnects from the client.
   const oauthResumePath = useMemo(() => buildOAuthResumePath(searchParams), [searchParams]);
+  // Where this page sends a visitor who cannot sign up here. Unlike the "Sign in" link, it keeps whatever they came to do.
+  const redirectHref = useMemo(() => {
+    // The authorization request is signed, so its query travels exactly as it came.
+    if (oauthResumePath) return `/sign-in?${oauthResumePath.slice(oauthResumePath.indexOf("?") + 1)}`;
+    const params = new URLSearchParams(signInHref.split("?")[1] ?? "");
+    // On Cloud, someone who opened /sign-up is starting a trial, so sign-in shows the trial message. Not for invite links.
+    if (isCloudHosted && !searchParams.has("invite")) params.set("intent", "start");
+    // Campaign tags already travel as utm_*, so a /setup continuation that only carries them is not repeated.
+    const next = sanitizeNextPath(searchParams.get("next"));
+    if (next && !attributionFromQuery(new URLSearchParams(next.split("?")[1] ?? ""))) params.set("next", next);
+    const query = params.toString();
+    return query ? `/sign-in?${query}` : "/sign-in";
+  }, [oauthResumePath, signInHref, isCloudHosted, searchParams]);
 
   useEffect(() => {
     // Apply hosting rules once config query resolves.
@@ -83,13 +96,13 @@ function SignUpPageContent() {
     // Cloud mode: invitation-only sign-up. Redirect if no invite token.
     // Self-hosted mode: open registration, no invite token required.
     if (canApplyHostingRules && !inviteToken && isCloudHosted) {
-      router.replace(signInHref);
+      router.replace(redirectHref);
       return;
     }
 
     // Self-hosted: when signup is disabled and no invite token, redirect to sign-in
     if (canApplyHostingRules && !inviteToken && isSelfHosted && !isSignupEnabled) {
-      router.replace(signInHref);
+      router.replace(redirectHref);
       return;
     }
 
@@ -102,8 +115,8 @@ function SignUpPageContent() {
           if (data.success) {
             setInviteData(data.data);
           } else if (canApplyHostingRules && isCloudHosted) {
-            // Invalid invite token in cloud mode, redirect to sign-in
-            router.replace(signInHref);
+            // Invalid invite token in cloud mode, redirect to sign-in. A dead invitation does not travel on.
+            router.replace(redirectHref);
           } else if (canApplyHostingRules) {
             // Self-hosted mode: invalid invite should fall back to open sign-up
             router.replace("/sign-up");
@@ -111,7 +124,8 @@ function SignUpPageContent() {
         } catch (fetchError) {
           console.error("Error fetching invite data:", fetchError);
           if (canApplyHostingRules && isCloudHosted) {
-            router.replace(signInHref);
+            // The invitation may still be good, so keep it.
+            router.replace(`/sign-in?invite=${encodeURIComponent(inviteToken)}`);
           } else if (canApplyHostingRules) {
             // Self-hosted mode: invalid invite should fall back to open sign-up
             router.replace("/sign-up");
@@ -120,7 +134,7 @@ function SignUpPageContent() {
       };
       fetchInviteData();
     }
-  }, [inviteToken, router, isCloudHosted, isSelfHosted, isSignupEnabled, isFetched, configError, signInHref]);
+  }, [inviteToken, router, isCloudHosted, isSelfHosted, isSignupEnabled, isFetched, configError, redirectHref]);
 
   /**
    * Helper: get fresh CAPTCHA headers for a single auth API call.

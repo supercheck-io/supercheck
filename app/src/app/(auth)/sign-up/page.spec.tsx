@@ -8,7 +8,7 @@ const replace = jest.fn();
 const VALID_TOKEN = "01a149f7-ce26-70e2-997b-806e9f48d9de";
 // Prefixed `mock` so jest.mock factories may reference it.
 const mockQuery = { value: `invite=${VALID_TOKEN}` };
-const mockHosting = { cloud: true, emailVerification: true };
+const mockHosting = { cloud: true, emailVerification: true, signup: true };
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push, replace }),
@@ -29,7 +29,7 @@ jest.mock("@/hooks/use-app-config", () => ({
     isSelfHosted: !mockHosting.cloud,
     isFetched: true,
     error: null,
-    isSignupEnabled: true,
+    isSignupEnabled: mockHosting.signup,
     allowedEmailDomains: [],
     emailVerification: mockHosting.emailVerification,
   }),
@@ -54,6 +54,7 @@ describe("sign-up page (cloud invite)", () => {
     jest.clearAllMocks();
     mockHosting.cloud = true;
     mockHosting.emailVerification = true;
+    mockHosting.signup = true;
     mockQuery.value = `invite=${VALID_TOKEN}`;
     // Anonymous viewers get an invite payload without the email.
     global.fetch = jest.fn().mockResolvedValue({
@@ -93,6 +94,53 @@ describe("sign-up page (cloud invite)", () => {
     render(<SignUpPage />);
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/sign-in"));
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  describe("redirect to sign-in without an invitation", () => {
+    const signed = "response_type=code&client_id=c1&scope=mcp%3Aread&exp=1792580000&sig=abc%2Fd";
+
+    it.each([
+      ["a direct visit", "", "/sign-in?intent=start"],
+      ["campaign tags", "utm_source=linkedin&utm_medium=social", "/sign-in?utm_source=linkedin&utm_medium=social&intent=start"],
+      [
+        "campaign tags carried in next",
+        `next=${encodeURIComponent("/setup?utm_source=linkedin")}`,
+        "/sign-in?utm_source=linkedin&intent=start",
+      ],
+      [
+        "a continuation beside campaign tags",
+        `utm_source=linkedin&next=${encodeURIComponent("/device?code=AB-12")}`,
+        "/sign-in?utm_source=linkedin&intent=start&next=%2Fdevice%3Fcode%3DAB-12",
+      ],
+      ["a next that is not allowed", "next=https%3A%2F%2Fevil.example", "/sign-in?intent=start"],
+      ["a signed MCP authorization request, unchanged", signed, `/sign-in?${signed}`],
+    ])("keeps %s", async (_name, query, expected) => {
+      mockQuery.value = query;
+      render(<SignUpPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(expected));
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it("drops a dead invitation and does not offer a trial", async () => {
+      global.fetch = jest.fn().mockResolvedValue({ json: async () => ({ success: false }) }) as unknown as typeof fetch;
+      render(<SignUpPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith("/sign-in"));
+    });
+
+    it("keeps the invitation when it could not be checked", async () => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      global.fetch = jest.fn().mockRejectedValue(new Error("offline")) as unknown as typeof fetch;
+      render(<SignUpPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(`/sign-in?invite=${VALID_TOKEN}`));
+    });
+
+    it("does not mention a trial on a self-hosted server with sign-up turned off", async () => {
+      mockHosting.cloud = false;
+      mockHosting.signup = false;
+      mockQuery.value = "";
+      render(<SignUpPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith("/sign-in"));
+    });
   });
 
   it("still routes a bare 403 (verification gate) to verify-email", async () => {
