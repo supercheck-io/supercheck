@@ -14,6 +14,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
+- **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
 - **Google Cloud connector.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
 - **Incidents that group several checks.** An incident now stays open until every check grouped into it has recovered. It used to resolve when the first check recovered, although another was still down. **Activity** shows which check recovered and which one still fails.
