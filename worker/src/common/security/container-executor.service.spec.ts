@@ -1407,6 +1407,31 @@ describe('ContainerExecutorService', () => {
       ).resolves.toBeUndefined();
     });
 
+    it.each([
+      [
+        'a WebSocket error event',
+        { type: 'error', message: 'Unexpected server response: 403' },
+        'Unexpected server response: 403',
+      ],
+      ['an Error', new Error('exec timed out'), 'exec timed out'],
+      ['a plain value', 'refused', 'refused'],
+    ])(
+      'logs the reason when the exec fails with %s',
+      async (_label, reason, message) => {
+        const warn = jest.spyOn((service as any).logger, 'warn');
+        (service as any).execClient = {
+          exec: jest.fn().mockRejectedValue(reason),
+        };
+
+        await expect(
+          (service as any).readExecutionExitCode('execution-pod', '/tmp/exit'),
+        ).resolves.toBeNull();
+        expect(warn).toHaveBeenCalledWith(
+          `Exit code read via exec failed for execution-pod (will retry silently): ${message}`,
+        );
+      },
+    );
+
     it('waits for a close event from an open socket', async () => {
       const socket = Object.assign(new EventEmitter(), {
         readyState: 1,
