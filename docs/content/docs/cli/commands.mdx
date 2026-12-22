@@ -101,7 +101,8 @@ Work on any command, before or after the subcommand.
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted (Ctrl+C during a stream) |
 
-- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside a flag's fixed list of choices, such as `run list --status nope`, also exits `1`. Other invalid values exit `3` (`CONFIG_INVALID`). Flags that do not go together exit `3`.
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
+- Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
 
@@ -135,7 +136,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
-| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside its choices (exit `1`) |
+| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside the `choices` in `--help` (exit `1`) |
 | `COMMAND_FAILED` | Any other command failure, such as a failed test run or an API error (exit `1` or `4`; `130` when a stream is interrupted with Ctrl-C) |
 | `REQUEST_TIMEOUT` | The operation or a stream went idle too long (exit `5`); retryable |
 | `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
