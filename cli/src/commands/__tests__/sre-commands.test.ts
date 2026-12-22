@@ -1,4 +1,7 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const mockGet = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
@@ -23,6 +26,7 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
     request: mockRequest,
     getBaseUrl: () => 'https://app.example.com',
   }),
+  getResolvedConfigBaseUrl: () => null,
 }))
 
 jest.unstable_mockModule('../../output/formatter.js', () => ({
@@ -62,6 +66,7 @@ const { sreCommand } = await import('../sre.js')
 const { monitorCommand } = await import('../monitors.js')
 const { runCommand } = await import('../runs.js')
 const { testCommand } = await import('../tests.js')
+const { jobCommand } = await import('../jobs.js')
 const { setRevealSecrets } = await import('../../utils/redact.js')
 
 describe('AI SRE CLI Commands', () => {
@@ -784,7 +789,7 @@ describe('AI SRE CLI Commands', () => {
   })
 
   it('test get --include-script prints the decoded script without the table row that repeats the flag', async () => {
-    mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from('const k = "x"').toString('base64') } })
+    mockGet.mockResolvedValue({ data: { id: 't1', script: 'const k = "x"\n' } })
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: 't1' })
     expect(mockOutput).toHaveBeenCalledWith('const k = "x"\n', { redact: true })
@@ -802,10 +807,110 @@ describe('AI SRE CLI Commands', () => {
 
   it('test get --include-script warns only when redaction actually changes the script', async () => {
     const token = `sck_live_${'a'.repeat(32)}`
-    mockGet.mockResolvedValue({ data: { id: 't1', script: Buffer.from(`const k = "${token}"`).toString('base64') } })
+    mockGet.mockResolvedValue({ data: { id: 't1', script: `const k = "${token}"\n` } })
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     mockGet.mockReset()
+  })
+
+  it.each([false, true])('test get --include-script keeps stored control characters from overwriting the terminal line (exact: %s)', async (exact) => {
+    mockGet.mockResolvedValue({ data: { id: 't1', script: 'const a = 1\r\nhidden()\rshown()\u009b2K\n' } })
+    setRevealSecrets(exact)
+    try { await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script']) } finally { setRevealSecrets(false); mockGet.mockReset() }
+    expect(mockOutput).toHaveBeenCalledWith('const a = 1\nhidden() shown() 2K\n', { redact: !exact })
+  })
+
+  // "YWJjZA==" is a script in its own right here; decoding what is already decoded would print "abcd".
+  it.each(['table', 'json'])('--include-script decodes a script once in %s output, even when its source is valid Base64', async (format) => {
+    outputFormat = format
+    const source = 'YWJjZA==\n'
+    try {
+      mockGet.mockResolvedValue({ data: { id: 't1', script: source } }) // the test route has decoded it
+      await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
+      if (format === 'json') expect(mockOutputDetail).toHaveBeenLastCalledWith({ id: 't1', script: source })
+      else expect(mockOutput).toHaveBeenLastCalledWith(source, { redact: true })
+      mockGet.mockResolvedValue({ data: { id: 'j1', tests: [{ id: 't1', name: 'Login', script: Buffer.from(source).toString('base64') }] } })
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      if (format === 'json') expect(mockOutputDetail).toHaveBeenLastCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login', script: source }] })
+      else expect(mockOutput).toHaveBeenLastCalledWith(`// Login\n${source}`, { redact: true })
+    } finally {
+      mockGet.mockReset()
+      jobCommand.commands.find((command) => command.name() === 'get')!.setOptionValue('includeScript', undefined)
+    }
+  })
+
+  describe('test scripts in JSON output', () => {
+    const token = `sck_live_${'a'.repeat(32)}`
+    const source = `fetch("https://x.example.com/a?token=abcdef123456", "${token}")`
+    const stored = Buffer.from(source).toString('base64')
+    const shown = () => (mockOutputDetail.mock.calls.at(-1)![0] as { script: string }).script
+    let dir: string
+    beforeEach(() => {
+      outputFormat = 'json'
+      dir = mkdtempSync(join(tmpdir(), 'supercheck-script-'))
+      writeFileSync(join(dir, 'a.spec.ts'), source)
+    })
+    afterEach(() => { rmSync(dir, { recursive: true, force: true }); mockGet.mockReset(); mockPost.mockReset(); mockPatch.mockReset() })
+
+    // GET returns the script decoded; create and update return it as stored.
+    it.each([
+      ['get', () => { mockGet.mockResolvedValue({ data: { id: 't1', script: `${source}\n` } }); return ['get', 't1', '--include-script'] }],
+      ['create', () => { mockPost.mockResolvedValue({ data: { test: { id: 't1', script: stored } } }); return ['create', '--title', 'Login', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
+      ['update', () => { mockPatch.mockResolvedValue({ data: { id: 't1', script: stored } }); return ['update', 't1', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
+    ])('test %s masks credentials in URL query strings, exact with --show-secrets', async (_name, arrange) => {
+      await testCommand.parseAsync(['node', 'test', ...arrange()])
+      expect(shown()).toMatch(/^fetch\("https:\/\/x\.example\.com\/a\?token=REDACTED"/)
+      expect(shown()).not.toContain('abcdef123456')
+      expect(shown()).not.toContain(token)
+      setRevealSecrets(true)
+      try { await testCommand.parseAsync(['node', 'test', ...arrange()]) } finally { setRevealSecrets(false) }
+      expect(shown()).toBe(`${source}\n`)
+    })
+  })
+
+  describe('job get', () => {
+    const token = `sck_live_${'a'.repeat(32)}`
+    const source = `fetch("https://x.example.com/a?token=abcdef123456", "${token}")`
+    const job = { id: 'j1', tests: [{ id: 't1', name: 'Login', script: Buffer.from(source).toString('base64') }] }
+    beforeEach(() => {
+      mockGet.mockResolvedValue({ data: job })
+      jobCommand.commands.find((command) => command.name() === 'get')!.setOptionValue('includeScript', undefined)
+    })
+
+    it.each(['table', 'json'])('leaves test scripts out of %s output by default', async (format) => {
+      outputFormat = format
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1'])
+      expect(mockOutputDetail).toHaveBeenCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login' }] })
+      expect(mockOutput).not.toHaveBeenCalled()
+    })
+
+    it('--include-script puts decoded, redacted source in the JSON, exact with --show-secrets', async () => {
+      outputFormat = 'json'
+      const shown = () => (mockOutputDetail.mock.calls.at(-1)![0] as { tests: { script: string }[] }).tests[0].script
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      expect(shown()).toMatch(/^fetch\(/)
+      expect(shown()).not.toContain('abcdef123456')
+      expect(shown()).not.toContain(token)
+      setRevealSecrets(true)
+      try { await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script']) } finally { setRevealSecrets(false) }
+      expect(shown()).toBe(`${source}\n`)
+      expect(mockOutput).not.toHaveBeenCalled()
+    })
+
+    it('--include-script prints each script after the table', async () => {
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      expect(mockOutputDetail).toHaveBeenCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login' }] })
+      expect(mockOutput).toHaveBeenCalledWith(`// Login\n${source}\n`, { redact: true })
+      expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
+    })
+
+    it.each([false, true])('--include-script keeps stored control characters from overwriting the terminal line (exact: %s)', async (exact) => {
+      const script = Buffer.from('const a = 1\r\nhidden()\rshown()\u009b2K\n').toString('base64')
+      mockGet.mockResolvedValue({ data: { id: 'j1', tests: [{ id: 't1', name: 'Log\rin', script }] } })
+      setRevealSecrets(exact)
+      try { await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script']) } finally { setRevealSecrets(false) }
+      expect(mockOutput).toHaveBeenCalledWith('// Log in\nconst a = 1\nhidden() shown() 2K\n', { redact: !exact })
+    })
   })
 
   describe('test tag commands', () => {

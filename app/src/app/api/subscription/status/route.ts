@@ -3,6 +3,9 @@ import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
+import { eq } from "drizzle-orm";
+import { organization } from "@/db/schema";
+import { db } from "@/utils/db";
 import { z } from "zod";
 
 /**
@@ -45,7 +48,12 @@ export async function GET(request: NextRequest) {
     }
 
     // A trial is separate from a paid subscription: isActive stays false for it.
-    const trial = access.isActive ? undefined : await getTrialSummary(organizationId);
+    const [trial, org] = access.isActive
+      ? [undefined, undefined]
+      : await Promise.all([
+          getTrialSummary(organizationId),
+          db.query.organization.findFirst({ where: eq(organization.id, organizationId), columns: { subscriptionId: true } }),
+        ]);
 
     return NextResponse.json({
       organizationId,
@@ -55,6 +63,8 @@ export async function GET(request: NextRequest) {
       status: access.status,
       reason: access.reason,
       subscriptionEndsAt: access.subscriptionEndsAt,
+      // The plan is cleared when a subscription is revoked, so it cannot tell whether one ever existed.
+      hasSubscribed: access.isActive || !!org?.subscriptionId,
     });
   } catch (error) {
     if (isAuthError(error)) {

@@ -523,12 +523,29 @@ describe("signup plan selection", () => {
           /monitors are paused and your status pages are archived/,
         ),
       ).toBeVisible();
-      expect(screen.getByText(/Nothing was deleted/)).toBeVisible();
+      expect(screen.getByText(/Check details are kept for 7 days, and outage records for longer/)).toBeVisible();
       expect(
         screen.queryByRole("link", { name: /Continue with your trial/ }),
       ).not.toBeInTheDocument();
       expect(screen.queryByText("Is there a free trial?")).not.toBeInTheDocument();
       expect(screen.getByText("Can I change plans?")).toBeInTheDocument();
+    });
+
+    it.each([
+      ["a canceled plan", { status: "canceled", subscriptionEndsAt: "2026-11-20T00:00:00.000Z", hasSubscribed: true }],
+      ["a revoked plan with no end date", { status: "none", subscriptionEndsAt: null, hasSubscribed: true }],
+    ])("says the subscription ended, not the earlier trial: %s", async (_name, access) => {
+      (useQuery as jest.Mock).mockImplementation(() => {
+        const base = subscriptionAccessFixture();
+        const trial = { active: false, expiresAt: "2026-10-01T00:00:00.000Z", daysRemaining: 0 };
+        return { ...base, data: { ...base.data, isActive: false, plan: null, ...access, trial } };
+      });
+      render(<SubscribePage />);
+      expect(await screen.findByRole("button", { name: "Resubscribe to Plus" })).toBeEnabled();
+      expect(screen.getByRole("heading", { name: "Restore your subscription" })).toBeVisible();
+      expect(screen.getByText("Subscription ended")).toBeVisible();
+      expect(screen.getByText("Your subscription has ended. Choose a plan below to restore access.")).toBeVisible();
+      expect(screen.queryByText(/trial has ended|Trial ended|Check details are kept/)).not.toBeInTheDocument();
     });
 
     it("does not offer a trial to an organization that has none", async () => {
