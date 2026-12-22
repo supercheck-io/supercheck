@@ -22,7 +22,7 @@ import { TrialCard } from "@/components/billing/trial-card";
 import { PricingTierCard } from "@/components/billing/pricing-tier-card";
 import { PricingFaqs } from "@/components/billing/pricing-faqs";
 import { trialDaysLabel } from "@/components/trial-banner";
-import { trialFaqs } from "@/lib/billing/trial-copy";
+import { trialEndedText, trialFaqs } from "@/lib/billing/trial-copy";
 
 import {
   RefreshCw,
@@ -509,7 +509,7 @@ export default function SubscribePage() {
           activeOrganization && (trialEnded || expired) && (
             <p className="text-sm leading-relaxed text-muted-foreground">
               {trialEnded
-                ? "Your monitors are paused and your status pages are archived. Nothing was deleted: choose a plan below and they are restored."
+                ? trialEndedText()
                 : "Your subscription has ended. Choose a plan below to restore access."}
             </p>
           )

@@ -523,7 +523,7 @@ describe("signup plan selection", () => {
           /monitors are paused and your status pages are archived/,
         ),
       ).toBeVisible();
-      expect(screen.getByText(/Nothing was deleted/)).toBeVisible();
+      expect(screen.getByText(/Check details older than 7 days are deleted/)).toBeVisible();
       expect(
         screen.queryByRole("link", { name: /Continue with your trial/ }),
       ).not.toBeInTheDocument();

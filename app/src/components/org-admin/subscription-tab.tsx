@@ -2,6 +2,7 @@
 
 import { ceilUsageCostCents } from "@/lib/billing/usage-cost";
 import catalog from "@/lib/billing/plan-catalog.json";
+import { trialEndedText } from "@/lib/billing/trial-copy";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -462,7 +463,7 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
       {!hasSubscription && !onTrial && (
         <p className="text-sm text-muted-foreground">
           {trialEnded
-            ? "Your free trial has ended. Your monitors are paused and your status pages are archived. Nothing was deleted: choose a plan and they are restored."
+            ? `Your free trial has ended. ${trialEndedText()}`
             : expired
               ? "Your subscription has ended. Choose a plan to restore access. Existing data remains subject to the retention policy."
               : "Choose a plan to view paid usage and resource allowances."}
