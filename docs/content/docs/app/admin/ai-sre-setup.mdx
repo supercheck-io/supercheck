@@ -31,7 +31,7 @@ Providers inside your network
 Set name, tier, **Status** (**Active** or **Deprecated**), environment, owner team, **Owner**, OpenTelemetry service name, **Slack channel**, repository URL, **Tags** and **Description**.
 
 - **Owner** is one project editor or admin. Alert incidents for the service are assigned to them. They are emailed when someone else opens a SEV1 or SEV2 if the project's incident policy has **Email the service owners for SEV1 and SEV2** on.
-- The list opens on **Active** services. Archiving marks a service deprecated. The **Status** filter shows it again, and can also list merged services.
+- The list opens on **Active** services. Archiving marks a service deprecated. Archiving a service, or setting its **Status** to **Deprecated**, also marks its dependencies stale. The **Status** filter shows it again, and can also list merged services.
 - **Incidents (30d)** counts incidents from the last 30 days that have the service as primary service. A new service shows `-` until the list reloads.
 
 The detail page has three sections.
