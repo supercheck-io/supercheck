@@ -16,6 +16,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
 
+### Fixed
+
+- **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
+
 ## [1.8.1] - 2026-12-19
 
 This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.
