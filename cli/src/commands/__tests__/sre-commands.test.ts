@@ -23,6 +23,7 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({
     request: mockRequest,
     getBaseUrl: () => 'https://app.example.com',
   }),
+  getResolvedConfigBaseUrl: () => null,
 }))
 
 jest.unstable_mockModule('../../output/formatter.js', () => ({
@@ -62,6 +63,7 @@ const { sreCommand } = await import('../sre.js')
 const { monitorCommand } = await import('../monitors.js')
 const { runCommand } = await import('../runs.js')
 const { testCommand } = await import('../tests.js')
+const { jobCommand } = await import('../jobs.js')
 const { setRevealSecrets } = await import('../../utils/redact.js')
 
 describe('AI SRE CLI Commands', () => {
@@ -806,6 +808,43 @@ describe('AI SRE CLI Commands', () => {
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     mockGet.mockReset()
+  })
+
+  describe('job get', () => {
+    const token = `sck_live_${'a'.repeat(32)}`
+    const source = `fetch("https://x.example.com/a?token=abcdef123456", "${token}")`
+    const job = { id: 'j1', tests: [{ id: 't1', name: 'Login', script: Buffer.from(source).toString('base64') }] }
+    beforeEach(() => {
+      mockGet.mockResolvedValue({ data: job })
+      jobCommand.commands.find((command) => command.name() === 'get')!.setOptionValue('includeScript', undefined)
+    })
+
+    it.each(['table', 'json'])('leaves test scripts out of %s output by default', async (format) => {
+      outputFormat = format
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1'])
+      expect(mockOutputDetail).toHaveBeenCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login' }] })
+      expect(mockOutput).not.toHaveBeenCalled()
+    })
+
+    it('--include-script puts decoded, redacted source in the JSON, exact with --show-secrets', async () => {
+      outputFormat = 'json'
+      const shown = () => (mockOutputDetail.mock.calls.at(-1)![0] as { tests: { script: string }[] }).tests[0].script
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      expect(shown()).toMatch(/^fetch\(/)
+      expect(shown()).not.toContain('abcdef123456')
+      expect(shown()).not.toContain(token)
+      setRevealSecrets(true)
+      try { await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script']) } finally { setRevealSecrets(false) }
+      expect(shown()).toBe(`${source}\n`)
+      expect(mockOutput).not.toHaveBeenCalled()
+    })
+
+    it('--include-script prints each script after the table', async () => {
+      await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script'])
+      expect(mockOutputDetail).toHaveBeenCalledWith({ id: 'j1', tests: [{ id: 't1', name: 'Login' }] })
+      expect(mockOutput).toHaveBeenCalledWith(`// Login\n${source}\n`, { redact: true })
+      expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
+    })
   })
 
   describe('test tag commands', () => {

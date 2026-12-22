@@ -6,6 +6,19 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+### Added
+
+- **`job get --include-script`.** Prints the decoded script of each of the job's tests, redacted unless you add `--show-secrets`.
+
+### Changed
+
+- **`job get` leaves out test scripts.** They were printed Base64-encoded. Add `--include-script` to get them, now as plain text, including with `--json`.
+
+### Fixed
+
+- **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
+- **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
+
 ## [0.9.0] - 2026-12-19
 
 This release adds `tag update`, lets `var upload` replace a file variable, and fixes alert settings and validation.

@@ -100,7 +100,7 @@ Work on any command, before or after the subcommand.
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted (Ctrl+C during a stream) |
 
-- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`).
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). An invalid value exits `1` or `3` (`CONFIG_INVALID`) depending on the flag, so treat both as bad input. Flags that do not go together exit `3`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
 
@@ -233,7 +233,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `job list` | List jobs | `--page` (1), `--limit` (50) |
-| `job get <job-id>` | Job details | — |
+| `job get <job-id>` | Job details. Test scripts are left out unless asked for, and redacted unless you add `--show-secrets` | `--include-script` |
 | `job create` | Create | `--name` (required), `--tests` (required), `--description`, `--type`, `--schedule`, `--dry-run` |
 | `job update <job-id>` | Update | `--name`, `--description`, `--schedule`, `--tests` (replaces the test list), `--dry-run` |
 | `job delete <job-id>` | Delete (confirms) | `--force` |
@@ -755,7 +755,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
-- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out, with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
+- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">

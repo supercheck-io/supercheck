@@ -1,4 +1,4 @@
-import { canRevealSecrets } from "../utils/redact.js"
+import { canRevealSecrets, redactText } from "../utils/redact.js"
 import { waitForRun } from '../utils/wait.js'
 import { Command } from 'commander'
 import { CronExpressionParser } from 'cron-parser'
@@ -18,6 +18,7 @@ import { getStoredBaseUrl, requireTriggerKey } from '../auth/store.js'
 import { withSpinner } from '../utils/spinner.js'
 import { extractUuidFromFilename, remoteOnlyTestType } from '../utils/slug.js'
 import { normalizeTestTypeForApi, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
+import { decodeStoredTestScript } from '../utils/script.js'
 import { runCommand } from '../utils/exec.js'
 import { createTempPlaywrightConfig } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
@@ -280,13 +281,27 @@ keysCommand
 jobCommand
   .command('get <id>')
   .description('Get job details')
-  .action(async (id: string) => {
+  .option('--include-script', "Include the script of each of the job's tests")
+  .action(async (id: string, options: { includeScript?: boolean }) => {
     const client = createAuthenticatedClient()
     const { data } = await withSpinner(
       'Fetching job details',
       () => client.get<Record<string, unknown>>(`/api/jobs/${encodeURIComponent(id)}`),
     )
-    outputDetail(data)
+    // The API returns each script Base64-encoded, which redaction cannot read: leave it out, or decode it first.
+    const tests = Array.isArray(data.tests) ? data.tests as Record<string, unknown>[] : []
+    const scripts = options.includeScript ? tests.map((test) => (typeof test.script === 'string' ? decodeStoredTestScript(test.script) : undefined) ?? '') : []
+    const json = getOutputFormat() === 'json'
+    const withoutScripts = tests.map((test, index) => {
+      const shown = { ...test }
+      delete shown.script
+      return json && options.includeScript ? { ...shown, script: redactText(scripts[index]) } : shown
+    })
+    outputDetail(data.tests === undefined ? data : { ...data, tests: withoutScripts })
+    if (!options.includeScript || getOutputFormat() !== 'table') return
+    const exact = canRevealSecrets()
+    if (!exact && scripts.some((script) => redactText(script) !== script)) logger.warn('Script output is redacted. Use --show-secrets to print the exact scripts.')
+    tests.forEach((test, index) => logger.output(`// ${String(test.name ?? test.title ?? test.id)}\n${scripts[index]}`, { redact: !exact }))
   })
 
 jobCommand

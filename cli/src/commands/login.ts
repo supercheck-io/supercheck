@@ -99,12 +99,13 @@ export const logoutCommand = new Command('logout')
     clearAuth()
     // Only a *usable* environment credential counts (a malformed or trigger-key value is rejected by getToken).
     const envToken = getToken() !== null
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ authenticated: envToken, removedStoredCredentials: hadStored, ...(hadStored ? { keyRevoked } : {}), ...(kept ? { kept } : {}), ...(envToken ? { note: 'SUPERCHECK_TOKEN is still set in the environment' } : {}) }))
+    const keyNote = !hadStored || keyRevoked ? ''
+      : options.keepKey ? 'The key was removed from this machine only. To invalidate it, revoke it under Organization → CLI Tokens.'
+        : 'The key may still be valid. To invalidate it, revoke it under Organization → CLI Tokens.'
+    const note = [envToken ? 'SUPERCHECK_TOKEN is still set in the environment' : '', keyNote].filter(Boolean).join('. ')
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ authenticated: envToken, removedStoredCredentials: hadStored, ...(hadStored ? { keyRevoked } : {}), ...(kept ? { kept } : {}), ...(note ? { note } : {}) }))
     logger.success(hadStored ? 'Logged out successfully. Stored credentials removed.' : 'No stored credentials were found.')
-    if (hadStored && !keyRevoked) {
-      if (options.keepKey) logger.info('The key was removed from this machine only. To invalidate it, revoke it under Organization → CLI Tokens.')
-      else logger.warn('The key may still be valid. To invalidate it, revoke it under Organization → CLI Tokens.')
-    }
+    if (keyNote) logger[options.keepKey ? 'info' : 'warn'](keyNote)
     if (kept && kept.tokens + kept.triggerKeys > 0) {
       // The revoked token is gone, so a later dashboard revoke of it cannot reach these; they must be revoked one by one.
       const parts = [
