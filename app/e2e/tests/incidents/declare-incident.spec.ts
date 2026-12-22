@@ -22,7 +22,8 @@ test.describe('Declare an incident @incidents', () => {
       await page.goto('/create', { waitUntil: 'domcontentloaded' });
       await waitForHydration(page);
       await page.getByRole('heading', { name: 'Respond to an incident' }).waitFor();
-      await page.getByText('Declare incident', { exact: true }).click();
+      // By role: while the page streams in, a hidden second copy of the card can be in the DOM.
+      await page.getByRole('button', { name: /^Declare incident/ }).click();
       await page.waitForURL(/\/incidents\?new=1/);
       const dialog = page.getByRole('dialog', { name: 'Declare incident' });
       await expect(dialog).toBeVisible();
