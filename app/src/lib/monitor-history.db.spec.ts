@@ -239,7 +239,7 @@ it("reads raw rows and aggregates through the monitor indexes", async () => {
     return [raw, aggregates].map((plan) => plan.map((line) => Object.values(line)[0]).join("\n"));
   });
   // Any index led by monitor_id bounds the read to this monitor (the planner picks among them on tiny tables).
-  expect(plans[0]).toMatch(/monitor_results_(monitor_checked|monitor_location_checked|execution_group)_idx/);
+  expect(plans[0]).toMatch(/monitor_results_(monitor_checked|monitor_checked_stats|monitor_location_checked|execution_group)_idx/);
   expect(plans[1]).toMatch(/monitor_aggregates_(unique|monitor_time|combined_unique)_idx/);
 });
 
