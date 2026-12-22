@@ -76,7 +76,7 @@ function Slider({ label, value, min, max, unit, onChange }: SliderProps) {
         value={value}
         aria-valuetext={valueText}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="h-2 w-full cursor-pointer rounded-full accent-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+        className="h-6 w-full cursor-pointer rounded-full accent-fd-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
       />
     </div>
   );
@@ -381,7 +381,7 @@ export function VendorComparison() {
       </p>
 
       <details className="mx-auto mt-6 max-w-3xl text-xs text-fd-muted-foreground">
-        <summary className="cursor-pointer font-medium text-fd-foreground">
+        <summary className="cursor-pointer py-1 font-medium text-fd-foreground">
           How we calculated this
         </summary>
         <ul className="mt-3 list-disc space-y-2 pl-5">

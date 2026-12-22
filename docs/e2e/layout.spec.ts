@@ -39,6 +39,23 @@ for (const path of PAGES) {
   });
 }
 
+for (const path of ["/", "/pricing", "/product/ai-sre", "/solutions/sre", "/compare/checkly", "/alternatives/uptimerobot", "/support"]) {
+  test(`${path}: links and controls are at least 24px tall on mobile`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(path);
+    const small = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("main :is(a, button, input, select, summary), footer a")].flatMap((el) => {
+        const { width, height } = el.getBoundingClientRect();
+        // WCAG 2.5.8 exempts links inside a sentence.
+        const inSentence = getComputedStyle(el).display === "inline" && !!el.closest("p");
+        const name = el.getAttribute("aria-label") ?? el.textContent ?? "";
+        return width && height && !inSentence && (width < 24 || height < 24) ? [`${name.trim()} ${width}x${height}`] : [];
+      }),
+    );
+    expect(small).toEqual([]);
+  });
+}
+
 test("home: canonical and accessible names for the search and video buttons", async ({ page }) => {
   await page.goto("/");
   const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
