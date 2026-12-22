@@ -40,5 +40,5 @@ export function trialHighlights(values: TrialValues = trialValues()): string[] {
 
 /** What an ended trial means for the account, shown on the plan picker and the Subscription page. */
 export function trialEndedText(values: TrialValues = trialValues()): string {
-  return `Your monitors are paused and your status pages are archived. Choose a plan and they are restored. Check details older than ${values.dataRetentionDays} days are deleted.`;
+  return `Your monitors are paused and your status pages are archived. Choose a plan and they are restored. Check details are kept for ${values.dataRetentionDays} days, and outage records for longer.`;
 }

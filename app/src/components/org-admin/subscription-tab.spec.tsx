@@ -240,7 +240,7 @@ describe("SubscriptionTab", () => {
   it("tells an organization that never subscribed that its trial ended, not a subscription", async () => {
     showTrial({ active: false, daysRemaining: 0 });
     expect(await screen.findByText("Trial ended")).toBeInTheDocument();
-    expect(screen.getByText(/Your free trial has ended\. Your monitors are paused .* Check details older than 7 days are deleted\./)).toBeInTheDocument();
+    expect(screen.getByText(/Your free trial has ended\. Your monitors are paused .* Check details are kept for 7 days, and outage records for longer\./)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
     expect(screen.queryByText(/subscription ended|Your subscription has ended|Resubscribe/i)).not.toBeInTheDocument();
   });
