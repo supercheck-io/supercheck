@@ -554,6 +554,15 @@ describe("startAutomaticIncidentTriage (shared with the recovery sweep)", () => 
     expect(startSreIncidentTriage).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("keeps the project's investigation for a retry when its refusal is transient (instance-wide triage on: %s)", async (enabled) => {
+    for (const reason of ["org_concurrency_limit", "daily_limit_unavailable"]) {
+      mockAutomatic.mockReturnValue(enabled);
+      (maybeAutoInvestigateOnOpen as jest.Mock).mockResolvedValueOnce({ handled: false, reason });
+      expect(await startAutomaticIncidentTriage(scope)).toEqual({ skipped: true, reason });
+    }
+    expect(startSreIncidentTriage).not.toHaveBeenCalled();
+  });
+
   it("maps billing refusal to a skip and starts an automatic run otherwise", async () => {
     mockAutomatic.mockReturnValue(true);
     (startSreIncidentTriage as jest.Mock).mockResolvedValueOnce({ success: false, status: 402, error: "limit" });

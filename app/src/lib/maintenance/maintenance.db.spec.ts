@@ -14,6 +14,8 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit: jest.fn(async () => ({ allowed: true, remaining: 10 })) }));
+const checkAndIncrement = jest.fn();
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 // Permission checks stay real; only the auth module, which reads the database at import, is stubbed.
 jest.mock("@/utils/auth", () => ({ auth: {} }));
@@ -110,6 +112,7 @@ afterAll(async () => {
   }
 });
 
+beforeEach(() => checkAndIncrement.mockReset().mockResolvedValue({ allowed: true }));
 afterEach(async () => {
   await client`DELETE FROM maintenance_windows`;
 });
@@ -354,6 +357,99 @@ describe("window lifecycle (M10, AC12)", () => {
     const plain = await createMaintenanceWindow(admin, oneOff(180), "api");
     if (!plain.ok) throw new Error(plain.error);
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("spends no allowance on a request that is refused as a duplicate or out of date", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 2', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const publish = (offset: number, notifySubscribers: boolean) => createMaintenanceWindow(admin, oneOff(offset, 60, { notifySubscribers, statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    expect(await publish(120, true)).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+    expect(await publish(120, true)).toMatchObject({ ok: false, code: "conflict" });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+
+    const other = await publish(600, false);
+    if (!other.ok) throw new Error(other.error);
+    const [first] = await client`SELECT to_char(starts_on, 'YYYY-MM-DD') AS "startsOn", to_char(local_start_time, 'HH24:MI') AS "localStartTime" FROM maintenance_windows WHERE id <> ${other.window.id}`;
+    expect(await updateMaintenanceWindow(admin, other.window.id, { ...first, notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "conflict" });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts turning notices on against the page's limit once, and writes nothing when it is refused", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    const saved = async () => (await client`SELECT w.title, i.deliver_notifications AS notify FROM maintenance_windows w JOIN incidents i ON i.maintenance_window_id = w.id WHERE w.id = ${created.window.id}`)[0];
+    const turnOn = () => updateMaintenanceWindow(admin, created.window.id, { title: "Renamed", notifySubscribers: true }, "api");
+    // Created without notices: nothing was counted.
+    expect(checkAndIncrement).not.toHaveBeenCalled();
+
+    for (const [unavailable, code] of [[undefined, "rate_limited"], [true, "unavailable"]] as const) {
+      checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90, unavailable });
+      expect(await turnOn()).toMatchObject({ ok: false, code, retryAfterSeconds: 90 });
+      expect(await saved()).toEqual({ title: "Deploy", notify: false });
+    }
+
+    checkAndIncrement.mockClear();
+    expect(await turnOn()).toMatchObject({ ok: true });
+    expect(await saved()).toEqual({ title: "Renamed", notify: true });
+    expect(checkAndIncrement.mock.calls.map(([key]) => key)).toEqual([`status-page-notify:${page!.id}`]);
+    // Already on, or turned off: free.
+    expect(await turnOn()).toMatchObject({ ok: true });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: false }, "api")).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts turning notices on when another update turns them off at the same time", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 3', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { notifySubscribers: true, statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    checkAndIncrement.mockClear();
+    let turnOn: ReturnType<typeof updateMaintenanceWindow> | undefined;
+    await client.begin(async (other) => {
+      await other`UPDATE incidents SET deliver_notifications = false WHERE maintenance_window_id = ${created.window.id}`;
+      turnOn = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api");
+      // Commit only once the edit waits for this row. Watched from the maintenance connection: the two others are in use.
+      for (let waited = 0; ; waited += 50) {
+        const [waiting] = await maintenance`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ${client.options.database} AND wait_event_type = 'Lock'`;
+        if (waiting!.n > 0) break;
+        if (waited > 10_000) throw new Error("the edit never waited on the post's row lock");
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    });
+    expect(await turnOn).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("turns notices on only for posts it counted: a resolved post cannot be reopened between the count and the write", async () => {
+    const created = await createMaintenanceWindow(admin, oneOff(120), "api");
+    if (!created.ok) throw new Error(created.error);
+    const addPost = async (status: string) => {
+      const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 4', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+      const [post] = await client`INSERT INTO incidents (id, status_page_id, name, status, impact, scheduled_for, scheduled_until, maintenance_window_id, deliver_notifications)
+        VALUES (uuidv7(), ${page!.id}, 'm', ${status}, 'minor', now() + interval '2 hours', now() + interval '3 hours', ${created.window.id}, false) RETURNING id`;
+      return { page: page!.id as string, post: post!.id as string };
+    };
+    const open = await addPost("scheduled");
+    const resolved = await addPost("resolved");
+    let reopen: unknown;
+    checkAndIncrement.mockImplementationOnce(async () => {
+      // The allowance was just counted, the notices are not written yet.
+      reopen = await client.begin(async (other) => {
+        await other`SET LOCAL lock_timeout = '300ms'`;
+        await other`UPDATE incidents SET status = 'scheduled' WHERE id = ${resolved.post}`;
+        return "reopened";
+      }).catch((error: { code?: string }) => error.code);
+      return { allowed: true };
+    });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
+    expect(checkAndIncrement.mock.calls.map(([key]) => key)).toEqual([`status-page-notify:${open.page}`]);
+    const rows = await client`SELECT id, deliver_notifications AS notify FROM incidents WHERE maintenance_window_id = ${created.window.id}`;
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.notify]))).toEqual({ [open.post]: true, [resolved.post]: false });
+    // 55P03: the reopen waited for this edit instead of slipping in.
+    expect(reopen).toBe("55P03");
   });
 
   it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {

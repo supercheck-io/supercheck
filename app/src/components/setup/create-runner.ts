@@ -164,6 +164,8 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
     for (const page of draft.monitors?.pages ?? []) {
       const homepage = new URL(page.url).pathname === "/";
       const kind: ItemKind = homepage ? "website" : "http_request";
+      // SSL Check needs an https target.
+      const ssl = homepage && page.url.startsWith("https:");
       items.push({
         key: `monitor:${kind}:${identity(page.url)}`,
         kind,
@@ -177,10 +179,10 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
             target: page.url,
             frequencyMinutes,
             config: homepage
-              ? { enableSslCheck: true }
+              ? { enableSslCheck: ssl }
               : { method: "GET", expectedStatusCodes: "200-299", timeoutSeconds: 30 },
           },
-          alertConfig(kind, { ssl: homepage }),
+          alertConfig(kind, { ssl }),
         ),
       });
     }

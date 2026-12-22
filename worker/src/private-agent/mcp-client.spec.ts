@@ -422,6 +422,12 @@ describe('redactMcpText parity with the app sanitizer', () => {
     ['sntrys_eyJhbGciOiJIUzI1NiIsInR5cCI6', 'sntrys_eyJhb'],
     ['sk_live_abcdefghijklmnop1234', 'sk_live_abcdef'],
     ['rk_live_abcdefghijklmnop1234', 'rk_live_abcdef'],
+    [
+      'Authorization: ApiKey VnVhQ2ZHY0JDZGJrUW0tZTVhT3g6dWkybHAyYXhUTm1zeWFrdzl0dk5udw==',
+      'VnVhQ2ZHY0JDZGJrUW0tZTVhT3g6dWkybHAyYXhUTm1zeWFrdzl0dk5udw',
+    ],
+    ['ApiKey abcdefghij1klmnopqrst', 'abcdefghij1klmnopqrst'],
+    [`ApiKey ${'abcdefghij'.repeat(4)}`, 'abcdefghij'],
     ['Authorization: Basic dXNlcjpwYXNzd29yZA==', 'dXNlcjpwYXNzd29yZA'],
   ])('redacts %s', (input, secret) => {
     const out = redactMcpText(input);
@@ -434,6 +440,12 @@ describe('redactMcpText parity with the app sanitizer', () => {
     expect(redactMcpText('{"tokenizer":"gpt"}')).toBe('{"tokenizer":"gpt"}');
     expect(redactMcpText('{"token_count":5}')).toBe('{"token_count":5}');
     expect(redactMcpText('{"token_count":"5"}')).toBe('{"token_count":"5"}');
+    expect(redactMcpText('ApiKey authentication failed')).toBe(
+      'ApiKey authentication failed',
+    );
+    expect(redactMcpText('ApiKey authentication_error')).toBe(
+      'ApiKey authentication_error',
+    );
     expect(redactMcpText('monkey=banana')).toBe('monkey=banana');
     expect(redactMcpText('signature_algo=rsa')).toBe('signature_algo=rsa');
   });
