@@ -1,5 +1,6 @@
 import type { QueueEvents, Worker } from "bullmq";
 import type Redis from "ioredis";
+import { blockingClient, commandClient } from "./bullmq-clients";
 import { createLogger } from "./logger/index";
 
 /**
@@ -84,13 +85,13 @@ function name(consumer: Consumer): string {
 /** "ok" | "broken" | "reconnecting" (ioredis is working on it, so Redis is not known to be reachable). */
 async function check(consumer: Consumer, probes: Map<Redis, Promise<Result>>): Promise<Result> {
   if ("status" in consumer) return probeOnce(consumer as Redis, "shared Redis client", probes);
-  const isWorker = "blockingConnection" in consumer;
+  // Only a Worker has isRunning(); a QueueEvents blocks on its one connection.
+  const isWorker = "isRunning" in consumer;
   // Never probe the blocking client: the command would queue behind the blocked BZPOPMIN/XREAD.
-  const blocking = (await withTimeout(
-    (isWorker
-      ? (consumer as unknown as { blockingConnection: { client: Promise<Redis> } }).blockingConnection.client
-      : consumer.client) as Promise<Redis>,
-  )) as Redis;
+  const blockingPromise = isWorker ? blockingClient(consumer as Worker) : commandClient(consumer as QueueEvents);
+  // Every watched Worker blocks. None found means BullMQ moved it again: report it, or this check passes unseen.
+  if (!blockingPromise) return "broken";
+  const blocking = await withTimeout(blockingPromise);
   if (blocking.status === "end") {
     logger.warn({ queue: name(consumer) }, "Blocking Redis connection ended; reconnecting");
     blocking.connect().catch(() => undefined);
@@ -102,7 +103,7 @@ async function check(consumer: Consumer, probes: Map<Redis, Promise<Result>>): P
   }
 
   const worker = consumer as Worker;
-  const client = (await withTimeout(worker.client)) as unknown as Redis;
+  const client = await withTimeout(commandClient(worker));
   if (client.status === "end") {
     client.connect().catch(() => undefined);
     return "broken";

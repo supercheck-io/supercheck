@@ -146,6 +146,9 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
       await expect(
         page.getByText("Thanks, feedback saved", { exact: true }),
       ).toBeVisible();
+      // Saving refreshes the page data; the address must still be the Overview tab's once that is done.
+      await expect(rightButton).toBeEnabled();
+      await expect(page).not.toHaveURL(/[?&]tab=/);
 
       await page.reload();
       // Overview carries no ?tab=, so the reload lands on the summary card.

@@ -28,8 +28,9 @@ type ConfigRow = typeof maintenanceWindowStatusPages.$inferSelect;
 
 /**
  * Tick: posts the stored upcoming occurrence of each live recurring window to its status pages, once per
- * occurrence. The window row lock serialises replicas, and the post is looked up by (window, page, start), so
- * running this again, or after a restart, never posts an occurrence twice. Only a future occurrence is posted:
+ * occurrence. The window row lock serialises replicas, and each page keeps the start of the occurrence last posted to
+ * it, so running this again, after a restart, or after someone deleted or edited the post, never posts an occurrence
+ * twice. Only a future occurrence is posted:
  * one that has begun is never announced late.
  */
 export async function publishMaintenanceOccurrences(now = new Date()): Promise<number> {
@@ -42,7 +43,7 @@ export async function publishMaintenanceOccurrences(now = new Date()): Promise<n
       ne(maintenanceWindows.recurrence, "once"),
       gt(maintenanceWindows.occurrenceStartsAt, now),
       // Only occurrences still to post, so posted ones neither fill the batch nor take the window lock every tick.
-      sql`NOT EXISTS (SELECT 1 FROM incidents i WHERE i.maintenance_window_id = ${maintenanceWindows.id} AND i.status_page_id = ${maintenanceWindowStatusPages.statusPageId} AND i.scheduled_for = ${maintenanceWindows.occurrenceStartsAt})`,
+      sql`${maintenanceWindowStatusPages.postedOccurrenceStartsAt} IS DISTINCT FROM ${maintenanceWindows.occurrenceStartsAt}`,
     ))
     .orderBy(asc(maintenanceWindows.occurrenceStartsAt))
     .limit(BATCH);
@@ -73,28 +74,37 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
       sql`date_trunc('milliseconds', ${maintenanceWindows.updatedAt}) = ${window.updatedAt.toISOString()}::timestamptz`,
     )).for("update");
     if (!live) return false;
+    // Read again under the window lock: another replica may have posted it since the list above.
+    const [page] = await tx.select({ postedAt: maintenanceWindowStatusPages.postedOccurrenceStartsAt }).from(maintenanceWindowStatusPages)
+      .where(eq(maintenanceWindowStatusPages.id, config.id));
+    if (!page || page.postedAt?.getTime() === startsAt.getTime()) return false;
+    const markPosted = () => tx.update(maintenanceWindowStatusPages).set({ postedOccurrenceStartsAt: startsAt }).where(eq(maintenanceWindowStatusPages.id, config.id));
+    // A post made by an app version that does not record it yet: record it now instead of posting again.
     const [posted] = await tx.select({ id: incidents.id }).from(incidents).where(and(
       eq(incidents.maintenanceWindowId, window.id),
       eq(incidents.statusPageId, config.statusPageId),
       eq(incidents.scheduledFor, startsAt),
     )).limit(1);
-    if (posted) return false;
+    if (posted) {
+      await markPosted();
+      return false;
+    }
     // Components deleted since the window was saved are dropped; with none left there is nothing to post.
     const components = await tx.select({ id: statusPageComponents.id }).from(statusPageComponents).where(and(
       eq(statusPageComponents.statusPageId, config.statusPageId),
       inArray(statusPageComponents.id, config.componentIds),
     ));
     if (components.length === 0) return false;
-    const [page] = await tx.select({ language: statusPages.language }).from(statusPages).where(and(
+    const [statusPage] = await tx.select({ language: statusPages.language }).from(statusPages).where(and(
       eq(statusPages.id, config.statusPageId),
       eq(statusPages.organizationId, window.organizationId),
       eq(statusPages.projectId, window.projectId),
     ));
-    if (!page) return false;
+    if (!statusPage) return false;
     await insertStatusPageIncident(
       tx,
       { userId: window.createdByUserId, organizationId: window.organizationId, projectId: window.projectId },
-      page,
+      statusPage,
       createIncidentSchema.parse({
         statusPageId: config.statusPageId,
         name: window.title.slice(0, 255),
@@ -109,6 +119,7 @@ async function publishOccurrence(config: ConfigRow, window: WindowRow): Promise<
       }),
       { maintenanceWindowId: window.id, autoTransitionDeliverNotificationsAtStart: config.notifySubscribers, autoTransitionDeliverNotificationsAtEnd: config.notifySubscribers, ...maintenanceReminderFields },
     );
+    await markPosted();
     // Posting is a change to the window, so a write that read it earlier fails its version guard.
     await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(eq(maintenanceWindows.id, window.id));
     return true;

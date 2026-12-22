@@ -17,7 +17,7 @@ jest.mock("./s3-cleanup", () => ({ createS3CleanupService: jest.fn() }));
 jest.mock("@aws-sdk/client-s3", () => ({ ...jest.requireActual("@aws-sdk/client-s3"), S3Client: jest.fn() }));
 jest.mock("bullmq", () => ({
   Queue: jest.fn().mockImplementation(() => ({
-    getRepeatableJobs: jest.fn().mockResolvedValue([]), add: jest.fn().mockResolvedValue({}),
+    getJobSchedulers: jest.fn().mockResolvedValue([]), add: jest.fn().mockResolvedValue({}),
   })),
   QueueEvents: jest.fn(),
   Worker: jest.fn().mockImplementation(() => ({ on: jest.fn() })),

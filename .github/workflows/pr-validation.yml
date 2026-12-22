@@ -352,9 +352,9 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres@localhost:5432/execution_usage_test
 
-      - name: Verify queue fairness against Redis
+      - name: Verify queue fairness and the consumer watchdog against Redis
         working-directory: ./worker
-        run: npm test -- --rootDir . --setupFilesAfterEnv ./jest.setup.ts --runInBand --runTestsByPath test/execution-fairness.redis.spec.ts
+        run: npm test -- --rootDir . --setupFilesAfterEnv ./jest.setup.ts --runInBand --runTestsByPath test/execution-fairness.redis.spec.ts test/consumer-watchdog.redis.spec.ts
         env:
           TEST_REDIS_URL: redis://localhost:6379
 
