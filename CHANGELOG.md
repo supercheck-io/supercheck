@@ -18,18 +18,22 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
+- **Self-hosted K3s version.** New self-hosted installs use K3s 1.37 instead of 1.32, which no longer receives security fixes. Existing installs keep their version: `setup-k3s.sh` warns when it is old, and the self-hosted guide has the upgrade steps.
 
 ### Fixed
 
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
+- **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
 - **Elasticsearch connector.** Elasticsearch API keys now work as connector credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
 - **Google Cloud connector.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
 - **Authenticator codes.** A two-factor code from your authenticator app works only once. To sign in or change two-factor settings again right away, wait for the next code.
 - **Incidents that group several checks.** An incident now stays open until every check grouped into it has recovered. It used to resolve when the first check recovered, although another was still down. **Activity** shows which check recovered and which one still fails.
 - **Services after an SSL alert.** A service no longer stays **Degraded** after you resolve its SSL expiry incident.
+- **Incident messages.** When a monitor or job has no channels of its own, or none of its alerts were delivered, the **Default policy** channels that were told an incident opened are now also told when it is assigned, acknowledged, resolved or reopened by someone, and when AI SRE has a finding.
 - **Automatic investigations in large outages.** With **Investigate new incidents automatically** on, an incident that opens while your organization already has the maximum AI runs in progress is investigated once a run finishes. Supercheck tries for up to 30 minutes, then says so in the incident's Activity. It was skipped without a note.
+- **Job alerts after a restart.** If a worker stops unexpectedly just after a job run finishes, the run's alert is now sent a few minutes later instead of being lost. In rare cases it can arrive twice.
 - **CloudWatch connector.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
 - **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
 - **Copilot replies cut off by a provider error.** When the AI provider fails while Copilot regenerates a reply, the earlier reply stays. A reply that stops halfway is marked as interrupted after a reload, instead of looking finished.
@@ -38,6 +42,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
 - **GitHub commit times.** A GitHub search through a Private Agent now covers only the time window under investigation, so older commits no longer appear as evidence. Update the Private Agent to get this fix.
+- **Runs and dashboard speed.** The Runs list and the dashboard's response times stay fast in projects with a long history of runs and monitor checks.
+- **Self-hosted log size.** Each container in the self-hosted Compose files keeps at most 50 MB of logs, so they can no longer fill the disk.
+- **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 
 ## [1.8.1] - 2026-12-19
 
