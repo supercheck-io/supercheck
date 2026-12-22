@@ -709,7 +709,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
           createdAt: new Date(),
         })
         .onConflictDoNothing();
-      await recordRepeatAlert(tx, openForSource.id, firedAt);
+      // Counted before it first waited, as above. The job that reopened an incident is replayed through here: a reopen does not link its alert.
+      if (!deferredReplay) await recordRepeatAlert(tx, openForSource.id, firedAt);
       await escalateSeverity(tx, openForSource.id, severity, firedAt);
       await noteFailureReturned(tx, openForSource.id, firedAt);
       return {

@@ -746,6 +746,21 @@ it("does not count an alert again when its deferred job is replayed after a newe
   expect(await count()).toBe(2);
 });
 
+it("does not count the alert that reopened an incident again when its deferred job is replayed after a newer alert", async () => {
+  await alert("job_failed", minutes(0), { job: true });
+  await alert("job_success", minutes(3), { job: true });
+  await alert("job_timeout", minutes(8), { job: true }); // another alert type: it reopens the incident but is not linked to it
+  await alert("job_failed", minutes(12), { job: true });
+  const rows = await incidents();
+  expect(rows).toHaveLength(1);
+  expect(await states(rows[0].id)).toContain("reopened");
+  const count = async () => (await mockDatabase.select({ count: schema.sreIncidents.alertCount }).from(schema.sreIncidents))[0].count;
+  const before = await count();
+  const [reopening] = await mockDatabase.select({ id: schema.alertHistory.id }).from(schema.alertHistory).where(eq(schema.alertHistory.sentAt, minutes(8)));
+  for (let i = 0; i < 3; i += 1) await processSreBackgroundAlertTriageJob({ alertHistoryId: reopening.id }, { deferredReplay: true });
+  expect(await count()).toBe(before);
+});
+
 it("does not write a deferred job's give-up note on an incident that reopened while it waited", async () => {
   await alert("monitor_failure", minutes(0));
   const [row] = await incidents();
