@@ -1,3 +1,9 @@
+import {
+  JOB_ALERT_MAX_REDELIVERIES,
+  PENDING_JOB_ALERT_KEY,
+  withPendingJobAlert,
+  type PendingJobAlert,
+} from './pending-job-alert';
 import { canPersistRunCallback } from './run-callback';
 import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -171,6 +177,8 @@ export class DbService implements OnModuleInit {
     duration?: string,
     errorDetails?: string,
     transaction?: ExecutionUsageTransaction,
+    /** The job alert this final status owes; saved with it so a crash before sending cannot lose the alert. */
+    pendingAlert?: PendingJobAlert,
   ): Promise<void> {
     this.logger.debug(
       `Updating run ${runId} with status ${status} and duration ${duration}`,
@@ -186,9 +194,12 @@ export class DbService implements OnModuleInit {
         startedAt?: Date;
         errorDetails?: string | null | SQL;
         artifactPaths?: any;
+        metadata?: SQL;
       } = {
         status,
       };
+      if (pendingAlert)
+        updateData.metadata = withPendingJobAlert(runs.metadata, pendingAlert);
 
       // Add duration if provided - convert string duration to milliseconds. A blocked run never executed, so it
       // keeps no duration even when the caller passes '0': a stored 0 would pull the average run time down.
@@ -279,6 +290,72 @@ export class DbService implements OnModuleInit {
         metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::text::jsonb`,
       })
       .where(eq(runs.id, runId));
+  }
+
+  /**
+   * Takes over job alerts whose worker never finished them. The lease is renewed in the same statement, so
+   * concurrent sweeps on several workers never take the same one. Alerts older than a day are dropped.
+   */
+  async claimDueJobAlerts(limit = 20) {
+    const pending = sql`${runs.metadata}->${PENDING_JOB_ALERT_KEY}::text`;
+    const due = this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          sql`${runs.completedAt} > now() - interval '1 day'`,
+          sql`(${pending}->>'dueAt')::numeric < extract(epoch from now())`,
+          sql`coalesce((${pending}->>'attempts')::int, 0) < ${JOB_ALERT_MAX_REDELIVERIES}`,
+        ),
+      )
+      .orderBy(runs.completedAt)
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    const claimed = await this.db
+      .update(runs)
+      .set({
+        metadata: withPendingJobAlert(
+          runs.metadata,
+          sql`(${pending}) || jsonb_build_object('attempts', coalesce((${pending}->>'attempts')::int, 0) + 1)`,
+        ),
+      })
+      .where(inArray(runs.id, due))
+      .returning({
+        runId: runs.id,
+        jobId: runs.jobId,
+        completedAt: runs.completedAt,
+        errorDetails: runs.errorDetails,
+        alert: sql<PendingJobAlert>`${pending}`,
+      });
+    return claimed;
+  }
+
+  /** The run's job alert was handled (sent, or not called for). */
+  async clearPendingJobAlert(runId: string): Promise<void> {
+    await this.db
+      .update(runs)
+      .set({ metadata: sql`${runs.metadata} - ${PENDING_JOB_ALERT_KEY}::text` })
+      .where(
+        and(
+          eq(runs.id, runId),
+          sql`${runs.metadata} ? ${PENDING_JOB_ALERT_KEY}::text`,
+        ),
+      );
+  }
+
+  /** Channels that already received this run's success alert, so a redelivery skips them. */
+  async getSuccessAlertedProviders(runId: string): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ provider: alertHistory.provider })
+      .from(alertHistory)
+      .where(
+        and(
+          eq(alertHistory.runId, runId),
+          eq(alertHistory.type, 'job_success'),
+          eq(alertHistory.status, 'sent'),
+        ),
+      );
+    return new Set(rows.map((row) => row.provider));
   }
 
   /**
@@ -503,9 +580,14 @@ export class DbService implements OnModuleInit {
   }
 
   /**
-   * Get recent runs for a job to check alert thresholds
+   * Get recent runs for a job to check alert thresholds. `finishedBy` leaves out runs that finished later, so a
+   * redelivered alert is judged on the history its run had.
    */
-  async getRecentRunsForJob(jobId: string, limit: number = 5) {
+  async getRecentRunsForJob(
+    jobId: string,
+    limit: number = 5,
+    finishedBy?: Date,
+  ) {
     try {
       const runs = await this.db
         .select({
@@ -531,6 +613,9 @@ export class DbService implements OnModuleInit {
               'blocked',
               'skipped',
             ]),
+            finishedBy
+              ? sql`coalesce(${schema.runs.completedAt}, ${schema.runs.createdAt}) <= ${finishedBy.toISOString()}::timestamptz`
+              : undefined,
           ),
         )
         .orderBy(desc(schema.runs.createdAt), desc(schema.runs.id))
@@ -602,9 +687,15 @@ export class DbService implements OnModuleInit {
 
   async getJobAlertStreakState(
     jobId: string,
+    redelivery?: { runId: string; finishedAt: Date },
   ): Promise<{ sent: number; lastSentAt: Date | null; unknown?: boolean }> {
     try {
-      return await this.queryJobAlertStreak(jobId, this.db);
+      return await this.queryJobAlertStreak(
+        jobId,
+        this.db,
+        redelivery?.runId,
+        redelivery?.finishedAt,
+      );
     } catch (error) {
       // Unknown history must not silence a failing job, nor alert on every run: flag it so the caller
       // falls back to the positional rule.
@@ -615,31 +706,43 @@ export class DbService implements OnModuleInit {
     }
   }
 
-  // 'pending' counts: a slot reserved by a process that died before sending is treated as an alert, so a
-  // crash can cost one alert but never add one.
+  // 'pending' counts: a slot reserved by another run is treated as an alert, because that run still sends it (its
+  // worker, or the redelivery after a crash).
   private async queryJobAlertStreak(
     jobId: string,
     database: Pick<typeof this.db, 'select'>,
     excludeRunId?: string,
+    /** Redelivery: only the streak the run finished in counts, not what later runs started. */
+    finishedAt?: Date,
   ): Promise<{ sent: number; lastSentAt: Date | null }> {
     // The cutoff is a subquery so the count sees one snapshot. It is when the last non-failing run finished
     // (creation time while unfinished), so an alert for an earlier failure delivered after that run was
     // created still belongs to the old streak.
-    const since = database
-      .select({
-        at: sql<Date | null>`max(coalesce(${runs.completedAt}, ${runs.createdAt}))`,
-      })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.jobId, jobId),
-          inArray(sql<string>`${runs.status}`, [
-            'passed',
-            'blocked',
-            'skipped',
-          ]),
-        ),
-      );
+    const endedAt = sql`coalesce(${runs.completedAt}, ${runs.createdAt})`;
+    const at = finishedAt
+      ? sql`${finishedAt.toISOString()}::timestamptz`
+      : undefined;
+    const nonFailingRun = (pick: SQL, when?: SQL) =>
+      database
+        .select({ at: sql<Date | null>`${pick}` })
+        .from(runs)
+        .where(
+          and(
+            eq(runs.jobId, jobId),
+            inArray(sql<string>`${runs.status}`, [
+              'passed',
+              'blocked',
+              'skipped',
+            ]),
+            when,
+          ),
+        );
+    const since = nonFailingRun(
+      sql`max(${endedAt})`,
+      at && sql`${endedAt} <= ${at}`,
+    );
+    const until =
+      at && nonFailingRun(sql`min(${endedAt})`, sql`${endedAt} > ${at}`);
     const perProvider = await database
       .select({
         sent: sql<number>`count(*)::int`,
@@ -655,6 +758,9 @@ export class DbService implements OnModuleInit {
             'job_timeout',
           ]),
           sql`${alertHistory.sentAt} > coalesce((${since}), '-infinity'::timestamptz)`,
+          until
+            ? sql`${alertHistory.sentAt} < coalesce((${until}), 'infinity'::timestamptz)`
+            : undefined,
           // A re-driven run is judged as if it had not alerted, so its failed provider can be reclaimed.
           excludeRunId
             ? sql`${alertHistory.runId} IS DISTINCT FROM ${excludeRunId}`
@@ -675,7 +781,8 @@ export class DbService implements OnModuleInit {
    * Reserves the failure-alert slot for (job, run, provider) before anything is sent. Under a per-job lock it
    * re-reads the streak, asks `shouldAlert` whether this alert is still allowed, and inserts a 'pending' row
    * per provider. A provider whose row already exists for this run (sent, or reserved by another attempt) is
-   * not returned; only a 'failed' row is reclaimed. Returns provider id -> alert row id for the claimed ones.
+   * not returned; only a 'failed' row is reclaimed, and on a redelivery also the 'pending' one its dead worker
+   * left. Returns provider id -> alert row id for the claimed ones.
    * Throws when the database cannot be used, so the caller decides whether to send unreserved.
    */
   async claimJobAlertSlots(input: {
@@ -687,6 +794,7 @@ export class DbService implements OnModuleInit {
     jobName: string;
     /** When the failed run finished: the clock incident recovery compares, unlike sentAt (the claim time). */
     observedAt?: Date;
+    redelivery?: boolean;
     shouldAlert: (state: { sent: number; lastSentAt: Date | null }) => boolean;
   }): Promise<Map<string, string>> {
     const { jobId, runId, type, providerIds, message, jobName } = input;
@@ -695,7 +803,14 @@ export class DbService implements OnModuleInit {
         sql`select pg_advisory_xact_lock(hashtextextended(${`job-alert:${jobId}`}, 0))`,
       );
       if (
-        !input.shouldAlert(await this.queryJobAlertStreak(jobId, tx, runId))
+        !input.shouldAlert(
+          await this.queryJobAlertStreak(
+            jobId,
+            tx,
+            runId,
+            input.redelivery ? input.observedAt : undefined,
+          ),
+        )
       ) {
         return new Map<string, string>();
       }
@@ -732,7 +847,11 @@ export class DbService implements OnModuleInit {
             deliveryMetadata: null,
           },
           // A 401/403 (terminal) failure is never reclaimed: the key is wrong until someone fixes it.
-          setWhere: sql`${alertHistory.status} = 'failed' AND coalesce((${alertHistory.deliveryMetadata} -> 'delivery' ->> 'terminal')::boolean, false) = false`,
+          setWhere: or(
+            sql`${alertHistory.status} = 'failed' AND coalesce((${alertHistory.deliveryMetadata} -> 'delivery' ->> 'terminal')::boolean, false) = false`,
+            // Its holder had the whole lease to finish. A crash after sending but before recording repeats the alert.
+            input.redelivery ? eq(alertHistory.status, 'pending') : undefined,
+          ),
         })
         .returning({ id: alertHistory.id, provider: alertHistory.provider });
       return new Map(claimed.map((row) => [row.provider, row.id]));

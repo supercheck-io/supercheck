@@ -16,6 +16,7 @@ import { PLAYWRIGHT_QUEUE } from '../constants';
 import { ExecutionService } from '../services/execution.service';
 import { DbService } from '../services/db.service';
 import { JobNotificationService } from '../services/job-notification.service';
+import type { PendingJobAlert } from '../services/pending-job-alert';
 import { UsageTrackerService } from '../services/usage-tracker.service';
 import {
   isSpendingLimitBlock,
@@ -668,6 +669,17 @@ export class PlaywrightExecutionProcessor
               durationSeconds.toString(),
               jobDeleting ? RUN_CANCELLATION_MARKER : result.error || undefined,
               transaction,
+              originalJobId && !runWasCancelled
+                ? {
+                    finalStatus,
+                    durationSeconds,
+                    totalTests: result.results?.length ?? 0,
+                    passedTests:
+                      result.results?.filter((test) => test.success).length ??
+                      0,
+                    jobType: jobData.jobType ?? 'playwright',
+                  }
+                : undefined,
             ),
         ),
       );
@@ -797,6 +809,20 @@ export class PlaywrightExecutionProcessor
       const errorDetails = isCancellation
         ? RUN_CANCELLATION_MARKER
         : errorMessage;
+      const pendingAlert: PendingJobAlert | undefined =
+        originalJobId && !isCancellation
+          ? {
+              finalStatus: 'error',
+              durationSeconds: Math.max(
+                0,
+                Math.floor((Date.now() - startTime.getTime()) / 1000),
+              ),
+              totalTests: 1,
+              passedTests: 0,
+              jobType: jobData.jobType ?? 'playwright',
+              withReason: true,
+            }
+          : undefined;
 
       // Update run status first
       await (
@@ -822,6 +848,7 @@ export class PlaywrightExecutionProcessor
                   ),
                   errorDetails,
                   transaction,
+                  pendingAlert,
                 ),
             )
           : this.dbService.updateRunStatus(
@@ -829,6 +856,8 @@ export class PlaywrightExecutionProcessor
               errorStatus,
               '0',
               errorDetails,
+              undefined,
+              pendingAlert,
             )
       ).catch((err: Error) =>
         this.logger.error(
