@@ -124,8 +124,10 @@ function SignUpPageContent() {
         } catch (fetchError) {
           console.error("Error fetching invite data:", fetchError);
           if (canApplyHostingRules && isCloudHosted) {
-            // The invitation may still be good, so keep it.
-            router.replace(`/sign-in?invite=${encodeURIComponent(inviteToken)}`);
+            // The invitation may still be good, so keep it. A signed authorization request already carries it.
+            const [path, query = ""] = redirectHref.split("?");
+            const invite = new URLSearchParams(query).has("invite") ? "" : `invite=${encodeURIComponent(inviteToken)}`;
+            router.replace(`${path}?${[query, invite].filter(Boolean).join("&")}`);
           } else if (canApplyHostingRules) {
             // Self-hosted mode: invalid invite should fall back to open sign-up
             router.replace("/sign-up");

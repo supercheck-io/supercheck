@@ -134,6 +134,21 @@ describe("sign-up page (cloud invite)", () => {
       await waitFor(() => expect(replace).toHaveBeenCalledWith(`/sign-in?invite=${VALID_TOKEN}`));
     });
 
+    it.each([
+      [
+        "campaign tags and the continuation",
+        `invite=${VALID_TOKEN}&utm_source=linkedin&next=${encodeURIComponent("/device?code=AB-12")}`,
+        `/sign-in?utm_source=linkedin&next=%2Fdevice%3Fcode%3DAB-12&invite=${VALID_TOKEN}`,
+      ],
+      ["a signed MCP authorization request, unchanged", `${signed}&invite=${VALID_TOKEN}`, `/sign-in?${signed}&invite=${VALID_TOKEN}`],
+    ])("keeps %s when the invitation could not be checked", async (_name, query, expected) => {
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      global.fetch = jest.fn().mockRejectedValue(new Error("offline")) as unknown as typeof fetch;
+      mockQuery.value = query;
+      render(<SignUpPage />);
+      await waitFor(() => expect(replace).toHaveBeenCalledWith(expected));
+    });
+
     it("does not mention a trial on a self-hosted server with sign-up turned off", async () => {
       mockHosting.cloud = false;
       mockHosting.signup = false;
