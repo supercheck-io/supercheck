@@ -64,6 +64,7 @@ import type Redis from "ioredis";
 import { buildRedisOptions, DATA_LIFECYCLE_CLEANUP_QUEUE, DATA_LIFECYCLE_URGENT_QUEUE } from "@/lib/queue";
 import { acquireOwnedLock, type OwnedLock } from "@/lib/cleanup-lock";
 import { watchConsumer } from "@/lib/consumer-watchdog";
+import { isLegacyEntry, listSchedulerEntries, removeLegacyEntry } from "@/lib/scheduler/scheduler-entries";
 import { createS3CleanupService, type ReportDeletionInput } from "./s3-cleanup";
 import { isPolarEnabled } from "@/lib/feature-flags";
 import { removeK6RunLinks } from "@/lib/resource-deletion/linked-records";
@@ -2938,9 +2939,9 @@ export class DataLifecycleService {
       // this zset and the same name, but their key is the scheduler id.
       // An old replica still on the legacy code finds our scheduler by this name,
       // removes it and re-adds its repeatable: one firing either way.
-      const existingJobs = await this.cleanupQueue.getRepeatableJobs();
-      for (const legacy of existingJobs.filter((job) => job.name === name && job.key !== name)) {
-        await this.cleanupQueue.removeRepeatableByKey(legacy.key);
+      const entries = await listSchedulerEntries(this.cleanupQueue);
+      for (const legacy of entries.filter((entry) => entry.name === name && isLegacyEntry(entry))) {
+        await removeLegacyEntry(this.cleanupQueue, legacy);
       }
     } catch (error) {
       console.error(

@@ -44,7 +44,7 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
       <main>
         <section className="mx-auto grid max-w-6xl items-start gap-12 px-4 pt-16 pb-14 sm:px-6 md:pt-24 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div>
-            <Link href="/alternatives" className="text-sm font-medium text-fd-primary hover:underline">
+            <Link href="/alternatives" className="inline-flex min-h-6 items-center text-sm font-medium text-fd-primary hover:underline">
               Alternatives
             </Link>
             <h1 className="mt-3 max-w-4xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:leading-[1.08]">{a.title}</h1>
@@ -85,11 +85,11 @@ export default async function AlternativesPage({ params }: { params: Promise<{ s
                       <div className="min-w-0">
                         <h3 className="text-lg font-semibold tracking-tight">
                           {option.href.startsWith("/") ? (
-                            <Link href={option.href} className="hover:text-fd-primary">
+                            <Link href={option.href} className="inline-flex min-h-6 items-center hover:text-fd-primary">
                               {option.name}
                             </Link>
                           ) : (
-                            <a href={option.href} target="_blank" rel="noopener noreferrer" className="hover:text-fd-primary">
+                            <a href={option.href} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center hover:text-fd-primary">
                               {option.name}
                             </a>
                           )}

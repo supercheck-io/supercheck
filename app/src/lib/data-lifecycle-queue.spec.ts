@@ -1,8 +1,7 @@
 /** @jest-environment node */
 const makeQueue = (name: string) => ({
   name,
-  getRepeatableJobs: jest.fn(),
-  removeRepeatableByKey: jest.fn(),
+  getJobSchedulers: jest.fn(),
   removeJobScheduler: jest.fn(),
   upsertJobScheduler: jest.fn(),
   add: jest.fn(),
@@ -59,7 +58,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
   for (const q of [queue, urgentQueue]) {
-    q.getRepeatableJobs.mockResolvedValue([]);
+    q.getJobSchedulers.mockResolvedValue([]);
     q.close.mockResolvedValue(undefined);
     q.removeJobScheduler.mockResolvedValue(false);
   }
@@ -84,34 +83,34 @@ describe("repeat setup", () => {
       }),
     );
     expect(queue.add).not.toHaveBeenCalled();
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
   });
 
   it("removes only the legacy repeatable, keeping the scheduler entry", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([
+    queue.getJobSchedulers.mockResolvedValue([
       { name: "monitor_results-cleanup", key: "legacyhash" },
       { name: "monitor_results-cleanup", key: "monitor_results-cleanup" },
       { name: "other-cleanup", key: "otherhash" },
     ]);
     await new DataLifecycleService([config]).initialize(redis);
 
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledTimes(1);
-    expect(queue.removeRepeatableByKey).toHaveBeenCalledWith("legacyhash");
+    expect(queue.removeJobScheduler).toHaveBeenCalledTimes(1);
+    expect(queue.removeJobScheduler).toHaveBeenCalledWith("legacyhash");
     expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the legacy repeatable when the upsert fails", async () => {
-    queue.getRepeatableJobs.mockResolvedValue([{ name: "monitor_results-cleanup", key: "legacyhash" }]);
+    queue.getJobSchedulers.mockResolvedValue([{ name: "monitor_results-cleanup", key: "legacyhash" }]);
     queue.upsertJobScheduler.mockRejectedValueOnce(new Error("redis"));
     await new DataLifecycleService([config]).initialize(redis);
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
   });
 
   it("is idempotent across replica starts", async () => {
     const service = new DataLifecycleService([config]);
     await service.initialize(redis);
     await new DataLifecycleService([config]).initialize(redis);
-    expect(queue.removeRepeatableByKey).not.toHaveBeenCalled();
+    expect(queue.removeJobScheduler).not.toHaveBeenCalled();
     expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(2);
   });
 });

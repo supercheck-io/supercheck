@@ -16,6 +16,10 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit:
 jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: jest.fn(async () => ({ allowed: true })) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
+jest.mock("@/lib/status-page-incident-core", () => {
+  const actual = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+  return { ...actual, createStatusPageIncident: jest.fn(actual.createStatusPageIncident) };
+});
 
 import { publishMaintenanceOccurrences, sendMaintenanceReminders } from "./status-page-posts";
 import { createStatusPageIncident } from "@/lib/status-page-incident-core";
@@ -153,6 +157,109 @@ describe("publishing a recurring window to a status page", () => {
     expect(await updateMaintenanceWindow(admin, window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: true });
     const [config] = await client`SELECT notify_subscribers FROM maintenance_window_status_pages WHERE window_id = ${window.id}`;
     expect(config!.notify_subscribers).toBe(true);
+  });
+});
+
+describe("an upcoming post that someone deleted or changed", () => {
+  const created = () => client`SELECT id FROM status_page_notification_events WHERE is_creation`;
+  /** The next occurrence is posted, once, whatever happened to this one. */
+  async function expectNextPosted(windowId: string) {
+    const [row] = await client`SELECT occurrence_ends_at FROM maintenance_windows WHERE id = ${windowId}`;
+    const later = new Date(new Date(row!.occurrence_ends_at).getTime() + 11 * MIN);
+    const before = (await posts(windowId)).length;
+    expect(await advanceMaintenanceWindows(later)).toBe(1);
+    expect(await publishMaintenanceOccurrences(later)).toBe(1);
+    expect(await publishMaintenanceOccurrences(later)).toBe(0);
+    expect(await posts(windowId)).toHaveLength(before + 1);
+  }
+
+  it("is not posted again after it was deleted", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`DELETE FROM incidents WHERE maintenance_window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(0);
+    expect(await created()).toHaveLength(0);
+    await expectNextPosted(window.id);
+  });
+
+  it("is not posted again after a post made by the tick was deleted", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    const later = new Date(window.occurrenceEndsAt!.getTime() + 11 * MIN);
+    await advanceMaintenanceWindows(later);
+    expect(await publishMaintenanceOccurrences(later)).toBe(1);
+    await client`DELETE FROM incidents WHERE maintenance_window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences(later)).toBe(0);
+    await expectNextPosted(window.id);
+  });
+
+  it("is not posted again after its own time was changed", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`UPDATE incidents SET scheduled_for = scheduled_for + interval '1 hour', scheduled_until = scheduled_until + interval '1 hour' WHERE maintenance_window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(1);
+    expect(await created()).toHaveLength(1);
+    await expectNextPosted(window.id);
+  });
+
+  it("is not posted again after its status changed, which clears its times", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`UPDATE incidents SET status = 'investigating', scheduled_for = NULL, scheduled_until = NULL WHERE maintenance_window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(1);
+    expect(await created()).toHaveLength(1);
+  });
+
+  it("records a post made by an app version that did not, so deleting it later is respected", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    await client`UPDATE maintenance_window_status_pages SET posted_occurrence_starts_at = NULL WHERE window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(1);
+    await client`DELETE FROM incidents WHERE maintenance_window_id = ${window.id}`;
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(0);
+  });
+
+  it("is not posted again when the window moved while it was still being created", async () => {
+    const [{ id: secondPage }] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'S2', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [{ id: secondComponent }] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${secondPage}, 'C') RETURNING id`;
+    const { createStatusPageIncident: create } = jest.requireActual<typeof import("@/lib/status-page-incident-core")>("@/lib/status-page-incident-core");
+    // The first page's post is linked by the time the second page is posted to; someone moves the window right then.
+    jest.mocked(createStatusPageIncident).mockImplementationOnce(create).mockImplementationOnce(async (...args) => {
+      const [row] = await client`SELECT id, occurrence_starts_at FROM maintenance_windows`;
+      expect(await updateMaintenanceWindow(admin, row!.id, { localStartTime: hm(new Date(new Date(row!.occurrence_starts_at).getTime() + 10 * MIN)) }, "api")).toMatchObject({ ok: true });
+      return create(...args);
+    });
+    try {
+      const window = await seriesOn(180, { statusPages: [...pages(), { statusPageId: secondPage, componentIds: [secondComponent] }] });
+      await client`DELETE FROM incidents WHERE status_page_id = ${pageId}`;
+      // Only the second page, whose post was taken down as stale, is still to be posted to.
+      expect(await publishMaintenanceOccurrences()).toBe(1);
+      expect(await client`SELECT id FROM incidents WHERE maintenance_window_id = ${window.id} AND status_page_id = ${pageId}`).toHaveLength(0);
+    } finally {
+      await client`DELETE FROM status_pages WHERE id = ${secondPage}`;
+    }
+  });
+
+  it("is still posted by the tick when posting it at create failed", async () => {
+    jest.mocked(createStatusPageIncident).mockResolvedValueOnce({ success: false, message: "failed" });
+    const window = await seriesOn(180);
+    expect(await posts(window.id)).toHaveLength(0);
+    expect(await publishMaintenanceOccurrences()).toBe(1);
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(1);
+  });
+
+  it("stays deleted when the window then moves that occurrence, and moves with it when it is still there", async () => {
+    const window = await seriesOn(180, { notifySubscribers: true });
+    const move = (minutes: number) => updateMaintenanceWindow(admin, window.id, { localStartTime: hm(new Date(window.occurrenceStartsAt!.getTime() + minutes * MIN)) }, "api");
+    expect(await move(10)).toMatchObject({ ok: true });
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(1);
+    await client`DELETE FROM incidents WHERE maintenance_window_id = ${window.id}`;
+    expect(await move(20)).toMatchObject({ ok: true });
+    expect(await publishMaintenanceOccurrences()).toBe(0);
+    expect(await posts(window.id)).toHaveLength(0);
+    await expectNextPosted(window.id);
   });
 });
 

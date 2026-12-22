@@ -6,7 +6,7 @@
  */
 import type { Queue } from "bullmq";
 import { CronExpressionParser } from "cron-parser";
-import type { Redis } from "ioredis";
+import { commandClient } from "../bullmq-clients";
 
 export interface SchedulerEntry {
   key: string;
@@ -91,8 +91,8 @@ export async function listSchedulerEntries(queue: Queue): Promise<SchedulerEntry
   }));
 }
 
-/** Removes a legacy repeatable by its key (also its next delayed job). */
-export const removeLegacyEntry = (queue: Queue, entry: Pick<SchedulerEntry, "key">) => queue.removeRepeatableByKey(entry.key);
+/** Removes a legacy repeatable by its key (also its next delayed job): it shares the job schedulers' key layout. */
+export const removeLegacyEntry = (queue: Queue, entry: Pick<SchedulerEntry, "key">) => queue.removeJobScheduler(entry.key);
 
 const DELAYED_PAGE = 1000;
 
@@ -103,7 +103,7 @@ const DELAYED_PAGE = 1000;
  * Paged so a large queue is never read in one reply. Returns how many were removed.
  */
 export async function removeOrphanDelayedRepeats(queue: Queue): Promise<number> {
-  const client = (await queue.client) as unknown as Redis;
+  const client = await commandClient(queue);
   let removed = 0;
   for (let start = 0; ; start += DELAYED_PAGE) {
     const ids = await client.zrange(queue.keys.delayed, start, start + DELAYED_PAGE - 1);
