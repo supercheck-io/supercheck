@@ -373,6 +373,48 @@ source "$TEST_ROOT/setup-fixture.sh"
         self.assertEqual(admin.stat().st_mode & 0o777, 0o600)
         self.assertNotIn("'644'", service.read_text())
 
+    def _k3s_age_warning(self, installed):
+        source = (DEPLOY / 'setup-k3s.sh').read_text()
+        self.assertIn('\nwarn_outdated_k3s() {', source)
+        start = source.index('warn_outdated_k3s() {')
+        function = source[start:source.index('\n}', start) + 2]
+        pinned = next(line for line in source.splitlines() if line.startswith('K3S_VERSION='))
+        output = self.root / 'k3s-age'
+        self.run_shell(f'''{pinned}
+warn() {{ echo "$*"; }}
+k3s() {{ printf '%s\\n' "{installed}" "go version go1.24"; }}
+{function}
+warn_outdated_k3s >"$TEST_ROOT/k3s-age"
+''')
+        return output.read_text()
+
+    def test_older_installed_k3s_is_reported_with_the_upgrade_steps(self):
+        import re
+        source = (DEPLOY / 'setup-k3s.sh').read_text()
+        minor = int(re.search(r'^K3S_VERSION="v1\.(\d+)\.', source, re.M).group(1))
+        # Kubernetes 1.34 stopped receiving fixes in October 2026.
+        self.assertGreaterEqual(minor, 35)
+        for older in ('k3s version v1.32.10+k3s1 (1c5d65ce)', f'k3s version v1.{minor - 1}.1+k3s1 (abc)'):
+            with self.subTest(installed=older):
+                warning = self._k3s_age_warning(older)
+                self.assertIn(older.split()[2], warning)
+                self.assertIn('self-hosted#upgrade-k3s', warning)
+        for current in (f'k3s version v1.{minor}.0+k3s1 (abc)', f'k3s version v1.{minor + 1}.0+k3s1 (abc)', ''):
+            with self.subTest(installed=current):
+                self.assertEqual(self._k3s_age_warning(current), '')
+
+    def test_documented_k3s_upgrade_reaches_the_pinned_version_without_skipping_a_minor(self):
+        import re
+        source = (DEPLOY / 'setup-k3s.sh').read_text()
+        pinned = re.search(r'^K3S_VERSION="([^"]+)"', source, re.M).group(1)
+        docs = (DEPLOY.parents[1] / 'docs/content/docs/app/deployment/self-hosted.mdx').read_text()
+        loop = re.search(r'^for version in (.+); do$', docs, re.M)
+        self.assertIsNotNone(loop, 'self-hosted.mdx must list the K3s upgrade steps')
+        versions = loop.group(1).split()
+        self.assertEqual(versions[-1], pinned)
+        minors = [int(version.split('.')[1]) for version in versions]
+        self.assertEqual(minors, list(range(33, minors[-1] + 1)))
+
     def test_completed_migration_and_explicit_ignore_are_accepted(self):
         for endpoint, ignore in [('http://rustfs:9000', 'false'), ('http://minio:9000', 'true')]:
             with self.subTest(endpoint=endpoint, ignore=ignore):
