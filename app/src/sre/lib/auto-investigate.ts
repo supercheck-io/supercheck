@@ -134,7 +134,9 @@ async function startOnce(
       return { handled: false, reason: "ai_not_configured" };
     }
 
-    if (await sreDailyTokenLimitResponse(input.organizationId)) return { handled: false, reason: "daily_limit" };
+    const limited = await sreDailyTokenLimitResponse(input.organizationId);
+    // 503: the limiter could not answer, which is transient, unlike a used-up daily limit.
+    if (limited) return { handled: false, reason: limited.status === 503 ? "daily_limit_unavailable" : "daily_limit" };
 
     // The lock is gone by now: re-check just before starting so a run another trigger finished meanwhile
     // is not repeated. The runner's insert is the final guard: a unique index stops a second automatic run of the
