@@ -271,6 +271,26 @@ describe('MonitorAlertService', () => {
     ).toEqual({ delivered: true });
   });
 
+  it('uses the custom message for a failure but not for the recovery', async () => {
+    const alertConfig = monitor.alertConfig as { customMessage: unknown };
+    alertConfig.customMessage = 'API is on fire';
+    const { service, notificationService } = createService();
+    try {
+      await service.sendNotification('monitor-1', 'failure', 'Timeout');
+      await service.sendNotification('monitor-1', 'recovery', 'Recovered');
+    } finally {
+      alertConfig.customMessage = null;
+    }
+    const messages =
+      notificationService.sendNotificationToMultipleProviders.mock.calls.map(
+        (call: unknown[]) => (call[1] as { message: string }).message,
+      );
+    expect(messages).toEqual([
+      'API is on fire',
+      expect.stringContaining('has recovered and is now operational.'),
+    ]);
+  });
+
   it('suppresses monitor notifications during a scheduled maintenance window', async () => {
     const { service, valuesMock, sreAlertTriageQueueService } =
       createService(true);

@@ -29,6 +29,7 @@ import type {
 } from '../db/schema';
 import type { z } from 'zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { monitorDownReason } from './monitor-down-reason';
 import { MonitorAlertService } from './services/monitor-alert.service';
 import { ValidationService } from '../common/validation/validation.service';
 import {
@@ -824,9 +825,11 @@ export class MonitorService {
       : '';
     const reason =
       currentStatus === 'down'
-        ? locationCount === 1
-          ? `Monitor is down in 1 location${missingNote}${skippedNote}`
-          : `Monitor is down in ${downCount}/${locationCount} locations${missingNote}${skippedNote}`
+        ? monitorDownReason(
+            results.filter((result) => !result.isUp),
+            { down: downCount, total: locationCount },
+            `${missingNote}${skippedNote}`,
+          )
         : locationCount === 1
           ? 'Monitor has recovered'
           : `Monitor has recovered (${upCount}/${locationCount} locations up)`;

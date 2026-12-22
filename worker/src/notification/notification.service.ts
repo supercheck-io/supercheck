@@ -697,6 +697,9 @@ export class NotificationService implements OnApplicationShutdown {
       metadata: {
         ...payload.metadata,
         ...(target === undefined ? {} : { target: targetUrl }),
+        ...(typeof payload.metadata?.reason === 'string'
+          ? { reason: redactUrlsInText(payload.metadata.reason) }
+          : {}),
         ...(payload.metadata?.errorMessage
           ? {
               errorMessage: clip(
@@ -1524,7 +1527,13 @@ export class NotificationService implements OnApplicationShutdown {
       projectId: payload.projectId || '',
       responseTime: String(payload.metadata?.responseTime ?? ''),
       errorMessage: clip(
-        String(payload.metadata?.errorMessage ?? ''),
+        String(
+          payload.metadata?.errorMessage ??
+            // A down alert carries its cause as the reason; its message already ends with it.
+            (payload.type === 'monitor_failure'
+              ? (payload.metadata?.reason ?? '')
+              : ''),
+        ),
         EMAIL_ERROR_MAX,
       ),
       monitorType: payload.metadata?.monitorType || '',

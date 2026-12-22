@@ -5218,6 +5218,50 @@ describe('MonitorService', () => {
       );
     });
 
+    it('says why a one-location monitor is down', async () => {
+      const monitorWithOneLocation = {
+        ...mockMonitor,
+        status: 'up',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(
+        monitorWithOneLocation,
+      );
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('down');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults(
+        [
+          {
+            ...result('eu-central'),
+            isUp: false,
+            status: 'down',
+            details: { errorMessage: 'Received status code: 500' },
+          },
+        ],
+        { persisted: true },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'down',
+          reason: 'Received status code: 500',
+        }),
+      );
+    });
+
     it('does not print a 1/1 ratio when a one-location monitor recovers', async () => {
       mockDbService.db.query.monitors.findFirst.mockResolvedValue({
         ...mockMonitor,
