@@ -38,3 +38,9 @@ it("adds no popover or tab stop for long text that fits", () => {
   fireEvent.mouseEnter(text);
   expect(screen.getAllByText("a fairly long label that fits")).toHaveLength(1);
 });
+
+it("gives clipped text a role that supports the popover state it announces", () => {
+  clipped = true;
+  render(<TruncatedTextWithTooltip text="EU Central" maxLength={12} />);
+  expect(screen.getByRole("button", { name: "EU Central" })).toHaveAttribute("aria-expanded", "false");
+});

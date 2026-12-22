@@ -223,6 +223,11 @@ describe("StatusPageDetail overview", () => {
     expect(screen.getByText("1 monitor")).toBeInTheDocument();
   });
 
+  it("names the copy button after what it copies", () => {
+    renderDetail();
+    expect(screen.getByRole("button", { name: "Copy status page URL" })).toBeInTheDocument();
+  });
+
   it("keeps Archive secondary and only Unpublish destructive", () => {
     renderDetail();
     expect(screen.getByRole("button", { name: "Archive" })).not.toHaveClass("bg-destructive");

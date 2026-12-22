@@ -251,7 +251,7 @@ function MetricStat({
   /** Shows a placeholder bar instead of "—" while the value is on its way. */
   loading?: boolean;
 }) {
-  const text = value ?? (loading ? <Skeleton className="inline-block h-5 w-16 align-middle" aria-label="Loading" /> : <span className="text-muted-foreground">—</span>);
+  const text = value ?? (loading ? <Skeleton className="inline-block h-5 w-16 align-middle" role="status" aria-label="Loading" /> : <span className="text-muted-foreground">—</span>);
   return (
     <div className="min-w-0" data-testid={testId} title={tooltip ? undefined : value ?? undefined}>
       <div className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground" data-metric-label="">
@@ -1175,6 +1175,7 @@ export function MonitorDetailClient({
                 <span className="mx-2 text-muted-foreground/30">|</span>
                 <Link
                   href="/"
+                  aria-label="Home"
                   className="flex items-center gap-1 hover:text-foreground transition-colors text-muted-foreground"
                 >
                   <Home className="h-4 w-4" />

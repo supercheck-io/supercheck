@@ -85,7 +85,7 @@ function LiveParallelThreads() {
             <div className="flex items-center justify-between mb-1">
               <span
                 className={`font-medium text-[11px] ${queuedCount > 0
-                  ? "text-amber-600 dark:text-amber-500"
+                  ? "text-warning"
                   : "text-muted-foreground"
                   }`}
               >

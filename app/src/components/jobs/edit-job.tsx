@@ -589,7 +589,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                       <FormItem>
                         <FormLabel>Title</FormLabel>
                         <FormControl>
-                          <Input {...field} placeholder="Enter job name" className="text-muted-foreground" />
+                          <Input {...field} placeholder="Enter job name" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
@@ -610,7 +610,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
                           <Textarea
                             {...field}
                             placeholder="Enter job description"
-                            className="min-h-[100px] text-muted-foreground"
+                            className="min-h-[100px]"
                           />
                         </FormControl>
                         <FormMessage />

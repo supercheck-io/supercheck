@@ -79,7 +79,7 @@ const CronScheduler: React.FC<CronSchedulerProps> = ({
           <Clock className="h-5 w-5 text-muted-foreground" />
           <div className="flex-1">
             <p className="text-sm font-medium text-muted-foreground">Not Scheduled</p>
-            <p className="text-xs text-muted-foreground/70">Job will only run when manually triggered</p>
+            <p className="text-xs text-muted-foreground">Job will only run when manually triggered</p>
           </div>
           {!readOnly && !disabled && (
             <Button 

@@ -36,6 +36,11 @@ describe("website monitor SSL check while creating", () => {
     expect(screen.getByRole("switch")).toBeEnabled();
   });
 
+  it("names the status code range select", async () => {
+    render(<MonitorForm hideAlerts monitorType="website" onSave={jest.fn()} />);
+    expect(await screen.findByRole("combobox", { name: "Expected status code range" })).toBeInTheDocument();
+  });
+
   it("sends the SSL settings with the create payload", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);

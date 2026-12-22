@@ -53,7 +53,9 @@ export function TruncatedTextWithTooltip({
           ref={setElement}
           className={`cursor-pointer truncate ${className}`}
           style={{ maxWidth }}
-          // Clipped text is a tab stop so keyboard users can open the full text too.
+          // Clipped text is a tab stop so keyboard users can open the full text too. The role makes the popover state
+          // that PopoverTrigger adds (aria-expanded) valid on a div.
+          role="button"
           tabIndex={0}
           onMouseEnter={() => setIsOpen(true)}
           onMouseLeave={() => setIsOpen(false)}
