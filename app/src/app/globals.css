@@ -118,7 +118,7 @@
   --warning: oklch(0.769 0.188 70.08);
   --success-strong: var(--success);
   --warning-strong: var(--warning);
-  --failure-strong: var(--failure);
+  --failure-strong: oklch(0.704 0.191 22.216);
   --automate: oklch(0.746 0.16 232.661);
   --monitor: oklch(0.72 0.17 258);
   --respond: oklch(0.75 0.183 55.934);
