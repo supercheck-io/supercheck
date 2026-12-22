@@ -59,10 +59,10 @@ export function CheckList({ items, area, className = "" }: { items: string[]; ar
   );
 }
 
-/** Product screenshot in a framed panel. Every site screenshot is a full 1600x969 dark-theme capture, so all frames match. */
+/** Product screenshot in a framed panel. Every site screenshot is a full 1600x969 dark-theme capture, so all frames match. The neutral panel shows while the image loads. */
 export function Screenshot({ src, alt, priority = false }: { src: string; alt: string; priority?: boolean }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-fd-border bg-[#0a0a0a] shadow-[0_1px_2px_rgb(0_0_0/0.04),0_24px_48px_-24px_rgb(0_0_0/0.3)]">
+    <div className="overflow-hidden rounded-xl border border-fd-border bg-fd-muted shadow-[0_1px_2px_rgb(0_0_0/0.04),0_24px_48px_-24px_rgb(0_0_0/0.3)]">
       <Image
         src={versioned(src)}
         alt={alt}
