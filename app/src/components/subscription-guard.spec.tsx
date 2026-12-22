@@ -311,7 +311,10 @@ describe("useAccessPaused inside the guard", () => {
     expect(screen.getByText(`paused: ${expected}`)).toBeInTheDocument();
   });
 
-  it("turns creating back on when the page is focused after someone chose a plan", async () => {
+  it.each([
+    ["turns creating back on after someone chose a plan", { isActive: true, plan: "plus", status: "active", trial: null }, "null"],
+    ["names the subscription once one that followed the trial has ended", { ...ended, status: "none", hasSubscribed: true }, "subscription"],
+  ])("on focus, %s", async (_name, next, expected) => {
     mockUseAppConfig.mockReturnValue(makeAppConfig());
     const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ended });
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -325,8 +328,8 @@ describe("useAccessPaused inside the guard", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(screen.getByText("paused: trial")).toBeInTheDocument();
 
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ isActive: true, plan: "plus", status: "active", trial: null }) });
+    fetchMock.mockResolvedValue({ ok: true, json: async () => next });
     window.dispatchEvent(new Event("visibilitychange"));
-    await waitFor(() => expect(screen.getByText("paused: null")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(`paused: ${expected}`)).toBeInTheDocument());
   });
 });
