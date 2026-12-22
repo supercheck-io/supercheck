@@ -44,6 +44,16 @@ it("reports the schedules held in Redis next to those in the database", async ()
   expect(status.details.redisMonitors).toEqual([{ name: "scheduled-monitor-m", key: "scheduled-monitor-m", every: 300_000, next: 3 }]);
 });
 
+it("leaves out a schedule removed while the list was being read", async () => {
+  // BullMQ returns undefined for an entry whose details are already gone.
+  jobQueue.getJobSchedulers.mockResolvedValue([undefined, { key: "scheduled-job-a", name: "scheduled-job-a", next: 1 }]);
+  monitorQueue.getJobSchedulers.mockResolvedValue([undefined]);
+  const response = await GET();
+  expect(response.status).toBe(200);
+  const { status } = await response.json();
+  expect(status.redis).toEqual({ jobRepeatableJobs: 1, monitorRepeatableJobs: 0, totalRepeatableJobs: 1 });
+});
+
 it("reads no queue for a caller who is not an admin", async () => {
   (requireAdmin as jest.Mock).mockRejectedValue(new AdminAccessDeniedError());
   expect((await GET()).status).toBe(403);

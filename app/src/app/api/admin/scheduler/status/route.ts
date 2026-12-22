@@ -16,10 +16,11 @@ export async function GET() {
     const { jobSchedulerQueue, monitorSchedulerQueue } = await getQueues();
     
     // Get job schedulers (and any legacy repeatables) from Redis
-    const [jobRepeatableJobs, monitorRepeatableJobs] = await Promise.all([
+    // An entry is undefined when its schedule was removed while the list was being read.
+    const [jobRepeatableJobs, monitorRepeatableJobs] = (await Promise.all([
       jobSchedulerQueue.getJobSchedulers(0, -1, true),
       monitorSchedulerQueue.getJobSchedulers(0, -1, true)
-    ]);
+    ])).map((entries) => entries.filter(Boolean));
 
     // Get database scheduled entities
     const [scheduledJobs, scheduledMonitors] = await Promise.all([
