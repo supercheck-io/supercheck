@@ -383,6 +383,43 @@ describe('single Playwright execution outcome', () => {
     expect(options!.expiresAtMs).toBe(expiresAt.getTime());
   });
 
+  it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
+    const secret = 'sk-live-0123456789abcdef';
+    const message = `${'x'.repeat(190)} ${secret} tail`;
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (dir: string) => Promise<string[]>;
+      redactSecretsFromText: (
+        text: string,
+        secrets: Record<string, string>,
+      ) => string;
+    };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 'login',
+                tests: [
+                  {
+                    status: 'unexpected',
+                    results: [{ status: 'failed', errors: [{ message }] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const [reason] = await service.playwrightFailures('/tmp/reports');
+    expect(reason).toBe(`login: ${message}`);
+    expect(
+      service.redactSecretsFromText(reason, { TOKEN: secret }),
+    ).not.toContain(secret.slice(0, 8));
+  });
+
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (
@@ -420,43 +457,6 @@ describe('single Playwright execution outcome', () => {
     expect(second.env).not.toHaveProperty('PLAYWRIGHT_GLOBAL_TIMEOUT_MS');
     expect(second.timeout).toBe(3_600_000);
     expect(job.billableMs).toBe(309_000);
-  });
-
-  it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
-    const secret = 'sk-live-0123456789abcdef';
-    const message = `${'x'.repeat(190)} ${secret} tail`;
-    const service = Object.create(ExecutionService.prototype) as unknown as {
-      playwrightFailures: (dir: string) => Promise<string[]>;
-      redactSecretsFromText: (
-        text: string,
-        secrets: Record<string, string>,
-      ) => string;
-    };
-    Object.assign(service, {
-      loadPlaywrightReport: async () => ({
-        suites: [
-          {
-            title: 'a.spec.ts',
-            specs: [
-              {
-                title: 'login',
-                tests: [
-                  {
-                    status: 'unexpected',
-                    results: [{ status: 'failed', errors: [{ message }] }],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
-    });
-    const [reason] = await service.playwrightFailures('/tmp/reports');
-    expect(reason).toBe(`login: ${message}`);
-    expect(
-      service.redactSecretsFromText(reason, { TOKEN: secret }),
-    ).not.toContain(secret.slice(0, 8));
   });
 
   it('names up to three failing tests, once each, in report order', async () => {
