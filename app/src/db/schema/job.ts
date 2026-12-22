@@ -185,6 +185,12 @@ export const runs = pgTable(
       table.projectId,
       table.createdAt
     ),
+    // Newest runs of a project, in the runs list's order; built CONCURRENTLY by migration 0110.
+    projectRecentIdx: index("runs_project_recent_idx").on(
+      table.projectId,
+      sql`(coalesce(${table.startedAt}, ${table.createdAt})) DESC`,
+      table.id.desc().nullsFirst()
+    ),
     // PERFORMANCE: Index on started_at for dashboard date range queries
     startedAtIdx: index("runs_started_at_idx").on(table.startedAt),
     // Playground runs are found by metadata.testId; built CONCURRENTLY by migration 0054.

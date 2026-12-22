@@ -19,14 +19,14 @@ describe("GET /api/runs lists job runs only", () => {
   const wheres: SQL[] = [];
   const orderBys: unknown[][] = [];
   const selections: Record<string, unknown>[] = [];
-  let rows: unknown[] = [{ count: 0 }];
+  let rows: unknown[] = [];
 
   beforeEach(() => {
     jest.clearAllMocks();
     wheres.length = 0;
     orderBys.length = 0;
     selections.length = 0;
-    rows = [{ count: 0 }];
+    rows = [];
     jest.mocked(requireAuthContext).mockResolvedValue({
       organizationId: "org-1",
       project: { id: "project-1" },
@@ -36,7 +36,7 @@ describe("GET /api/runs lists job runs only", () => {
     jest.mocked(db.select).mockImplementation(((fields: Record<string, unknown>) => {
       if (fields) selections.push(fields);
       const query: Record<string, unknown> = {};
-      for (const method of ["from", "leftJoin", "offset"]) {
+      for (const method of ["from", "innerJoin", "innerJoinLateral", "offset", "as"]) {
         query[method] = jest.fn(() => query);
       }
       query.where = jest.fn((condition: SQL) => {
@@ -54,13 +54,18 @@ describe("GET /api/runs lists job runs only", () => {
     }) as never);
   });
 
+  // The list query is scoped by its own where plus the lateral job lookup's; the count carries both in one.
+  const queries = () => {
+    expect(wheres).toHaveLength(3);
+    const [job, count, list] = wheres.map((condition) => new PgDialect().sqlToQuery(condition));
+    return [count, { sql: `${job.sql} ${list.sql}`, params: [...job.params, ...list.params] }];
+  };
+
   it("scopes every query to the session's organization through the job, which excludes jobless playground runs", async () => {
     const response = await GET(new NextRequest("http://localhost/api/runs"));
 
     expect(response.status).toBe(200);
-    expect(wheres).toHaveLength(2);
-    for (const condition of wheres) {
-      const { sql, params } = new PgDialect().sqlToQuery(condition);
+    for (const { sql, params } of queries()) {
       // jobs.organization_id = org: a run with job_id NULL never matches.
       expect(sql).toContain('"jobs"."organization_id" = $');
       expect(sql).toContain('"runs"."project_id" = $');
@@ -123,7 +128,7 @@ describe("GET /api/runs lists job runs only", () => {
   });
 
   describe("status filter", () => {
-    const whereSql = () => new PgDialect().sqlToQuery(wheres[0]);
+    const whereSql = () => new PgDialect().sqlToQuery(wheres[2]);
 
     it("accepts cancelled and matches only user cancellations", async () => {
       const response = await GET(new NextRequest("http://localhost/api/runs?status=cancelled"));
@@ -165,7 +170,7 @@ describe("GET /api/runs lists job runs only", () => {
       const jobId = "00000000-0000-4000-8000-0000000000b1";
       const response = await GET(new NextRequest(`http://localhost/api/runs?jobId=${jobId}`));
       expect(response.status).toBe(200);
-      const { sql, params } = new PgDialect().sqlToQuery(wheres[0]);
+      const { sql, params } = new PgDialect().sqlToQuery(wheres[2]);
       expect(sql).toContain('"runs"."job_id" = $');
       expect(params).toContain(jobId);
     });
@@ -174,9 +179,7 @@ describe("GET /api/runs lists job runs only", () => {
       const jobId = "00000000-0000-4000-8000-0000000000b1";
       const response = await GET(new NextRequest(`http://localhost/api/runs?jobId=${jobId}`));
       expect(response.status).toBe(200);
-      expect(wheres).toHaveLength(2);
-      for (const condition of wheres) {
-        const { sql, params } = new PgDialect().sqlToQuery(condition);
+      for (const { sql, params } of queries()) {
         expect(sql).toContain('"runs"."job_id" = $');
         expect(sql).toContain('"runs"."project_id" = $');
         expect(sql).toContain('"jobs"."organization_id" = $');
