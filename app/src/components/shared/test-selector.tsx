@@ -600,7 +600,7 @@ export default function TestSelector({
         open={isSelectTestsDialogOpen}
         onOpenChange={setIsSelectTestsDialogOpen}
       >
-        <DialogContent className="w-full min-w-[1100px]">
+        <DialogContent className="sm:max-w-[min(1100px,calc(100%-2rem))]">
           <DialogHeader>
             <DialogTitle>{dialogTitleText}</DialogTitle>
             <DialogDescription className="flex justify-between items-center">
