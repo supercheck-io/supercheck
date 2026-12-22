@@ -155,6 +155,53 @@ describe('private agent connector execution', () => {
     },
   );
 
+  it('searches GitHub only within the investigation time window', async () => {
+    const commit = (sha: string, committed: string, authored = committed) => ({
+      sha,
+      commit: {
+        message: sha,
+        author: { date: authored },
+        committer: { date: committed },
+      },
+    });
+    const fetchMock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        items: [
+          commit('before the window', '2026-06-22T08:59:59Z'),
+          commit(
+            'written earlier, committed in the window',
+            '2026-06-22T15:00:00+05:30',
+            '2026-06-01T10:00:00Z',
+          ),
+          commit('after the window', '2026-06-22T10:00:01Z'),
+        ],
+      }),
+    });
+    global.fetch = fetchMock;
+
+    const result = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'github',
+        endpointUrl: null,
+        query: 'repo:acme/checkout fix',
+      },
+    });
+
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(new URL(url).searchParams.get('q')).toBe(
+      'repo:acme/checkout fix committer-date:2026-06-22T09:00:00.000Z..2026-06-22T10:00:00.000Z',
+    );
+    expect(result.evidence).toHaveLength(1);
+    expect(result.evidence[0]).toMatchObject({
+      title: 'written earlier, committed in the window',
+      observedAt: '2026-06-22T09:30:00.000Z',
+    });
+  });
+
   it('executes Kubernetes jobs without persisting raw pod payloads', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
