@@ -53,7 +53,7 @@ export async function GET() {
 
     // Capacity is display-only here. An organization with no active plan or trial
     // (for example after a trial ends) must still see its runs, with no capacity.
-    const capacityLimits = await checkCapacityLimits(organizationId).catch((error: unknown) => {
+    const capacityLimitsPromise = checkCapacityLimits(organizationId).catch((error: unknown) => {
       if (error instanceof SubscriptionAccessDeniedError || error instanceof ExecutionWorkloadError) {
         return { runningCapacity: 0, queuedCapacity: 0 };
       }
@@ -61,7 +61,7 @@ export async function GET() {
     });
 
     // Get all running and queued runs for this organization
-    const activeRuns = await db
+    const activeRunsQuery = db
       .select({
         id: runs.id,
         jobId: runs.jobId,
@@ -85,6 +85,8 @@ export async function GET() {
           )
         ),
       );
+
+    const [capacityLimits, activeRuns] = await Promise.all([capacityLimitsPromise, activeRunsQuery]);
 
     // console.log(`[API] Found ${activeRuns.length} active runs in DB for org ${organizationId}`);
 

@@ -172,9 +172,12 @@ export async function GET(request: Request) {
       const total = Number(countResult[0]?.count || 0);
 
       const totalPages = Math.ceil(total / limit);
-      const tagsByMonitor = await loadMonitorTags(monitorsList.map((m) => m.id));
-      const creatorOf = await loadCreators(monitorsList.map((m) => m.createdByUserId));
-      const inMaintenance = await monitorsInMaintenance(monitorsList.map((m) => m.id), new Date());
+      const monitorIds = monitorsList.map((m) => m.id);
+      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+        loadMonitorTags(monitorIds),
+        loadCreators(monitorsList.map((m) => m.createdByUserId)),
+        monitorsInMaintenance(monitorIds, new Date()),
+      ]);
 
       return NextResponse.json({
         data: monitorsList.map((monitor) => ({
@@ -204,9 +207,12 @@ export async function GET(request: Request) {
         .where(whereCondition)
         .orderBy(desc(monitors.id))
         .limit(DEFAULT_LIMIT);
-      const tagsByMonitor = await loadMonitorTags(monitorsList.map((m) => m.id));
-      const creatorOf = await loadCreators(monitorsList.map((m) => m.createdByUserId));
-      const inMaintenance = await monitorsInMaintenance(monitorsList.map((m) => m.id), new Date());
+      const monitorIds = monitorsList.map((m) => m.id);
+      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+        loadMonitorTags(monitorIds),
+        loadCreators(monitorsList.map((m) => m.createdByUserId)),
+        monitorsInMaintenance(monitorIds, new Date()),
+      ]);
 
       // Return standardized response format for React Query hooks
       return NextResponse.json({
