@@ -131,30 +131,22 @@ test("home: proof and AI SRE come before the rest of the platform, and the incid
   await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
 });
 
-test("home hero: the button sits beside one line of text, and below it on phones", async ({ page }) => {
+test("home hero: text and buttons sit beside the headline on wide screens and under it on narrow ones", async ({ page }) => {
   await page.goto("/");
-  const hero = page.locator("main section").filter({ has: page.locator("h1") });
-  const text = hero.locator("p").first();
-  const button = hero.getByRole("link", { name: "Start free" });
-  const boxes = async () => {
-    const t = await text.boundingBox();
-    const b = await button.boundingBox();
-    if (!t || !b) throw new Error("hero text or button is not visible");
-    return { t, b };
-  };
+  const headline = page.locator("h1");
+  const hero = page.locator("main section").filter({ has: headline });
+  const start = hero.getByRole("link", { name: "Start free" });
+  const github = hero.getByRole("link", { name: "View on GitHub" });
 
-  for (const width of [768, 1440]) {
+  for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    const { t, b } = await boxes();
-    expect(b.x + b.width, `button is left of the text at ${width}px`).toBeLessThan(t.x);
-    expect(Math.abs(b.y + b.height / 2 - (t.y + t.height / 2)), `same row at ${width}px`).toBeLessThan(2);
-    expect(t.height, `text is one line at ${width}px`).toBeLessThan(40);
+    const [h, s, g] = await Promise.all([headline.boundingBox(), start.boundingBox(), github.boundingBox()]);
+    if (!h || !s || !g) throw new Error("the hero is not visible");
+    expect(Math.abs(s.y - g.y), `buttons share a row at ${width}px`).toBeLessThan(1);
+    expect(s.height, `button text stays on one line at ${width}px`).toBeLessThan(48);
+    if (width >= 1024) expect(s.x, `beside the headline at ${width}px`).toBeGreaterThan(h.x + h.width);
+    else expect(s.y, `under the headline at ${width}px`).toBeGreaterThan(h.y + h.height);
   }
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { t, b } = await boxes();
-  expect(b.y).toBeGreaterThan(t.y + t.height);
-  expect(Math.abs(b.width - t.width), "button is full width on phones").toBeLessThan(2);
 });
 
 test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
