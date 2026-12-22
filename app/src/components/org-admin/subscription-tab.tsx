@@ -283,10 +283,12 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
     );
   }
 
-  const expired = Boolean(data.trial && !data.trial.active) || data.subscription.accessReason === "canceled_expired" ||
+  const expired = data.subscription.accessReason === "canceled_expired" ||
     (!data.subscription.plan && Boolean(data.subscription.subscriptionEndsAt || data.subscription.status === "canceled"));
   const hasSubscription = data.subscription.plan !== null;
   const onTrial = !hasSubscription && Boolean(data.trial?.active);
+  // Never paid: the trial ended, not a subscription.
+  const trialEnded = !hasSubscription && !expired && data.trial?.active === false;
   const plan = data.subscription.plan
     ? planDetails[data.subscription.plan]
     : null;
@@ -336,12 +338,14 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h3 className="text-2xl font-semibold">
-                {plan ? `${plan.name} plan` : "No active plan"}
+                {plan ? `${plan.name} plan` : onTrial ? "Free trial" : "No active plan"}
               </h3>
               <Badge
                 className={`${plan ? plan.color : "bg-muted text-muted-foreground"} text-sm`}
               >
                 {data.subscription.status === "past_due" ? STATUS_LABELS.past_due
+                  : onTrial ? trialDaysLabel(data.trial?.daysRemaining ?? 0)
+                  : trialEnded ? "Trial ended"
                   : expired ? "Subscription ended"
                   : data.subscription.status === "canceled" && hasSubscription ? "Cancellation scheduled"
                   : STATUS_LABELS[data.subscription.status] ?? data.subscription.status}
@@ -451,14 +455,17 @@ export function SubscriptionTab({ currentUserRole }: SubscriptionTabProps) {
 
       {onTrial && (
         <p className="text-sm text-muted-foreground">
-          Free trial, {trialDaysLabel(data.trial?.daysRemaining ?? 0).toLowerCase()}. The allowances below
-          are for the whole trial. Choose a plan to keep everything running when it ends.
+          The allowances below are for the whole trial. Choose a plan to keep everything running when it ends.
         </p>
       )}
 
       {!hasSubscription && !onTrial && (
         <p className="text-sm text-muted-foreground">
-          {expired ? "Your subscription has ended. Choose a plan to restore access. Existing data remains subject to the retention policy." : "Choose a plan to view paid usage and resource allowances."}
+          {trialEnded
+            ? "Your free trial has ended. Your monitors are paused and your status pages are archived. Nothing was deleted: choose a plan and they are restored."
+            : expired
+              ? "Your subscription has ended. Choose a plan to restore access. Existing data remains subject to the retention policy."
+              : "Choose a plan to view paid usage and resource allowances."}
         </p>
       )}
 

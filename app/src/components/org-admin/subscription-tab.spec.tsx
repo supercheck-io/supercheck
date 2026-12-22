@@ -119,7 +119,7 @@ describe("SubscriptionTab", () => {
         : { organizationId: "org_1", spending: { currentDollars: 0 } },
     }));
     render(<SubscriptionTab currentUserRole="org_owner" />);
-    expect(await screen.findByRole("link", { name: active ? "Choose a plan" : "Resubscribe" })).toHaveAttribute("href", "/subscribe");
+    expect(await screen.findByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
   });
   it("does not offer the portal without a billing customer", async () => {
@@ -217,6 +217,38 @@ describe("SubscriptionTab", () => {
     expect(screen.getByRole("link", { name: "Resubscribe" })).toHaveAttribute("href", "/subscribe");
     expect(screen.getByRole("button", { name: "Manage subscription" })).toBeEnabled();
     expect(screen.queryByText("$29.00")).not.toBeInTheDocument();
+  });
+
+  const showTrial = (trial: { active: boolean; daysRemaining: number }, paid: Partial<typeof subscription> & { accessReason?: string } = {}) => {
+    fetchMock.mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => url.endsWith("/current")
+        ? { ...billing, trial: { ...trial, expiresAt: "2026-11-01T00:00:00.000Z" },
+            subscription: { ...subscription, plan: null, status: "none", basePriceCents: null, hasBillingCustomer: false, ...paid } }
+        : { organizationId: "org_1", spending: { currentDollars: 0 } },
+    }));
+    render(<SubscriptionTab currentUserRole="org_owner" />);
+  };
+
+  it("names a running trial as the plan", async () => {
+    showTrial({ active: true, daysRemaining: 12 });
+    expect(await screen.findByRole("heading", { name: "Free trial" })).toBeInTheDocument();
+    expect(screen.getByText("12 days left")).toBeInTheDocument();
+    expect(screen.queryByText(/No active plan|Not subscribed/)).not.toBeInTheDocument();
+  });
+
+  it("tells an organization that never subscribed that its trial ended, not a subscription", async () => {
+    showTrial({ active: false, daysRemaining: 0 });
+    expect(await screen.findByText("Trial ended")).toBeInTheDocument();
+    expect(screen.getByText(/Your free trial has ended\. Your monitors are paused and your status pages are archived\. Nothing was deleted/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose a plan" })).toHaveAttribute("href", "/subscribe");
+    expect(screen.queryByText(/subscription ended|Your subscription has ended|Resubscribe/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps the ended-subscription message when a paid plan followed the trial", async () => {
+    showTrial({ active: false, daysRemaining: 0 }, { status: "canceled", accessReason: "canceled_expired" });
+    expect(await screen.findByText("Subscription ended")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Resubscribe" })).toBeInTheDocument();
   });
 
   it("shows a lapsed organization the ended state, not exhausted usage", async () => {
