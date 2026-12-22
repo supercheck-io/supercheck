@@ -213,6 +213,7 @@ export class ObservabilityProviderConnector implements Connector {
   scopedServiceIds: string[];
   defaultTimeWindowMinutes: number;
   outputLimits: ConnectorDefinition["outputLimits"];
+  lastSearchTruncated = false;
   private readonly spec: ProviderSpec;
   private readonly endpointUrl: string | null;
   private readonly credentialFields: ProviderCredential;
@@ -316,6 +317,7 @@ export class ObservabilityProviderConnector implements Connector {
         }
         throw error;
       });
+    this.lastSearchTruncated = result.truncated;
     // Log records are over-fetched; sanitizeConnectorEvidence compacts them and applies maxRows.
     return result.records
       .slice(0, Math.max(params.budget.maxRows, logFetchRows(params.budget.maxRows)))

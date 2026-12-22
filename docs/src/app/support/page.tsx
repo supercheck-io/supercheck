@@ -34,9 +34,9 @@ export default function SupportPage() {
                     <section className="mb-10">
                         <h2 className="text-2xl font-semibold mb-4">Documentation</h2>
                         <ul className="mb-4 list-disc space-y-2 pl-6">
-                            <li><Link href="/docs/app/welcome" className={link}>Getting started</Link></li>
-                            <li><Link href="/docs/mcp" className={link}>Connect an AI assistant (MCP)</Link></li>
-                            <li><Link href="/docs/cli/commands" className={link}>CLI commands</Link></li>
+                            <li><Link href="/docs/app/welcome" className={`${link} inline-block`}>Getting started</Link></li>
+                            <li><Link href="/docs/mcp" className={`${link} inline-block`}>Connect an AI assistant (MCP)</Link></li>
+                            <li><Link href="/docs/cli/commands" className={`${link} inline-block`}>CLI commands</Link></li>
                         </ul>
                     </section>
 
@@ -57,10 +57,10 @@ export default function SupportPage() {
                     </section>
                 </div>
                 <nav aria-label="Legal and pricing" className="mt-12 flex flex-wrap gap-x-6 gap-y-3 border-t border-fd-border pt-6 text-sm text-fd-muted-foreground">
-                    <Link href="/terms" className="hover:text-fd-foreground hover:underline">Terms of Service</Link>
-                    <Link href="/privacy" className="hover:text-fd-foreground hover:underline">Privacy Policy</Link>
-                    <Link href="/security" className="hover:text-fd-foreground hover:underline">Security</Link>
-                    <Link href="/pricing" className="hover:text-fd-foreground hover:underline">Cloud pricing</Link>
+                    <Link href="/terms" className="inline-flex min-h-6 items-center hover:text-fd-foreground hover:underline">Terms of Service</Link>
+                    <Link href="/privacy" className="inline-flex min-h-6 items-center hover:text-fd-foreground hover:underline">Privacy Policy</Link>
+                    <Link href="/security" className="inline-flex min-h-6 items-center hover:text-fd-foreground hover:underline">Security</Link>
+                    <Link href="/pricing" className="inline-flex min-h-6 items-center hover:text-fd-foreground hover:underline">Cloud pricing</Link>
                 </nav>
             </main>
         </div>

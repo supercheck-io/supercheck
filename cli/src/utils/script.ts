@@ -1,3 +1,5 @@
+import { redactText } from './redact.js'
+
 /**
  * Decode, sanitize, and encode test scripts for deploy/pull/diff.
  *
@@ -55,6 +57,17 @@ export function decodeStoredTestScript(script: string | undefined | null): strin
   }
 
   return sanitizeTestScript(script)
+}
+
+/** A script for display: decoded first, because redaction cannot read Base64, then redacted (exact with --show-secrets). */
+export function displayTestScript(script: string): string {
+  return redactText(decodeStoredTestScript(script) ?? '')
+}
+
+/** Text for a terminal table: a stored carriage return or other control character must not move the cursor over printed text. */
+export function terminalText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ')
 }
 
 export function encodeStoredTestScript(script: string): string {
