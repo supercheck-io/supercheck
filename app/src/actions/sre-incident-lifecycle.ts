@@ -12,6 +12,7 @@ import {
   listOpenLinkedStatusPageIncidents,
   publishSreResolutionToStatusPages,
   notifyLimitFailure,
+  refundNotifyAllowance,
   updateStatusPageIncident,
 } from "@/lib/status-page-incident-core";
 import { createLogger } from "@/lib/logger/index";
@@ -245,7 +246,10 @@ export async function addSreIncidentUpdate(
       }
     }
     const result = await addIncidentUpdate(auth.actor, parsed.data.incidentId, parsed.data.text);
-    if (!result.ok) return { success: false, error: result.error };
+    if (!result.ok) {
+      for (const target of targets) if (target.deliverNotifications) await refundNotifyAllowance(target.statusPageId);
+      return { success: false, error: result.error };
+    }
     refresh(parsed.data.incidentId);
     if (targets.length > 0) {
       const failed: string[] = [];
@@ -260,7 +264,9 @@ export async function addSreIncidentUpdate(
           deliverNotifications: target.deliverNotifications,
           restoreComponentStatus: status === "resolved",
         }, { expectedStatus: target.status, skipNotifyLimit: true }).catch(() => null);
-        if (!posted?.success) failed.push(`${target.statusPageName}: ${posted?.message ?? "try again from the status page"}`);
+        if (posted?.success) continue;
+        failed.push(`${target.statusPageName}: ${posted?.message ?? "try again from the status page"}`);
+        if (target.deliverNotifications) await refundNotifyAllowance(target.statusPageId);
       }
       if (failed.length === targets.length) {
         return { success: true, message: "Update added", warning: `The status page post failed. ${failed.join("; ")}` };

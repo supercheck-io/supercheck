@@ -27,11 +27,13 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreIncidentUpdateRateLimit
 // The status page core writes the update and queues subscriber emails; the spec replaces it so nothing is sent.
 const updateStatusPageIncident = jest.fn();
 const notifyLimitFailure = jest.fn();
+const refundNotifyAllowance = jest.fn();
 const listOpenLinkedStatusPageIncidents = jest.fn();
 const publishSreResolutionToStatusPages = jest.fn();
 jest.mock("@/lib/status-page-incident-core", () => ({
   ...jest.requireActual("@/lib/status-page-incident-core"),
   notifyLimitFailure: (...a: unknown[]) => notifyLimitFailure(...a),
+  refundNotifyAllowance: (...a: unknown[]) => refundNotifyAllowance(...a),
   updateStatusPageIncident: (...a: unknown[]) => updateStatusPageIncident(...a),
   listOpenLinkedStatusPageIncidents: (...a: unknown[]) => listOpenLinkedStatusPageIncidents(...a),
   publishSreResolutionToStatusPages: (...a: unknown[]) => publishSreResolutionToStatusPages(...a),
@@ -68,6 +70,17 @@ it("charges every notifying page together and names the one that refused", async
   expect(notifyLimitFailure).toHaveBeenCalledTimes(1);
   expect(notifyLimitFailure).toHaveBeenCalledWith([page(1).statusPageId, page(3).statusPageId]);
   expect(addIncidentUpdate).not.toHaveBeenCalled();
+});
+
+it("gives the allowance back for the notifying posts that were not made", async () => {
+  listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1), page(2, { deliverNotifications: false }), page(3)]);
+  updateStatusPageIncident.mockResolvedValueOnce({ success: true }).mockResolvedValue({ success: false, message: "The public incident changed since it was read" });
+  await addSreIncidentUpdate(input);
+  expect(refundNotifyAllowance.mock.calls).toEqual([[page(3).statusPageId]]);
+  refundNotifyAllowance.mockClear();
+  addIncidentUpdate.mockResolvedValue({ ok: false, error: "Incident not found" });
+  await addSreIncidentUpdate(input);
+  expect(refundNotifyAllowance.mock.calls).toEqual([[page(1).statusPageId], [page(3).statusPageId]]);
 });
 
 it("posts the note through the status page path, keeping the page incident's status", async () => {

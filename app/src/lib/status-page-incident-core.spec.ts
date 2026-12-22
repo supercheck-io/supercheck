@@ -5,7 +5,8 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ lockStatusPageComponents: jest.fn(), repointSreStatusPageSlot: jest.fn(), restoreResolvedIncidentComponents: jest.fn() }));
 const checkAndIncrement = jest.fn();
-jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
+const refund = jest.fn();
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a), refund: (...a: unknown[]) => refund(...a) } }));
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 import { createIncidentSchema, createStatusPageIncident, describeStatusPagePublish, httpStatusForIncidentFailure, notifyLimitFailure,
@@ -315,6 +316,20 @@ describe("subscriber notification limit", () => {
     expect(result).toEqual({ published: ["Public"], failed: [], forbidden: false, [key]: ["Public"] });
     expect(describeStatusPagePublish(result).warning).toMatch(warning);
     expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the allowance back when the resolution was not posted, because the post changed meanwhile", async () => {
+    const row = { id: uuid(2), statusPageId: uuid(1), statusPageName: "Public", status: "investigating", deliverNotifications: true };
+    (db.select as jest.Mock).mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: async () => [row] }) }) }) });
+    (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "investigating", scheduledFor: null, scheduledUntil: null });
+    lockedStatus = "monitoring";
+    expect(await publishSreResolutionToStatusPages(actor, uuid(7), "Fixed")).toMatchObject({ published: [], failed: ["Public"] });
+    expect(refund).toHaveBeenCalledWith(`status-page-notify:${uuid(1)}`);
+    refund.mockClear();
+    lockedStatus = undefined;
+    (db.transaction as jest.Mock).mockResolvedValue({ incident: { id: uuid(2), name: "Outage" }, reopened: false });
+    expect(await publishSreResolutionToStatusPages(actor, uuid(7), "Fixed")).toMatchObject({ published: ["Public"] });
+    expect(refund).not.toHaveBeenCalled();
   });
 
   it("counts every casing of a page id against one allowance", async () => {

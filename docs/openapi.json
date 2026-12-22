@@ -381,10 +381,13 @@
             "description": "A service or monitor is not in the active project"
           },
           "429": {
-            "description": "Too many incidents declared; see Retry-After"
+            "description": "Too many incidents declared, or too many subscriber notifications for the status page; nothing was saved. See Retry-After, or send `statusPage.notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }

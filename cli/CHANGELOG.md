@@ -6,10 +6,6 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
-### Fixed
-
-- **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave, for example that a status page has used up its subscriber notifications. With `--json` it is in `details`.
-
 ## [0.9.0] - 2026-12-19
 
 This release adds `tag update`, lets `var upload` replace a file variable, and fixes alert settings and validation.

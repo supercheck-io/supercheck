@@ -25,16 +25,6 @@ function isConnectPhaseError(error: unknown, depth = 0): boolean {
   return isConnectPhaseError(cause, depth + 1)
 }
 
-/** How long a 429 waits for the server's reason. */
-const RATE_LIMIT_BODY_MS = 1000
-/** The reason is a short JSON object; anything larger is a proxy page. */
-const RATE_LIMIT_BODY_BYTES = 64 * 1024
-
-/** A JSON error body, or undefined: HTML/proxy diagnostics are untrusted and may contain credentials or huge documents. */
-function parseJsonBody(text: string): unknown {
-  try { return JSON.parse(text) } catch { return undefined }
-}
-
 export interface ApiClientOptions {
   baseUrl?: string
   token?: string
@@ -202,8 +192,6 @@ export class ApiClient {
             throw new ApiRequestError(
               `Rate limited${attempt >= maxRetries ? ` after ${attemptLabel}` : ''}: ${method} ${path}.${hint}`,
               429,
-              // The server's reason: which limit was reached, and what still works.
-              parseJsonBody(await this.readShortBody(response, controller)),
             )
           }
 
@@ -236,10 +224,18 @@ export class ApiClient {
 
         // Client error — don't retry
         if (!response.ok) {
+          let responseBody: unknown
+          try {
+            responseBody = JSON.parse(text)
+          } catch {
+            // HTML/proxy diagnostics are untrusted and may contain credentials or huge documents.
+            responseBody = undefined
+          }
+
           throw new ApiRequestError(
             `API request failed: ${method} ${path} → ${response.status}`,
             response.status,
-            parseJsonBody(text),
+            responseBody,
           )
         }
 
@@ -330,30 +326,6 @@ export class ApiClient {
 
   async delete<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>> {
     return this.request<T>('DELETE', path, { body })
-  }
-
-  /** A 429's body, or an empty text when it is slow or large: the status and headers already say enough to fail now. */
-  private async readShortBody(response: Response, controller: AbortController): Promise<string> {
-    const timer = setTimeout(() => controller.abort(), RATE_LIMIT_BODY_MS)
-    try {
-      const reader = response.body?.getReader()
-      if (!reader) return ''
-      const chunks: Uint8Array[] = []
-      let size = 0
-      for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        size += read.value.byteLength
-        if (size > RATE_LIMIT_BODY_BYTES) {
-          await reader.cancel()
-          return ''
-        }
-        chunks.push(read.value)
-      }
-      return Buffer.concat(chunks).toString('utf8')
-    } catch {
-      return ''
-    } finally {
-      clearTimeout(timer)
-    }
   }
 
   private sleep(ms: number): Promise<void> {

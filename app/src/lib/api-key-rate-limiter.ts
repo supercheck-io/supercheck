@@ -29,6 +29,9 @@ const logger = createLogger({ module: "api-key-rate-limiter" }) as {
 // Redis key prefix for API key rate limiting
 const KEY_PREFIX = "supercheck:apikey:ratelimit";
 
+/** A Redis outage says nothing about the caller's quota, so ask for a retry soon instead of after a whole window. */
+const UNAVAILABLE_RETRY_SECONDS = 5;
+
 /**
  * Rate limit configuration for an API key
  */
@@ -127,8 +130,6 @@ export class ApiKeyRateLimiter {
     const loggedId = `${ids[0]?.substring(0, 8)}...`;
     const now = nowSeconds();
     const windowStart = now - config.timeWindow;
-    const fallbackResetAt = new Date((now + config.timeWindow) * 1000);
-
     try {
       const luaScript = `
         local windowStart = tonumber(ARGV[1])
@@ -243,14 +244,27 @@ export class ApiKeyRateLimiter {
         "Rate limit check failed, rejecting request"
       );
 
+      const retryAfter = Math.min(UNAVAILABLE_RETRY_SECONDS, config.timeWindow);
       return {
         allowed: false,
         remaining: 0,
         limit: config.maxRequests,
-        resetAt: fallbackResetAt,
-        retryAfter: config.timeWindow,
+        resetAt: new Date((nowSeconds() + retryAfter) * 1000),
+        retryAfter,
         unavailable: true,
       };
+    }
+  }
+
+  /** Gives back one charge for work that did not happen: the newest entry, as all entries count the same. Best effort. */
+  async refund(id: string): Promise<void> {
+    try {
+      await withRedisDeadline({}, async () => {
+        const redis = await getRedisConnection();
+        return withRedisDeadline(redis, () => redis.zpopmax(`${KEY_PREFIX}:${id}`));
+      });
+    } catch (error) {
+      logger.warn({ error }, "Could not give back a rate limit charge");
     }
   }
 

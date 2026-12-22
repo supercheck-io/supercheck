@@ -122,13 +122,18 @@ export type CreateStatusPageIncidentResult =
 /** Posts per status page that may notify its subscribers, across every member and token. */
 const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
 
+const notifyKey = (statusPageId: string) => `status-page-notify:${statusPageId.toLowerCase()}`;
+
+/** Gives back what notifyLimitFailure took, for a post that turned out not to be made (it changed meanwhile). */
+export const refundNotifyAllowance = (statusPageId: string) => apiKeyRateLimiter.refund(notifyKey(statusPageId));
+
 /**
  * Takes one notifying post from the page's allowance; the failure to return when none is left. Call right before the write.
  * Several pages are charged together, all or none, so a refused request costs no page anything.
  * Ids are lowercased: Postgres accepts any case, and each case would otherwise get its own allowance.
  */
 export async function notifyLimitFailure(statusPageIds: string | string[], advice = "Try again later, or post without notifying subscribers."): Promise<IncidentFailure | null> {
-  const keys = [statusPageIds].flat().map((id) => `status-page-notify:${id.toLowerCase()}`);
+  const keys = [statusPageIds].flat().map(notifyKey);
   if (keys.length === 0) return null;
   const limit = await apiKeyRateLimiter.checkAndIncrement(keys.length === 1 ? keys[0]! : keys, NOTIFY_RATE_LIMIT);
   if (limit.allowed) return null;
@@ -670,6 +675,7 @@ export async function publishSreResolutionToStatusPages(
       { expectedStatus: row.status, skipNotifyLimit: true },
     ).catch(() => null);
     (posted?.success ? result.published : result.failed).push(row.statusPageName);
+    if (!posted?.success && notify) await refundNotifyAllowance(row.statusPageId);
     if (posted?.success && refused) (result[refused.limit?.unavailable ? "notifyUnavailable" : "notNotified"] ??= []).push(row.statusPageName);
   }
   return result;
