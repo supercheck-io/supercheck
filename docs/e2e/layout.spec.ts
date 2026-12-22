@@ -98,6 +98,15 @@ for (const javaScriptEnabled of [true, false]) {
   });
 }
 
+test("/pricing: the title and description name the product, the prices and the trial", async ({ page }) => {
+  await page.goto("/pricing");
+  await expect(page).toHaveTitle("Supercheck Cloud pricing: testing, monitoring and AI SRE");
+  const description = await page.locator('meta[name="description"]').getAttribute("content");
+  const plans = await page.getByText(/^\$\d+\/month$/).allTextContents();
+  expect(plans.length).toBe(2);
+  for (const text of [...plans.map((plan) => plan.replace("/month", " ")), "30-day free trial"]) expect(description).toContain(text);
+});
+
 test("home: canonical and accessible names for the search and video buttons", async ({ page }) => {
   await page.goto("/");
   const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
