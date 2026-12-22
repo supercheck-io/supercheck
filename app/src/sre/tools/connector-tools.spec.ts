@@ -1013,11 +1013,13 @@ describe("Copilot connector service scope", () => {
     ["connector request failed with HTTP 503", false],
     ["credentials rejected with HTTP 401", false],
     ["The operation was aborted due to timeout", false],
-  ])("retries a Private Agent connector only when the query was at fault (%s)", async (errorCode, retryable) => {
+    // AWS answers throttling with HTTP 400 as well, and the agent reports only the status.
+    ["connector request failed with HTTP 400", false, "aws_cloudwatch"],
+  ])("retries a Private Agent connector only when the query was at fault (%s, retryable %s)", async (errorCode, retryable, type = "prometheus") => {
     db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
     db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
     const connectorRows = selectRows([{ connector: {
-      id: connectorId, type: "prometheus", privateAgentId: "private-agent",
+      id: connectorId, type, privateAgentId: "private-agent",
       config: { endpointUrl: "https://prometheus.example" }, status: "configured",
       permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
       outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },

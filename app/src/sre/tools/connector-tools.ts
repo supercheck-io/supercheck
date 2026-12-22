@@ -236,9 +236,13 @@ function directConnectorCredential(value: ConnectorCredentialValue | null) {
   };
 }
 
-/** Agents report a failure as text: HTTP 400/422 or a provider's own query error means the query can be corrected. */
-function isPrivateAgentQueryRejection(errorCode: string | null) {
-  return errorCode !== null && (/\bHTTP (?:400|422)\b/.test(errorCode) || QUERY_REJECTED_MESSAGE.test(errorCode));
+/**
+ * Agents report a failure as text: HTTP 400/422 or a provider's own query error means the query can be corrected.
+ * CloudWatch is excluded, as in the direct connector: AWS answers throttling with HTTP 400 too.
+ */
+function isPrivateAgentQueryRejection(errorCode: string | null, connectorType: string) {
+  if (errorCode === null || connectorType === "aws_cloudwatch") return false;
+  return /\bHTTP (?:400|422)\b/.test(errorCode) || QUERY_REJECTED_MESSAGE.test(errorCode);
 }
 
 /** The rejection text for the model. Older agents do not remove the connector's credential from it, so it is removed here. */
@@ -1037,7 +1041,7 @@ export async function searchIncidentLiveConnectorEvidence(
 
     if (waitResult.state === "missing" || waitResult.state === "failed") {
       const errorCode = waitResult.state === "failed" ? waitResult.job.errorCode : null;
-      const queryRejected = isPrivateAgentQueryRejection(errorCode);
+      const queryRejected = isPrivateAgentQueryRejection(errorCode, connector.type);
       const errorMessage = errorCode === "connector_credential_expired"
         ? "Connector credential expired — re-authenticate the connector"
         : queryRejected
