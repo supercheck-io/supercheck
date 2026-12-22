@@ -736,6 +736,29 @@ it("records a skipped AI triage once per open period, also when two writers race
   expect(await skips()).toHaveLength(2);
 });
 
+it("does not count an alert again when its deferred job is replayed after a newer alert", async () => {
+  await alert("monitor_failure", minutes(0));
+  await alert("monitor_failure", minutes(5));
+  const count = async () => (await mockDatabase.select({ count: schema.sreIncidents.alertCount }).from(schema.sreIncidents))[0].count;
+  expect(await count()).toBe(2);
+  const [first] = await mockDatabase.select({ id: schema.alertHistory.id }).from(schema.alertHistory).orderBy(asc(schema.alertHistory.sentAt)).limit(1);
+  for (let i = 0; i < 3; i += 1) await processSreBackgroundAlertTriageJob({ alertHistoryId: first.id }, { deferredReplay: true });
+  expect(await count()).toBe(2);
+});
+
+it("does not write a deferred job's give-up note on an incident that reopened while it waited", async () => {
+  await alert("monitor_failure", minutes(0));
+  const [row] = await incidents();
+  const skips = async () => (await states(row.id)).filter((state) => state === "triage_skipped");
+  const reopenedAt = new Date();
+  await mockDatabase.update(schema.sreIncidents).set({ reopenedAt }).where(eq(schema.sreIncidents.id, row.id));
+  // Blocked in the closed open period: the reopening alert's own job still decides this one.
+  expect(await recordTriageSkipped(row.id, "org_concurrency_limit", { blockedSince: new Date(reopenedAt.getTime() - 1000) })).toBe(true);
+  expect(await skips()).toHaveLength(0);
+  expect(await recordTriageSkipped(row.id, "org_concurrency_limit", { blockedSince: new Date(reopenedAt.getTime() + 1000) })).toBe(true);
+  expect(await skips()).toHaveLength(1);
+});
+
 it("raises severity when a more severe failure reopens an incident (INC-8)", async () => {
   await alert("job_failed", minutes(0), { job: true });
   await alert("job_success", minutes(10), { job: true });

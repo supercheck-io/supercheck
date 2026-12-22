@@ -969,7 +969,7 @@ export function firedInCurrentOpenPeriod(firedAt: Date) {
 /**
  * Counts one more alert on an open incident. A single atomic statement (no read-then-write), so concurrent
  * repeats each add exactly one. The same alert arriving again (a queue retry, or one row per channel) carries
- * the same firedAt and is not counted twice (a retry interleaved with newer alerts can still double count:
+ * the same firedAt and is not counted twice (a failed job's retry interleaved with newer alerts can still double count:
  * shortcut, the alert time is the only identity; add an alert id column if that matters). Returns whether
  * the count moved.
  */

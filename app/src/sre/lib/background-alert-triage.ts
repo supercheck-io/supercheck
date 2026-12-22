@@ -196,10 +196,20 @@ const TRIAGE_SKIP_MESSAGES: Record<TriageSkipReason, string> = {
 /**
  * Automatic triage will not run for this incident (a limit, billing or configuration): leave one trace on the
  * timeline, so "AI suppressed" is told apart from "automation off". Once per incident: later alerts joining it
- * repeat the same skip. Best effort.
+ * repeat the same skip. Best effort: returns false when the write failed, for a caller that can try again.
+ * `blockedSince` is when a deferred job started waiting: an incident reopened after that is in a new open period,
+ * which the reopening alert's own job decides, so nothing is written.
  */
-export async function recordTriageSkipped(incidentId: string, reason: TriageSkipReason, message?: string) {
+export async function recordTriageSkipped(
+  incidentId: string,
+  reason: TriageSkipReason,
+  { message, blockedSince }: { message?: string; blockedSince?: Date } = {},
+): Promise<boolean> {
   const eventData = { state: "triage_skipped", reason, comment: message ?? TRIAGE_SKIP_MESSAGES[reason] };
+  // Raw sql fragments are not type-mapped: pass an explicit timestamptz, never a Date.
+  const samePeriod = blockedSince
+    ? sql`and (i.reopened_at is null or i.reopened_at <= ${blockedSince.toISOString()}::timestamptz)`
+    : sql``;
   try {
     // One statement under a per-incident lock, so two replicas cannot both write it; a reopened incident's new open
     // period gets its own entry.
@@ -210,6 +220,7 @@ export async function recordTriageSkipped(incidentId: string, reason: TriageSkip
         select uuidv7(), i.id, 'state_change', ${JSON.stringify(eventData)}::jsonb, 'system', now()
         from ${sreIncidents} i
         where i.id = ${incidentId}
+          ${samePeriod}
           and not exists (
             select 1 from ${sreIncidentTimelineEvents} e
             where e.incident_id = i.id
@@ -218,8 +229,10 @@ export async function recordTriageSkipped(incidentId: string, reason: TriageSkip
               and e.created_at >= coalesce(i.reopened_at, i.created_at)
           )`);
     });
+    return true;
   } catch (error) {
     logger.warn({ error, incidentId }, "Triage-skipped timeline write failed");
+    return false;
   }
 }
 
@@ -392,7 +405,7 @@ async function syntheticFailureAlert(failure: SourceFailureInput) {
   };
 }
 
-async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failure?: SourceFailureInput) {
+async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failure?: SourceFailureInput, deferredReplay = false) {
   const [loaded] = failure
     ? [undefined]
     : await db
@@ -620,7 +633,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     if (existingIncident) {
       // A late or retried failure absorbed by an incident that is already resolved: handled, never triaged.
       if (existingIncident.status === "resolved") return { skipped: true as const, reason: "resolved_incident" as const };
-      await recordRepeatAlert(tx, existingIncident.id, firedAt);
+      // A job deferred for the AI run limit was counted before it first waited; newer alerts may have joined since.
+      if (!deferredReplay) await recordRepeatAlert(tx, existingIncident.id, firedAt);
       await escalateSeverity(tx, existingIncident.id, severity, firedAt);
       if (RECOVERABLE_FAILURE_TYPES.has(alert.type)) {
         await noteFailureReturned(tx, existingIncident.id, firedAt);
@@ -1119,7 +1133,9 @@ export async function startAutomaticIncidentTriage(incident: {
     if (auto.reason === "daily_limit" || auto.reason === "ai_not_configured") {
       await recordTriageSkipped(incident.incidentId, auto.reason);
     } else if (auto.reason === "billing" || auto.reason === "subscription_required") {
-      await recordTriageSkipped(incident.incidentId, "triage_billing", sreBillingErrorMessage(auto.reason === "subscription_required" ? auto.reason : ""));
+      await recordTriageSkipped(incident.incidentId, "triage_billing", {
+        message: sreBillingErrorMessage(auto.reason === "subscription_required" ? auto.reason : ""),
+      });
     }
     return { skipped: true, reason: "ai_disabled" };
   }
@@ -1166,7 +1182,7 @@ export async function startAutomaticIncidentTriage(incident: {
     // Plan or credit limits do not clear on retry.
     logger.warn({ incidentId: incident.incidentId }, "Background triage skipped: billing limit");
     // The runner's error is already the fixed client-facing billing message.
-    await recordTriageSkipped(incident.incidentId, "triage_billing", triage.error);
+    await recordTriageSkipped(incident.incidentId, "triage_billing", { message: triage.error });
     return { skipped: true, reason: "triage_billing" };
   }
 
@@ -1191,6 +1207,8 @@ export async function startAutomaticIncidentTriage(incident: {
 
 export async function processSreBackgroundAlertTriageJob(
   jobData: unknown,
+  /** True when this job already ran and was deferred: only its AI step is tried again. */
+  { deferredReplay = false }: { deferredReplay?: boolean } = {},
 ): Promise<SreBackgroundAlertTriageResult> {
   if (!isSreBackgroundAlertTriageEnabled()) {
     return { success: true, skipped: true, reason: "disabled" };
@@ -1208,8 +1226,8 @@ export async function processSreBackgroundAlertTriageJob(
 
   const incident =
     "sourceFailure" in parsed.data
-      ? await createOrGetIncidentForAlertHistory("", parsed.data.sourceFailure)
-      : await createOrGetIncidentForAlertHistory(parsed.data.alertHistoryId);
+      ? await createOrGetIncidentForAlertHistory("", parsed.data.sourceFailure, deferredReplay)
+      : await createOrGetIncidentForAlertHistory(parsed.data.alertHistoryId, undefined, deferredReplay);
   if (incident.skipped) {
     return { success: true, skipped: true, reason: incident.reason };
   }
