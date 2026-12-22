@@ -6025,9 +6025,10 @@ paths:
     put:
       operationId: updateProjectVariable
       summary: Update a project variable or file
-      description: Changes the fields you send. Use a JSON body for a text variable or
-        secret, and a multipart body for a file. Requires `variable:update`. To
-        turn a secret into plain text, send a new `value`.
+      description: "Changes the fields you send. Use a JSON body for a text variable
+        or secret, and a multipart body for a file. Requires `variable:update`.
+        To turn a secret into plain text, send `isSecret: false` with a new
+        `value`."
       tags:
         - Variables
       security:
@@ -6249,9 +6250,9 @@ paths:
       operationId: revealProjectSecret
       summary: Reveal a secret
       description: Returns the plaintext value of a secret. Requires
-        `variable:view_secrets` and membership of the project. Each request is
-        recorded in the audit log, and the endpoint allows 10 requests per
-        minute per client.
+        `variable:view_secrets` and membership of the project. Reveals are
+        recorded in the audit log on a best-effort basis. The endpoint allows 10
+        requests per minute per client.
       tags:
         - Variables
       security:

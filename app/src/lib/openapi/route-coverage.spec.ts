@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { UNDOCUMENTED_ROUTES } from "./undocumented-routes";
 
 const APP_DIR = join(process.cwd(), "src/app");
-const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+const METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 
 const spec = JSON.parse(
   readFileSync(join(process.cwd(), "public/openapi.json"), "utf8"),
