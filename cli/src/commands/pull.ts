@@ -127,9 +127,9 @@ interface PullSummary {
   errors: string[]
 }
 
-/** A pulled resource the config validator would reject; it is never written to supercheck.config.ts. */
+/** A pulled resource the config cannot hold; it is never written to supercheck.config.ts. */
 interface SkippedResource {
-  kind: 'monitor' | 'job' | 'notificationProvider' | 'requirement' | 'statusPage'
+  kind: 'monitor' | 'job' | 'notificationProvider' | 'requirement' | 'statusPage' | 'variable'
   id: string
   name: string
   /** The rejected field, such as `type` or `alertConfig.incidentSeverity`, and its remote value. */
@@ -144,6 +144,7 @@ const RESOURCE_LABELS: Record<SkippedResource['kind'], string> = {
   notificationProvider: 'notification provider',
   requirement: 'requirement',
   statusPage: 'status page',
+  variable: 'variable',
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -569,6 +570,16 @@ const SAFE_ENV_NAME = /^[A-Z][A-Z0-9_]*$/
 const RESERVED_ENV_NAME = /^(?:SUPERCHECK_|AWS_|AZURE_|GCP_|GOOGLE_|GITHUB_|GH_|GITLAB_|CI_|ACTIONS_|RUNNER_|NPM_|NODE_|YARN_|PNPM_|DOCKER_|KUBE|SSH_|GPG_|PG|POSTGRES|MYSQL|MONGO|REDIS|TWINE_|PYPI_|CARGO_|OPENAI_|ANTHROPIC_|HOME$|PATH$|USER$|SHELL$|DATABASE_URL$|DB_URL$)/
 export function isSafeEnvReferenceName(name: string): boolean {
   return SAFE_ENV_NAME.test(name) && !RESERVED_ENV_NAME.test(name)
+}
+
+/** Records the file variables a pull leaves out, by key only: their content is never fetched. */
+function skipFileVariables(variables: RemoteVariable[], summary: Pick<PullSummary, 'skipped' | 'skippedResources'>): number {
+  const files = variables.filter((v) => v.type === 'file')
+  for (const v of files) {
+    summary.skippedResources.push({ kind: 'variable', id: v.id, name: v.key, field: 'type', value: 'file', reason: 'file variables are managed in the dashboard or with `supercheck var upload`' })
+  }
+  summary.skipped += files.length
+  return files.length
 }
 
 /**
@@ -1072,6 +1083,7 @@ export const pullCommand = new Command('pull')
       dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, previewSkips)
       dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, previewSkips)
       dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), previewSkips)
+      skipFileVariables(variables, previewSkips)
       const skippedKeys = new Set(previewSkips.skippedResources.map((r) => `${r.kind}:${r.id}`))
       const kept = <T extends { id?: string }>(kind: SkippedResource['kind'], items: T[]) => items.filter((item) => !skippedKeys.has(`${kind}:${String(item.id ?? '')}`))
       const shownMonitors = kept('monitor', monitors)
@@ -1272,7 +1284,7 @@ export const pullCommand = new Command('pull')
       summary.statusPages = statusPageDefs.length
       summary.requirements = requirementDefs.length
 
-      const fileVariableCount = variables.length - variableDefs.length
+      const fileVariableCount = skipFileVariables(variables, summary)
       if (fileVariableCount > 0) {
         logger.info(pc.dim(`  ${fileVariableCount} file variable(s) skipped (managed via dashboard)`))
       }

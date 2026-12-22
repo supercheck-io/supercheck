@@ -82,7 +82,8 @@ Work on any command, before or after the subcommand.
 
 - `NO_COLOR` also disables colors. Pipes get no colors or spinners, and closing one early (`... | head`) ends the command quietly.
 - `config print` prints indented JSON with secret variable values masked.
-- Table output of `test create` and `test update` omits the script. With `--json`, `test create` prints the created test and `test update` returns its script as plain text. `test get <id> --include-script` reads the decoded source, redacted unless you add `--show-secrets`.
+- Table output of `test create` and `test update` omits the script. With `--json`, `test create` prints the created test and `test update` returns its script as plain text. `test get <id> --include-script` reads the decoded source.
+- Scripts are redacted unless you add `--show-secrets`: Supercheck tokens and credentials inside URLs are masked. Other secrets written in a script, such as `const password = "..."`, are printed as they are, so treat script output as sensitive.
 - SRE output uses the same Field/Value tables as monitors, tests and jobs. Copilot answers and evidence briefs have report headings; `--quiet` suppresses their content. `--json` wins over `--quiet`.
 
 </Accordion>
@@ -100,7 +101,8 @@ Work on any command, before or after the subcommand.
 | `5` | Timeout: operation or stream idle |
 | `130` | Interrupted (Ctrl+C during a stream) |
 
-- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`).
+- A missing required flag exits `1` and names the option (`INVALID_ARGUMENT` under `--json`). A value outside the `choices` that `--help` lists for a flag, such as `run list --status nope`, also exits `1`.
+- Other invalid values, such as `requirement create --title Login --priority urgent`, exit `3` (`CONFIG_INVALID`). So do flags that do not go together, and a missing flag that is needed only with another one, such as `--url` in `monitor create --name API --type http_request`.
 - A declined confirmation or closed input exits `3` (`ABORTED`). A non-interactive session exits `3` with `CONFIRMATION_REQUIRED`. Review the plan, then pass `--force`.
 - `validate` exits `3` when the config lists no tests or resources. `test run --all` exits `3` when it finds no local tests.
 
@@ -134,7 +136,7 @@ JSON errors on stderr carry a stable `code` to branch on, plus `retryable` and `
 | `RATE_LIMITED` / `SERVICE_UNAVAILABLE` | Retryable |
 | `VALIDATION_FAILED` | The request was rejected as invalid |
 | `CONFIG_INVALID` | Local config, flags or environment failed validation, such as an unknown service name (exit `3`) |
-| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside its choices (exit `1`) |
+| `INVALID_ARGUMENT` | The parser rejected a flag or argument, such as a missing required one or a value outside the `choices` in `--help` (exit `1`) |
 | `COMMAND_FAILED` | Any other command failure, such as a failed test run or an API error (exit `1` or `4`; `130` when a stream is interrupted with Ctrl-C) |
 | `REQUEST_TIMEOUT` | The operation or a stream went idle too long (exit `5`); retryable |
 | `NOT_FOUND` | The resource does not exist or is outside the credential's project (HTTP 404, exit `4`) |
@@ -233,7 +235,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `job list` | List jobs | `--page` (1), `--limit` (50) |
-| `job get <job-id>` | Job details | — |
+| `job get <job-id>` | Job details. Test scripts are left out unless asked for | `--include-script` |
 | `job create` | Create | `--name` (required), `--tests` (required), `--description`, `--type`, `--schedule`, `--dry-run` |
 | `job update <job-id>` | Update | `--name`, `--description`, `--schedule`, `--tests` (replaces the test list), `--dry-run` |
 | `job delete <job-id>` | Delete (confirms) | `--force` |
@@ -755,7 +757,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
-- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out, with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
+- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">

@@ -12,7 +12,7 @@ const privateAgentEvidenceSummarySchema = z.object({
   title: z.string().trim().min(1).max(500),
   summary: z.string().max(2000),
   evidenceType: z.enum(evidenceTypes),
-  observedAt: z.string().datetime(),
+  observedAt: z.string().datetime({ offset: true }),
   resultHash: z.string().regex(/^[a-f0-9]{64}$/i),
 });
 

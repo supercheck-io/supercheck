@@ -24,6 +24,7 @@ import { priorities, types } from "./data";
 import { createdByColumn } from "@/components/ui/created-by-column";
 import { DateCell } from "@/components/ui/table-cells";
 import { FlakyRateCell, FlakyRateInfo } from "./flaky-rate-cell";
+import { tagStyle } from "@/lib/tag-style";
 
 // Separate component for tags cell to fix React hooks issue
 export const TagsCell = ({
@@ -49,11 +50,7 @@ export const TagsCell = ({
             key={tag.id}
             variant="secondary"
             className="text-xs whitespace-nowrap flex-shrink-0"
-            style={
-              tag.color
-                ? { backgroundColor: tag.color + "20", color: tag.color }
-                : {}
-            }
+            style={tagStyle(tag.color)}
           >
             {tag.name}
           </Badge>
@@ -76,11 +73,7 @@ export const TagsCell = ({
               key={tag.id}
               variant="secondary"
               className="text-xs whitespace-nowrap flex-shrink-0"
-              style={
-                tag.color
-                  ? { backgroundColor: tag.color + "20", color: tag.color }
-                  : {}
-              }
+              style={tagStyle(tag.color)}
             >
               {tag.name}
             </Badge>
@@ -103,11 +96,7 @@ export const TagsCell = ({
               key={tag.id}
               variant="secondary"
               className="text-xs"
-              style={
-                tag.color
-                  ? { backgroundColor: tag.color + "20", color: tag.color }
-                  : {}
-              }
+              style={tagStyle(tag.color)}
             >
               {tag.name}
             </Badge>

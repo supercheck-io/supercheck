@@ -26,6 +26,8 @@ const executor = {
   select: jest.fn(() => chain(selectQueue.shift() ?? [])),
   update: jest.fn(() => chain(updateQueue.shift() ?? [])),
   insert: jest.fn(() => chain([])),
+  // The organization lock.
+  execute: jest.fn(async () => []),
   // Savepoint: runs against the same mock.
   transaction: async (callback: (tx: unknown) => unknown) => callback(executor),
 };
@@ -318,6 +320,7 @@ describe("applySourceRecovery", () => {
     createdAt: new Date("2026-01-01T00:00:00Z"),
     acknowledgedAt,
     assigneeUserId: assignee,
+    role: "trigger",
   });
 
   it("auto-resolves an unacknowledged incident with an automatic timeline event", async () => {
@@ -368,7 +371,8 @@ describe("applySourceRecovery", () => {
   });
 
   it("does not repeat the recovered note", async () => {
-    selectQueue.push([open(new Date())], [], [{ state: "recovered" }]);
+    // open incidents, newer alert, newer signal, checks still failing, last health state
+    selectQueue.push([open(new Date())], [], [], [], [{ state: "recovered" }]);
     expect(await applySourceRecovery(executor as never, { ...source, autoResolve: true })).toEqual({ resolved: [], recovered: [] });
     expect(inserts).toHaveLength(0);
   });

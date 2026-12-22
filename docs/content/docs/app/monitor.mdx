@@ -417,6 +417,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 **Status page options**
 
 - A one-off window is posted once. A recurring window is posted as one scheduled maintenance per occurrence; the next is posted after the current one ends.
+- If you delete, reschedule or change an upcoming post on the status page, it is not posted again. Later occurrences are still posted; to stop them, cancel the window.
 - With **Notify subscribers**, subscribers get notices at creation, start and end, and a reminder 24 hours and 1 hour before each start. A reminder is skipped if that time had already passed when the maintenance was posted. Each also appears in the maintenance's updates.
 - Change the notice choice later with `notifySubscribers` on `PATCH /api/maintenance-windows/{id}`, or from the status page's **Edit** dialog.
 - A window on a status page keeps its repeat setting. To change it, cancel the window and schedule a new one.

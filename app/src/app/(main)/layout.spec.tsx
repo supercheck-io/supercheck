@@ -8,6 +8,7 @@ import { getSelectableProjects } from "@/lib/session";
 import { isSelfHosted } from "@/lib/feature-flags";
 import { PendingDeletionBanner } from "@/components/pending-deletion-banner";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
+import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { TrialBanner } from "@/components/trial-banner";
 import { ShellBootstrapProvider } from "@/components/shell-bootstrap";
 import { SentryBrowser } from "@/components/sentry-browser";
@@ -150,13 +151,46 @@ describe("MainLayout data fetching", () => {
     signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: null });
     (getTrialSummary as jest.Mock).mockResolvedValue({ daysLeft: 3 });
     let tree = await MainLayout({ children: null });
-    expect(findProps(tree, TrialBanner)).toEqual({ initialTrial: { daysLeft: 3 } });
+    expect(findProps(tree, TrialBanner)).toMatchObject({ initialStatus: { trial: { daysLeft: 3 } } });
     // The role is always read now: the sidebar's admin links come from it.
     expect(getUserOrgRole).toHaveBeenCalledWith("u1", "o1");
 
     (getTrialSummary as jest.Mock).mockRejectedValue(new Error("db down"));
     tree = await MainLayout({ children: null });
-    expect(findProps(tree, TrialBanner)).toEqual({ initialTrial: null });
+    expect(findProps(tree, TrialBanner)).toMatchObject({ initialStatus: { trial: null } });
+  });
+
+  it.each([
+    ["org_owner", true],
+    ["org_admin", false],
+  ])("tells the paused notice whether an %s can choose a plan: %s", async (role, isOwner) => {
+    signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: null });
+    (getUserOrgRole as jest.Mock).mockResolvedValue(role);
+    (getTrialSummary as jest.Mock).mockResolvedValue(undefined);
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner });
+  });
+
+  it("seeds an earlier subscription, although revoking it cleared the plan", async () => {
+    signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: "none", hasSubscribed: true });
+    (getTrialSummary as jest.Mock).mockResolvedValue({ active: false });
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, TrialBanner)).toMatchObject({ initialStatus: { status: "none", hasSubscribed: true } });
+  });
+
+  it("does not tell an owner to ask an owner when the role lookup fails", async () => {
+    signedIn({ id: "o1", role: "org_owner", subscriptionPlan: null, subscriptionStatus: null });
+    (getTrialSummary as jest.Mock).mockResolvedValue(undefined);
+    (getUserOrgRole as jest.Mock).mockRejectedValue(new Error("db down"));
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner: true });
+  });
+
+  it.each(["active", "past_due"])("seeds the stored %s status when the plan is missing", async (status) => {
+    signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: status });
+    (getTrialSummary as jest.Mock).mockResolvedValue({ active: false });
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, TrialBanner)).toMatchObject({ initialStatus: { status, trial: { active: false } } });
   });
 
   it("starts every lookup before any of them resolves", async () => {
