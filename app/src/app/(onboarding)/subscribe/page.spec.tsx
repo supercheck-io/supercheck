@@ -517,7 +517,7 @@ describe("signup plan selection", () => {
         screen.getByRole("heading", { name: "Your free trial has ended" }),
       ).toBeVisible();
       expect(screen.getByText("Trial ended")).toBeVisible();
-      expect(screen.getByText("Trial ended")).toHaveClass("text-amber-700");
+      expect(screen.getByText("Trial ended")).toHaveClass("text-amber-800");
       expect(
         screen.getByText(
           /monitors are paused and your status pages are archived/,
@@ -555,7 +555,7 @@ describe("signup plan selection", () => {
   it.each([
     [{ subscriptionStatus: "past_due" }, "Payment overdue", "text-rose-700"],
     [{ subscriptionStatus: "active" }, "Active", "text-emerald-700"],
-    [{ subscriptionStatus: "canceled", subscriptionEndsAt: "2999-01-01T00:00:00Z" }, "Cancellation scheduled", "text-amber-700"],
+    [{ subscriptionStatus: "canceled", subscriptionEndsAt: "2999-01-01T00:00:00Z" }, "Cancellation scheduled", "text-amber-800"],
   ])("colours the status badge for %j", async (status, label, tone) => {
     mockUseOrganizations.mockReturnValue({
       activeOrganization: { ...organization, ...status },
