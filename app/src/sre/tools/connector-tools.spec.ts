@@ -1047,6 +1047,39 @@ describe("Copilot connector service scope", () => {
   });
 
   it.each([
+    ["the credential", async () => ({ value: { secret: "Opaque9Q7x" } }), "Splunk rejected the search: bad token Opaque9Q7x near", "Splunk rejected the search: bad token [REDACTED] near"],
+    ["a credential the agent cut short", async () => ({ value: { secret: "Opaque9Q7x" } }), "Splunk rejected the search: bad token Opaque9", "Splunk rejected the search: bad token [REDACTED]"],
+    ["everything when the credential cannot be read", async () => { throw new Error("expired"); }, "Splunk rejected the search: bad token Opaque9Q7x near", "the data source did not accept the query"],
+  ])("removes %s from a rejection reported by an older Private Agent", async (_label, resolve, errorCode, reason) => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+    db.select
+      .mockReturnValueOnce(selectRows([{ connector: {
+        id: connectorId, type: "splunk", privateAgentId: "private-agent",
+        config: { endpointUrl: "https://splunk.example" }, status: "configured",
+        permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+        outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+      } }]))
+      .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]));
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery.mockReturnValue({
+      routed: true, privateAgentId: "private-agent", jobClass: "connector-query",
+      jobSpec: {}, jobSpecHash: "hash", idempotencyKey: "job-key",
+    });
+    jest.requireMock("@/lib/sre/private-agent-job-waiter").waitForPrivateAgentConnectorJob.mockResolvedValue({
+      state: "failed", job: { errorCode },
+    });
+    jest.mocked(resolveConnectorCredential).mockImplementationOnce(resolve as never);
+    const values = jest.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "job" }] }) }));
+    db.insert.mockReturnValue({ values });
+    const expected = `Private Agent query rejected: ${reason}`;
+    await expect(searchIncidentLiveConnectorEvidence(scope, search)).rejects.toMatchObject({
+      name: "ConnectorQueryRejectedError", message: expected,
+    });
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: expected }));
+  });
+
+  it.each([
     [true, "was cancelled"],
     [false, "not cancelled and may still run"],
   ])("reports the real outcome when a queued Private Agent job outlives the bounded wait (cancelled=%s)", async (cancelled, message) => {

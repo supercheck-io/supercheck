@@ -241,6 +241,20 @@ function isPrivateAgentQueryRejection(errorCode: string | null) {
   return errorCode !== null && (/\bHTTP (?:400|422)\b/.test(errorCode) || QUERY_REJECTED_MESSAGE.test(errorCode));
 }
 
+/** The rejection text for the model. Older agents do not remove the connector's credential from it, so it is removed here. */
+async function privateAgentRejectionReason(
+  errorCode: string,
+  connector: Parameters<typeof resolveConnectorCredential>[0],
+) {
+  try {
+    const credential = await resolveConnectorCredential(connector);
+    return redactConnectorText(redactExactSecrets(errorCode, connectorCredentialSecrets(credential?.value))).slice(0, 100);
+  } catch {
+    // The credential expired or cannot be decrypted, so the text cannot be checked against it.
+    return "the data source did not accept the query";
+  }
+}
+
 function normalizeOutputLimits(value: Record<string, unknown> | null) {
   return {
     maxRows:
@@ -1027,7 +1041,11 @@ export async function searchIncidentLiveConnectorEvidence(
       const errorMessage = errorCode === "connector_credential_expired"
         ? "Connector credential expired — re-authenticate the connector"
         : queryRejected
-          ? `Private Agent query rejected: ${redactConnectorText(errorCode ?? "").slice(0, 100)}`
+          ? `Private Agent query rejected: ${await privateAgentRejectionReason(errorCode ?? "", {
+              organizationId: scope.organizationId,
+              projectId: scope.projectId,
+              connectorId: connector.id,
+            })}`
           : "Private Agent connector search failed";
       await db.insert(sreInvestigationToolCalls).values({
         investigationRunId: scope.investigationRunId ?? null,
