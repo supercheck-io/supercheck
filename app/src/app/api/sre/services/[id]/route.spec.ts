@@ -10,9 +10,11 @@ chain.where = where.mockImplementation(() => chain);
 chain.orderBy = jest.fn(() => chain);
 // First select (service) ends at limit; dependency select also ends at limit.
 chain.limit = jest.fn(async () => serviceRows);
-const findHealth = jest.fn(async () => undefined);
+const health = { health: "healthy", healthScore: 1, explanation: "1 of 1 linked monitor is up.", activeIncidentCount: 0, firingAlertCount: 0 };
+const findHealth = jest.fn(async (_scope: unknown) => health);
+jest.mock("@/lib/sre/service-health", () => ({ getServiceHealth: (scope: unknown) => findHealth(scope) }));
 jest.mock("@/utils/db", () => ({
-  db: { select: () => chain, query: { sreServiceHealthSnapshots: { findFirst: () => findHealth() } } },
+  db: { select: () => chain },
 }));
 let allowed = true;
 jest.mock("../../_auth", () => ({
@@ -55,7 +57,8 @@ describe("GET /api/sre/services/[id]", () => {
     serviceRows = [{ id, name: "api" }];
     const response = await call();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ success: true, service: { id, name: "api" }, health: null });
+    expect(await response.json()).toMatchObject({ success: true, service: { id, name: "api" }, health });
+    expect(findHealth).toHaveBeenCalledWith({ organizationId: "org-1", projectId: "project-1", serviceId: id });
   });
 });
 

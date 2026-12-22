@@ -29,7 +29,7 @@ serviceCommand.command('get <id>').description('Get service details, health, and
   }
 })
 
-serviceCommand.command('health <id>').description('Get the latest service health snapshot').action(async (id: string) => {
+serviceCommand.command('health <id>').description('Get the current health of a service').action(async (id: string) => {
   const { data } = await getService(id)
   outputDetail(((data.health as Record<string, unknown> | null) ?? { health: 'unknown' }))
 })

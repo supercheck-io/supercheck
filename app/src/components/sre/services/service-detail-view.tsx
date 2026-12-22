@@ -383,7 +383,6 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
   };
 
   const health = detail.health.health;
-  const hasLiveSignals = detail.health.activeIncidentCount > 0 || detail.health.firingAlertCount > 0;
   const alerts = showAllAlerts ? detail.recentAlerts : detail.recentAlerts.slice(0, LIST_COLLAPSED);
   const deployments = showAllDeployments ? detail.recentDeployments : detail.recentDeployments.slice(0, LIST_COLLAPSED);
   const repoHref =
@@ -686,7 +685,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                     </Button>
                   )
                 }
-                hint="Monitors, tests, jobs, status components and k6 runs that belong to this service. Their failures and alerts count toward its health."
+                hint="Monitors, tests, jobs, status components and k6 runs that belong to this service. Its health comes from open incidents, firing alerts and linked monitors."
               >
                 Linked resources
               </SectionTitle>
@@ -696,7 +695,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                 <EmptySection
                   icon={<Boxes className="h-8 w-8" />}
                   title="No linked resources"
-                  description="Link resources to connect their health and alerts to this service."
+                  description="Link a monitor to see this service's health, or a job to connect its alerts."
                 />
               ) : (
                 <div className={ROW_LIST}>
@@ -829,8 +828,8 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                   icon={HeartPulse}
                   tone={healthIconTones[health]}
                   action={
-                    <TableBadge tone={detail.health.stale ? "slate" : healthTones[health]} compact className="capitalize">
-                      {detail.health.stale ? "Stale" : health}
+                    <TableBadge tone={healthTones[health]} compact className="capitalize">
+                      {health}
                     </TableBadge>
                   }
                 >
@@ -872,11 +871,6 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                     </DetailRow>
                   )}
                   {detail.service.slackChannel && <DetailRow label="Slack">{detail.service.slackChannel}</DetailRow>}
-                  {/* With live incidents or alerts the score is a placeholder (0 or 50%), not a measurement. */}
-                  {detail.health.score !== null && !hasLiveSignals && (
-                    <DetailRow label="Health score">{Math.round(detail.health.score * 100)}%</DetailRow>
-                  )}
-                  <DetailRow label="Calculated">{formatDate(detail.health.calculatedAt)}</DetailRow>
                   {detail.service.tags.length > 0 && (
                     <DetailRow label="Tags">
                       <span className="flex flex-wrap gap-1">
@@ -1067,8 +1061,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
               {editingResourceId ? "Edit resource link" : "Link resource"}
             </DialogTitle>
             <DialogDescription>
-              Choose a resource from this project to connect its health and
-              alerts.
+              Choose a resource from this project to connect to this service.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2 sm:grid-cols-3">

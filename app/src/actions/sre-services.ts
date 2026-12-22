@@ -15,7 +15,6 @@ import {
   sreServiceDependencies,
   sreServiceDeployments,
   sreServiceDiscoverySuggestions,
-  sreServiceHealthSnapshots,
   sreServiceResources,
   sreServices,
   statusPageComponents,
@@ -29,7 +28,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
-import { describeServiceSignals } from "@/lib/sre/service-health-explanation";
+import { getServiceHealth, type SreServiceHealth } from "@/lib/sre/service-health";
 import { buildServiceMapGraph, type ServiceMapGraph } from "@/lib/sre/service-map-graph";
 import { listServiceDependencySuggestions } from "@/lib/sre/service-dependency-suggestions";
 
@@ -174,16 +173,6 @@ export type SreServiceSuggestionItem = {
   createdAt: Date;
 };
 
-export type SreServiceHealthRollup = {
-  health: "healthy" | "degraded" | "failing" | "unknown";
-  score: number | null;
-  stale: boolean;
-  calculatedAt: Date;
-  explanation: string;
-  activeIncidentCount: number;
-  firingAlertCount: number;
-};
-
 export type SreServiceDetail = {
   service: SreServiceListItem;
   services: Array<Pick<SreServiceListItem, "id" | "name" | "status">>;
@@ -191,7 +180,7 @@ export type SreServiceDetail = {
   resources: SreServiceResourceItem[];
   resourceCandidates: SreServiceResourceCandidate[];
   suggestions: SreServiceSuggestionItem[];
-  health: SreServiceHealthRollup;
+  health: SreServiceHealth;
   recentIncidents: Array<{
     id: string;
     incidentNumber: number;
@@ -810,61 +799,6 @@ async function resourceBelongsToProject(
   }
 }
 
-function buildHealthRollup(input: {
-  snapshot: typeof sreServiceHealthSnapshots.$inferSelect | undefined;
-  activeIncidents: number;
-  firingAlerts: number;
-  criticalIncidents: number;
-  criticalAlerts: number;
-  hasResources: boolean;
-}): SreServiceHealthRollup {
-  const calculatedAt = input.snapshot?.windowEnd ?? new Date();
-  const stale = Boolean(input.snapshot && Date.now() - input.snapshot.windowEnd.getTime() > 15 * 60 * 1000);
-
-  if (input.activeIncidents > 0 || input.firingAlerts > 0) {
-    const failing = input.criticalIncidents > 0 || input.criticalAlerts > 0;
-    return {
-      health: failing ? "failing" : "degraded",
-      score: failing ? 0 : 0.5,
-      stale: false,
-      calculatedAt: new Date(),
-      explanation: describeServiceSignals({
-        activeIncidents: input.activeIncidents,
-        firingAlerts: input.firingAlerts,
-        critical: failing,
-      }),
-      activeIncidentCount: input.activeIncidents,
-      firingAlertCount: input.firingAlerts,
-    };
-  }
-
-  if (input.snapshot && !stale) {
-    return {
-      health: input.snapshot.health,
-      score: numericValue(input.snapshot.healthScore),
-      stale: false,
-      calculatedAt,
-      explanation: "Latest service health snapshot; no active incident or firing alert overrides it.",
-      activeIncidentCount: 0,
-      firingAlertCount: 0,
-    };
-  }
-
-  return {
-    health: "unknown",
-    score: null,
-    stale,
-    calculatedAt,
-    explanation: stale
-      ? "The latest health snapshot is stale and there are no current incident or alert signals."
-      : input.hasResources
-        ? "Linked resources have no recent health snapshot; no active incident or firing alert currently overrides this state."
-        : "Link monitors, jobs, tests, or status components to calculate service health.",
-    activeIncidentCount: 0,
-    firingAlertCount: 0,
-  };
-}
-
 export async function getSreServiceDetail(input: { id: string }): Promise<
   | { success: true; detail: SreServiceDetail }
   | { success: false; error: string; detail: null }
@@ -891,7 +825,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
       resourceRows,
       candidates,
       suggestionRows,
-      snapshot,
+      health,
       incidentRows,
       alertRows,
       deploymentRows,
@@ -934,13 +868,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         projectId: context.project.id,
         serviceId: service.id,
       }),
-      db.query.sreServiceHealthSnapshots.findFirst({
-        where: and(
-          eq(sreServiceHealthSnapshots.serviceId, service.id),
-          eq(sreServiceHealthSnapshots.projectId, context.project.id),
-        ),
-        orderBy: [desc(sreServiceHealthSnapshots.windowEnd)],
-      }),
+      getServiceHealth({ organizationId: context.organizationId, projectId: context.project.id, serviceId: service.id }),
       db
         .select({
           id: sreIncidents.id,
@@ -1042,57 +970,6 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         createdAt: row.createdAt,
       }];
     });
-    const [activeIncidentTotals, firingAlertTotals, criticalIncidentTotals, criticalAlertTotals] = await Promise.all([
-      db
-        .select({ total: count() })
-        .from(sreIncidents)
-        .where(
-          and(
-            eq(sreIncidents.organizationId, context.organizationId),
-            eq(sreIncidents.projectId, context.project.id),
-            eq(sreIncidents.primaryServiceId, service.id),
-            ne(sreIncidents.status, "resolved"),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreAlertEvents)
-        .where(
-          and(
-            eq(sreAlertEvents.organizationId, context.organizationId),
-            eq(sreAlertEvents.projectId, context.project.id),
-            eq(sreAlertEvents.serviceId, service.id),
-            eq(sreAlertEvents.status, "firing"),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreIncidents)
-        .where(
-          and(
-            eq(sreIncidents.organizationId, context.organizationId),
-            eq(sreIncidents.projectId, context.project.id),
-            eq(sreIncidents.primaryServiceId, service.id),
-            ne(sreIncidents.status, "resolved"),
-            inArray(sreIncidents.severity, ["sev1", "sev2"]),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreAlertEvents)
-        .where(
-          and(
-            eq(sreAlertEvents.organizationId, context.organizationId),
-            eq(sreAlertEvents.projectId, context.project.id),
-            eq(sreAlertEvents.serviceId, service.id),
-            eq(sreAlertEvents.status, "firing"),
-            inArray(sreAlertEvents.severity, ["sev1", "sev2"]),
-          ),
-        ),
-    ]);
-    const activeIncidentCount = activeIncidentTotals[0]?.total ?? 0;
-    const firingAlertCount = firingAlertTotals[0]?.total ?? 0;
-
     return {
       success: true,
       detail: {
@@ -1102,14 +979,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         resources,
         resourceCandidates: candidates,
         suggestions,
-        health: buildHealthRollup({
-          snapshot,
-          activeIncidents: activeIncidentCount,
-          firingAlerts: firingAlertCount,
-          criticalIncidents: criticalIncidentTotals[0]?.total ?? 0,
-          criticalAlerts: criticalAlertTotals[0]?.total ?? 0,
-          hasResources: resources.length > 0,
-        }),
+        health,
         recentIncidents: incidentRows,
         recentAlerts: alertRows,
         recentDeployments: deploymentRows,

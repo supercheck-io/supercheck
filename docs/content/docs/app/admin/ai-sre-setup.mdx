@@ -42,7 +42,16 @@ The detail page has three sections.
 | **Resources** | Linked monitors, jobs, tests, k6 runs and status components |
 | **Dependencies** | Service relationships. Expand **Suggested dependencies** to approve or reject discoveries and review past decisions |
 
-**Service health** beside the tabs shows the status with an explanation, counts of active incidents, firing alerts, linked resources and dependencies, and the owner, repository, Slack channel and tags. The health score appears when nothing is open or firing. **Recent alerts** and **Recent deployments** follow. Suggested relationships aren't used as dependencies or for alert correlation until an authorized user approves them.
+**Service health** beside the tabs shows the status with an explanation, counts of active incidents, firing alerts, linked resources and dependencies, and the owner, repository, Slack channel and tags. **Recent alerts** and **Recent deployments** follow. Suggested relationships aren't used as dependencies or for alert correlation until an authorized user approves them.
+
+| Health | When |
+|---|---|
+| **Failing** | An open incident or firing alert is SEV1 or SEV2, or every linked monitor is down |
+| **Degraded** | Only SEV3 or SEV4 incidents or alerts are open, or some linked monitors are down |
+| **Healthy** | Nothing is open or firing, and every linked monitor is up |
+| **Unknown** | No linked monitor is being checked |
+
+Incidents and alerts decide first. Monitors that are paused, waiting for a first check or in maintenance aren't counted.
 
 To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched.
 
