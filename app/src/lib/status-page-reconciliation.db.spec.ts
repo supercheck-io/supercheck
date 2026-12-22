@@ -561,6 +561,44 @@ describe("a component without monitors after maintenance ends", () => {
     expect(await componentStatus()).toBe("degraded_performance");
   });
 
+  it("keeps an outage status that was kept on purpose when the first of two overlapping maintenances is resolved by hand", async () => {
+    const outage = await post("investigating", "major_outage");
+    const first = await maintenance();
+    const second = await maintenance();
+    await reconcileStatusPages();
+    expect(await resolve(outage, false)).toMatchObject({ success: true });
+    await reconcileStatusPages();
+    expect(await resolve(first, true)).toMatchObject({ success: true });
+    await end(second);
+    expect(await componentStatus()).toBe("major_outage");
+  });
+
+  it("keeps a status set by hand before the maintenance when an outage with the same status began and ended during it", async () => {
+    await setByHand("degraded_performance");
+    const window = await maintenance();
+    await reconcileStatusPages();
+    const outage = await post("investigating", "degraded_performance");
+    expect(await resolve(outage, true)).toMatchObject({ success: true });
+    await end(window);
+    expect(await componentStatus()).toBe("degraded_performance");
+  });
+
+  it("recovers when its last monitor is removed and the maintenance is resolved by hand before the next tick", async () => {
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId, monitorId });
+    await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+    await reconcileStatusPages();
+    const window = await maintenance();
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("under_maintenance");
+    await client`DELETE FROM status_page_component_monitors WHERE component_id = ${componentId}`;
+    await mockDatabase.update(schema.statusPageComponents).set({ updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+    expect(await resolve(window, true)).toMatchObject({ success: true });
+    await reconcileStatusPages();
+    await reconcileStatusPages();
+    expect(await componentStatus()).toBe("operational");
+  });
+
   it("recovers when its last monitor is removed while the maintenance covers its automatic outage", async () => {
     await mockDatabase.insert(schema.statusPageComponentMonitors).values({ componentId, monitorId });
     await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));

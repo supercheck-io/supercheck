@@ -170,17 +170,26 @@ const runningMaintenanceLinks = (tx: Tx) =>
     .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
     .where(and(isNotNull(incidents.scheduledFor), notInArray(incidents.status, ["resolved", "scheduled"])));
 
+type EndedOutage = { status: string | null; startedAt: Date | null };
+
 /**
  * An outage that ends while maintenance runs: the maintenance saved the outage's status when it began, and would bring
  * it back at its end. Without monitors nothing would clear it again, so the saved status becomes operational here.
- * `statuses` limits this to those the outage explains; any other was set by hand and is kept.
+ * Only a status the outage explains: the same one, set before the maintenance began. Any other was set by hand and is kept.
  */
-async function forgetOutageSavedByMaintenance(tx: Tx, componentId: string, statuses: string[]) {
-  await tx.update(incidentComponents).set({ oldStatus: "operational" }).where(and(
-    eq(incidentComponents.componentId, componentId),
-    inArray(incidentComponents.oldStatus, statuses),
-    inArray(incidentComponents.id, runningMaintenanceLinks(tx)),
-  ));
+async function forgetOutageSavedByMaintenance(tx: Tx, componentId: string, outages: EndedOutage[]) {
+  // The maintenance began with its first update after it was last scheduled.
+  const began = sql`(select min(u.display_at) from ${incidentUpdates} u where u.incident_id = ${incidentComponents.incidentId} and u.status <> 'scheduled'
+    and u.display_at > coalesce((select max(s.display_at) from ${incidentUpdates} s where s.incident_id = u.incident_id and s.status = 'scheduled'), '-infinity'))`;
+  for (const { status, startedAt } of outages) {
+    if (!status) continue;
+    await tx.update(incidentComponents).set({ oldStatus: "operational" }).where(and(
+      eq(incidentComponents.componentId, componentId),
+      eq(incidentComponents.oldStatus, status),
+      inArray(incidentComponents.id, runningMaintenanceLinks(tx)),
+      startedAt ? sql`coalesce(${startedAt.toISOString()}::timestamptz <= ${began}, true)` : undefined,
+    ));
+  }
 }
 
 /** The status a component returns to when maintenance ends. A saved under_maintenance only says another one ran then. */
@@ -191,7 +200,8 @@ const statusAfterMaintenance = (saved: string | null): ComponentStatus =>
  * "Restore components" on a manually resolved public incident, with the rules reconciliation applies. The incident must
  * already be resolved in `tx`, so it no longer counts as active. A component is left alone when
  * - its status was not set by an incident (this one, or another that already started and is now resolved): someone changed it by hand since;
- * - another open incident still affects it (reconciliation derives its status from that one);
+ * - another open incident still affects it (reconciliation derives its status from that one). For maintenance, the
+ *   component's own automatic incident does not count: with no monitor reporting, nothing else would end the maintenance status;
  * - a linked monitor is reporting (not paused or pending): reconciliation recomputes it from their current health, and
  *   this incident's update triggers that, so writing "operational" here would only flicker while a monitor is failing.
  *   With only paused or pending monitors it would keep the incident's status for good (calculateFromMonitors falls
@@ -208,6 +218,7 @@ export async function restoreResolvedIncidentComponents(tx: Tx, incidentId: stri
       newStatus: incidentComponents.newStatus,
       status: statusPageComponents.status,
       startedAt: incidents.createdAt,
+      scheduledFor: incidents.scheduledFor,
     })
     .from(incidentComponents)
     .innerJoin(statusPageComponents, eq(statusPageComponents.id, incidentComponents.componentId))
@@ -227,24 +238,30 @@ export async function restoreResolvedIncidentComponents(tx: Tx, incidentId: stri
     .where(and(inArray(incidentComponents.componentId, ids), ne(incidents.id, incidentId)));
   // Open means reconciliation still derives the status from it (scheduled maintenance has not started, so it does not).
   const open = (status: string) => status !== "resolved" && status !== "scheduled";
-  const skip = new Set([...monitored.map((row) => row.componentId), ...others.filter((o) => open(o.incidentStatus)).map((o) => o.componentId)]);
+  const reporting = new Set(monitored.map((row) => row.componentId));
   const groups = new Map<string, { from: ComponentStatus; to: ComponentStatus; ids: string[] }>();
   for (const link of links) {
     // The status came from an incident when it matches this one's, or that of another post that was open at the same time
     // (resolving B first, then A, leaves B's status for A to clear). An older, already resolved post says nothing about who
     // set it now, so a status matching only that one was set by hand since.
     const overlapped = (o: (typeof others)[number]) => o.incidentStatus !== "scheduled" && (!o.resolvedAt || !link.startedAt || o.resolvedAt >= link.startedAt);
-    const explained = [link.newStatus, ...others.filter((o) => o.componentId === link.componentId && overlapped(o)).map((o) => o.newStatus)].filter((status) => status !== null);
+    const mine = others.filter((o) => o.componentId === link.componentId);
+    const explained = [link.newStatus, ...mine.filter(overlapped).map((o) => o.newStatus)].filter((status) => status !== null);
     // Posts that still hold the component; its own automatic incident follows the monitors instead.
-    const holding = others.filter((o) => o.componentId === link.componentId && open(o.incidentStatus) && o.sourceComponentId !== link.componentId);
+    const holding = mine.filter((o) => open(o.incidentStatus) && o.sourceComponentId !== link.componentId);
     if (holding.some((o) => o.scheduledFor)) {
-      await forgetOutageSavedByMaintenance(tx, link.componentId, explained);
+      // Maintenance that ends says nothing about an outage: one resolved without restoring its components stays saved.
+      if (!link.scheduledFor)
+        await forgetOutageSavedByMaintenance(tx, link.componentId, [
+          { status: link.newStatus, startedAt: link.startedAt },
+          ...mine.filter((o) => !o.scheduledFor && overlapped(o)).map((o) => ({ status: o.newStatus, startedAt: o.startedAt })),
+        ]);
       // What the next tick would derive, written now: maintenance that ends in that tick only clears its own status.
       const held = COMPONENT_SEVERITY.find((status) => holding.some((o) => (o.scheduledFor ? "under_maintenance" : o.newStatus) === status));
       if (held && held !== link.status && explained.includes(link.status))
         await tx.update(statusPageComponents).set({ status: held, updatedAt: new Date() }).where(and(eq(statusPageComponents.id, link.componentId), eq(statusPageComponents.statusPageId, statusPageId)));
     }
-    if (skip.has(link.componentId)) continue;
+    if (reporting.has(link.componentId) || (link.scheduledFor ? holding : mine.filter((o) => open(o.incidentStatus))).length > 0) continue;
     if (!explained.includes(link.status)) continue;
     const from = link.status as ComponentStatus;
     const to = link.newStatus === "under_maintenance" ? statusAfterMaintenance(link.oldStatus) : "operational";
@@ -578,7 +595,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
           })
           .where(eq(incidents.id, automatic.id));
         await repointSreStatusPageSlot(tx, automatic.id);
-        if (ownOutage?.link.newStatus) await forgetOutageSavedByMaintenance(tx, component.id, [ownOutage.link.newStatus]);
+        if (ownOutage?.link.newStatus) await forgetOutageSavedByMaintenance(tx, component.id, [{ status: ownOutage.link.newStatus, startedAt: ownOutage.incident.createdAt }]);
         const [update] = await tx
           .insert(incidentUpdates)
           .values({
