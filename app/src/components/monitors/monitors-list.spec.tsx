@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import MonitorsList from "./monitors-list";
+import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useMonitorsMock = jest.fn();
 jest.mock("@/hooks/use-monitors", () => ({ useMonitors: () => useMonitorsMock() }));
@@ -44,4 +45,11 @@ it("keeps cached monitors and the create action when a refresh fails, with a ret
   expect(screen.getByTestId("monitors-refresh-error")).toHaveTextContent("Could not refresh monitors");
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(refetch).toHaveBeenCalled();
+});
+
+it.each([[null, true], ["trial" as const, false], ["billing" as const, false]])("offers Create monitor when access paused is %s: %s", (paused, enabled) => {
+  useMonitorsMock.mockReturnValue({ ...base, monitors: [{ id: "m1" }] });
+  render(<AccessPausedProvider value={paused}><MonitorsList /></AccessPausedProvider>);
+  const button = screen.getByRole("button", { name: "Create monitor" }) as HTMLButtonElement;
+  expect(!button.disabled).toBe(enabled);
 });

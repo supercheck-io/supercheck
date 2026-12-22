@@ -17,7 +17,7 @@ jest.mock("@/utils/db", () => {
   };
 });
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: jest.fn(), error: jest.fn() }) }));
-jest.mock("@/lib/sre/incident-lifecycle", () => ({ recoverableTrigger: jest.fn() }));
+jest.mock("@/lib/sre/incident-lifecycle", () => ({ recoverableTrigger: jest.fn(), incidentHasFailingCheck: jest.fn() }));
 const mockGate = jest.fn();
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreBackgroundAlertTriageEnabled: () => mockGate() }));
 const mockHandleRecovery = jest.fn();
@@ -25,9 +25,9 @@ const mockRecoveredSince = jest.fn();
 const mockStartTriage = jest.fn();
 jest.mock("@/sre/lib/background-alert-triage", () => ({
   handleSourceRecovery: (...a: unknown[]) => mockHandleRecovery(...a),
-  sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a),
   startAutomaticIncidentTriage: (...a: unknown[]) => mockStartTriage(...a),
 }));
+jest.mock("@/lib/sre/source-recovery", () => ({ sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a) }));
 const mockFailStale = jest.fn();
 const mockFailStaleRuns = jest.fn();
 jest.mock("@/sre/lib/stale-run-recovery", () => ({
@@ -39,10 +39,10 @@ jest.mock("@/sre/lib/stale-run-recovery", () => ({
 import { reconcileRecoveries, retriageStaleRuns, shouldRetriage, sweepSreIncidents } from "./incident-sweep";
 
 const now = new Date("2026-01-01T12:00:00Z");
-const lastAlertAt = "2026-01-01T11:00:00.000Z";
+const firedAt = "2026-01-01T11:00:00.000Z";
 const recoveredAt = new Date("2026-01-01T11:30:00Z");
 const monitorRow = (over: Record<string, unknown> = {}) => ({
-  organizationId: "org-1", projectId: "proj-1", sourceId: "mon-1", name: "API", alertConfig: null, lastAlertAt, ...over,
+  organizationId: "org-1", projectId: "proj-1", sourceId: "mon-1", name: "API", alertConfig: null, firedAt, ...over,
 });
 
 beforeEach(() => {
@@ -60,7 +60,7 @@ describe("reconcileRecoveries", () => {
     mockResults.push([monitorRow()], []);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
     expect(await reconcileRecoveries()).toBe(1);
-    expect(mockRecoveredSince).toHaveBeenCalledWith("monitor", "mon-1", new Date(lastAlertAt), undefined);
+    expect(mockRecoveredSince).toHaveBeenCalledWith("monitor", "mon-1", new Date(firedAt), undefined);
     expect(mockHandleRecovery).toHaveBeenCalledWith({
       organizationId: "org-1", projectId: "proj-1", sourceType: "monitor", sourceId: "mon-1", targetName: "API",
       autoResolve: true, recoveredAt, discriminator: `monitor:mon-1:${recoveredAt.toISOString()}:sweep`,
@@ -89,19 +89,18 @@ describe("reconcileRecoveries", () => {
     expect(await reconcileRecoveries()).toBe(0);
   });
 
-  it("skips autoResolve off", async () => {
+  it("passes the source's own autoResolve switch on", async () => {
     mockResults.push([monitorRow({ alertConfig: { autoResolveIncident: false } })], []);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
-    expect(await reconcileRecoveries()).toBe(0);
-    expect(mockRecoveredSince).not.toHaveBeenCalled();
-    expect(mockHandleRecovery).not.toHaveBeenCalled();
+    await reconcileRecoveries();
+    expect(mockHandleRecovery).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }));
   });
 
   it("checks a recovery threshold above 1 against the source's pass streak", async () => {
     mockResults.push([monitorRow({ sourceId: "mon-2", alertConfig: { recoveryThreshold: 3 } })], []);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
     expect(await reconcileRecoveries()).toBe(1);
-    expect(mockRecoveredSince).toHaveBeenCalledWith("monitor", "mon-2", new Date(lastAlertAt), 3);
+    expect(mockRecoveredSince).toHaveBeenCalledWith("monitor", "mon-2", new Date(firedAt), 3);
   });
 
   it("stops at the tick's wall-clock budget", async () => {
