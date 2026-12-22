@@ -283,7 +283,7 @@ export function PrivateAgentsAdminView({
             <AlertDialogDescription>
               {deletingAgent?.name} and its credentials and job history are
               removed for good. Connectors that use this agent must be deleted
-              or moved to another agent first.
+              first.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
