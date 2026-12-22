@@ -87,6 +87,95 @@ describe("gcp provider", () => {
     expect(JSON.parse(result.records[0].rawContent as string).stats).toMatchObject({ latest: 9, min: 1, max: 9, points: 2 });
   });
 
+  // A stand-in for timeSeries.list: with the FULL view, pageSize counts points, and a page can end inside a series.
+  const metricServer = (series: Array<{ name: string; values: number[] }>, maxPage = Infinity) => {
+    const all = series.flatMap(({ name, values }) => values.map((v, i) => ({ name, v, t: new Date(Date.parse("2026-10-27T12:00:00Z") - i * 1000).toISOString() })));
+    return mockHttp((req) => {
+      if (hostOf(req.url) === "oauth2.googleapis.com") return token;
+      const query = new URL(req.url).searchParams;
+      const start = Number(query.get("pageToken") ?? 0);
+      const end = start + Math.min(Number(query.get("pageSize")), maxPage);
+      const grouped = new Map<string, unknown[]>();
+      for (const p of all.slice(start, end)) grouped.set(p.name, [...(grouped.get(p.name) ?? []), { interval: { endTime: p.t }, value: { doubleValue: p.v } }]);
+      return { json: { timeSeries: [...grouped].map(([name, points]) => ({ metric: { type: "a/b", labels: { name } }, resource: { type: "global", labels: { project_id: "p" } }, points })), ...(end < all.length ? { nextPageToken: String(end) } : {}) } };
+    });
+  };
+  const statsOf = (record: { rawContent?: string }) => JSON.parse(record.rawContent as string).stats;
+  const metricQuery = 'metrics: metric.type="a/b"';
+
+  it("reads every point of a metric window, so an early spike is not missed", async () => {
+    const values = Array.from({ length: 3000 }, (_, i) => (i === 2990 ? 500 : 1));
+    const { http, calls } = metricServer([{ name: "one", values }, { name: "two", values: [7, 8] }]);
+    const result = await searchGcp(makeContext(http, cred), params(metricQuery));
+    expect(result.records).toHaveLength(2);
+    expect(statsOf(result.records[0])).toMatchObject({ points: 3000, latest: 1, max: 500 });
+    expect(statsOf(result.records[1])).toMatchObject({ points: 2, latest: 7, max: 8 });
+    expect(result.truncated).toBe(false);
+    expect(calls).toHaveLength(3);
+  });
+
+  it("marks metrics truncated when series, pages, time or the query itself stop short", async () => {
+    const many = metricServer(Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, values: [i] })), 1);
+    const capped = await searchGcp(makeContext(many.http, cred), params(metricQuery, { maxRows: 2 }));
+    expect(capped).toMatchObject({ truncated: true, records: [{}, {}] });
+    expect(many.calls).toHaveLength(4); // token + stops one series past the limit
+
+    const pages = metricServer([{ name: "one", values: Array(50).fill(1) }], 1);
+    expect((await searchGcp(makeContext(pages.http, cred), params(metricQuery))).truncated).toBe(true);
+    expect(pages.calls).toHaveLength(11);
+
+    const slow = metricServer([{ name: "one", values: [1, 2, 3] }], 1);
+    let clock = Date.parse("2026-10-27T12:00:00Z");
+    const slowCtx = { ...makeContext(slow.http, cred), now: () => (clock += 3_000) };
+    const partial = await searchGcp(slowCtx, params(metricQuery, { maxSeconds: 10 }));
+    expect(partial.truncated).toBe(true);
+    expect(partial.records).toHaveLength(1);
+
+    const failed = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { executionErrors: [{ code: 4 }] } }));
+    expect(await searchGcp(makeContext(failed.http, cred), params(metricQuery))).toEqual({ records: [], truncated: true });
+  });
+
+  it("asks for smaller metric pages when a response is too large", async () => {
+    const small = metricServer([{ name: "one", values: [4, 5] }]);
+    const sizes: string[] = [];
+    const http: typeof small.http = jest.fn(async (req) => {
+      const size = new URL(req.url).searchParams.get("pageSize");
+      if (size) sizes.push(size);
+      return Number(size) > 100 ? { status: 200, text: "", truncated: true } : small.http(req);
+    });
+    expect(statsOf((await searchGcp(makeContext(http, cred), params(metricQuery))).records[0]).points).toBe(2);
+    expect(sizes).toEqual(["2000", "100"]);
+    const always = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { truncated: true }));
+    await expect(searchGcp(makeContext(always.http, cred), params(metricQuery))).rejects.toThrow(/response exceeded/);
+  });
+
+  it("keeps reading logs after an empty page with a page token", async () => {
+    const pages = [{ nextPageToken: "p2" }, { entries: [], nextPageToken: "p3" }, { entries: [{ textPayload: "db down", timestamp: "2026-10-27T11:01:00Z" }] }];
+    let page = 0;
+    const { http, calls } = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: pages[page++] }));
+    const result = await searchGcp(makeContext(http, cred), params("logs: severity>=ERROR"));
+    expect(result.records.map((r) => r.title)).toEqual(["Google Cloud log: db down"]);
+    expect(result.truncated).toBe(false);
+    const bodies = calls.slice(1).map((c) => JSON.parse(c.body as string));
+    expect(bodies.map((b) => b.pageToken)).toEqual([undefined, "p2", "p3"]);
+    // The other parameters must not change between pages.
+    expect(new Set(bodies.map((b) => JSON.stringify({ ...b, pageToken: undefined }))).size).toBe(1);
+  });
+
+  it("does not report an unfinished log search as complete", async () => {
+    const endless = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { json: { nextPageToken: "again" } }));
+    expect(await searchGcp(makeContext(endless.http, cred), params("logs: *"))).toEqual({ records: [], truncated: true });
+    expect(endless.calls).toHaveLength(6);
+
+    // A later page fails: keep what was read, but only if something was read.
+    const failing = (first: Record<string, unknown>) => {
+      let page = 0;
+      return mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : page++ ? { status: 503 } : { json: { ...first, nextPageToken: "p2" } }));
+    };
+    expect(await searchGcp(makeContext(failing({ entries: [{ textPayload: "x" }] }).http, cred), params("logs: *"))).toMatchObject({ records: [{}], truncated: true });
+    await expect(searchGcp(makeContext(failing({}).http, cred), params("logs: *"))).rejects.toThrow(/HTTP 503/);
+  });
+
   it("maps token and API failures", async () => {
     await expect(searchGcp(makeContext(mockHttp([{ status: 400, json: { error: "invalid_grant", error_description: "Invalid JWT Signature." } }]).http, cred), params("logs: *"))).rejects.toThrow(/invalid credentials.*Invalid JWT Signature/);
     const forbidden = mockHttp((req) => (hostOf(req.url) === "oauth2.googleapis.com" ? token : { status: 403 }));

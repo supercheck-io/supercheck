@@ -208,6 +208,28 @@ describe("MCP connectors in the AI tool layer", () => {
     );
   });
 
+  it("says an empty direct search is incomplete when the provider had more to read", async () => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.select
+      .mockReset()
+      .mockReturnValueOnce(selectRows([{ connector: {
+        id: connectorId, type: "gcp_monitoring", status: "configured", config: {},
+        permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+        outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+      } }]))
+      .mockReturnValueOnce(selectRows([{ connectorId, serviceId }]));
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    jest.mocked(createDirectConnector).mockImplementation((definition) => ({
+      ...definition, search: jest.fn().mockResolvedValue([]), lastSearchTruncated: true, validate: jest.fn(), metadata: jest.fn(),
+    }));
+    jest.mocked(sanitizeConnectorEvidence).mockReturnValue({
+      items: [], truncated: false, resultHash: "hash", rawCount: 0,
+    } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
+    db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
+    const result = await searchIncidentLiveConnectorEvidence({ ...scope, serviceId }, { ...search, query: "logs: severity>=ERROR" });
+    expect(result).toMatchObject({ truncated: true, evidence: [], message: expect.stringContaining("not a complete list") });
+  });
+
   describe("windows and policy rejections", () => {
     const lokiRow = {
       id: connectorId, type: "loki", status: "configured", config: { endpointUrl: "https://loki.example" },
