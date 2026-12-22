@@ -820,6 +820,50 @@ describe('private agent connector execution', () => {
     );
   });
 
+  it('reads every CloudWatch metric page and marks an unfinished one truncated', async () => {
+    const page = (value: number, minute: number, next?: string) =>
+      new Response(
+        `<GetMetricDataResponse><GetMetricDataResult>${next ? `<NextToken>${next}</NextToken>` : ''}<MetricDataResults><member><Id>m1</Id><Label>CPUUtilization</Label><StatusCode>${next ? 'PartialData' : 'Complete'}</StatusCode><Timestamps><member>2026-06-22T09:${minute}:00Z</member></Timestamps><Values><member>${value}</member></Values></member></MetricDataResults></GetMetricDataResult></GetMetricDataResponse>`,
+      );
+    const run = () =>
+      executePrivateAgentConnectorJob({
+        ...baseJob,
+        credential: {
+          credentialType: 'api_key',
+          value: { apiKey: 'AKIA_TEST', secret: 'cloudwatch_secret' },
+        },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: 'aws_cloudwatch',
+          endpointUrl: 'https://monitoring.us-east-1.amazonaws.com',
+          query: 'namespace:AWS/EC2 metric:CPUUtilization',
+        },
+      });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(page(1, 59, 'token-2'))
+      .mockResolvedValueOnce(page(99, 10));
+    global.fetch = fetchMock;
+    const complete = await run();
+    expect(complete.truncated).toBe(false);
+    expect(complete.evidence).toHaveLength(1);
+    expect(Date.parse(complete.evidence[0].observedAt)).toBe(
+      Date.parse('2026-06-22T09:59:00Z'),
+    );
+    expect(complete.evidence[0]).toMatchObject({
+      summary:
+        '2 datapoints - latest 1 - min 1 - max 99 at 2026-06-22T09:10:00Z - avg 50',
+    });
+    expect(fetchMock.mock.calls[1][1].body).toContain('NextToken=token-2');
+
+    global.fetch = jest
+      .fn()
+      .mockImplementation(async () => page(1, 59, 'again'));
+    const unfinished = await run();
+    expect(unfinished.truncated).toBe(true);
+    expect(unfinished.evidence[0].summary).toContain('incomplete');
+  });
+
   it('executes CloudWatch alarm jobs with signed read-only Query API calls', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -878,6 +922,212 @@ describe('private agent connector execution', () => {
         body: expect.stringContaining('Action=DescribeAlarms'),
       }),
     );
+  });
+
+  describe('results capped at the row limit', () => {
+    const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+    // Each server holds `total` matches and honours the page size it is asked for, as the vendor APIs do.
+    const servers: Array<
+      [
+        string,
+        { type: string; pageParam: string; cap: number; endpoint?: string },
+        (rows: number[]) => unknown,
+      ]
+    > = [
+      [
+        'GitHub',
+        { type: 'github', pageParam: 'per_page', cap: 20 },
+        (rows) => ({ items: rows.map((i) => ({ sha: `sha${i}` })) }),
+      ],
+      [
+        'Grafana',
+        { type: 'grafana', pageParam: 'limit', cap: 50 },
+        (rows) => rows.map((i) => ({ title: `d${i}` })),
+      ],
+      [
+        'Kubernetes',
+        { type: 'kubernetes', pageParam: 'limit', cap: 50 },
+        (rows) => ({
+          items: rows.map((i) => ({ metadata: { name: `p${i}` } })),
+        }),
+      ],
+      [
+        'Sentry',
+        { type: 'sentry', pageParam: 'limit', cap: 50 },
+        (rows) => rows.map((i) => ({ id: `${i}`, title: `issue ${i}` })),
+      ],
+      [
+        'Loki',
+        { type: 'loki', pageParam: 'limit', cap: 100 },
+        (rows) => ({
+          data: {
+            resultType: 'streams',
+            result: [
+              {
+                stream: { app: 'a' },
+                values: rows.map((i) => [
+                  `${1782122280000000000 - i}`,
+                  `l${i}`,
+                ]),
+              },
+            ],
+          },
+        }),
+      ],
+      [
+        'Elasticsearch',
+        { type: 'elasticsearch', pageParam: 'size', cap: 100 },
+        (rows) => ({
+          hits: {
+            hits: rows.map((i) => ({
+              _id: `${i}`,
+              _source: { message: `m${i}` },
+            })),
+          },
+        }),
+      ],
+      [
+        'Tempo',
+        { type: 'tempo', pageParam: 'limit', cap: 100 },
+        (rows) => ({ traces: rows.map((i) => ({ traceID: `t${i}` })) }),
+      ],
+      [
+        'Jira',
+        { type: 'jira', pageParam: 'maxResults', cap: 10 },
+        (rows) => ({
+          issues: rows.map((i) => ({ key: `OPS-${i}`, fields: {} })),
+        }),
+      ],
+      [
+        'Confluence',
+        { type: 'confluence', pageParam: 'limit', cap: 10 },
+        (rows) => ({ results: rows.map((i) => ({ title: `page ${i}` })) }),
+      ],
+    ];
+    const search = async (
+      { type, pageParam }: (typeof servers)[number][1],
+      respond: (rows: number[]) => unknown,
+      total: number,
+      maxRows: number,
+    ) => {
+      global.fetch = jest.fn(async (url: string) => {
+        const size = Number(new URL(url).searchParams.get(pageParam));
+        expect(size).toBeGreaterThan(0);
+        return new Response(
+          JSON.stringify(respond(range(Math.min(total, size)))),
+        );
+      });
+      return executePrivateAgentConnectorJob({
+        ...baseJob,
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: type as 'github',
+          endpointUrl: 'https://tool.internal',
+          budget: { ...baseJob.jobSpec.budget, maxRows },
+        },
+      });
+    };
+
+    it.each(servers)(
+      '%s says so when more rows match than it returns',
+      async (_name, options, respond) => {
+        const capped = await search(options, respond, 500, 5);
+        expect(capped.evidence).toHaveLength(5);
+        expect(capped.truncated).toBe(true);
+        const complete = await search(options, respond, 5, 5);
+        expect(complete.evidence).toHaveLength(5);
+        expect(complete.truncated).toBe(false);
+        const connectorCap = await search(options, respond, 500, 1000);
+        expect(connectorCap.evidence).toHaveLength(options.cap);
+        expect(connectorCap.truncated).toBe(true);
+      },
+    );
+
+    it('honours the provider saying its own result is incomplete', async () => {
+      const respondOnce = (body: unknown) => {
+        global.fetch = jest.fn(async () => new Response(JSON.stringify(body)));
+      };
+      const run = (connectorType: 'github' | 'kubernetes') =>
+        executePrivateAgentConnectorJob({
+          ...baseJob,
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType,
+            endpointUrl: 'https://tool.internal',
+          },
+        });
+      respondOnce({ incomplete_results: true, items: [] });
+      expect((await run('github')).truncated).toBe(true);
+      respondOnce({ metadata: { continue: 'next' }, items: [] });
+      expect((await run('kubernetes')).truncated).toBe(true);
+    });
+
+    it('caps Loki metric samples, which ignore the requested limit', async () => {
+      global.fetch = jest.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              data: {
+                resultType: 'matrix',
+                result: [
+                  {
+                    metric: { app: 'api' },
+                    values: range(20).map((i) => [1782119000 + i, `${i}`]),
+                  },
+                ],
+              },
+            }),
+          ),
+      );
+      const result = await executePrivateAgentConnectorJob({
+        ...baseJob,
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: 'loki',
+          endpointUrl: 'https://tool.internal',
+        },
+      });
+      expect(result.evidence).toHaveLength(5);
+      expect(result.truncated).toBe(true);
+    });
+
+    it('marks CloudWatch alarms truncated when more match', async () => {
+      const run = async (count: number, nextToken = '') => {
+        global.fetch = jest.fn(
+          async () =>
+            new Response(
+              `<DescribeAlarmsResponse><DescribeAlarmsResult><MetricAlarms>${range(
+                count,
+              )
+                .map((i) => `<member><AlarmName>a${i}</AlarmName></member>`)
+                .join(
+                  '',
+                )}</MetricAlarms>${nextToken}</DescribeAlarmsResult></DescribeAlarmsResponse>`,
+            ),
+        );
+        const result = await executePrivateAgentConnectorJob({
+          ...baseJob,
+          credential: {
+            credentialType: 'api_key',
+            value: { apiKey: 'AKIA_TEST', secret: 'cloudwatch_secret' },
+          },
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType: 'aws_cloudwatch',
+            endpointUrl: 'https://monitoring.us-east-1.amazonaws.com',
+            query: '*',
+          },
+        });
+        expect((global.fetch as jest.Mock).mock.calls[0][1].body).toContain(
+          'MaxRecords=6',
+        );
+        return result;
+      };
+      expect(await run(6)).toMatchObject({ truncated: true });
+      expect((await run(6)).evidence).toHaveLength(5);
+      expect((await run(5)).truncated).toBe(false);
+      expect((await run(5, '<NextToken>n</NextToken>')).truncated).toBe(true);
+    });
   });
 
   it('blocks localhost connector endpoints in private-agent mode', async () => {

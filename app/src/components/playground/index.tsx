@@ -1699,6 +1699,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                                 variant="ghost"
                                 size="icon"
                                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                                aria-label="Hide recording tip"
                                 onClick={() => setShowRecordingBanner(false)}
                               >
                                 <X className="h-4 w-4" />
@@ -1707,7 +1708,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                                 <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
                               </div>
                               <div>
-                                <span className="text-sm font-medium text-red-400">Record Browser Test</span>
+                                <span className="text-sm font-medium text-failure">Record Browser Test</span>
                                 <span className="text-sm text-muted-foreground ml-2">
                                   Use Supercheck Recorder to capture interactions, then save directly to Playground.
                                 </span>
@@ -1719,7 +1720,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                               testName={linkedRequirement ? `Test for: ${linkedRequirement.title}` : undefined}
                               variant="ghost"
                               size="sm"
-                              className="text-red-400 hover:text-red-300 hover:bg-red-500/10 font-medium gap-1.5"
+                              className="text-failure hover:text-failure hover:bg-red-500/10 font-medium gap-1.5"
                             >
                               Start Recording
                               <ExternalLink className="h-3.5 w-3.5" />

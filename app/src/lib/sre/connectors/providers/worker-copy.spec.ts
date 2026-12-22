@@ -6,7 +6,7 @@ import { MCP_FORBIDDEN_HEADER_NAMES } from "./mcp";
 
 // The Private Agent worker ships its own copy of the provider modules because it
 // is a separate package. Edit the app files, then run `npm run sync:sre-providers` in app/.
-const FILES = ["provider-core", "jaeger", "newrelic", "splunk", "gcp-monitoring", "azure-monitor"];
+const FILES = ["provider-core", "jaeger", "newrelic", "splunk", "gcp-monitoring", "azure-monitor", "cloudwatch-metrics"];
 
 describe("worker provider copies", () => {
   it.each(FILES)("%s.ts matches the worker copy", (name) => {

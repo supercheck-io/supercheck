@@ -2,9 +2,9 @@ import { liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility
 import { db } from "@/utils/db";
 import { monitors as monitorSchemaDb, MonitorConfig } from "@/db/schema";
 import { eq, isNotNull, and, ne, inArray, gt } from "drizzle-orm";
+import { commandClient } from "./bullmq-clients";
 import { getQueues, MonitorJobData } from "./queue";
 import { SYNTHETIC_MIN_FREQUENCY_MINUTES } from "./monitor-write";
-import type { Redis } from "ioredis";
 import type { Queue } from "bullmq";
 import { createHash, randomUUID } from "crypto";
 import { checkedTick } from '@/lib/sentry-lazy';
@@ -35,12 +35,6 @@ function effectiveFrequencyMinutes(type: string, frequencyMinutes: number): numb
  */
 export function monitorOffsetMs(monitorId: string, everyMs: number): number {
   return createHash("sha1").update(monitorId).digest().readUInt32BE(0) % everyMs || 1;
-}
-
-/** Removes the legacy (pre-job-scheduler) repeatable of a monitor at the given cadence; its key is an md5 of the options. */
-function removeLegacyMonitorRepeatable(queue: Queue, monitorId: string, everyMs: number) {
-  const name = monitorSchedulerId(monitorId);
-  return queue.removeRepeatable(name, { every: everyMs }, name);
 }
 
 /**
@@ -89,14 +83,8 @@ async function upsertMonitorSchedule(options: ScheduleMonitorOptions, signal?: A
         opts: { removeOnComplete: true, removeOnFail: 100 },
       },
     );
-    // A replica of the previous release may still have added the legacy repeatable at this cadence (other cadences
-    // are removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
-    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed. An aborted caller
-    // starts no further mutation (an old replica may have re-added that repeatable since); the repair sweep removes it.
-    if (signal?.aborted) return options.monitorId;
-    await removeLegacyMonitorRepeatable(monitorSchedulerQueue, options.monitorId, everyMs)
-      .catch((error: unknown) => console.warn('[MonitorScheduler] Could not remove a legacy repeatable of monitor %s:', options.monitorId, error));
-
+    // A replica of an older release may still have added a legacy repeatable: its tick removes itself once it sees this
+    // scheduler, and the repair sweep removes the rest.
     return options.monitorId;
   }
 }
@@ -252,7 +240,7 @@ async function syncMonitorSchedules(
  */
 export async function repairMonitorSchedules(): Promise<{ repaired: number; failed: number; skipped?: boolean }> {
   const { monitorSchedulerQueue } = await getQueues();
-  const redisClient = (await monitorSchedulerQueue.client) as unknown as Redis;
+  const redisClient = await commandClient(monitorSchedulerQueue);
   const lockToken = `${process.pid}:${randomUUID()}`;
   if (!(await redisClient.set(REPAIR_LOCK_KEY, lockToken, 'EX', 60, 'NX'))) return { repaired: 0, failed: 0, skipped: true };
   try {
@@ -292,7 +280,7 @@ export async function initializeMonitorSchedulers(): Promise<{ success: boolean;
     try {
       // Test Redis connection first
       const { monitorSchedulerQueue } = await getQueues();
-      const redisClient = (await monitorSchedulerQueue.client) as unknown as Redis;
+      const redisClient = await commandClient(monitorSchedulerQueue);
       await redisClient.ping();
 
       // Acquire distributed lock to prevent multiple instances from initializing simultaneously
