@@ -335,6 +335,11 @@ Let's Encrypt must reach the server on port 80 at your domain's A record.
 Repeated failures hit Let's Encrypt rate limits; fix the cause before restarting Traefik again. Browser warnings on status-page subdomains mean the wildcard certificate is missing: see [Status page HTTPS](#status-page-https).
 
 </Accordion>
+<Accordion title="Container logs are cut off or take too much space" id="container-logs">
+
+Each container keeps its last 50 MB of logs (5 files of 10 MB). To keep more, change `max-size` or `max-file` in a [Compose override file](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/), or send the logs to your own log system. Installs from before this limit get it the next time `sudo docker compose up -d` recreates the containers.
+
+</Accordion>
 <Accordion title="k3s is not ready" id="k3s-not-ready">
 
 ```bash

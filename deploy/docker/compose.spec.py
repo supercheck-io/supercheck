@@ -138,6 +138,22 @@ class ComposeTests(unittest.TestCase):
                         self.assertEqual(published[0]['protocol'], 'tcp')
 
 
+    def test_every_service_limits_its_container_logs(self):
+        for file in sorted(path.name for path in DEPLOY.glob('docker-compose*.yml')):
+            # The lab file only runs on top of the main stack.
+            files = ['-f', 'docker-compose.yml', '-f', file] if 'aisre-lab' in file else ['-f', file]
+            result = subprocess.run(
+                ['docker', 'compose', '--env-file', '/dev/null', '--profile', '*', *files,
+                 'config', '--format', 'json'],
+                cwd=DEPLOY, text=True, capture_output=True, check=True, timeout=30,
+                env={**os.environ, 'APP_DOMAIN': 'app.example.com', 'ACME_EMAIL': 'ops@example.com'})
+            services = json.loads(result.stdout)['services']
+            self.assertTrue(services)
+            for name, service in services.items():
+                with self.subTest(file=file, service=name):
+                    self.assertEqual(service.get('logging'), {
+                        'driver': 'json-file', 'options': {'max-size': '10m', 'max-file': '5'}})
+
     def test_bundled_app_and_rustfs_host_ports_can_move(self):
         env = {key: value for key, value in os.environ.items()
                if key not in ('APP_HOST_PORT', 'RUSTFS_HOST_PORT', 'APP_DOMAIN',
