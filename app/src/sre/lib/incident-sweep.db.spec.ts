@@ -22,13 +22,13 @@ jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: jest.fn() })
 jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(), completeSreIncidentTriage: jest.fn(async () => undefined) }));
 // The queue is replaced by a recorder; tests hand recorded jobs to the real processor.
 jest.mock("@/sre/lib/background-alert-triage-queue", () => ({
-  enqueueSreAlertTriageJob: jest.fn(async () => null),
+  enqueueSreAlertTriageJob: jest.fn(async (job: unknown) => ({ data: job })),
   enqueueSreSourceFailure: jest.fn(async (failure: unknown) => ({ data: { sourceFailure: failure } })),
 }));
 
 import { openUnsignalledFailures, reconcileRecoveries, retriageStaleRuns, sweepSreIncidents } from "./incident-sweep";
 import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
-import { enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { failStaleSreRuns } from "./stale-run-recovery";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -372,7 +372,7 @@ describe("unsignalled monitor failures", () => {
     const t = await tenant();
     const checkedAt = await failing(t);
     expect(await sweepAndProcess()).toBe(1);
-    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ sourceId: t.monitorId, type: "monitor_failure", firedAt: checkedAt.toISOString() }));
+    expect(enqueueMock).toHaveBeenCalledWith(expect.objectContaining({ sourceId: t.monitorId, type: "monitor_failure", firedAt: checkedAt.toISOString() }), checkedAt);
     const [opened] = await monitorIncidents(t);
     expect(opened).toMatchObject({ title: "API: Monitor down", severity: "sev2", status: "triggered", alertCount: 1 });
     // Later ticks see it covered, so one outage never opens a second incident.
@@ -453,6 +453,57 @@ describe("unsignalled monitor failures", () => {
       VALUES (uuidv7(), ${t.orgId}, ${t.projectId}, 'Deploy', 'project', 'once', 'UTC', '00:00', 60, '2026-01-01', ${minutesAgo(10).toISOString()}::timestamptz, now() + interval '10 minutes')`;
     expect(await sweepAndProcess()).toBe(0);
     expect(await monitorIncidents(t)).toHaveLength(0);
+  });
+
+  it("opens nothing for an organization that is pending deletion", async () => {
+    const t = await tenant();
+    await failing(t);
+    await client`UPDATE organization SET deletion_requested_at = now() WHERE id = ${t.orgId}`;
+    expect(await sweepAndProcess()).toBe(0);
+    await client`UPDATE organization SET deletion_requested_at = NULL WHERE id = ${t.orgId}`;
+    expect(await sweepAndProcess()).toBe(1);
+  });
+
+  describe("with an alert whose incident job was lost", () => {
+    const missedMock = enqueueSreAlertTriageJob as jest.Mock;
+    // Counting only: the stubbed AI run never finishes, so a second job on the incident could not start one.
+    beforeEach(() => void delete process.env.SRE_AUTOMATION_ENABLED);
+
+    /** One sweep tick, then every queued job in the given order. */
+    async function tick(order: "alerts first" | "signal first") {
+      missedMock.mockClear();
+      enqueueMock.mockClear();
+      const result = await sweepSreIncidents();
+      const alerts = missedMock.mock.calls.map(([job]) => job);
+      const signals = enqueueMock.mock.calls.map(([sourceFailure]) => ({ sourceFailure }));
+      for (const job of order === "alerts first" ? [...alerts, ...signals] : [...signals, ...alerts]) await processSreBackgroundAlertTriageJob(job);
+      return result;
+    }
+
+    async function sentAlert(t: Tenant, sentMinutesAgo: number) {
+      await mockDatabase.insert(schema.alertHistory).values({ projectId: t.projectId, message: "down", type: "monitor_failure", target: "API", targetType: "monitor", monitorId: t.monitorId, provider: "slack", status: "sent", sentAt: minutesAgo(sentMinutesAgo), observedAt: minutesAgo(sentMinutesAgo) });
+    }
+
+    it.each(["alerts first", "signal first"] as const)("counts each alert once when the same tick also signals the outage (%s)", async (order) => {
+      const t = await tenant();
+      const checkedAt = await failing(t, { downMinutesAgo: 10, alertConfig: { enabled: true, notificationProviders: ["p"] } });
+      await sentAlert(t, 8);
+      await sentAlert(t, 5);
+      expect(await tick(order)).toMatchObject({ requeued: 2, signalled: 1 });
+      // The job is still keyed by the latest check, so a later check can retry it.
+      expect(enqueueMock).toHaveBeenCalledWith(expect.anything(), checkedAt);
+      const [opened] = await monitorIncidents(t);
+      expect(opened.alertCount).toBe(2);
+      expect(await tick(order)).toMatchObject({ requeued: 0, signalled: 0 });
+    });
+
+    it("signals the latest check when the requeued alert is from an earlier outage", async () => {
+      const t = await tenant();
+      const checkedAt = await failing(t, { downMinutesAgo: 4, alertConfig: { enabled: true, notificationProviders: ["p"] } });
+      await sentAlert(t, 20);
+      expect(await sweepSreIncidents()).toMatchObject({ requeued: 1, signalled: 1 });
+      expect(enqueueMock).toHaveBeenLastCalledWith(expect.objectContaining({ firedAt: checkedAt.toISOString() }), checkedAt);
+    });
   });
 
   it("reads a multi-location monitor's counters from its aggregated state, not a result row", async () => {

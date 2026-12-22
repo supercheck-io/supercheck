@@ -175,6 +175,34 @@ describe("requeueMissedAlerts", () => {
     expect(await requeueMissedAlerts()).toBe(0);
   });
 
+  it("leaves an alert alone when a maintenance window added later covers it, but not one from before the window", async () => {
+    const covered = await alert(20);
+    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+      VALUES (uuidv7(), ${orgId}, ${projectId}, 'Deploy', 'project', 'once', 'UTC', '00:00', 60, '2026-01-01', ${minutesAgo(25).toISOString()}::timestamptz, now() + interval '10 minutes')`;
+    // The processor writes nothing for it, so requeueing would repeat on every tick until the alert ages out.
+    expect(await processSreBackgroundAlertTriageJob({ alertHistoryId: covered })).toMatchObject({ skipped: true, reason: "in_maintenance" });
+    expect(await requeueMissedAlerts()).toBe(0);
+    const before = await alert(30);
+    expect(await requeueMissedAlerts()).toBe(1);
+    expect(enqueueMock).toHaveBeenLastCalledWith({ alertHistoryId: before });
+  });
+
+  it("judges maintenance on the check's own time, not the later send time", async () => {
+    await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
+      VALUES (uuidv7(), ${orgId}, ${projectId}, 'Deploy', 'project', 'once', 'UTC', '00:00', 60, '2026-01-01', ${minutesAgo(21).toISOString()}::timestamptz, now() + interval '10 minutes')`;
+    const id = await alert(20);
+    await mockDatabase.update(schema.alertHistory).set({ observedAt: minutesAgo(22) }).where(eq(schema.alertHistory.id, id));
+    expect(await requeueMissedAlerts()).toBe(1);
+  });
+
+  it("opens nothing for an organization that is pending deletion", async () => {
+    await alert(30);
+    await client`UPDATE organization SET deletion_requested_at = now() WHERE id = ${orgId}`;
+    expect(await requeueMissedAlerts()).toBe(0);
+    await client`UPDATE organization SET deletion_requested_at = NULL WHERE id = ${orgId}`;
+    expect(await requeueMissedAlerts()).toBe(1);
+  });
+
   it("caps the batch per project", async () => {
     for (let i = 0; i < 12; i++) await alert(30 + i);
     expect(await requeueMissedAlerts()).toBe(10);
