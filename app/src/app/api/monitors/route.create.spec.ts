@@ -416,6 +416,15 @@ describe("collection write paths", () => {
     expect(res.status).toBe(400);
   });
 
+  it("PUT saves an edit that sends a legacy target back unchanged, but not another target with credentials", async () => {
+    const target = "https://user:pass@example.com/";
+    dbSelect.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ ...stored, target }] }) }) });
+    expect((await put({ name: "renamed", target })).status).toBe(200);
+    updateMonitorHandler.mockClear();
+    expect((await put({ target: "https://user:other@example.com/" })).status).toBe(400);
+    expect(updateMonitorHandler).not.toHaveBeenCalled();
+  });
+
   it("PUT without alertConfig leaves alert settings and delivery rows alone (B1)", async () => {
     const res = await put({ name: "renamed" });
     expect(res.status).toBe(200);

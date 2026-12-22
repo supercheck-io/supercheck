@@ -101,7 +101,7 @@ function isValidStatusCodes(value: unknown): boolean {
 const MAX_LOCATION_CODES = 50;
 const MAX_LOCATION_CODE_LENGTH = 64;
 
-function validateLocationPolicy(config: Record<string, unknown>, checkLocations: boolean): MonitorValidationResult {
+function validateLocationPolicy(config: Record<string, unknown>, checkLocations: boolean, storedConfig: unknown): MonitorValidationResult {
   const location = config.locationConfig;
   if (!isRecord(location)) return { success: true };
   const { threshold, strategy, locations } = location;
@@ -118,11 +118,13 @@ function validateLocationPolicy(config: Record<string, unknown>, checkLocations:
       );
     }
   }
+  // A stored legacy value the write leaves unchanged must not block it either (an edit form sends the saved policy back).
+  const stored = isRecord(storedConfig) && isRecord(storedConfig.locationConfig) ? storedConfig.locationConfig : {};
   // threshold 0 would mark a monitor up with every region down; above 100 it could never be up.
-  if (threshold !== undefined && (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 || threshold > 100)) {
+  if (threshold !== undefined && threshold !== stored.threshold && (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 1 || threshold > 100)) {
     return invalid("Invalid monitor configuration", "config.locationConfig.threshold must be an integer between 1 and 100");
   }
-  if (strategy !== undefined && strategy !== "all" && strategy !== "majority" && strategy !== "any") {
+  if (strategy !== undefined && strategy !== stored.strategy && strategy !== "all" && strategy !== "majority" && strategy !== "any") {
     return invalid("Invalid monitor configuration", 'config.locationConfig.strategy must be "all", "majority" or "any"');
   }
   return { success: true };
@@ -395,7 +397,7 @@ export function validateMonitorConfiguration({
     incomingConfig.locationConfig.locations !== undefined &&
     JSON.stringify(incomingConfig.locationConfig.locations) !==
       JSON.stringify(isRecord(storedConfig) && isRecord(storedConfig.locationConfig) ? storedConfig.locationConfig.locations : undefined);
-  const locationResult = validateLocationPolicy(monitorConfig, sentLocations);
+  const locationResult = validateLocationPolicy(monitorConfig, sentLocations, storedConfig);
   if (!locationResult.success) return locationResult;
 
   if (monitorType === "heartbeat") {

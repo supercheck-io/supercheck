@@ -281,7 +281,8 @@ export async function PUT(
       target: updateData.target ?? currentMonitor.target,
       config: updateData.config ?? currentMonitor.config,
       incomingConfig: updateData.config,
-      incomingTarget: updateData.target,
+      // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
+      incomingTarget: updateData.target === currentMonitor.target ? undefined : updateData.target,
       storedConfig: currentMonitor.config,
       storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });
@@ -754,7 +755,8 @@ export async function PATCH(
       target: updatePayload.target ?? currentMonitor.target,
       config: updatePayload.config ?? currentMonitor.config,
       incomingConfig: rawData.config,
-      incomingTarget: updatePayload.target,
+      // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
+      incomingTarget: updatePayload.target === currentMonitor.target ? undefined : updatePayload.target,
       storedConfig: currentMonitor.config,
       storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });

@@ -810,7 +810,8 @@ export async function PUT(req: NextRequest) {
       target: updateData.target ?? monitorData[0].target,
       config: updateData.config ?? monitorData[0].config,
       incomingConfig: updateData.config,
-      incomingTarget: updateData.target,
+      // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
+      incomingTarget: updateData.target === monitorData[0].target ? undefined : updateData.target,
       storedConfig: monitorData[0].config,
       storedTarget: monitorData[0].type === "website" ? monitorData[0].target : undefined,
     });
