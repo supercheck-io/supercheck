@@ -8,6 +8,7 @@ import { Test } from "./schema"
 import { ExternalLink } from "lucide-react"
 import { types } from "../tests/data";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { tagStyle } from "@/lib/tag-style";
 
 export const createJobTestColumns = (): ColumnDef<Test>[] => [
   {
@@ -112,11 +113,7 @@ export const createJobTestColumns = (): ColumnDef<Test>[] => [
                     key={tag.id} 
                     variant="secondary" 
                     className="text-xs whitespace-nowrap flex-shrink-0"
-                    style={tag.color ? { 
-                      backgroundColor: tag.color + "20", 
-                      color: tag.color,
-                      borderColor: tag.color + "40"
-                    } : {}}
+                    style={tagStyle(tag.color)}
                   >
                     {tag.name}
                   </Badge>
@@ -135,11 +132,7 @@ export const createJobTestColumns = (): ColumnDef<Test>[] => [
                     key={tag.id} 
                     variant="secondary" 
                     className="text-xs"
-                    style={tag.color ? { 
-                      backgroundColor: tag.color + "20", 
-                      color: tag.color,
-                      borderColor: tag.color + "40"
-                    } : {}}
+                    style={tagStyle(tag.color, "--primary-foreground")}
                   >
                     {tag.name}
                   </Badge>
