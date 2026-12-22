@@ -25,6 +25,9 @@ function isConnectPhaseError(error: unknown, depth = 0): boolean {
   return isConnectPhaseError(cause, depth + 1)
 }
 
+/** How long a 429 waits for the server's reason. */
+const RATE_LIMIT_BODY_MS = 1000
+
 /** A JSON error body, or undefined: HTML/proxy diagnostics are untrusted and may contain credentials or huge documents. */
 function parseJsonBody(text: string): unknown {
   try { return JSON.parse(text) } catch { return undefined }
@@ -198,7 +201,7 @@ export class ApiClient {
               `Rate limited${attempt >= maxRetries ? ` after ${attemptLabel}` : ''}: ${method} ${path}.${hint}`,
               429,
               // The server's reason: which limit was reached, and what still works.
-              parseJsonBody(await response.text().catch(() => '')),
+              parseJsonBody(await this.readWithin(response, RATE_LIMIT_BODY_MS, controller)),
             )
           }
 
@@ -325,6 +328,18 @@ export class ApiClient {
 
   async delete<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>> {
     return this.request<T>('DELETE', path, { body })
+  }
+
+  /** The body, or an empty text once `ms` passes: the status and headers already say enough to fail now. */
+  private async readWithin(response: Response, ms: number, controller: AbortController): Promise<string> {
+    const timer = setTimeout(() => controller.abort(), ms)
+    try {
+      return await response.text()
+    } catch {
+      return ''
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   private sleep(ms: number): Promise<void> {

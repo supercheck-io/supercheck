@@ -61,6 +61,15 @@ it("writes nothing when the page has no notifications left", async () => {
   expect(updateStatusPageIncident).not.toHaveBeenCalled();
 });
 
+it("charges every notifying page together and names the one that refused", async () => {
+  listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1), page(2, { deliverNotifications: false }), page(3)]);
+  notifyLimitFailure.mockResolvedValue({ success: false, message: "Too many", limit: { refusedIndex: 1 } });
+  expect(await addSreIncidentUpdate(input)).toMatchObject({ success: false, error: expect.stringContaining("Page 3: Too many") });
+  expect(notifyLimitFailure).toHaveBeenCalledTimes(1);
+  expect(notifyLimitFailure).toHaveBeenCalledWith([page(1).statusPageId, page(3).statusPageId]);
+  expect(addIncidentUpdate).not.toHaveBeenCalled();
+});
+
 it("posts the note through the status page path, keeping the page incident's status", async () => {
   expect(await addSreIncidentUpdate(input)).toEqual({ success: true, message: "Update added and posted to the status page" });
   expect(listOpenLinkedStatusPageIncidents).toHaveBeenCalledWith(expect.objectContaining({ organizationId: ids.org, projectId: ids.project }), ids.incident);

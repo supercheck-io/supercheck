@@ -401,6 +401,27 @@ describe("window lifecycle (M10, AC12)", () => {
     expect(checkAndIncrement).toHaveBeenCalledTimes(1);
   });
 
+  it("counts turning notices on when another update turns them off at the same time", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit 3', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { notifySubscribers: true, statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    checkAndIncrement.mockClear();
+    let turnOn: ReturnType<typeof updateMaintenanceWindow> | undefined;
+    await client.begin(async (other) => {
+      await other`UPDATE incidents SET deliver_notifications = false WHERE maintenance_window_id = ${created.window.id}`;
+      turnOn = updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: true }, "api");
+      // Commit only once the edit waits for this row. Watched from the maintenance connection: the two others are in use.
+      for (let i = 0; i < 100; i++) {
+        const [waiting] = await maintenance`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = ${client.options.database} AND wait_event_type = 'Lock'`;
+        if (waiting!.n > 0) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    });
+    expect(await turnOn).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
+  });
+
   it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {
     const created = await createMaintenanceWindow(admin, oneOff(120), "api");
     if (!created.ok) throw new Error(created.error);

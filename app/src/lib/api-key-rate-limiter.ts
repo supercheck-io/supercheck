@@ -14,7 +14,7 @@
  * - Detailed rate limit headers for responses
  */
 
-import { withRedisDeadline } from "@/lib/security/redis-deadline";
+import { DEADLINE_MS, RedisUnavailableError, withRedisDeadline } from "@/lib/security/redis-deadline";
 import { getRedisConnection } from "@/lib/queue";
 import { createLogger } from "@/lib/logger/index";
 import { randomUUID } from "crypto";
@@ -42,6 +42,8 @@ export interface ApiKeyRateLimitConfig {
  * Result of rate limit check
  */
 export interface ApiKeyRateLimitResult {
+  /** Which of several IDs charged together was over its limit. */
+  refusedIndex?: number;
   allowed: boolean;
   remaining: number; // Remaining requests in window
   limit: number; // Maximum requests allowed
@@ -102,12 +104,12 @@ export class ApiKeyRateLimiter {
    * 3. If under limit, add new entry
    * 4. Return result
    *
-   * @param apiKeyId - The API key ID
+   * @param apiKeyId - The API key ID, or several that are charged together: all of them, or none when one is over its limit
    * @param config - Rate limit configuration
-   * @returns Rate limit result
+   * @returns Rate limit result; with several IDs, `refusedIndex` names the one over its limit
    */
   async checkAndIncrement(
-    apiKeyId: string,
+    apiKeyId: string | string[],
     config: ApiKeyRateLimitConfig,
     cost = 1,
   ): Promise<ApiKeyRateLimitResult> {
@@ -121,16 +123,14 @@ export class ApiKeyRateLimiter {
       };
     }
 
-    const key = `${KEY_PREFIX}:${apiKeyId}`;
+    const ids = Array.isArray(apiKeyId) ? apiKeyId : [apiKeyId];
+    const loggedId = `${ids[0]?.substring(0, 8)}...`;
     const now = nowSeconds();
     const windowStart = now - config.timeWindow;
     const fallbackResetAt = new Date((now + config.timeWindow) * 1000);
 
     try {
-      const redis = await getRedisConnection();
-
       const luaScript = `
-        local key = KEYS[1]
         local windowStart = tonumber(ARGV[1])
         local now = tonumber(ARGV[2])
         local maxRequests = tonumber(ARGV[3])
@@ -138,35 +138,54 @@ export class ApiKeyRateLimiter {
         local entryId = ARGV[5]
         local cost = tonumber(ARGV[6])
 
-        redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
-        local currentCount = redis.call('ZCARD', key)
-        -- All or nothing: a request that costs N units is admitted only if all N fit.
-        if currentCount + cost > maxRequests then
-          local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-          local oldestTimestamp = oldest[2] or now
-          return {0, currentCount, oldestTimestamp}
-        end
+        local highestCount = 0
+        local highestOldest = now
+        for index, key in ipairs(KEYS) do
+          redis.call('ZREMRANGEBYSCORE', key, 0, windowStart)
+          local currentCount = redis.call('ZCARD', key)
+          -- All or nothing: a request that costs N units is admitted only if all N fit, on every key.
+          if currentCount + cost > maxRequests then
+            for earlier = 1, index - 1 do
+              for unit = 1, cost do
+                redis.call('ZREM', KEYS[earlier], entryId .. ':' .. earlier .. ':' .. unit)
+              end
+            end
+            local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+            return {0, currentCount, oldest[2] or now, index}
+          end
 
-        for unit = 1, cost do
-          redis.call('ZADD', key, now, entryId .. ':' .. unit)
+          for unit = 1, cost do
+            redis.call('ZADD', key, now, entryId .. ':' .. index .. ':' .. unit)
+          end
+          redis.call('EXPIRE', key, ttl)
+          if currentCount + cost > highestCount then
+            highestCount = currentCount + cost
+            highestOldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')[2] or now
+          end
         end
-        redis.call('EXPIRE', key, ttl)
-        local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-        return {1, currentCount + cost, oldest[2] or now}
+        return {1, highestCount, highestOldest}
       `;
 
-      const result = (await withRedisDeadline(redis, () => redis.eval(
-        luaScript,
-        1,
-        key,
-        windowStart,
-        now,
-        config.maxRequests,
-        config.timeWindow + 60,
-        `${now}:${randomUUID()}`,
-        Math.max(1, Math.floor(cost)),
-      ))) as [number, number, number];
-      const [allowed, currentCount, rawOldestTimestamp] = result;
+      // One deadline for connecting and asking: a cold connection alone can wait longer than the whole bound.
+      const deadline = Date.now() + DEADLINE_MS;
+      const result = (await withRedisDeadline({}, async () => {
+        const redis = await getRedisConnection();
+        const remaining = deadline - Date.now();
+        // Already answered as unavailable: do not charge for it now.
+        if (remaining <= 0) throw new RedisUnavailableError("Redis timed out");
+        return withRedisDeadline(redis, () => redis.eval(
+          luaScript,
+          ids.length,
+          ...ids.map((id) => `${KEY_PREFIX}:${id}`),
+          windowStart,
+          now,
+          config.maxRequests,
+          config.timeWindow + 60,
+          `${now}:${randomUUID()}`,
+          Math.max(1, Math.floor(cost)),
+        ), remaining);
+      })) as [number, number, number, number?];
+      const [allowed, currentCount, rawOldestTimestamp, refusedKey] = result;
       const oldestTimestamp = Number(rawOldestTimestamp) || now;
       const resetAt = new Date(
         (oldestTimestamp + config.timeWindow) * 1000,
@@ -180,7 +199,7 @@ export class ApiKeyRateLimiter {
 
         logger.warn(
           {
-            apiKeyId: apiKeyId.substring(0, 8) + "...",
+            apiKeyId: loggedId,
             currentCount,
             limit: config.maxRequests,
             retryAfter,
@@ -194,6 +213,7 @@ export class ApiKeyRateLimiter {
           limit: config.maxRequests,
           resetAt,
           retryAfter,
+          ...(ids.length > 1 && refusedKey ? { refusedIndex: refusedKey - 1 } : {}),
         };
       }
 
@@ -201,7 +221,7 @@ export class ApiKeyRateLimiter {
 
       logger.debug(
         {
-          apiKeyId: apiKeyId.substring(0, 8) + "...",
+          apiKeyId: loggedId,
           currentCount,
           remaining,
           limit: config.maxRequests,
@@ -219,7 +239,7 @@ export class ApiKeyRateLimiter {
       // Rate limits protect a public credential endpoint. Redis uncertainty
       // must not silently disable the configured control.
       logger.error(
-        { error, apiKeyId: apiKeyId.substring(0, 8) + "..." },
+        { error, apiKeyId: loggedId },
         "Rate limit check failed, rejecting request"
       );
 

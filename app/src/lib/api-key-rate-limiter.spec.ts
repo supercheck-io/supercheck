@@ -79,6 +79,32 @@ describe("ApiKeyRateLimiter", () => {
     ).resolves.toMatchObject({ allowed: false, remaining: 0, retryAfter: 60 });
   });
 
+  it("bounds the wait for a connection too, and does not charge once it has answered", async () => {
+    jest.useFakeTimers();
+    try {
+      const redis = { status: "ready", eval: jest.fn() };
+      (getRedisConnection as jest.Mock).mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(redis), 5000)));
+      const result = apiKeyRateLimiter.checkAndIncrement("key-1", { enabled: true, timeWindow: 60, maxRequests: 10 });
+      const settled = jest.fn();
+      void result.then(settled);
+      await jest.advanceTimersByTimeAsync(2000);
+      expect(settled).toHaveBeenCalledWith(expect.objectContaining({ allowed: false, unavailable: true }));
+      await jest.advanceTimersByTimeAsync(4000);
+      expect(redis.eval).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("charges several IDs in one call and names the one that refused", async () => {
+    const evalMock = jest.fn().mockResolvedValue([0, 10, 950, 2]);
+    (getRedisConnection as jest.Mock).mockResolvedValue({ eval: evalMock });
+    const result = await apiKeyRateLimiter.checkAndIncrement(["a", "b"], { enabled: true, timeWindow: 60, maxRequests: 10 });
+    expect(result).toMatchObject({ allowed: false, refusedIndex: 1 });
+    expect(evalMock).toHaveBeenCalledTimes(1);
+    expect(evalMock.mock.calls[0].slice(1, 4)).toEqual([2, expect.stringMatching(/:a$/), expect.stringMatching(/:b$/)]);
+  });
+
   it.each([
     ["not connected", { status: "reconnecting", eval: jest.fn() }, 0],
     ["accepting commands but not answering", { status: "ready", eval: jest.fn(() => new Promise(() => {})) }, 1],

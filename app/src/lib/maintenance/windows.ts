@@ -139,10 +139,8 @@ async function limited(actor: StatusPageIncidentActor): Promise<WindowResult<obj
 }
 
 async function takeNotifyAllowance(pages: { statusPageId: string }[]): Promise<WindowResult<never> | null> {
-  for (const page of pages) {
-    const refused = await notifyLimitFailure(page.statusPageId);
-    if (refused) return { ok: false, code: refused.limit?.unavailable ? "unavailable" : "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
-  }
+  const refused = await notifyLimitFailure(pages.map((page) => page.statusPageId));
+  if (refused) return { ok: false, code: refused.limit?.unavailable ? "unavailable" : "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
   return null;
 }
 
@@ -602,6 +600,10 @@ export async function updateMaintenanceWindow(
     // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
     // Taken once this edit is known to apply; a refusal rolls it back.
     if (data.notifySubscribers) {
+      // Locked first, so an update that turns a post's notices off meanwhile cannot make this one free.
+      await tx.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`))
+        .orderBy(statusPageIncidents.id).for("update");
       const pages = await tx.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))
         .union(tx.select({ statusPageId: maintenanceWindowStatusPages.statusPageId }).from(maintenanceWindowStatusPages)

@@ -8,7 +8,7 @@ const checkAndIncrement = jest.fn();
 jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
 import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
-import { createIncidentSchema, createStatusPageIncident, httpStatusForIncidentFailure, notifyLimitFailure,
+import { createIncidentSchema, createStatusPageIncident, describeStatusPagePublish, httpStatusForIncidentFailure, notifyLimitFailure,
   publishSreResolutionToStatusPages, retrospectiveError, updateStatusPageIncident } from "./status-page-incident-core";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -19,6 +19,7 @@ const input = { incidentId: uuid(2), statusPageId: uuid(1), status: "scheduled" 
 
 let written: Record<string, unknown>[];
 let lockedStatus: string | undefined;
+let lockedNotices: Record<string, boolean>;
 beforeEach(() => {
   jest.clearAllMocks();
   checkAndIncrement.mockResolvedValue({ allowed: true });
@@ -26,9 +27,10 @@ beforeEach(() => {
   (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: uuid(1) });
   (db.query.incidents.findFirst as jest.Mock).mockResolvedValue(scheduled);
   lockedStatus = undefined;
+  lockedNotices = {};
   const tx = {
     // The incident row read under its lock: the stored status unless a test simulates a concurrent change.
-    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ status: lockedStatus ?? (await (db.query.incidents.findFirst as jest.Mock)())?.status }] }) }) }),
+    select: () => ({ from: () => ({ where: () => ({ for: async () => [{ ...(await (db.query.incidents.findFirst as jest.Mock)()), ...(lockedStatus ? { status: lockedStatus } : {}), ...lockedNotices }] }) }) }),
     update: () => ({ set: (values: Record<string, unknown>) => (written.push(values), { where: () => ({ returning: async () => [{ ...scheduled, ...values }] }) }) }),
     insert: () => ({ values: () => ({ returning: async () => [{ id: uuid(3) }] }) }),
   };
@@ -89,7 +91,7 @@ it("counts turning the start and end notices on against the page's limit, once",
   checkAndIncrement.mockClear();
   checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 });
   expect(await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: true } as never)).toMatchObject({ success: false, limit: { retryAfter: 90 } });
-  expect(db.transaction).not.toHaveBeenCalled();
+  expect(written).toEqual([]);
 
   // One unit, also when the update itself notifies.
   checkAndIncrement.mockClear();
@@ -101,6 +103,21 @@ it("counts turning the start and end notices on against the page's limit, once",
   expect((await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: false } as never)).success).toBe(true);
   (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...off, deliverNotifications: true, autoTransitionDeliverNotificationsAtStart: true, autoTransitionDeliverNotificationsAtEnd: true });
   expect((await updateStatusPageIncident(actor, { ...quiet, maintenanceNotifications: true } as never)).success).toBe(true);
+  expect(checkAndIncrement).not.toHaveBeenCalled();
+});
+
+it("judges turning the notices on from the settings read under the lock, and charges nothing on a conflict", async () => {
+  const on = { deliverNotifications: true, autoTransitionDeliverNotificationsAtStart: true, autoTransitionDeliverNotificationsAtEnd: true };
+  (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, ...on });
+  // Read as on, turned off by someone else before this update took the lock.
+  lockedNotices = { deliverNotifications: false, autoTransitionDeliverNotificationsAtStart: false, autoTransitionDeliverNotificationsAtEnd: false };
+  checkAndIncrement.mockClear();
+  checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 });
+  expect(await updateStatusPageIncident(actor, { ...input, deliverNotifications: false, maintenanceNotifications: true } as never)).toMatchObject({ success: false, limit: { retryAfter: 90 } });
+  expect(written).toEqual([]);
+
+  checkAndIncrement.mockClear();
+  expect(await updateStatusPageIncident(actor, { ...input, deliverNotifications: true } as never, { expectedStatus: "identified" })).toMatchObject({ success: false, message: expect.stringContaining("changed since") });
   expect(checkAndIncrement).not.toHaveBeenCalled();
 });
 
@@ -226,7 +243,7 @@ describe("subscriber notification limit", () => {
     expect(checkAndIncrement).toHaveBeenCalledWith(`status-page-notify:${uuid(1)}`, { enabled: true, timeWindow: 600, maxRequests: 20 });
     expect(result).toEqual({ success: false, limit: spent, message: expect.stringMatching(/Too many.*without notifying subscribers/) });
     expect(httpStatusForIncidentFailure(result as never)).toBe(429);
-    expect(db.transaction).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
   });
 
   it("answers 503 when the limiter is unavailable", async () => {
@@ -245,13 +262,18 @@ describe("subscriber notification limit", () => {
     expect(checkAndIncrement).not.toHaveBeenCalled();
   });
 
-  it("still publishes the resolution of an incident that already resolved", async () => {
-    checkAndIncrement.mockResolvedValue(spent);
+  it.each([
+    ["used up", {}, "notNotified", /too many recent notifications/],
+    ["unavailable", { unavailable: true }, "notifyUnavailable", /unavailable right now/],
+  ])("still publishes a resolution when the allowance is %s, and says why no one was notified", async (_name, extra, key, warning) => {
+    checkAndIncrement.mockResolvedValue({ ...spent, ...extra });
     const row = { id: uuid(2), statusPageId: uuid(1), statusPageName: "Public", status: "investigating", deliverNotifications: true };
     (db.select as jest.Mock).mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ orderBy: async () => [row] }) }) }) });
     (db.query.incidents.findFirst as jest.Mock).mockResolvedValue({ ...scheduled, status: "investigating", scheduledFor: null, scheduledUntil: null });
     (db.transaction as jest.Mock).mockResolvedValue({ incident: { id: uuid(2), name: "Outage" }, reopened: false });
-    expect(await publishSreResolutionToStatusPages(actor, uuid(7), "Fixed")).toEqual({ published: ["Public"], failed: [], forbidden: false, notNotified: ["Public"] });
+    const result = await publishSreResolutionToStatusPages(actor, uuid(7), "Fixed");
+    expect(result).toEqual({ published: ["Public"], failed: [], forbidden: false, [key]: ["Public"] });
+    expect(describeStatusPagePublish(result).warning).toMatch(warning);
     expect(checkAndIncrement).toHaveBeenCalledTimes(1);
   });
 

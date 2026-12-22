@@ -58,7 +58,7 @@ it("create: over the subscriber notification limit, or without the limiter, noth
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });
   const input = { title: "Deploy", scope: "project", ...schedule, notifySubscribers: true, statusPages: [{ statusPageId: id, componentIds: [monitorId] }] };
   await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toEqual({ ok: false, code: "rate_limited", error: "Too many subscriber notifications", retryAfterSeconds: 90 });
-  expect(notifyLimitFailure).toHaveBeenCalledWith(id);
+  expect(notifyLimitFailure).toHaveBeenCalledWith([id]);
   expect(createStatusPageIncident).not.toHaveBeenCalled();
 
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Subscribers cannot be notified right now", limit: { ...limit, unavailable: true } });

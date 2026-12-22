@@ -73,6 +73,16 @@ describe('ApiClient', () => {
     await expect(client.get('/api/jobs')).rejects.toMatchObject({ statusCode: 429, responseBody: undefined })
   })
 
+  it('reports a 429 whose body never arrives without waiting for the request timeout', async () => {
+    mockFetch.mockImplementationOnce(async (_url, init) => {
+      const body = new ReadableStream({ start: (stream) => init!.signal!.addEventListener('abort', () => stream.error(new Error('aborted'))) })
+      return new Response(body, { status: 429, headers: { 'Retry-After': '600' } })
+    })
+    const started = Date.now()
+    await expect(client.get('/api/jobs')).rejects.toMatchObject({ statusCode: 429, responseBody: undefined, message: expect.stringContaining('Retry in 600s') })
+    expect(Date.now() - started).toBeLessThan(4000)
+  })
+
   it('does not retain an HTML error document in API diagnostics', async () => {
     mockFetch.mockResolvedValueOnce(new Response('<html>' + 'secret'.repeat(3000) + '</html>', { status: 404 }))
     await expect(client.get('/api/jobs/missing')).rejects.toMatchObject({ statusCode: 404, responseBody: undefined })
