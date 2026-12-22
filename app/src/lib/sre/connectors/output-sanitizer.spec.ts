@@ -154,9 +154,14 @@ describe("sanitizeConnectorEvidence", () => {
 });
 
 describe("redactConnectorText", () => {
+  it("keeps prose about ApiKey authentication readable", () => {
+    expect(redactConnectorText("ApiKey authentication failed")).toBe("ApiKey authentication failed");
+  });
+
   it.each([
     ["AWS access key", "key AKIAIOSFODNN7EXAMPLE used", "AKIAIOSFODNN7EXAMPLE"],
     ["JWT", "auth eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk end", "eyJhbGciOiJIUzI1NiJ9"],
+    ["Elasticsearch API key header", "Authorization: ApiKey VnVhQ2ZHY0JDZGJrUW0tZTVhT3g6dWkybHAyYXhUTm1zeWFrdzl0dk5udw== sent", "VnVhQ2ZHY0JDZGJrUW0tZTVhT3g6dWkybHAyYXhUTm1zeWFrdzl0dk5udw"],
     ["API key", "using sk-abcdefghijklmnopqrstuvwxyz123456 now", "sk-abcdefghijklmnopqrstuvwxyz123456"],
     ["private key", "-----BEGIN RSA PRIVATE KEY-----\nMIIEabc\n-----END RSA PRIVATE KEY----- tail", "MIIEabc"],
   ])("redacts %s", (_name, input, secret) => {

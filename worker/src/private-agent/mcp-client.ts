@@ -97,6 +97,8 @@ const REDACTIONS: Array<[RegExp, string]> = [
     '$1[REDACTED]',
   ],
   [/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]'],
+  // Elasticsearch keys are sent encoded, so the stored value may not match. The length keeps "ApiKey authentication" readable.
+  [/\b(ApiKey\s+)[A-Za-z0-9._~+/-]{20,}=*/gi, '$1[REDACTED]'],
   // Quoted values may contain spaces: password: "abc def", DB_PASSWORD='x y'.
   [
     /\b((?:[A-Za-z0-9]{1,30}[_-]){0,4}(?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|passwd|pwd)(?:[_-][A-Za-z0-9]{1,30}){0,3})\s*[:=]\s*(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')/gi,
