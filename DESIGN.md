@@ -43,7 +43,7 @@ Action icons:
 - Incident lifecycle: Triggered `danger`, Acknowledged `warning`, Investigating `info`, Fixing `purple`, Monitoring `cyan`, Resolved `success` (`app/src/lib/sre/incident-status-display.ts`).
 - Status badges never use an area colour: `indigo` is reserved for the Communicate area, so Fixing and monitor Maintenance use `purple`.
 - Charts use `var(--chart-1)` to `var(--chart-5)`, and raw `var(--success)`, `var(--warning)` and `var(--failure)` for bright fills. Never write `hsl(var(--token))`: the tokens are oklch.
-- Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-monitor`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards and on their own 10% tint in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white; Organization and Super Admin are icon colours only). In dark mode only `--failure-strong` needs its own lighter shade. Style a tag's own colour with `tagStyle` (`app/src/lib/tag-style.ts`), which keeps any picked colour readable. Don't use the raw chart `var()`s for text.
+- Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-monitor`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white; Organization and Super Admin are icon colours only). The three `-strong` status shades also meet it on their own 10% tint. In dark mode only `--failure-strong` needs its own lighter shade. Style a tag's own colour with `tagStyle` (`app/src/lib/tag-style.ts`), which keeps any picked colour readable. Don't use the raw chart `var()`s for text.
 
 ## 3. Typography
 
