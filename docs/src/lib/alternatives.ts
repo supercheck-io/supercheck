@@ -55,7 +55,7 @@ export const alternatives: AlternativesPage[] = [
     asOf: COMPETITOR_AS_OF,
     metaTitle: "Checkly alternatives for Playwright monitoring",
     metaDescription:
-      "Five Checkly alternatives for Playwright and synthetic monitoring, including hosted and open-source options, with licenses, pricing models and trade-offs.",
+      "Eight Checkly alternatives for Playwright and synthetic monitoring, including hosted and open-source options, with licenses, pricing models and trade-offs.",
     title: "Checkly alternatives for Playwright and synthetic monitoring",
     intro:
       "Checkly runs API and Playwright browser checks from a hosted location network and bills browser checks per run. Teams look elsewhere when they need load testing in the same tool, want a different pricing model, or want open source. These are the main options.",
@@ -68,6 +68,47 @@ export const alternatives: AlternativesPage[] = [
     ],
     options: [
       supercheck("Teams that want Playwright monitoring, k6 load tests and status pages in one hosted, open-source tool"),
+      {
+        name: "OneUptime",
+        href: "/compare/oneuptime",
+        summary: "An open-source observability platform with uptime and Playwright-based synthetic monitors, status pages, incidents and on-call.",
+        // https://github.com/OneUptime/oneuptime/blob/master/LICENSE (ee/ is under ee/LICENSE)
+        license: "Apache-2.0, except the ee/ directory",
+        selfHost: "Yes, the Community Edition",
+        // Plans: https://oneuptime.com/pricing
+        hosted: "OneUptime Cloud has a free plan and paid plans from $22 a user a month; active monitors cost from $1 each a month",
+        checks: "Uptime and API monitors, and synthetic monitors in Chromium and Firefox every 5 minutes or longer",
+        bestFor: "Teams that want on-call, logs and telemetry in the same open-source product",
+        limits: "A synthetic script is a function body with a ready-made page object, not a Playwright Test file, so existing tests need rewriting",
+        source: "https://oneuptime.com/docs/en/monitor/synthetic-monitor",
+      },
+      {
+        name: "Elastic Synthetics",
+        href: "https://www.elastic.co/docs/solutions/observability/synthetics/write-synthetic-test",
+        summary: "Synthetic monitors inside Elastic Observability, written as journeys and steps that use Playwright syntax.",
+        // https://github.com/elastic/synthetics/blob/main/LICENSE
+        license: "The @elastic/synthetics test library is MIT",
+        selfHost: "Private locations run browser monitors on your own Elastic Agent",
+        // https://www.elastic.co/pricing/serverless-observability
+        hosted: "On Elastic Cloud Serverless, $0.0123 per browser test run with an Observability Complete project",
+        checks: "Browser journeys in Chromium, plus HTTP, TCP and ICMP checks",
+        bestFor: "Teams that already keep logs, metrics and traces in Elastic",
+        limits: "Tests are journey files, not Playwright Test files. Videos and Playwright's screenshot assertions are not supported",
+        source: "https://www.elastic.co/docs/solutions/observability/synthetics/write-synthetic-test",
+      },
+      {
+        name: "Amazon CloudWatch Synthetics",
+        href: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Synthetics_Canaries.html",
+        summary: "Scheduled scripts, called canaries, that run as Lambda functions in your AWS account, with a Playwright runtime for Node.js.",
+        license: "Commercial",
+        selfHost: "Runs in your AWS account",
+        // https://aws.amazon.com/cloudwatch/pricing/ and the AWS price list for AmazonCloudWatch in us-east-1
+        hosted: "100 canary runs a month in the free tier, then $0.0012 a run in US East (N. Virginia), plus the Lambda and other AWS usage behind each run",
+        checks: "Browser and API canaries, up to once a minute",
+        bestFor: "Teams on AWS who want checks beside their CloudWatch alarms",
+        limits: "A canary exports a handler function that launches the browser through an AWS library, so a Playwright Test file needs changes. Alerts, incidents and status pages are other AWS services or tools",
+        source: "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Synthetics_Canaries.html",
+      },
       {
         name: "Grafana Cloud Synthetic Monitoring",
         href: "https://grafana.com/products/cloud/synthetic-monitoring/",
@@ -113,15 +154,25 @@ export const alternatives: AlternativesPage[] = [
         hosted: "Your CI provider's pricing",
         checks: "Whatever your Playwright tests check",
         bestFor: "A handful of journeys, when you already have CI minutes and on-call tooling",
-        limits: "No uptime history, status pages or incident records. Scheduled CI runs can start late when runners are busy",
-        source: "https://github.com/microsoft/playwright",
+        limits: "No uptime history, status pages or incident records. GitHub Actions runs a schedule every 5 minutes at most, and can delay or drop runs at busy times",
+        source: "https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule",
       },
     ],
     faq: [
       {
         question: "Is there an open-source Checkly alternative?",
         answer:
-          "Yes. Supercheck is open source (the server is AGPL-3.0) and runs Playwright tests as scheduled monitors, with k6 load tests and status pages. Grafana's synthetic monitoring agent is Apache-2.0, though the service around it is Grafana Cloud.",
+          "Yes. Supercheck is open source (the server is AGPL-3.0) and runs Playwright tests as scheduled monitors, with k6 load tests and status pages. OneUptime is Apache-2.0 outside its ee/ directory and also has Playwright-based synthetic monitors, with its own script format. Grafana's synthetic monitoring agent is Apache-2.0, though the service around it is Grafana Cloud.",
+      },
+      {
+        question: "Which Checkly alternatives run existing Playwright tests?",
+        answer:
+          "Supercheck runs Playwright Test files that import from @playwright/test, and so does a scheduled CI pipeline. OneUptime, Elastic Synthetics and Amazon CloudWatch Synthetics use Playwright inside their own script formats, so a test needs changes first. Grafana Cloud browser checks use k6 browser, which is a different API. Better Stack lists Playwright checks on its pricing page; check its docs for the script format.",
+      },
+      {
+        question: "Can I run Playwright monitoring myself instead of paying for Checkly?",
+        answer:
+          "Yes. A scheduled GitHub Actions workflow can run your suite every 5 minutes at most. GitHub documents that scheduled runs can be delayed or dropped at busy times, and that schedules in a public repository stop after 60 days without activity. You add the alerts, history and status page yourself.",
       },
     ],
   },
