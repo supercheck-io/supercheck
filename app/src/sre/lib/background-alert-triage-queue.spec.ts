@@ -24,7 +24,7 @@ jest.mock("@/utils/db", () => ({
 import { Queue } from "bullmq";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import { db } from "@/utils/db";
-import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "./background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure, enqueueSreSourceRecovery } from "./background-alert-triage-queue";
 
 const mockQueueConstructor = Queue as unknown as jest.Mock;
 const mockIsSreBackgroundAlertTriageEnabled = isSreBackgroundAlertTriageEnabled as jest.Mock;
@@ -140,6 +140,20 @@ describe("enqueueSreAlertTriageJob", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("queues a recovery under the worker's own job id, and nothing while incidents are off", async () => {
+    const recovery = { sourceType: "monitor" as const, sourceId: "018f0000-0000-7000-8000-000000000011", recoveredAt: "2026-01-01T00:00:00.000Z" };
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(false);
+    expect(await enqueueSreSourceRecovery(recovery)).toBeNull();
+    expect(mockAdd).not.toHaveBeenCalled();
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    await enqueueSreSourceRecovery(recovery);
+    expect(mockAdd).toHaveBeenCalledWith(
+      "source-recovery",
+      { sourceRecovery: recovery },
+      { jobId: `sre-recovery-monitor-${recovery.sourceId}-${Date.parse(recovery.recoveredAt)}` },
+    );
   });
 
   it("skips non-sent alerts before they reach the background queue", async () => {
