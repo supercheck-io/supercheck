@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { DataTable } from "@/components/sre/data-table/data-table";
 import { TruncatedTextWithTooltip } from "./truncated-text-with-tooltip";
 
 // jsdom has no layout, so fake the rendered widths: `clipped` decides whether text overflows.
@@ -39,8 +40,20 @@ it("adds no popover or tab stop for long text that fits", () => {
   expect(screen.getAllByText("a fairly long label that fits")).toHaveLength(1);
 });
 
-it("gives clipped text a role that supports the popover state it announces", () => {
+it("leaves clicks on clipped text to the table row and announces no button state", async () => {
   clipped = true;
-  render(<TruncatedTextWithTooltip text="EU Central" maxLength={12} />);
-  expect(screen.getByRole("button", { name: "EU Central" })).toHaveAttribute("aria-expanded", "false");
+  const onRowClick = jest.fn();
+  render(
+    <DataTable
+      columns={[{ accessorKey: "title", cell: ({ row }) => <TruncatedTextWithTooltip text={row.original.title} /> }]}
+      data={[{ id: "1", title: "EU Central" }]}
+      onRowClick={onRowClick}
+    />,
+  );
+
+  const text = await screen.findByText("EU Central");
+  expect(text).toHaveAttribute("tabindex", "0");
+  expect(text).not.toHaveAttribute("aria-expanded");
+  fireEvent.click(text);
+  expect(onRowClick).toHaveBeenCalledTimes(1);
 });
