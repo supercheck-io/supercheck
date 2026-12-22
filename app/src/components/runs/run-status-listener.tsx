@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { useSession } from "@/utils/auth-client";
 
 interface RunStatusListenerProps {
   runId: string;
@@ -21,6 +22,7 @@ export function RunStatusListener({
   onStatusUpdate,
 }: RunStatusListenerProps) {
   const router = useRouter();
+  const { refetch: recheckSession } = useSession();
   const eventSourceRef = useRef<EventSource | null>(null);
   const hasShownToastRef = useRef<boolean>(false);
   const loadingToastIdRef = useRef<string | number | null>(null);
@@ -190,6 +192,9 @@ export function RunStatusListener({
           router.refresh();
           return;
         }
+        // An expired session is rejected on every try. Checking it lets AuthGuard send the person to sign in,
+        // which unmounts this page; the first failure is usually a dropped stream, so it is not checked.
+        if (failedAttempts > 1) void recheckSession();
         openedAt = 0;
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
@@ -214,7 +219,7 @@ export function RunStatusListener({
       }
       cleanupSSE();
     };
-  }, [runId, status, router]);
+  }, [runId, status, router, recheckSession]);
 
   // Component doesn't render anything visible
   return null;
