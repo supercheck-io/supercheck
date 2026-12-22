@@ -329,7 +329,7 @@ export async function POST(
     }
     logger.error({ err: error }, 'Error creating API key');
     
-    // Enhanced error handling
+    // The message is only classified, never returned: a driver error can carry the query and its values.
     const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
     const isDbError = errorMessage.includes('connection') || 
                      errorMessage.includes('timeout') || 
@@ -339,7 +339,6 @@ export async function POST(
       { 
         success: false,
         error: isDbError ? "Database connection issue" : "Failed to create API key",
-        details: errorMessage
       },
       { status: isDbError ? 503 : 500 }
     );

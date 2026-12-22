@@ -154,6 +154,13 @@ describe("POST /api/jobs/[id]/api-keys transaction checks", () => {
 });
 
 describe("POST /api/jobs/[id]/api-keys impersonation guard", () => {
+  it("does not return the driver's error text when the insert fails", async () => {
+    mockExecute.mockRejectedValueOnce(new Error("Failed query: insert into apikey params: stored-value"));
+    const res = await post({ name: "ci" });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ success: false, error: "Failed to create API key" });
+  });
+
   it("refuses to mint a trigger key while a super admin is impersonating", async () => {
     mockRequireAuth.mockResolvedValue(context);
     mockImpersonated.mockResolvedValue(true);
