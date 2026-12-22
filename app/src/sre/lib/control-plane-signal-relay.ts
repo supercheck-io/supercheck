@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import { monitorIncidentSignals, monitors } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -34,7 +34,7 @@ export async function relayControlPlaneSignals(now = new Date(), deadline = Infi
         notInPendingOrganization(sql`(select org_m.organization_id from ${monitors} org_m where org_m.id = ${monitorIncidentSignals.monitorId})`),
       ),
     )
-    .orderBy(asc(monitorIncidentSignals.createdAt), asc(monitorIncidentSignals.id))
+    .orderBy(asc(monitorIncidentSignals.observedAt), asc(monitorIncidentSignals.createdAt), asc(monitorIncidentSignals.id))
     .limit(SIGNAL_BATCH);
   let count = 0;
   for (const signal of signals) {
@@ -62,9 +62,13 @@ export async function relayControlPlaneSignals(now = new Date(), deadline = Infi
   return count;
 }
 
-/** For a query on `monitors`: the control plane signalled a failure of the current outage in the last few minutes. */
-export const failureJustSignalled = (now: Date): SQL =>
+/**
+ * For a query on `monitors`: a failure the control plane signalled is still waiting for the relay, or was queued in the
+ * last few minutes, so its own job must reach the incident first. `since` limits it to failures from then on.
+ */
+export const failureSignalInFlight = (now: Date, since?: SQLWrapper): SQL =>
   sql`exists (select 1 from ${monitorIncidentSignals} s
     where s.monitor_id = ${monitors.id} and s.kind = 'failure'
-      and s.observed_at >= ${monitors.lastStatusChangeAt}
-      and s.created_at >= ${new Date(now.getTime() - SIGNAL_SETTLE_MS).toISOString()}::timestamptz)`;
+      ${since ? sql`and s.observed_at >= ${since}` : sql``}
+      and s.created_at >= ${new Date(now.getTime() - SIGNAL_MAX_AGE_MS).toISOString()}::timestamptz
+      and (s.processed_at is null or s.processed_at >= ${new Date(now.getTime() - SIGNAL_SETTLE_MS).toISOString()}::timestamptz))`;

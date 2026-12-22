@@ -654,6 +654,39 @@ describe("control-plane signals", () => {
     expect(await incidents(t)).toHaveLength(1);
   });
 
+  it("queues a failure before its recovery when the failure was written later", async () => {
+    const t = await tenant();
+    await setMonitor(t, "up", 0.5, incidentOnly);
+    await signal(t, "recovery", minutesAgo(1), minutesAgo(0.9));
+    await signal(t, "failure", minutesAgo(2), minutesAgo(0.5));
+    expect((await tick()).jobs).toMatchObject([{ sourceFailure: { sourceId: t.monitorId } }, { sourceRecovery: { sourceId: t.monitorId } }]);
+  });
+
+  it("counts a reminder that arrives with the recovery before resolving, and still resolves when the recovery signal was lost", async () => {
+    const t = await tenant();
+    const id = await incident(t, { alertMinutesAgo: 10 });
+    await setMonitor(t, "up", 0.5, incidentOnly);
+    const before = (await incidents(t))[0].alertCount;
+    await signal(t, "failure", minutesAgo(2));
+    expect((await tick()).result).toMatchObject({ reconciled: 0, relayed: 1 });
+    expect((await incidents(t))[0].alertCount).toBe(before + 1);
+    await mockDatabase.update(schema.monitorIncidentSignals).set({ processedAt: minutesAgo(6) });
+    await tick();
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
+  it("counts a failure once when the relay was down for longer than the settle time", async () => {
+    const t = await tenant();
+    await mockDatabase
+      .update(schema.monitors)
+      .set({ status: "down", lastStatusChangeAt: minutesAgo(20), lastCheckAt: minutesAgo(1), alertConfig: incidentOnly as never })
+      .where(eq(schema.monitors.id, t.monitorId));
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: t.monitorId, checkedAt: minutesAgo(1), status: "down", isUp: false, consecutiveFailureCount: 9, alertsSentForFailure: 1 });
+    await signal(t, "failure", minutesAgo(19), minutesAgo(19));
+    expect((await tick()).result).toMatchObject({ relayed: 1, signalled: 0 });
+    expect(await incidents(t)).toMatchObject([{ alertCount: 1 }]);
+  });
+
   it("keeps every signal, in order, while the queue is unreachable", async () => {
     const t = await tenant();
     await setMonitor(t, "up", 0.5, incidentOnly);

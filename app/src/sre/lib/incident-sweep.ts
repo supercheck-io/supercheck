@@ -14,7 +14,7 @@ import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStale
 import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { db } from "@/utils/db";
-import { failureJustSignalled, relayControlPlaneSignals } from "./control-plane-signal-relay";
+import { failureSignalInFlight, relayControlPlaneSignals } from "./control-plane-signal-relay";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
   warn: (data: unknown, message?: string) => void;
@@ -154,6 +154,8 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
         openAutomaticIncident(monitors.alertConfig, "monitor", now),
         liveMonitor(),
         eq(monitors.status, "up"),
+        // Resolving first would leave a reminder that is on its way uncounted; the recovery signal follows it.
+        not(failureSignalInFlight(now)),
       ),
     )
     .groupBy(monitors.id)
@@ -423,9 +425,9 @@ export async function openUnsignalledFailures(now = new Date(), deadline = Infin
         sql`not exists (${outageIncidents}
           and i.status <> 'resolved' and coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz)`,
         sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
-        // The control plane signalled a failure of this outage moments ago: a second signal for a later check would
-        // count one alert twice.
-        not(failureJustSignalled(now)),
+        // The control plane's own signal for this outage is on its way: a second one for a later check would count one
+        // alert twice.
+        not(failureSignalInFlight(now, monitors.lastStatusChangeAt)),
       ),
     )
     .orderBy(sql`random()`)

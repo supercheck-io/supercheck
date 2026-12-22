@@ -10,7 +10,10 @@ import { MonitorAlertService } from '../monitor/services/monitor-alert.service';
 import type { SreAlertTriageQueueService } from '../monitor/services/sre-alert-triage-queue.service';
 import type { NotificationService } from '../notification/notification.service';
 import type { BillingHoldService } from './billing-hold.service';
-import { IncidentSignalOutboxService } from './incident-signal-outbox.service';
+import {
+  IncidentSignalOutboxService,
+  SIGNAL_WRITE_DELAYS_MS,
+} from './incident-signal-outbox.service';
 import { MonitorCycleService } from './monitor-cycle.service';
 import { createTestDatabase, seedMonitor } from './pg-test-database';
 
@@ -66,7 +69,7 @@ suite('incident signals of closed cycles (PostgreSQL)', () => {
   const minute = (n: number) => new Date(start + n * 60_000);
 
   /** Runs one two-region check cycle to its alert step. */
-  async function cycle(n: number, isUp: boolean) {
+  async function cycle(n: number, isUp: boolean, notified = true) {
     const id = `cycle-${monitorId}-${n}`;
     await testDb.db.insert(schema.monitorCycles).values({
       id,
@@ -88,7 +91,7 @@ suite('incident signals of closed cycles (PostgreSQL)', () => {
       })),
     );
     await expect(service.closeCycle(id, minute(n))).resolves.toBe('closed');
-    await expect(service.notifyCycle(id)).resolves.toBe(true);
+    await expect(service.notifyCycle(id)).resolves.toBe(notified);
     return id;
   }
 
@@ -117,6 +120,28 @@ suite('incident signals of closed cycles (PostgreSQL)', () => {
       .where(eq(schema.monitorCycles.id, down));
     await service.notifyCycle(down);
     expect(await signals()).toHaveLength(2);
+  });
+
+  it('keeps the cycle owed when the recovery cannot be written, and writes it on the next attempt', async () => {
+    await cycle(1, false);
+    const { client } = testDb;
+    await client`ALTER TABLE monitor_incident_signals ADD CONSTRAINT test_refuse CHECK (kind <> 'recovery') NOT VALID`;
+    const delays = [...SIGNAL_WRITE_DELAYS_MS];
+    SIGNAL_WRITE_DELAYS_MS.fill(1);
+    try {
+      await expect(cycle(2, true, false)).resolves.toBeDefined();
+    } finally {
+      SIGNAL_WRITE_DELAYS_MS.splice(0, delays.length, ...delays);
+      await client`ALTER TABLE monitor_incident_signals DROP CONSTRAINT test_refuse`;
+    }
+    expect(await signals()).toEqual([['failure', 1]]);
+    await expect(service.notifyCycle(`cycle-${monitorId}-2`)).resolves.toBe(
+      true,
+    );
+    expect(await signals()).toEqual([
+      ['failure', 1],
+      ['recovery', 2],
+    ]);
   });
 
   it('records each reminder of a continuing outage', async () => {

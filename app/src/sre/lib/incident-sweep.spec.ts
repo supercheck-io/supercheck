@@ -36,7 +36,7 @@ jest.mock("@/sre/lib/stale-run-recovery", () => ({
   failStaleSreInvestigationRunsForIncident: (...a: unknown[]) => mockFailStale(...a),
 }));
 // Tested against a database in incident-sweep.db.spec.ts.
-jest.mock("./control-plane-signal-relay", () => ({ relayControlPlaneSignals: () => Promise.resolve(0), failureJustSignalled: () => true }));
+jest.mock("./control-plane-signal-relay", () => ({ relayControlPlaneSignals: () => Promise.resolve(0), failureSignalInFlight: () => true }));
 
 import { reconcileRecoveries, retriageStaleRuns, shouldRetriage, sweepSreIncidents } from "./incident-sweep";
 
