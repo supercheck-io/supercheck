@@ -280,7 +280,11 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many incidents declared; see Retry-After
+          description: "Too many incidents declared, or too many subscriber notifications
+            for the status page; nothing was saved. See Retry-After, or send
+            `statusPage.notifySubscribers: false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was saved
   /api/sre/incidents/{id}:
     get:
       operationId: getSreIncident
@@ -8638,7 +8642,11 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many maintenance changes; see Retry-After
+          description: "Too many maintenance changes, or too many subscriber notifications
+            for a status page; see Retry-After, or send `notifySubscribers:
+            false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was saved
   /api/maintenance-windows/{id}:
     get:
       operationId: getMaintenanceWindow
@@ -8962,7 +8970,11 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many maintenance changes; see Retry-After
+          description: "Too many maintenance changes, or too many subscriber notifications
+            for a status page; see Retry-After, or send `notifySubscribers:
+            false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was saved
     delete:
       operationId: deleteMaintenanceWindow
       summary: Delete a maintenance window
@@ -9576,6 +9588,11 @@ paths:
           $ref: "#/components/responses/NotFound"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: "Too many subscriber notifications for this status page; see
+            Retry-After, or post with `notifySubscribers: false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was posted
   /api/status-pages/{id}/incidents/{incidentId}/updates:
     parameters:
       - name: id
@@ -9679,6 +9696,11 @@ paths:
           $ref: "#/components/responses/NotFound"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: "Too many subscriber notifications for this status page; see
+            Retry-After, or post with `notifySubscribers: false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was posted
 components:
   securitySchemes:
     bearerAuth:

@@ -41,6 +41,7 @@ import {
   reopenRecentlyAutoResolved,
 } from "@/lib/sre/incident-lifecycle";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
+import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { isAttemptedAlertStatus } from "@/lib/alert-escalation";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
@@ -196,10 +197,20 @@ const TRIAGE_SKIP_MESSAGES: Record<TriageSkipReason, string> = {
 /**
  * Automatic triage will not run for this incident (a limit, billing or configuration): leave one trace on the
  * timeline, so "AI suppressed" is told apart from "automation off". Once per incident: later alerts joining it
- * repeat the same skip. Best effort.
+ * repeat the same skip. Best effort: returns false when the write failed, for a caller that can try again.
+ * `blockedSince` is when a deferred job started waiting: an incident reopened after that is in a new open period,
+ * which the reopening alert's own job decides, so nothing is written.
  */
-export async function recordTriageSkipped(incidentId: string, reason: TriageSkipReason, message?: string) {
+export async function recordTriageSkipped(
+  incidentId: string,
+  reason: TriageSkipReason,
+  { message, blockedSince }: { message?: string; blockedSince?: Date } = {},
+): Promise<boolean> {
   const eventData = { state: "triage_skipped", reason, comment: message ?? TRIAGE_SKIP_MESSAGES[reason] };
+  // Raw sql fragments are not type-mapped: pass an explicit timestamptz, never a Date.
+  const samePeriod = blockedSince
+    ? sql`and (i.reopened_at is null or i.reopened_at <= ${blockedSince.toISOString()}::timestamptz)`
+    : sql``;
   try {
     // One statement under a per-incident lock, so two replicas cannot both write it; a reopened incident's new open
     // period gets its own entry.
@@ -210,6 +221,7 @@ export async function recordTriageSkipped(incidentId: string, reason: TriageSkip
         select uuidv7(), i.id, 'state_change', ${JSON.stringify(eventData)}::jsonb, 'system', now()
         from ${sreIncidents} i
         where i.id = ${incidentId}
+          ${samePeriod}
           and not exists (
             select 1 from ${sreIncidentTimelineEvents} e
             where e.incident_id = i.id
@@ -218,8 +230,10 @@ export async function recordTriageSkipped(incidentId: string, reason: TriageSkip
               and e.created_at >= coalesce(i.reopened_at, i.created_at)
           )`);
     });
+    return true;
   } catch (error) {
     logger.warn({ error, incidentId }, "Triage-skipped timeline write failed");
+    return false;
   }
 }
 
@@ -292,62 +306,6 @@ async function processSourceRecovery(recovery: {
   return { skipped: true as const, reason: "recovery_handled" as const };
 }
 
-/**
- * When the source is already back up after this failure fired, the time it recovered.
- * Covers a failure processed after its recovery (a retry, or a queue backlog), and the sweep's lost-signal case.
- * Honours the recovery threshold N like the worker: a job's last N runs since the failure all passed; a monitor is
- * up since the failure with at least N passes in a row (the worker's own counter: the aggregated state for a
- * multi-location monitor, the latest result row otherwise).
- */
-export async function sourceRecoveredSince(
-  sourceType: SreAlertSourceType,
-  sourceId: string,
-  firedAt: Date,
-  recoveryThreshold?: number,
-): Promise<Date | null> {
-  const needed = Math.max(1, Math.floor(recoveryThreshold ?? 1) || 1);
-  // Compared in SQL: these are timestamps without time zone.
-  if (sourceType === "monitor") {
-    const [row] = await db
-      .select({ at: monitors.lastStatusChangeAt, config: monitors.config })
-      .from(monitors)
-      .where(and(eq(monitors.id, sourceId), liveMonitor(), eq(monitors.status, "up"), gt(monitors.lastStatusChangeAt, firedAt)))
-      .limit(1);
-    if (!row?.at || needed === 1) return row?.at ?? null;
-    const locationConfig = row.config?.locationConfig;
-    // Mirrors the worker's isMultiLocationEvaluation from config (it also counts results per cycle, unknown here).
-    const multiLocation = Boolean(locationConfig?.enabled && new Set(locationConfig.locations ?? []).size > 1);
-    let passes: number;
-    if (multiLocation) {
-      const state = (row.config as { aggregatedAlertState?: { consecutiveSuccessCount?: unknown } } | null)?.aggregatedAlertState;
-      // The stored count can predate this recovery (kept across a switch to one location and back), so it counts only
-      // up to the check cycles actually run since the monitor came up.
-      const [cycles] = await db
-        .select({ count: sql<number>`count(distinct coalesce(${monitorResults.executionGroupId}, ${monitorResults.id}::text))::int` })
-        .from(monitorResults)
-        .where(and(eq(monitorResults.monitorId, sourceId), gte(monitorResults.checkedAt, row.at)));
-      passes = Math.min(typeof state?.consecutiveSuccessCount === "number" ? state.consecutiveSuccessCount : 0, cycles?.count ?? 0);
-    } else {
-      const [latest] = await db
-        .select({ passes: monitorResults.consecutiveSuccessCount })
-        .from(monitorResults)
-        .where(and(eq(monitorResults.monitorId, sourceId), gt(monitorResults.checkedAt, firedAt)))
-        .orderBy(desc(monitorResults.checkedAt))
-        .limit(1);
-      passes = latest?.passes ?? 0;
-    }
-    return passes >= needed ? row.at : null;
-  }
-  const latest = await db
-    .select({ status: runs.status, at: runs.completedAt })
-    .from(runs)
-    .where(and(eq(runs.jobId, sourceId), liveRunOfLiveJob(runs.jobId), gt(runs.completedAt, firedAt)))
-    .orderBy(desc(runs.completedAt))
-    .limit(needed);
-  // shortcut: a cancelled run inside the streak blocks this check (the worker skips it); the worker signal still resolves.
-  return latest.length === needed && latest.every((run) => run.status === "passed") ? latest[0].at : null;
-}
-
 type SourceFailureInput = { sourceId: string; type: string; message: string; firedAt: string };
 
 /** Shapes a source failure like the alert_history row the incident logic reads (id is null: there is none). */
@@ -392,7 +350,7 @@ async function syntheticFailureAlert(failure: SourceFailureInput) {
   };
 }
 
-async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failure?: SourceFailureInput) {
+async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failure?: SourceFailureInput, deferredReplay = false) {
   const [loaded] = failure
     ? [undefined]
     : await db
@@ -620,7 +578,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
     if (existingIncident) {
       // A late or retried failure absorbed by an incident that is already resolved: handled, never triaged.
       if (existingIncident.status === "resolved") return { skipped: true as const, reason: "resolved_incident" as const };
-      await recordRepeatAlert(tx, existingIncident.id, firedAt);
+      // A job deferred for the AI run limit was counted before it first waited; newer alerts may have joined since.
+      if (!deferredReplay) await recordRepeatAlert(tx, existingIncident.id, firedAt);
       await escalateSeverity(tx, existingIncident.id, severity, firedAt);
       if (RECOVERABLE_FAILURE_TYPES.has(alert.type)) {
         await noteFailureReturned(tx, existingIncident.id, firedAt);
@@ -695,7 +654,8 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
           createdAt: new Date(),
         })
         .onConflictDoNothing();
-      await recordRepeatAlert(tx, openForSource.id, firedAt);
+      // Counted before it first waited, as above. The job that reopened an incident is replayed through here: a reopen does not link its alert.
+      if (!deferredReplay) await recordRepeatAlert(tx, openForSource.id, firedAt);
       await escalateSeverity(tx, openForSource.id, severity, firedAt);
       await noteFailureReturned(tx, openForSource.id, firedAt);
       return {
@@ -1108,13 +1068,20 @@ export async function startAutomaticIncidentTriage(incident: {
   // Already investigated automatically: a later alert joining this incident must not start another AI run.
   if (auto.reason === "already_investigated") return { skipped: true, reason: "already_triaged" };
 
+  // Transient refusals: the alert job tries again later, so the project's investigation is not lost in a large outage.
+  if (auto.reason === "org_concurrency_limit" || auto.reason === "daily_limit_unavailable") {
+    return { skipped: true, reason: auto.reason };
+  }
+
   // Incidents open regardless; AI triage is the optional part on top.
   if (!isSreAutomaticTriageEnabled()) {
     // Nothing else will try: the project's opt-in was refused for a reason that needs a person.
     if (auto.reason === "daily_limit" || auto.reason === "ai_not_configured") {
       await recordTriageSkipped(incident.incidentId, auto.reason);
     } else if (auto.reason === "billing" || auto.reason === "subscription_required") {
-      await recordTriageSkipped(incident.incidentId, "triage_billing", sreBillingErrorMessage(auto.reason === "subscription_required" ? auto.reason : ""));
+      await recordTriageSkipped(incident.incidentId, "triage_billing", {
+        message: sreBillingErrorMessage(auto.reason === "subscription_required" ? auto.reason : ""),
+      });
     }
     return { skipped: true, reason: "ai_disabled" };
   }
@@ -1161,7 +1128,7 @@ export async function startAutomaticIncidentTriage(incident: {
     // Plan or credit limits do not clear on retry.
     logger.warn({ incidentId: incident.incidentId }, "Background triage skipped: billing limit");
     // The runner's error is already the fixed client-facing billing message.
-    await recordTriageSkipped(incident.incidentId, "triage_billing", triage.error);
+    await recordTriageSkipped(incident.incidentId, "triage_billing", { message: triage.error });
     return { skipped: true, reason: "triage_billing" };
   }
 
@@ -1186,6 +1153,8 @@ export async function startAutomaticIncidentTriage(incident: {
 
 export async function processSreBackgroundAlertTriageJob(
   jobData: unknown,
+  /** True when this job already ran and was deferred: only its AI step is tried again. */
+  { deferredReplay = false }: { deferredReplay?: boolean } = {},
 ): Promise<SreBackgroundAlertTriageResult> {
   if (!isSreBackgroundAlertTriageEnabled()) {
     return { success: true, skipped: true, reason: "disabled" };
@@ -1203,8 +1172,8 @@ export async function processSreBackgroundAlertTriageJob(
 
   const incident =
     "sourceFailure" in parsed.data
-      ? await createOrGetIncidentForAlertHistory("", parsed.data.sourceFailure)
-      : await createOrGetIncidentForAlertHistory(parsed.data.alertHistoryId);
+      ? await createOrGetIncidentForAlertHistory("", parsed.data.sourceFailure, deferredReplay)
+      : await createOrGetIncidentForAlertHistory(parsed.data.alertHistoryId, undefined, deferredReplay);
   if (incident.skipped) {
     return { success: true, skipped: true, reason: incident.reason };
   }

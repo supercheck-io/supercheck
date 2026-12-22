@@ -108,6 +108,8 @@ export function SreAiConsole({
   const [threadKey, setThreadKey] = useState(
     initialHistory?.conversationId ?? "new",
   );
+  // Kept here so a remount of the same chat does not turn Live sources back on.
+  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(true);
   const [isArchiving, startArchiveTransition] = useTransition();
   const [confirmingArchive, setConfirmingArchive] = useState(false);
 
@@ -176,6 +178,7 @@ export function SreAiConsole({
     setActiveHasEarlier(false);
     setEarlierCursor(null);
     setError(null);
+    setUseLiveConnectorTools(true);
     setThreadKey(`new-${Date.now()}`);
   };
 
@@ -205,6 +208,7 @@ export function SreAiConsole({
     setActiveHasEarlier(history.hasEarlier ?? false);
     setEarlierCursor(null);
     setError(null);
+    setUseLiveConnectorTools(true);
     setThreadKey(history.conversationId);
   };
 
@@ -277,6 +281,13 @@ export function SreAiConsole({
         ...withoutActive,
       ];
     });
+  };
+
+  const reloadSavedReplies = () => {
+    if (!conversationId || !onRequestHistoryRefresh) return;
+    reloadCount.current += 1;
+    setPendingReload({ conversationId, staleHistories: initialHistories, reloads: reloadCount.current });
+    onRequestHistoryRefresh();
   };
 
   return (
@@ -434,15 +445,17 @@ export function SreAiConsole({
             onConversationResolved={handleConversationResolved}
             onClearError={() => setError(null)}
             onError={setError}
-            onReplyReplaced={
-              conversationId && onRequestHistoryRefresh
-                ? () => {
-                    reloadCount.current += 1;
-                    setPendingReload({ conversationId, staleHistories: initialHistories, reloads: reloadCount.current });
-                    onRequestHistoryRefresh();
-                  }
-                : undefined
-            }
+            onReplyReplaced={reloadSavedReplies}
+            initialUseLiveConnectorTools={useLiveConnectorTools}
+            onUseLiveConnectorToolsChange={setUseLiveConnectorTools}
+            onReplyKept={() => {
+              if (!conversationId) return;
+              // `activeMessages` normally still ends with the earlier reply: remount the thread on it. A reply saved with
+              // only the server's own explanation is not in it.
+              if (activeMessages.at(-1)?.role !== "assistant") return reloadSavedReplies();
+              reloadCount.current += 1;
+              setThreadKey(`${conversationId}:reload-${reloadCount.current}`);
+            }}
           />
         </section>
         <footer className="shrink-0 border-t px-3 py-2 text-center text-xs text-muted-foreground sm:px-5">

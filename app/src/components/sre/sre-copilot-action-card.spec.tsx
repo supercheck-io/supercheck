@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CopilotActionCard } from "./sre-copilot-action-card";
 
 const id = "0190e2a4-0000-7000-8000-000000000001";
@@ -42,6 +42,38 @@ describe("CopilotActionCard", () => {
     fetchMock.mockReturnValueOnce(reply(404, { error: "Action not found" }));
     render(<CopilotActionCard id={id} />);
     await waitFor(() => expect(screen.getByText("Action not found")).toBeInTheDocument());
+  });
+
+  it("checks again when a regeneration cancelled it, since a stopped one gives it back", async () => {
+    jest.useFakeTimers();
+    try {
+      const replaced = view("cancelled", { outcome: "Replaced by a regenerated reply. Nothing was changed." });
+      fetchMock.mockReturnValueOnce(reply(200, replaced)).mockReturnValueOnce(reply(200, view("pending")));
+      const { unmount } = render(<CopilotActionCard id={id} />);
+      await waitFor(() => expect(screen.getByText("Cancelled")).toBeInTheDocument());
+      await jest.advanceTimersByTimeAsync(2000);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument());
+      unmount();
+
+      // Another tab's regeneration can run for a minute before it gives the proposal back.
+      const startedAt = Date.now();
+      fetchMock.mockReset().mockImplementation(() => reply(200, Date.now() - startedAt < 61_000 ? structuredClone(replaced) : view("pending")));
+      const late = render(<CopilotActionCard id={id} />);
+      for (let i = 0; i < 40; i++) await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+      late.unmount();
+
+      // Really replaced: it stops asking after a few checks. Declined by the user: it never asks again.
+      for (const [body, calls] of [[replaced, 7], [view("cancelled", { outcome: "Cancelled. Nothing was changed." }), 1]] as const) {
+        fetchMock.mockReset().mockImplementation(() => reply(200, structuredClone(body)));
+        const card = render(<CopilotActionCard id={id} />);
+        for (let i = 0; i < 40; i++) await act(() => jest.advanceTimersByTimeAsync(2000));
+        expect(fetchMock).toHaveBeenCalledTimes(calls);
+        card.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("keeps checking an action that is still running until it settles", async () => {

@@ -39,7 +39,7 @@ import { createLogger } from "@/lib/logger/index";
 import { channelsOptional } from "@/lib/incident-settings";
 import { monitorWritableSchema } from "@/lib/monitor-writable-schema";
 import { validateMonitorConfiguration } from "@/lib/monitor-validation";
-import { monitorSecretNames, validateMonitorSecretRefs } from "@/lib/monitor-secret-refs";
+import { validateMonitorSecretRefs, writeDependsOnStoredState } from "@/lib/monitor-secret-refs";
 import { validateMonitorTargetAddress } from "@/lib/monitor-target-policy";
 import {
   AlertConfigConflictError,
@@ -812,6 +812,7 @@ export async function PUT(req: NextRequest) {
       incomingConfig: updateData.config,
       incomingTarget: updateData.target,
       storedConfig: monitorData[0].config,
+      storedTarget: monitorData[0].type === "website" ? monitorData[0].target : undefined,
     });
     if (!configurationValidation.success) {
       return NextResponse.json(configurationValidation, { status: 400 });
@@ -1015,9 +1016,7 @@ export async function PUT(req: NextRequest) {
             ? { providerSync: { ids: alertConfig?.notificationProviders ?? [], organizationId, projectId: project.id, storedIds: monitorData[0].alertConfig?.notificationProviders } }
             : {}),
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
-          ...((monitorUpdateData.target !== undefined && monitorUpdateData.target !== monitorData[0].target) ||
-          monitorSecretNames(monitorData[0].config).length > 0 ||
-          monitorSecretNames(monitorUpdateData.config ?? monitorData[0].config).length > 0
+          ...(writeDependsOnStoredState(monitorData[0], { type: monitorUpdateData.type, target: monitorUpdateData.target, config: monitorUpdateData.config })
             ? { expectSecretState: { target: monitorData[0].target, config: monitorData[0].config } }
             : {}),
         },

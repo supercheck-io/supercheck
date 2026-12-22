@@ -43,7 +43,7 @@ Action icons:
 - Incident lifecycle: Triggered `danger`, Acknowledged `warning`, Investigating `info`, Fixing `purple`, Monitoring `cyan`, Resolved `success` (`app/src/lib/sre/incident-status-display.ts`).
 - Status badges never use an area colour: `indigo` is reserved for the Communicate area, so Fixing and monitor Maintenance use `purple`.
 - Charts use `var(--chart-1)` to `var(--chart-5)`, and raw `var(--success)`, `var(--warning)` and `var(--failure)` for bright fills. Never write `hsl(var(--token))`: the tokens are oklch.
-- Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-monitor`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white; Organization and Super Admin are icon colours only). Don't use the raw chart `var()`s for text.
+- Contrast: Tailwind classes (`text-success`, `bg-warning/10`, `text-monitor`, ...) resolve to shades that meet WCAG AA (4.5:1) on cards in light mode (`--success-strong`, `--warning-strong`, `--failure-strong`, and the 700-shade area values; 600 for communicate, still above 6:1 on white; Organization and Super Admin are icon colours only). In dark mode only `--failure-strong` needs its own lighter shade. Style a tag's own colour with `tagStyle` (`app/src/lib/tag-style.ts`), which keeps any picked colour readable. Don't use the raw chart `var()`s for text.
 
 ## 3. Typography
 
@@ -95,6 +95,7 @@ Rules for chips:
 - Spacing comes from the 4px scale (`gap-2`, `gap-3`, `p-4`, `p-6`). Card padding is `p-6` on pages and `p-4` inside panels.
 - Radius: `rounded-md` for controls and small (`sm`) chips, `rounded-lg` for page (`md`) chips and small panels, `rounded-xl` for cards and screenshots.
 - Marketing and pricing: content width `max-w-6xl`, sections separated by `py-24`, left-aligned headings, one idea per section.
+- Landing page: hero, then proof a visitor can open and check, then AI SRE with an example incident (`docs/src/components/landing/incident-example.tsx`), then Monitor, Automate and Communicate. The example copies a record from the demo project, says so in its caption, and changes only together with its screenshot. No quotes, logos or numbers without a public source.
 - Blog posts and the changelog: prose column `max-w-3xl` with a sticky side list ("On this page", or "Releases" on the changelog) beside it from `lg`. On the changelog each release is a bordered card: version `h2`, a neutral **Latest** chip on the newest, the date and neutral count chips per section; changes of releases older than the newest two fold into a `<details>`. Compare and alternatives pages reuse the product-page sections; vendor figures always sit beside their source link and as-of month.
 - Marketing cards (`docs/src/components/marketing-cards.tsx`): comparison and alternatives cards share one card style; the blog is a divided list with a logo tile per post. Supercheck is tinted `automate`. A competitor shows its logo on a white `VendorTile` (`docs/src/components/vendor-tile.tsx`, files in `docs/public/vendor-logos/`), or its initial when it has none. Blog posts set `area` and `icon` in front matter; icons follow the app (`nav-areas.ts`, `create-actions.ts`), with the Playwright and k6 marks in their brand colours.
 

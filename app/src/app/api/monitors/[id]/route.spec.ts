@@ -209,6 +209,59 @@ describe("monitor update location validation", () => {
   });
 });
 
+describe("a monitor saved with SSL Check on an http:// target", () => {
+  const { validateMonitorConfiguration } = jest.requireMock("@/lib/monitor-validation");
+  beforeEach(() => {
+    jest.clearAllMocks();
+    monitorResumeBlockedResponse.mockResolvedValue(null);
+    validateMonitorConfiguration.mockImplementation(jest.requireActual("@/lib/monitor-validation").validateMonitorConfiguration);
+  });
+  afterEach(() => validateMonitorConfiguration.mockReset().mockReturnValue({ success: true }));
+
+  const stored = { ...existing("website", { enableSslCheck: true }), target: "http://example.com" };
+  const saves = () => {
+    const returning = { set: () => ({ where: () => ({ returning: async () => [{ ...stored, name: "Renamed" }] }) }) };
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => returning }));
+    update.mockReturnValue(returning);
+  };
+
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s keeps it editable, alone or with its settings resent", async (method, handler) => {
+    saves();
+    findFirst.mockResolvedValue(stored);
+    for (const body of [{ name: "Renamed" }, { name: "Renamed", target: stored.target, config: stored.config }]) {
+      expect((await call(handler, method, body)).status).toBe(200);
+    }
+  });
+
+  it("PUT answers 409 when the target changed while it turned SSL Check on", async () => {
+    findFirst.mockResolvedValue({ ...stored, target: "https://example.com", config: { enableSslCheck: false } });
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
+      callback({ update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) }));
+    expect((await call(PUT, "PUT", { config: { enableSslCheck: true } })).status).toBe(409);
+  });
+
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s answers 409 when the target changed while it made another type a website with SSL Check on", async (method, handler) => {
+    findFirst.mockResolvedValue({ ...existing("http_request", {}), target: "https://example.com" });
+    const nothingMatched = { set: () => ({ where: () => ({ returning: async () => [] }) }) };
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => nothingMatched }));
+    update.mockReturnValue(nothingMatched);
+    expect((await call(handler, method, { type: "website", config: { enableSslCheck: true } })).status).toBe(409);
+  });
+
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s refuses to turn SSL Check on for it, or to move an https:// monitor to http://", async (method, handler) => {
+    findFirst.mockResolvedValue({ ...stored, config: { enableSslCheck: false } });
+    const turnedOn = await call(handler, method, { config: { enableSslCheck: true } });
+    findFirst.mockResolvedValue({ ...stored, target: "https://example.com" });
+    const moved = await call(handler, method, { target: "http://example.com" });
+    for (const response of [turnedOn, moved]) {
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({ details: expect.stringContaining("needs an https:// target") });
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
 it("PATCH applies CLI fields and refreshes the scheduler payload", async () => {
   jest.clearAllMocks();
   const original = { ...existing("http_request", { method: "GET", timeout: 30 }), frequencyMinutes: 5, enabled: true, status: "up", scheduledJobId: "old" };

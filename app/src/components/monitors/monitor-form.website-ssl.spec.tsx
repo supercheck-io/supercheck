@@ -5,7 +5,12 @@ jest.mock("@/hooks/use-tags", () => ({ useMonitorTags: () => ({}), useSaveMonito
 jest.mock("./monitor-tags-field", () => ({ MonitorTagsField: () => null }));
 jest.mock("./location-config-section", () => ({ LocationConfigSection: () => null }));
 jest.mock("@/components/shared/test-selector", () => ({ __esModule: true, default: () => null }));
-jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => null }));
+// Like the real panel, whose expiry alert always follows SSL Check.
+jest.mock("@/components/alerts/alert-settings", () => ({
+  AlertSettings: ({ value, onChange, sslCheckEnabled }: { value: object; onChange: (config: object) => void; sslCheckEnabled: boolean }) => (
+    <button type="button" onClick={() => onChange({ ...value, alertOnSslExpiration: sslCheckEnabled })}>Load alerts panel</button>
+  ),
+}));
 const mockParams = new URLSearchParams("type=website");
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
@@ -108,6 +113,126 @@ describe("website monitor SSL check while creating", () => {
       await waitFor(() => expect(submit).toBeDisabled());
       fireEvent.click(submit);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it.each([
+    ["turns the expiry alert on with SSL Check", false, true],
+    ["keeps an expiry alert that was turned off while SSL Check was already on", true, false],
+  ])("%s when saved without opening Alerts", async (_name, storedSsl, expected) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { container } = render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: storedSsl } as never}
+          initialConfig={{ enableSslCheck: storedSsl }}
+          alertConfig={{ enabled: true, notificationProviders: [], alertOnFailure: true, alertOnSslExpiration: false } as never}
+        />,
+      );
+      if (storedSsl) fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
+      else fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.submit(container.querySelector("form")!);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.config.enableSslCheck).toBe(true);
+      expect(body.alertConfig).toMatchObject({ enabled: true, alertOnSslExpiration: expected });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("keeps the expiry alert when SSL Check is turned off, Alerts is opened, and SSL Check is turned on again", async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const { container } = render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: true } as never}
+          initialConfig={{ enableSslCheck: true }}
+          alertConfig={{ enabled: true, notificationProviders: [], alertOnFailure: true, alertOnSslExpiration: true } as never}
+        />,
+      );
+      fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      fireEvent.click(await screen.findByRole("switch"));
+      fireEvent.submit(container.querySelector("form")!);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.config.enableSslCheck).toBe(true);
+      expect(body.alertConfig.alertOnSslExpiration).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it.each([
+    ["saves edits made in the form together with the alerts", true],
+    ["leaves the stored settings alone when only the alerts changed", false],
+  ])("%s when saved from Alerts", async (_name, editForm) => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ id: "m1" }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300", websiteConfig_enableSslCheck: false } as never}
+          initialConfig={{ enableSslCheck: false }}
+          alertConfig={{ enabled: true, notificationProviders: ["n1"], alertOnFailure: true, alertOnSslExpiration: true } as never}
+        />,
+      );
+      if (editForm) {
+        fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "Renamed" } });
+        fireEvent.click(screen.getByRole("switch"));
+      }
+      fireEvent.click(await screen.findByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Load alerts panel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/monitors/m1", expect.anything()));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      expect(body.name).toBe(editForm ? "Renamed" : undefined);
+      expect(body.config.enableSslCheck).toBe(editForm);
+      expect(body.alertConfig.alertOnSslExpiration).toBe(editForm);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("returns to the form when an edit made there is not valid", async () => {
+    const fetchMock = jest.fn();
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      render(
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300" } as never}
+          initialConfig={{}}
+          alertConfig={{ enabled: true, notificationProviders: ["n1"], alertOnFailure: true } as never}
+        />,
+      );
+      fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Configure Alerts" }));
+      fireEvent.click(screen.getByRole("button", { name: "Update Monitor" }));
+      expect(await screen.findByLabelText("Title")).toHaveAttribute("aria-invalid", "true");
+      expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       global.fetch = originalFetch;
     }
