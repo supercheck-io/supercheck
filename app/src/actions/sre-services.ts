@@ -3,6 +3,7 @@
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { revalidatePath } from "next/cache";
 import { and, count, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { db } from "@/utils/db";
@@ -693,31 +694,34 @@ function numericValue(value: string | null) {
 
 async function getResourceCandidates(
   context: ServiceContext,
+  /** Looks up exactly these resources instead of the most recent ones. */
+  resourceIds?: string[],
 ): Promise<SreServiceResourceCandidate[]> {
+  const only = (column: AnyPgColumn) => (resourceIds ? inArray(column, resourceIds) : undefined);
   const [monitorRows, jobRows, testRows, componentRows, k6Rows] = await Promise.all([
     db
       .select({ id: monitors.id, name: monitors.name })
       .from(monitors)
-      .where(and(eq(monitors.organizationId, context.organizationId), eq(monitors.projectId, context.project.id), liveMonitor()))
+      .where(and(eq(monitors.organizationId, context.organizationId), eq(monitors.projectId, context.project.id), liveMonitor(), only(monitors.id)))
       .orderBy(desc(monitors.updatedAt))
       .limit(200),
     db
       .select({ id: jobs.id, name: jobs.name })
       .from(jobs)
-      .where(and(eq(jobs.organizationId, context.organizationId), eq(jobs.projectId, context.project.id), liveJob()))
+      .where(and(eq(jobs.organizationId, context.organizationId), eq(jobs.projectId, context.project.id), liveJob(), only(jobs.id)))
       .orderBy(desc(jobs.updatedAt))
       .limit(200),
     db
       .select({ id: tests.id, name: tests.title })
       .from(tests)
-      .where(and(eq(tests.organizationId, context.organizationId), eq(tests.projectId, context.project.id)))
+      .where(and(eq(tests.organizationId, context.organizationId), eq(tests.projectId, context.project.id), only(tests.id)))
       .orderBy(desc(tests.updatedAt))
       .limit(200),
     db
       .select({ id: statusPageComponents.id, name: statusPageComponents.name })
       .from(statusPageComponents)
       .innerJoin(statusPages, eq(statusPageComponents.statusPageId, statusPages.id))
-      .where(and(eq(statusPages.organizationId, context.organizationId), eq(statusPages.projectId, context.project.id)))
+      .where(and(eq(statusPages.organizationId, context.organizationId), eq(statusPages.projectId, context.project.id), only(statusPageComponents.id)))
       .orderBy(desc(statusPageComponents.updatedAt))
       .limit(200),
     db
@@ -728,10 +732,11 @@ async function getResourceCandidates(
           eq(k6PerformanceRuns.organizationId, context.organizationId),
           eq(k6PerformanceRuns.projectId, context.project.id),
           liveRunOfLiveJob(k6PerformanceRuns.jobId),
+          only(k6PerformanceRuns.id),
         ),
       )
       .orderBy(desc(k6PerformanceRuns.createdAt))
-      .limit(50),
+      .limit(resourceIds ? 200 : 50),
   ]);
 
   return [
@@ -1002,7 +1007,17 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
     ]);
 
     const serviceNames = new Map(serviceRows.map((row) => [row.id, row.name]));
-    const candidateNames = new Map(candidates.map((candidate) => [`${candidate.type}:${candidate.id}`, candidate.name]));
+    const resourceKey = (type: string, id: string) => `${type}:${id}`;
+    const resourceNames = new Map(candidates.map((candidate) => [resourceKey(candidate.type, candidate.id), candidate.name]));
+    // The picker lists only the most recent resources; a linked one can be older.
+    const olderIds = resourceRows
+      .filter((row) => !resourceNames.has(resourceKey(row.resourceType, row.resourceId)))
+      .map((row) => row.resourceId);
+    if (olderIds.length > 0) {
+      for (const resource of await getResourceCandidates(context, olderIds)) {
+        resourceNames.set(resourceKey(resource.type, resource.id), resource.name);
+      }
+    }
     const dependencies = dependencyRows.map((row): SreServiceDependencyItem => ({
       id: row.id,
       sourceServiceId: row.sourceServiceId,
@@ -1021,7 +1036,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
       id: row.id,
       resourceType: row.resourceType,
       resourceId: row.resourceId,
-      resourceName: candidateNames.get(`${row.resourceType}:${row.resourceId}`) ?? "Unavailable resource",
+      resourceName: resourceNames.get(resourceKey(row.resourceType, row.resourceId)) ?? "Unavailable resource",
       relationship: row.relationship,
       createdAt: row.createdAt,
     }));
