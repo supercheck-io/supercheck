@@ -4,6 +4,7 @@
   "pages": [
     "listNotificationProviders",
     "getNotificationProvider",
+    "getNotificationProviderUsage",
     "createNotificationProvider",
     "testNotificationProvider",
     "testSavedNotificationProvider",

@@ -3,7 +3,9 @@
   "icon": "HeartPulse",
   "pages": [
     "listLocations",
+    "listProjectLocations",
     "listLocationMetadata",
-    "getHealth"
+    "getHealth",
+    "getDashboard"
   ]
 }
