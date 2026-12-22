@@ -22,6 +22,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Services after an SSL alert.** A service no longer stays **Degraded** after you resolve its SSL expiry incident.
 - **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
+- **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
 
 ## [1.8.1] - 2026-12-19

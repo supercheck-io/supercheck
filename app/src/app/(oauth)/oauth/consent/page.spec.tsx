@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mockGetSession = jest.fn();
 const mockSecret = "test-secret";
@@ -14,7 +14,12 @@ let mockEnabled = true;
 const mockActiveProjectId = jest.fn(async (_token: string): Promise<string | null> => null);
 jest.mock("@/lib/project-context", () => ({ getSessionActiveProjectId: (t: string) => mockActiveProjectId(t) }));
 jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(url) }));
+const mockRefresh = jest.fn();
+jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(url), useRouter: () => ({ refresh: mockRefresh }) }));
+const mockMemberships = jest.fn();
+jest.mock("@/utils/db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: () => mockMemberships() }) }) }) },
+}));
 jest.mock("@better-auth/oauth-provider", () => ({ verifyOAuthQueryParams: (...a: unknown[]) => mockVerify(...a) }));
 jest.mock("@/utils/auth", () => ({
   auth: { $context: Promise.resolve({ secret: "test-secret" }), api: { getSession: async (...a: unknown[]) => { const found = await mockGetSession(...a); return found ? { session: { token: "tok" }, ...found } : found; } } },
@@ -56,6 +61,7 @@ beforeEach(() => {
   mockImpersonated.mockResolvedValue(false);
   mockGranted.mockResolvedValue({});
   mockClient.mockResolvedValue({ client_id: signed.client_id, client_name: "Agent Co" });
+  mockMemberships.mockResolvedValue([{ organizationId: "o1" }]);
   mockProjects.mockResolvedValue([
     { id: "p1", name: "Alpha", organizationName: "Org", isDefault: true },
     { id: "p2", name: "Beta", organizationName: "Org", isDefault: false },
@@ -154,10 +160,29 @@ describe("MCP consent page", () => {
     expect(mockProjects).not.toHaveBeenCalled();
   });
 
-  it("explains when the user has no project to share", async () => {
+  it("explains when a member of an organization has no project to share", async () => {
     mockProjects.mockResolvedValue([]);
     await renderPage();
     expect(screen.getByText(/no project to connect/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /create my workspace/i })).not.toBeInTheDocument();
+  });
+
+  it("lets a new user with no organization create a workspace and continue the same request", async () => {
+    mockProjects.mockResolvedValue([]);
+    mockMemberships.mockResolvedValue([]);
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) });
+    const originalFetch = global.fetch;
+    global.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      await renderPage();
+      expect(screen.getByText(/set up your workspace/i)).toBeInTheDocument();
+      expect(screen.queryByText(/no project to connect/i)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /create my workspace/i }));
+      await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/setup-defaults", { method: "POST" });
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 
   it("treats a dynamically registered client as unverified and truncates a long name", async () => {
