@@ -110,6 +110,8 @@ export type ConnectorDefinition = {
 };
 
 export interface Connector extends ConnectorDefinition {
+  /** Set by search(): the provider had more matching data than was read. */
+  lastSearchTruncated?: boolean;
   search(params: ConnectorSearchParams): Promise<ConnectorEvidenceItem[]>;
   validate(): Promise<ConnectorValidationResult>;
   metadata(): ConnectorMetadata;
