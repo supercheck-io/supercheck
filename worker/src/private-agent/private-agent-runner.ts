@@ -11,6 +11,7 @@ import {
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
+import { elasticsearchAuthHeaders } from './providers/provider-core';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
 import {
   cloudWatchSummary,
@@ -1389,8 +1390,9 @@ async function executeElasticsearch(
 
   const payload = await fetchJson(
     url.toString(),
-    secretFromCredential(job),
+    null,
     spec.budget.maxSeconds * 1000,
+    elasticsearchAuthHeaders(secretFromCredential(job)),
   );
   const hits = Array.isArray(
     (payload as { hits?: { hits?: unknown[] } }).hits?.hits,

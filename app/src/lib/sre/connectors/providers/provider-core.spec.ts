@@ -2,6 +2,7 @@
 import {
   assertVendorUrl,
   clearProviderTokenCache,
+  elasticsearchAuthHeaders,
   parseKeyValueTokens,
   readAccessToken,
   readCachedToken,
@@ -9,6 +10,28 @@ import {
   writeCachedToken,
 } from "./provider-core";
 import { makeContext, mockHttp } from "./provider-test-utils";
+
+describe("elasticsearchAuthHeaders", () => {
+  // The example key from the Elasticsearch create-API-key documentation.
+  const key = "VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw";
+  const encoded = Buffer.from(key).toString("base64");
+  it.each([
+    ["an encoded API key", encoded, `ApiKey ${encoded}`],
+    ["an id:key pair", ` ${key} `, `ApiKey ${encoded}`],
+    ["an API key pasted with its scheme", `ApiKey ${encoded}`, `ApiKey ${encoded}`],
+    ["a key in another form pasted with its scheme", "ApiKey other_format_key", "ApiKey other_format_key"],
+    ["a token pasted with its scheme", `bearer ${encoded}`, `Bearer ${encoded}`],
+    ["an opaque token", "gateway-token", "Bearer gateway-token"],
+    ["a JWT", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln", "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"],
+    // Service account tokens are base64 of a binary header, a name with slashes, a colon and a secret.
+    ["a service account token", "AAEAAWVsYXN0aWMvZmxlZXQtc2VydmVyL3Rva2VuMTo3TFdaSDZ", "Bearer AAEAAWVsYXN0aWMvZmxlZXQtc2VydmVyL3Rva2VuMTo3TFdaSDZ"],
+  ])("sends %s with the right scheme", (_name, secret, expected) => {
+    expect(elasticsearchAuthHeaders(secret)).toEqual({ Authorization: expected });
+  });
+  it("sends nothing without a credential", () => {
+    expect(elasticsearchAuthHeaders(null)).toEqual({});
+  });
+});
 
 describe("provider core", () => {
   it.each([
