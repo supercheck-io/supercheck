@@ -95,4 +95,12 @@ describe("status page incidents route", () => {
     createStatusPageIncident.mockResolvedValueOnce({ success: false, message: "startedAt must be before resolvedAt" });
     expect((await post(base)).status).toBe(400);
   });
+
+  it("answers 429 with Retry-After when the page's notification limit is spent", async () => {
+    const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
+    createStatusPageIncident.mockResolvedValueOnce({ success: false, message: "Too many", limit });
+    const response = await post({ ...base, notifySubscribers: true });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("90");
+  });
 });

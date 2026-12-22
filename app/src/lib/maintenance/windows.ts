@@ -18,7 +18,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
+import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { formatSystemMessage, getSystemMessages, incidentCreatedBodies } from "@/lib/status-page-system-messages";
 import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { lockStatusPageComponents, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
@@ -97,7 +97,7 @@ export type WindowResult<T> =
   | { ok: true } & T
   | { ok: false; code: "invalid"; error: string; fieldErrors?: Record<string, string> }
   | { ok: false; code: "forbidden" | "not_found" | "conflict"; error: string }
-  | { ok: false; code: "rate_limited"; error: string; retryAfterSeconds: number }
+  | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
 | SubscriptionRequiredResult;
 
 export function windowState(row: Pick<WindowRow, "recurrence" | "cancelledAt" | "completedAt" | "occurrenceStartsAt" | "occurrenceEndsAt">, now = new Date()): WindowState {
@@ -139,6 +139,12 @@ async function limited(actor: StatusPageIncidentActor): Promise<WindowResult<obj
   const limit = await checkMaintenanceWriteRateLimit(actor.userId);
   if (limit.allowed) return null;
   return { ok: false, code: "rate_limited", error: "Too many maintenance changes. Try again shortly.", retryAfterSeconds: limit.resetTime ? Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000)) : 60 };
+}
+
+async function takeNotifyAllowance(pages: { statusPageId: string }[]): Promise<WindowResult<never> | null> {
+  const refused = await notifyLimitFailure(pages.map((page) => page.statusPageId));
+  if (refused) return { ok: false, code: refused.limit?.unavailable ? "unavailable" : "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
+  return null;
 }
 
 function audit(actor: StatusPageIncidentActor, action: string, windowId: string, metadata: Record<string, unknown> = {}) {
@@ -356,7 +362,7 @@ export async function createMaintenanceWindow(
     if (error) return { ok: false, code: "not_found", error };
   }
 
-  const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" }> => {
+  const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" } | { refused: WindowResult<never> }> => {
     // Serialises creates per project so the cap holds.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`maintenance:${actor.project.id}`}))`);
     const [live] = await tx.select({ n: count() }).from(maintenanceWindows).where(and(
@@ -365,6 +371,9 @@ export async function createMaintenanceWindow(
     if (Number(live?.n ?? 0) >= MAX_LIVE_WINDOWS) return { error: "capped" };
     const { overlaps, identical } = await findOverlaps(tx, actor.project.id, { scope: data.scope, targets, schedule, occurrence, statusPageIds: data.statusPages.map((page) => page.statusPageId) });
     if (identical) return { error: "identical" };
+    // Taken after the checks, so a request refused as a conflict costs nothing, and before any write, so a refusal never leaves a window without its post.
+    const refused = data.notifySubscribers ? await takeNotifyAllowance(data.statusPages) : null;
+    if (refused) return { refused };
     const [row] = await tx.insert(maintenanceWindows).values({
       organizationId: actor.organizationId,
       projectId: actor.project.id,
@@ -388,6 +397,7 @@ export async function createMaintenanceWindow(
     }
     return { window: row!, overlaps };
   });
+  if ("refused" in created) return created.refused;
   if ("error" in created) {
     return {
       ok: false,
@@ -398,6 +408,7 @@ export async function createMaintenanceWindow(
 
   // Published after the window exists; a failed post keeps the window (it mutes alerts either way).
   let warning: "status_page_failed" | undefined;
+  const postedPageIds = new Set<string>();
   for (const page of data.statusPages) {
     const posted = await createStatusPageIncident(actor, {
       statusPageId: page.statusPageId,
@@ -410,7 +421,8 @@ export async function createMaintenanceWindow(
       affectedComponentIds: page.componentIds,
       componentStatus: "under_maintenance",
       deliverNotifications: data.notifySubscribers,
-    }).catch((error: unknown) => {
+      // Taken above, before the window was written.
+    }, { skipNotifyLimit: true }).catch((error: unknown) => {
       logger.error({ error, windowId: created.window.id }, "Posting a maintenance window to a status page failed");
       return { success: false as const, message: "failed" };
     });
@@ -419,14 +431,22 @@ export async function createMaintenanceWindow(
       continue;
     }
     const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.window.id, posted.incident.id, occurrence));
-    if (!linked) warning = "status_page_failed";
+    if (linked) postedPageIds.add(page.statusPageId);
+    else warning = "status_page_failed";
   }
   // A series is posted per occurrence by the tick. Saved after the first post is linked, so the tick cannot post the
   // same occurrence twice; a first post that failed above is retried by the tick while the start is still ahead.
   if (data.statusPages.length > 0 && data.recurrence !== "once") {
-    await db.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
-      windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
-    })));
+    await db.transaction(async (tx) => {
+      // Under the window lock: an edit since the first post was linked moved that post, so record its new start.
+      const [current] = await tx.select({ startsAt: maintenanceWindows.occurrenceStartsAt }).from(maintenanceWindows)
+        .where(eq(maintenanceWindows.id, created.window.id)).for("update");
+      const postedStartsAt = occurrence.startsAt > new Date() ? (current?.startsAt ?? occurrence.startsAt) : occurrence.startsAt;
+      await tx.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
+        windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
+        postedOccurrenceStartsAt: postedPageIds.has(page.statusPageId) ? postedStartsAt : null,
+      })));
+    });
   }
   await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
   // Re-read: linking a post advances the version, and the response must carry the stored one.
@@ -516,6 +536,11 @@ export async function linkStatusPagePost(
 }
 
 class PostGoneError extends Error {}
+class NotifyRefusedError extends Error {
+  constructor(readonly result: WindowResult<never>) {
+    super("Subscriber notification refused");
+  }
+}
 const CHANGED = { ok: false as const, code: "conflict" as const, error: "The window changed meanwhile. Reload and try again." };
 
 /** Moves linked scheduled status-page incidents to a new end; the status-page reconciler completes them with their notices. */
@@ -584,6 +609,21 @@ export async function updateMaintenanceWindow(
     }
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
+    // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
+    // Taken once this edit is known to apply; a refusal rolls it back.
+    if (data.notifySubscribers) {
+      // Locked first, so an update that turns a post's notices off meanwhile cannot make this one free. Resolved posts
+      // too: one reopened between this count and the write below would get its notices uncounted.
+      await tx.select({ id: statusPageIncidents.id }).from(statusPageIncidents)
+        .where(eq(statusPageIncidents.maintenanceWindowId, row.id))
+        .orderBy(statusPageIncidents.id).for("update");
+      const pages = await tx.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
+        .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))
+        .union(tx.select({ statusPageId: maintenanceWindowStatusPages.statusPageId }).from(maintenanceWindowStatusPages)
+          .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.notifySubscribers, false))));
+      const refused = await takeNotifyAllowance(pages);
+      if (refused) throw new NotifyRefusedError(refused);
+    }
     if (targets !== undefined) {
       await tx.delete(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
       if (targets.length) await tx.insert(maintenanceWindowTargets).values(targets.map((t) => ({ windowId: row.id, targetType: t.type, targetId: t.id })));
@@ -593,6 +633,11 @@ export async function updateMaintenanceWindow(
     if (state !== "active" && moved) {
       await tx.update(statusPageIncidents).set({ scheduledFor: occurrence.startsAt, scheduledUntil: occurrence.endsAt, updatedAt: now })
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
+      // The same upcoming occurrence at a new time: pages it was posted to are not posted to again, even if the post is gone.
+      if (row.occurrenceStartsAt && row.occurrenceStartsAt > now) {
+        await tx.update(maintenanceWindowStatusPages).set({ postedOccurrenceStartsAt: occurrence.startsAt })
+          .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.postedOccurrenceStartsAt, row.occurrenceStartsAt)));
+      }
     }
     if (data.title !== undefined || data.description !== undefined) {
       // The public post copies the window's text at creation; keep an unresolved one in step with edits.
@@ -648,6 +693,7 @@ export async function updateMaintenanceWindow(
     }).where(eq(maintenanceWindows.id, row.id)).returning();
     });
   } catch (error) {
+    if (error instanceof NotifyRefusedError) return error.result;
     if (error instanceof PostGoneError) return { ok: false, code: "conflict", error: "This window is no longer on a status page. Reload and try again." };
     throw error;
   }

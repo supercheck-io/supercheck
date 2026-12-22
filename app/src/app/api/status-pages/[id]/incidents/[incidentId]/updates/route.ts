@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
+import { createRateLimitHeaders } from "@/lib/api-key-rate-limiter";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }, { restoreWhenOpen: status === "resolved" && restoreComponentStatus === undefined });
     if (!result.success) {
       if (result.forbidden) return await permissionDeniedResponse(authCtx.organizationId, result.message);
-      return NextResponse.json({ error: result.message }, { status: httpStatusForIncidentFailure(result) });
+      return NextResponse.json({ error: result.message }, { status: httpStatusForIncidentFailure(result), headers: result.limit ? createRateLimitHeaders(result.limit) : undefined });
     }
     const { incident } = result;
     return NextResponse.json(

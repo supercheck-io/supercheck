@@ -46,7 +46,7 @@ beforeAll(async () => {
   const work = mkdtempSync(path.join(os.tmpdir(), "upgrade-0055-"));
   try {
     const dir = path.join(work, "src/db/migrations");
-    cpSync(path.join(APP_ROOT, "src/db/migrations"), dir, { recursive: true, filter: (src) => !/\/00(5[6-9]|[6-9]\d)_[^/]*\.sql$/.test(src) });
+    cpSync(path.join(APP_ROOT, "src/db/migrations"), dir, { recursive: true, filter: (src) => !/\/(005[6-9]|00[6-9]\d|0[1-9]\d\d)_[^/]*\.sql$/.test(src) });
     await migrate(work);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -58,6 +58,8 @@ beforeAll(async () => {
       ('${HOOK}', '${PAGE}', 'https://example.test/hook', 'webhook', 'whsec_plaintext_from_1_5_0', NULL),
       ('${MAIL}', '${PAGE}', NULL, 'email', NULL, 'legacy-unsubscribe-token');
     UPDATE status_page_subscribers SET email = id || '@example.test' WHERE mode = 'email';
+    -- Verified: 0108 clears the secret of a webhook that never was.
+    UPDATE status_page_subscribers SET verified_at = now() WHERE mode = 'webhook';
   `);
 }, 240_000);
 

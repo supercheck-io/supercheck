@@ -6,11 +6,12 @@ import path from "node:path";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
+import * as schema from "@/db/schema";
 import { z } from "zod";
 
 // `var`, not `let`: an import below touches `db` while the module graph loads, before a `let` would exist.
-var mockDatabase: ReturnType<typeof drizzle> | undefined;
-jest.mock("@/utils/db", () => ({ get db() { return mockDatabase as ReturnType<typeof drizzle>; } }));
+var mockDatabase: ReturnType<typeof drizzle<typeof schema>> | undefined;
+jest.mock("@/utils/db", () => ({ get db() { return mockDatabase as ReturnType<typeof drizzle<typeof schema>>; } }));
 
 // The real MCP tools run; only the services behind them are replaced, to check the arguments that reach them.
 jest.mock("@/lib/maintenance/windows", () => ({
@@ -22,7 +23,8 @@ jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(), queueLogger: { 
 
 import { createMaintenanceWindow } from "@/lib/maintenance/windows";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { cancelPendingCopilotActions, decideCopilotAction, getCopilotAction, proposeCopilotAction } from "./copilot-actions";
+import { cancelPendingCopilotActions, decideCopilotAction, getCopilotAction, proposeCopilotAction, restoreCancelledCopilotActions } from "./copilot-actions";
+import { appendSreMessage } from "@/sre/lib/session-store";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `copilot_actions_mcp_${randomUUID().replaceAll("-", "")}`;
@@ -58,7 +60,7 @@ beforeAll(async () => {
     timeout: 90_000,
   });
   client = postgres(url.toString(), { max: 10, onnotice: () => {} });
-  mockDatabase = drizzle(client);
+  mockDatabase = drizzle(client, { schema });
   await client.unsafe("SET session_replication_role = replica");
   const now = new Date().toISOString();
   for (const [id, slug] of [[org, "o1"], [otherOrg, "o2"]]) await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${id}, ${slug}, ${slug}, ${now})`;
@@ -106,6 +108,49 @@ it("cancels the waiting proposals of a replaced reply, and only those", async ()
   await cancelPendingCopilotActions(ctx(), [first.actionId]);
   expect(await getCopilotAction(ctx(), first.actionId)).toEqual(expect.objectContaining({ status: "cancelled", outcome: expect.stringMatching(/regenerated/) }));
   expect(await getCopilotAction(ctx(), second.actionId)).toEqual(expect.objectContaining({ status: "pending" }));
+});
+
+const session = { organizationId: org, projectId: project, userId: alice, conversationId: conversation };
+const savedReply = async (ids: string[]) =>
+  (await appendSreMessage({ ...session, role: "assistant", content: "Review it", attachments: [{ type: "copilot_actions", ids }] })).id;
+
+it("two tabs regenerate one reply: whichever ends last, the replaced reply's proposal cannot run", async () => {
+  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 };
+  for (const emptyTabEndsLast of [true, false]) {
+    await client`DELETE FROM sre_copilot_actions`;
+    const { actionId } = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
+    const reply = await savedReply([actionId]);
+    const cancelled = await cancelPendingCopilotActions(ctx(), [actionId]);
+    const restore = () => restoreCancelledCopilotActions(ctx(), cancelled, reply);
+    const replace = () => appendSreMessage({ ...session, role: "assistant", content: "New answer" }, { supersedeMessageId: reply });
+    for (const step of emptyTabEndsLast ? [replace, restore] : [restore, replace]) await step();
+    expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "cancelled", outcome: expect.stringMatching(/regenerated/) }));
+    await expect(decideCopilotAction(ctx(), actionId, "confirm")).rejects.toMatchObject({ code: "conflict" });
+  }
+  await client`DELETE FROM sre_copilot_actions`;
+});
+
+it("gives back only the proposals the regeneration itself cancelled", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  const propose = async () => (await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 })).actionId;
+  const [waiting, declined] = [await propose(), await propose()];
+  const reply = await savedReply([waiting, declined]);
+  await decideCopilotAction(ctx(), declined, "cancel");
+  const cancelled = await cancelPendingCopilotActions(ctx(), [waiting, declined]);
+  expect(cancelled).toEqual([waiting]);
+  await restoreCancelledCopilotActions(ctx(bob), cancelled, reply);
+  expect(await getCopilotAction(ctx(), waiting)).toEqual(expect.objectContaining({ status: "cancelled" }));
+  await restoreCancelledCopilotActions(ctx(), cancelled, reply);
+  const restored = await getCopilotAction(ctx(), waiting);
+  expect(restored).toEqual(expect.objectContaining({ status: "pending" }));
+  expect(restored).not.toHaveProperty("outcome");
+  expect(await getCopilotAction(ctx(), declined)).toEqual(expect.objectContaining({ status: "cancelled" }));
+  // One that ran out meanwhile reads as expired, not as waiting.
+  await cancelPendingCopilotActions(ctx(), [waiting]);
+  await client`UPDATE sre_copilot_actions SET expires_at = now() - interval '1 minute' WHERE id = ${waiting}`;
+  await restoreCancelledCopilotActions(ctx(), [waiting], reply);
+  expect(await getCopilotAction(ctx(), waiting)).toEqual(expect.objectContaining({ status: "expired" }));
+  await client`DELETE FROM sre_copilot_actions`;
 });
 
 it("refuses cards that can only fail: extend or end a window that is not running, cancel one that is over", async () => {

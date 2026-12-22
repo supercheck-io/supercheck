@@ -29,9 +29,15 @@ export const maintenanceReminderFields = {
 export const hasPendingMaintenanceNotices = (incident: Pick<typeof incidents.$inferSelect, "status" | "scheduledUntil">) =>
   incident.status === "scheduled" || (incident.status === "monitoring" && incident.scheduledUntil != null);
 
+export type LockedIncident = Pick<
+  typeof incidents.$inferSelect,
+  "status" | "deliverNotifications" | "autoTransitionDeliverNotificationsAtStart" | "autoTransitionDeliverNotificationsAtEnd"
+>;
+
 /**
  * Writes one public status change and its update inside `tx`: the step every status change shares (manual update,
  * SRE resolve fan-out, component delete). Returns null when `expectedStatus` is set and no longer matches.
+ * `beforeWrite` sees the incident as locked, before anything is written; it throws to refuse.
  */
 export async function writeStatusPageIncidentUpdate(
   tx: Tx,
@@ -39,6 +45,7 @@ export async function writeStatusPageIncidentUpdate(
   data: UpdateIncidentStatusData,
   userId: string | null,
   expectedStatus?: string,
+  beforeWrite?: (current: LockedIncident) => Promise<void>,
 ) {
   const mayResolveSource = data.status === "resolved" && existing.sourceComponentId;
   // Lock every component this resolve may write before the incident, matching reconciliation order (components, then
@@ -58,10 +65,18 @@ export async function writeStatusPageIncidentUpdate(
   // hand since. Read under the incident lock, so a concurrent reopen still counts as a move into resolved.
   // The status before this write, read under the incident lock (after the components, keeping the lock order), so a
   // concurrent update cannot make "suppresses" or "reopened" describe the wrong transition.
-  const [locked] = await tx.select({ status: incidents.status }).from(incidents).where(eq(incidents.id, existing.id)).for("update");
+  const [locked] = await tx
+    .select({
+      status: incidents.status,
+      deliverNotifications: incidents.deliverNotifications,
+      autoTransitionDeliverNotificationsAtStart: incidents.autoTransitionDeliverNotificationsAtStart,
+      autoTransitionDeliverNotificationsAtEnd: incidents.autoTransitionDeliverNotificationsAtEnd,
+    })
+    .from(incidents).where(eq(incidents.id, existing.id)).for("update");
   const previousStatus = locked?.status ?? existing.status;
   const suppresses = Boolean(mayResolveSource) && previousStatus !== "resolved";
   if (expectedStatus && locked?.status !== expectedStatus) return null;
+  if (locked && beforeWrite) await beforeWrite(locked);
   // A manual resolve of an automatically detected incident must not be
   // undone by the next reconciliation tick while the monitor is still down.
   if (suppresses) {

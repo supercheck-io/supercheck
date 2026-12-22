@@ -3,10 +3,10 @@ import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { checkedTick } from "@/lib/sentry-lazy";
 import type { Job, Queue } from "bullmq";
 import { randomUUID } from "crypto";
-import type { Redis } from "ioredis";
 import { db } from "@/utils/db";
 import { jobs } from "@/db/schema";
 import { eq, isNotNull, and } from "drizzle-orm";
+import { commandClient } from "./bullmq-clients";
 import { assertExecutionQueueReady, getQueues } from "./queue";
 import { getNextRunDate } from "@/lib/cron-utils";
 import {
@@ -18,7 +18,6 @@ import {
   JOB_SCHEDULE_TZ,
   jobSchedulerId,
   processScheduledJob,
-  removeLegacyJobRepeatable,
   upsertJobSchedule,
   type ScheduledJobData,
 } from "./scheduler/job-scheduler";
@@ -82,11 +81,8 @@ export async function scheduleJob(options: ScheduleOptions): Promise<string> {
       options.cron,
       tz
     );
-    // A replica of the previous release may still have added the legacy repeatable for this cron (other crons are
-    // removed by the repair sweep, and a legacy tick that sees this scheduler removes itself).
-    // Best effort: the scheduler is live, so a failure here must not report the schedule as failed.
-    await removeLegacyJobRepeatable(jobSchedulerQueue, schedulerId, options.cron, tz)
-      .catch((error: unknown) => console.warn('[JobScheduler] Could not remove a legacy repeatable of job %s:', options.jobId, error));
+    // A replica of an older release may still have added a legacy repeatable: its tick removes itself once it sees this
+    // scheduler, and the repair sweep removes the rest.
 
     // Update the job's nextRunAt field in the database
     let nextRunAt = null;
@@ -271,7 +267,7 @@ export async function initializeJobSchedulers() {
     try {
       // Test Redis connection first
       const { jobSchedulerQueue } = await getQueues();
-      const redisClient = (await jobSchedulerQueue.client) as unknown as Redis;
+      const redisClient = await commandClient(jobSchedulerQueue);
       await redisClient.ping();
 
       // Acquire distributed lock to prevent multiple instances from initializing simultaneously
@@ -373,7 +369,7 @@ let jobRepairCursor = ''; // last id handled, kept in memory so rows that keep f
  */
 export async function repairJobSchedules(): Promise<{ repaired: number; failed: number; skipped?: boolean }> {
   const { jobSchedulerQueue } = await getQueues();
-  const redisClient = (await jobSchedulerQueue.client) as unknown as Redis;
+  const redisClient = await commandClient(jobSchedulerQueue);
   const lockToken = `${process.pid}:${randomUUID()}`;
   if (await redisClient.exists(JOB_INIT_LOCK_KEY)) return { repaired: 0, failed: 0, skipped: true };
   if (!(await redisClient.set(JOB_REPAIR_LOCK_KEY, lockToken, 'EX', 60, 'NX'))) return { repaired: 0, failed: 0, skipped: true };
