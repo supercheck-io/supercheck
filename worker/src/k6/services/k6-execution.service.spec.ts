@@ -772,9 +772,9 @@ describe('K6ExecutionService', () => {
         ) as string;
 
         expect(prepared.endsWith(original)).toBe(true);
-        expect(prepared.indexOf('globalThis.getSecret')).toBeLessThan(
-          prepared.length - original.length,
-        );
+        const helperAt = prepared.indexOf('globalThis.getSecret');
+        expect(helperAt).toBeGreaterThanOrEqual(0);
+        expect(helperAt).toBeLessThan(prepared.length - original.length);
       },
     );
 
