@@ -131,6 +131,32 @@ test("home: proof and AI SRE come before the rest of the platform, and the incid
   await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
 });
 
+test("home hero: the button sits beside one line of text, and below it on phones", async ({ page }) => {
+  await page.goto("/");
+  const hero = page.locator("main section").filter({ has: page.locator("h1") });
+  const text = hero.locator("p").first();
+  const button = hero.getByRole("link", { name: "Start free" });
+  const boxes = async () => {
+    const t = await text.boundingBox();
+    const b = await button.boundingBox();
+    if (!t || !b) throw new Error("hero text or button is not visible");
+    return { t, b };
+  };
+
+  for (const width of [768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { t, b } = await boxes();
+    expect(b.x + b.width, `button is left of the text at ${width}px`).toBeLessThan(t.x);
+    expect(Math.abs(b.y + b.height / 2 - (t.y + t.height / 2)), `same row at ${width}px`).toBeLessThan(2);
+    expect(t.height, `text is one line at ${width}px`).toBeLessThan(40);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { t, b } = await boxes();
+  expect(b.y).toBeGreaterThan(t.y + t.height);
+  expect(Math.abs(b.width - t.width), "button is full width on phones").toBeLessThan(2);
+});
+
 test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await page.goto("/");

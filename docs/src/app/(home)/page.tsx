@@ -167,19 +167,19 @@ export default async function HomePage() {
 
       <main>
         {/* Hero */}
-        <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-24">
+        <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-20">
           <h1 className="max-w-5xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05]">
             Open-source testing, monitoring, and AI SRE{" "}
             <span className="whitespace-nowrap">
               – <span className="hero-accent">as code</span>
             </span>
           </h1>
-          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
-            Playwright and k6 tests, uptime monitors, AI incident response and status pages in one
-            platform on Supercheck Cloud. Start with a 30-day free trial, no card required.
-          </p>
-          <div className="mt-8">
-            <a href={SIGN_UP_URL} className={`${primaryButton} w-full sm:w-auto`}>
+          {/* Phones: text, then a full-width button. Wider: the button with the text beside it. */}
+          <div className="mt-5 flex flex-col gap-6 sm:mt-7 sm:flex-row-reverse sm:items-center sm:justify-end">
+            <p className="text-lg leading-relaxed text-fd-muted-foreground">
+              Tests, uptime checks, incidents and status pages in one place.
+            </p>
+            <a href={SIGN_UP_URL} className={`${primaryButton} shrink-0`}>
               Start free
               <ArrowRight className="size-4" aria-hidden="true" />
             </a>
