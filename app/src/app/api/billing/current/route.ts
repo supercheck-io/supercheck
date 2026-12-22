@@ -124,6 +124,8 @@ export async function GET() {
         status: access.status ?? "none",
         accessReason: access.reason,
         hasBillingCustomer: isCloudHosted() && Boolean(org.polarCustomerId),
+        // The plan is cleared when a subscription is revoked, so it cannot tell whether one ever existed.
+        hasSubscribed: Boolean(org.subscriptionId),
         subscriptionEndsAt: access.subscriptionEndsAt ?? null,
         currentPeriodStart: periodStart,
         currentPeriodEnd: periodEnd,
