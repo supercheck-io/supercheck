@@ -64,6 +64,12 @@ export function displayTestScript(script: string): string {
   return redactText(decodeStoredTestScript(script) ?? '')
 }
 
+/** Text for a terminal table: a stored carriage return or other control character must not move the cursor over printed text. */
+export function terminalText(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\r\n/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, ' ')
+}
+
 export function encodeStoredTestScript(script: string): string {
   const decoded = decodeStoredTestScript(script) ?? ''
   return Buffer.from(sanitizeTestScript(decoded), 'utf8').toString('base64')

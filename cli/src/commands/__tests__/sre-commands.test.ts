@@ -877,6 +877,14 @@ describe('AI SRE CLI Commands', () => {
       expect(mockOutput).toHaveBeenCalledWith(`// Login\n${source}\n`, { redact: true })
       expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     })
+
+    it.each([false, true])('--include-script keeps stored control characters from overwriting the terminal line (exact: %s)', async (exact) => {
+      const script = Buffer.from('const a = 1\r\nhidden()\rshown()\u009b2K\n').toString('base64')
+      mockGet.mockResolvedValue({ data: { id: 'j1', tests: [{ id: 't1', name: 'Log\rin', script }] } })
+      setRevealSecrets(exact)
+      try { await jobCommand.parseAsync(['node', 'job', 'get', 'j1', '--include-script']) } finally { setRevealSecrets(false) }
+      expect(mockOutput).toHaveBeenCalledWith('// Log in\nconst a = 1\nhidden() shown() 2K\n', { redact: !exact })
+    })
   })
 
   describe('test tag commands', () => {

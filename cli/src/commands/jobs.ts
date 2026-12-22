@@ -18,7 +18,7 @@ import { getStoredBaseUrl, requireTriggerKey } from '../auth/store.js'
 import { withSpinner } from '../utils/spinner.js'
 import { extractUuidFromFilename, remoteOnlyTestType } from '../utils/slug.js'
 import { normalizeTestTypeForApi, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
-import { decodeStoredTestScript, displayTestScript } from '../utils/script.js'
+import { decodeStoredTestScript, displayTestScript, terminalText } from '../utils/script.js'
 import { runCommand } from '../utils/exec.js'
 import { createTempPlaywrightConfig } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
@@ -301,7 +301,7 @@ jobCommand
     if (!options.includeScript || getOutputFormat() !== 'table') return
     const exact = canRevealSecrets()
     if (!exact && scripts.some((script) => redactText(script) !== script)) logger.warn('Script output is redacted. Use --show-secrets to print the exact scripts.')
-    tests.forEach((test, index) => logger.output(`// ${String(test.name ?? test.title ?? test.id)}\n${scripts[index]}`, { redact: !exact }))
+    tests.forEach((test, index) => logger.output(terminalText(`// ${String(test.name ?? test.title ?? test.id)}\n${scripts[index]}`), { redact: !exact }))
   })
 
 jobCommand
