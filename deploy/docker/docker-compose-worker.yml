@@ -59,8 +59,16 @@
 # WORKER_REPLICAS=1
 # ----------------------------------------
 
+# Docker keeps container logs forever by default. Keep at most 50 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   worker:
+    logging: *default-logging
     # Compose sends SIGKILL after 10s by default; the worker drains in-flight runs for up to
     # WORKER_SHUTDOWN_DRAIN_MS (default 20s) first. Keep this above that value.
     stop_grace_period: 30s

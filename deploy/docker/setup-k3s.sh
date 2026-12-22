@@ -13,6 +13,8 @@
 # Upgrades: re-run this script. It is idempotent and refreshes the execution
 # policy (NetworkPolicy, quota, RBAC). To refresh only those manifests without
 # touching K3s or gVisor, run: sudo bash setup-k3s.sh --execution-plane-only
+# An installed K3s keeps its version. To upgrade it, see
+# https://supercheck.io/docs/app/deployment/self-hosted#upgrade-k3s
 #
 # Prerequisites:
 #   - Ubuntu 22.04+ or Debian 12+ (amd64/arm64)
@@ -93,6 +95,18 @@ ensure_api_tls_san() {
   done
   error "K3s did not come back within 120 seconds after adding the host IP"
   exit 1
+}
+
+# An installed K3s is never upgraded here: Kubernetes must move one minor version at a time, and
+# each step restarts the cluster. Point the operator at the documented steps instead.
+warn_outdated_k3s() {
+  local installed installed_minor pinned_minor
+  installed="$(k3s --version 2>/dev/null | awk 'NR == 1 {print $3}' || true)"
+  installed_minor="$(cut -d. -f2 <<<"$installed")"
+  pinned_minor="$(cut -d. -f2 <<<"$K3S_VERSION")"
+  if [[ ! "$installed_minor" =~ ^[0-9]+$ ]] || (( installed_minor >= pinned_minor )); then return 0; fi
+  warn "K3s ${installed} is older than the version this release installs (${K3S_VERSION})"
+  warn "Upgrade it when no tests are running: https://supercheck.io/docs/app/deployment/self-hosted#upgrade-k3s"
 }
 
 # ─── Execution-plane manifests (idempotent; also run alone by --execution-plane-only) ───
@@ -488,7 +502,8 @@ info "Starting Supercheck K3s + gVisor setup..."
 # ─── Configuration ────────────────────────────────────────────────────────────
 
 # Pin K3s to a vetted version and use the official gVisor release channel format.
-K3S_VERSION="v1.32.10+k3s1"
+# When it moves to a new minor, extend the version list under "Upgrade K3s" in the self-hosted docs.
+K3S_VERSION="v1.37.4+k3s1"
 # gVisor is pinned for the same reason as K3s: the release archive's contents are
 # part of the contract (runsc plus the gvisor-bin/ sidecar tree), and an upstream
 # packaging change has already broken installs twice. Override with GVISOR_RELEASE.
@@ -505,6 +520,7 @@ install_metadata_block
 
 if command -v k3s &>/dev/null; then
   warn "K3s is already installed, skipping installation"
+  warn_outdated_k3s
   ensure_api_tls_san
 else
   log "Installing K3s ${K3S_VERSION} with containerd runtime..."

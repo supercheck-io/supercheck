@@ -18,7 +18,7 @@ jest.mock("@/lib/queue", () => ({
 
 jest.mock("@/sre/lib/background-alert-triage", () => ({
   processSreBackgroundAlertTriageJob: jest.fn(),
-  recordTriageSkipped: jest.fn(),
+  recordTriageSkipped: jest.fn(async () => true),
 }));
 
 jest.mock("@/sre/lib/feature-gates", () => ({
@@ -120,11 +120,12 @@ describe("initializeSreAlertTriageProcessor", () => {
       const handler = await getHandler();
       const moveToDelayed = jest.fn().mockResolvedValue(undefined);
       const updateData = jest.fn();
+      const data = { orgLimitFirstBlockedAt: Date.now() - 60_000 };
 
-      await expect(
-        handler({ data: { orgLimitFirstBlockedAt: Date.now() - 60_000 }, moveToDelayed, updateData }, "tok"),
-      ).rejects.toBeInstanceOf(DelayedError);
+      await expect(handler({ data, moveToDelayed, updateData }, "tok")).rejects.toBeInstanceOf(DelayedError);
       expect(updateData).not.toHaveBeenCalled();
+      // The alert was counted before the job was first deferred.
+      expect(processSreBackgroundAlertTriageJob).toHaveBeenCalledWith(data, { deferredReplay: true });
     });
 
     it("gives up deferring once the window since the first block has passed", async () => {
@@ -132,13 +133,27 @@ describe("initializeSreAlertTriageProcessor", () => {
       (processSreBackgroundAlertTriageJob as jest.Mock).mockResolvedValue(limited);
       const handler = await getHandler();
       const moveToDelayed = jest.fn();
+      const firstBlockedAt = Date.now() - ORG_LIMIT_DEFER_WINDOW_MS - 1;
 
-      await expect(
-        handler({ data: { orgLimitFirstBlockedAt: Date.now() - ORG_LIMIT_DEFER_WINDOW_MS - 1 }, moveToDelayed }, "tok"),
-      ).resolves.toEqual(limited);
+      await expect(handler({ data: { orgLimitFirstBlockedAt: firstBlockedAt }, moveToDelayed }, "tok")).resolves.toEqual(limited);
       expect(moveToDelayed).not.toHaveBeenCalled();
       // The incident is left without AI triage: its timeline says why.
-      expect(recordTriageSkipped).toHaveBeenCalledWith("inc-1", "org_concurrency_limit");
+      expect(recordTriageSkipped).toHaveBeenCalledWith("inc-1", "org_concurrency_limit", { blockedSince: new Date(firstBlockedAt) });
+    });
+
+    it("fails the job when the give-up note could not be saved, so BullMQ tries again", async () => {
+      (processSreBackgroundAlertTriageJob as jest.Mock).mockResolvedValue({
+        success: true,
+        skipped: true,
+        reason: "org_concurrency_limit",
+        incidentId: "inc-1",
+      });
+      (recordTriageSkipped as jest.Mock).mockResolvedValueOnce(false);
+      const handler = await getHandler();
+
+      await expect(
+        handler({ data: { orgLimitFirstBlockedAt: Date.now() - ORG_LIMIT_DEFER_WINDOW_MS - 1 }, moveToDelayed: jest.fn() }, "tok"),
+      ).rejects.toThrow("Could not record the skipped triage");
     });
 
     it("does not throw for skipped jobs", async () => {

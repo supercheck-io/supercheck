@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { useTags } from "@/hooks/use-tags";
+import { tagStyle } from "@/lib/tag-style";
 
 interface Tag {
   id: string;
@@ -94,11 +95,7 @@ export function DataTableTagFilter<TData, TValue>({
                       variant="secondary"
                       key={tag.id}
                       className="rounded-sm px-1 font-normal"
-                      style={
-                        tag.color
-                          ? { backgroundColor: tag.color + "20", color: tag.color }
-                          : {}
-                      }
+                      style={tagStyle(tag.color)}
                     >
                       {tag.name}
                     </Badge>

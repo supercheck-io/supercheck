@@ -6,6 +6,7 @@
     "listSreIncidentResources",
     "listSreServices",
     "listSreDeployments",
+    "listSreIntegrations",
     "getSreIncident",
     "getSreIncidentTimeline",
     "getSreIncidentPostmortem",

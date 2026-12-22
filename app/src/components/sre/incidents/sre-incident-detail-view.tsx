@@ -64,7 +64,8 @@ function writeTabToUrl(tab: IncidentTab) {
   if (tab === "overview") url.searchParams.delete("tab");
   else url.searchParams.set("tab", tab);
   url.hash = "";
-  window.history.replaceState(window.history.state, "", url);
+  // null, not history.state: Next.js skips its own sync when it sees its markers, and its next refresh would restore the old tab.
+  window.history.replaceState(null, "", url);
 }
 
 export function SreIncidentDetailView({
@@ -138,7 +139,13 @@ export function SreIncidentDetailView({
   const publicIncidents = detail.publicIncidents ?? [];
   const openPublicIncidents = publicIncidents.filter((post) => ["investigating", "identified", "monitoring"].includes(post.status));
   // The public side is over but the incident is still open: prompt, never close it automatically (a resolve needs a summary).
-  const publicAllResolved = open && permissions.canUpdate && publicIncidents.length > 0 && publicIncidents.every((post) => post.status === "resolved");
+  // After a reopen, posts resolved before it belong to the closed period and say nothing about the new one.
+  const publicAllResolved =
+    open &&
+    permissions.canUpdate &&
+    publicIncidents.length > 0 &&
+    publicIncidents.every((post) => post.status === "resolved") &&
+    (!incident.reopenedAt || publicIncidents.some((post) => post.resolvedAt && post.resolvedAt > incident.reopenedAt!));
   const statusPagePosts = permissions.canPostToStatusPage ? openPublicIncidents : [];
 
   const runControls = permissions.canInvestigate ? (
