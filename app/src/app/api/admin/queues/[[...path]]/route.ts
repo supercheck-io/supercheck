@@ -420,6 +420,7 @@ const handleApiRoute = async (
       try {
         const result = await route.handler({
           queues: state.queues,
+          uiConfig: state.uiConfig,
           query,
           params: match.params,
           body,
