@@ -19,7 +19,7 @@ import {
 } from "@/lib/status-page-system-messages";
 import { eq, and, inArray, notInArray, sql } from "drizzle-orm";
 import { hasPendingMaintenanceNotices, writeStatusPageIncidentUpdate, type LockedIncident } from "@/lib/status-page-incident-update";
-import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
+import { lockStatusPageComponents, statusToSaveForMaintenance } from "@/lib/status-page-reconciliation";
 import {
   INCIDENT_MESSAGE_MAX_LENGTH,
   INCIDENT_TITLE_MAX_LENGTH,
@@ -313,7 +313,7 @@ export async function insertStatusPageIncident(
             await tx.insert(incidentComponents).values({
               incidentId: incident.id,
               componentId,
-              oldStatus: component.status,
+              oldStatus: await statusToSaveForMaintenance(tx, componentId, component.status),
               newStatus:
                 validatedData.status === "scheduled"
                   ? "under_maintenance"
