@@ -64,6 +64,22 @@ test("home: canonical and accessible names for the search and video buttons", as
   await expect(page.getByRole("button", { name: "Watch the overview · 2 min video" })).toBeVisible();
 });
 
+test("home: proof and AI SRE come before the rest of the platform, and the incident is labelled as an example", async ({ page }) => {
+  await page.goto("/");
+  const headings = await page.getByRole("heading", { level: 2 }).allTextContents();
+  expect(headings.slice(0, 4)).toEqual([
+    "Check it yourself",
+    "From alert to likely cause, with the evidence",
+    "One place for the work between deploy and incident",
+    "Check your site for free",
+  ]);
+  const example = page.getByRole("figure", { name: "Checkout API: Monitor down" });
+  await expect(example.getByText("Example", { exact: true })).toBeVisible();
+  await expect(example).toContainText("From our demo project");
+  const proof = page.getByRole("region", { name: "Check it yourself" }).getByRole("link");
+  await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
+});
+
 test("without an API URL the tool pages show the methodology and a Supercheck link, no form", async ({ page }) => {
   test.skip(process.env.E2E_TOOLS === "configured", "needs the default (unconfigured) build");
   await page.goto("/tools/security-headers-checker");

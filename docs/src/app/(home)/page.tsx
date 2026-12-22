@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, BellRing, CircleCheck, Code, Globe, Radio, Siren, Sparkles } from "lucide-react";
+import { ArrowRight, Code, Globe, Radio } from "lucide-react";
 import { SiteHeader } from "../../components/site-header";
 import { CodeWindow } from "../../components/landing/code-window";
+import { IncidentExample } from "../../components/landing/incident-example";
 import { CopyCommand, HeroVideo } from "../../components/landing/interactive";
 import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, textLink, type Area } from "../../components/landing/ui";
 import { SiteFooter } from "../../components/site-footer";
@@ -57,23 +58,8 @@ const jsonLd = {
   ],
 };
 
-// Order follows the path of a failure: tested, caught, handled, announced.
+// AI SRE has its own section above; these are the parts that find a failure and tell people about it.
 const products = [
-  {
-    title: "Automate",
-    area: "automate" as Area,
-    icon: Code,
-    summary: "Write, record and run end-to-end and load tests.",
-    href: "/docs/app/automate",
-    shot: { src: "/screenshots/site/playground-editor.webp", alt: "Playground editor with a Playwright checkout test" },
-    items: [
-      "Playwright browser, API and database tests",
-      "k6 load tests with live logs and run comparison",
-      "Jobs on a schedule or from CI",
-      "Recorder extension for Chrome and Edge",
-      "Requirements with coverage tracking",
-    ],
-  },
   {
     title: "Monitor",
     area: "monitor" as Area,
@@ -90,18 +76,18 @@ const products = [
     ],
   },
   {
-    title: "Respond",
-    area: "respond" as Area,
-    icon: Siren,
-    summary: "A failing monitor or job with incident creation on opens an incident you can work from.",
-    href: "/docs/app/investigate",
-    shot: { src: "/screenshots/site/incident-workspace-overview.webp", alt: "Incident workspace for a Checkout API outage with an AI summary" },
+    title: "Automate",
+    area: "automate" as Area,
+    icon: Code,
+    summary: "Write, record and run end-to-end and load tests.",
+    href: "/docs/app/automate",
+    shot: { src: "/screenshots/site/playground-editor.webp", alt: "Playground editor with a Playwright checkout test" },
     items: [
-      "One incident per failing source, resolved on recovery unless acknowledged",
-      "AI SRE investigations that cite evidence",
-      "Copilot chat and a service catalog",
-      "Read-only connectors: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog",
-      "Private Agent for internal systems",
+      "Playwright browser, API and database tests",
+      "k6 load tests with live logs and run comparison",
+      "Jobs on a schedule or from CI",
+      "Recorder extension for Chrome and Edge",
+      "Requirements with coverage tracking",
     ],
   },
   {
@@ -119,12 +105,10 @@ const products = [
   },
 ];
 
-const flow: { step: string; body: string; area: Area; icon: typeof Globe }[] = [
-  { step: "Check", body: "A monitor or job with alerts enabled fails past its threshold.", area: "monitor", icon: Globe },
-  { step: "Alert", body: "Your channels are notified.", area: "communicate", icon: BellRing },
-  { step: "Incident", body: "An incident opens with its alerts.", area: "respond", icon: Siren },
-  { step: "Investigate", body: "AI SRE investigates and cites evidence. You decide the fix.", area: "ai", icon: Sparkles },
-  { step: "Recover", body: "The check passes and an unacknowledged incident resolves.", area: "monitor", icon: CircleCheck },
+const proof = [
+  { title: "Read the code", body: "The core is open source under AGPLv3.", href: GITHUB_URL },
+  { title: "Changelog", body: "Every release, with its date and what changed.", href: "/changelog" },
+  { title: "Security", body: "How runs are isolated, and how to report a problem.", href: "/security" },
 ];
 
 const configExample = `import { defineConfig } from '@supercheck/cli'
@@ -184,15 +168,7 @@ export default async function HomePage() {
       <main>
         {/* Hero */}
         <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-24">
-          <a
-            href="https://github.com/supercheck-io/supercheck"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-h-6 items-center text-sm text-fd-muted-foreground transition-colors hover:text-fd-foreground"
-          >
-            Open source under AGPLv3 · View on GitHub
-          </a>
-          <h1 className="mt-4 max-w-5xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05]">
+          <h1 className="max-w-5xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05]">
             Open-source testing, monitoring, and AI SRE{" "}
             <span className="whitespace-nowrap">
               – <span className="hero-accent">as code</span>
@@ -202,25 +178,14 @@ export default async function HomePage() {
             Playwright and k6 tests, uptime monitors, AI incident response and status pages in one
             platform on Supercheck Cloud. Start with a 30-day free trial, no card required.
           </p>
-          <div className="mt-8 grid gap-10 lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-0">
-            <div className="flex flex-col items-start lg:pr-12">
-              <div className="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
-                <a href={SIGN_UP_URL} className={primaryButton}>
-                  Start free
-                  <ArrowRight className="size-4" aria-hidden="true" />
-                </a>
-              </div>
-              <div className="mt-5">
-                <CopyCommand />
-              </div>
-              <p className="mt-2 text-sm text-fd-muted-foreground">
-                then <code className="font-mono text-[13px] text-fd-foreground">supercheck init</code>
-              </p>
-            </div>
-            <ToolsBand />
+          <div className="mt-8">
+            <a href={SIGN_UP_URL} className={`${primaryButton} w-full sm:w-auto`}>
+              Start free
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </a>
           </div>
 
-          <div className="mt-14 md:mt-16">
+          <div className="mt-12 md:mt-14">
             <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-fd-border bg-fd-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_24px_48px_-24px_rgb(0_0_0/0.25)]">
               <HeroVideo>
                 <Image
@@ -235,6 +200,80 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+
+        {/* Proof: only things a visitor can open and check */}
+        <section aria-labelledby="proof-heading" className="border-t border-fd-border">
+          <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
+            <h2 id="proof-heading" className="text-lg font-semibold tracking-tight">Check it yourself</h2>
+            <ul className="grid gap-5 sm:grid-cols-3 sm:gap-8">
+              {proof.map((item) => (
+                <li key={item.href}>
+                  <Link href={item.href} className={textLink}>
+                    {item.title}
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                  <p className="mt-0.5 text-sm text-fd-muted-foreground">{item.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* AI SRE */}
+        <section className="border-t border-fd-border bg-fd-card/40">
+          <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-20 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
+            <div>
+              <SectionHeading eyebrow="AI SRE" title="From alert to likely cause, with the evidence">
+                A failing monitor or job with incident creation on opens an incident. AI SRE reads its results and the
+                logs and metrics you connect, and links findings to the evidence. It is read-only: you decide the fix.
+              </SectionHeading>
+              <CheckList
+                area="ai"
+                className="mt-6"
+                items={[
+                  "One incident per failing source, resolved on recovery unless acknowledged",
+                  "Rates its confidence and says when the evidence is not enough",
+                  "Read-only connectors: GitHub, Kubernetes, Prometheus, Grafana, Sentry, Datadog and more",
+                  "Private Agent for systems inside your network",
+                  "Copilot chat for follow-up questions on paid plans",
+                ]}
+              />
+              <Link href="/product/ai-sre" className={`${textLink} mt-6`}>
+                See how AI SRE works
+                <ArrowRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            <IncidentExample />
+          </div>
+        </section>
+
+        {/* Product */}
+        <section className="border-t border-fd-border">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
+            <SectionHeading eyebrow="Platform" title="One place for the work between deploy and incident">
+              Tests, uptime, incidents and status pages, sharing one set of projects, alerts and history.
+            </SectionHeading>
+            <div className="mt-12 grid gap-14 lg:grid-cols-3 lg:gap-8">
+              {products.map((product) => (
+                <div key={product.title}>
+                  <Screenshot src={product.shot.src} alt={product.shot.alt} />
+                  <div className="mt-6 flex items-center gap-3">
+                    <IconChip icon={product.icon} area={product.area} />
+                    <h3 className="text-xl font-semibold tracking-tight">{product.title}</h3>
+                  </div>
+                  <p className="mt-3 text-fd-muted-foreground">{product.summary}</p>
+                  <CheckList items={product.items} area={product.area} className="mt-5" />
+                  <Link href={product.href} className={`${textLink} mt-5`}>
+                    {product.title} docs
+                    <ArrowRight className="size-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <ToolsBand />
 
         {/* Works with */}
         <section aria-labelledby="works-with-heading" className="border-t border-fd-border">
@@ -260,60 +299,6 @@ export default async function HomePage() {
           </div>
         </section>
 
-
-        {/* Product */}
-        <section className="border-t border-fd-border">
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
-            <SectionHeading eyebrow="Platform" title="One place for the work between deploy and incident">
-              Tests, uptime, incidents and status pages, sharing one set of projects, alerts and history.
-            </SectionHeading>
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-xl border border-fd-border bg-fd-border lg:grid-cols-5">
-              {flow.map((item, index) => (
-                <li key={item.step} className="bg-fd-background p-5">
-                  <div className="flex items-center justify-between">
-                    <IconChip icon={item.icon} area={item.area} />
-                    <p className="font-mono text-xs text-fd-muted-foreground">{String(index + 1).padStart(2, "0")}</p>
-                  </div>
-                  <h3 className="mt-4 font-semibold">{item.step}</h3>
-                  <p className="mt-1 text-sm leading-relaxed text-fd-muted-foreground">{item.body}</p>
-                </li>
-              ))}
-            </ol>
-            <div className="mt-16 space-y-20 md:space-y-28">
-              {products.map((product, index) => (
-                <div
-                  key={product.title}
-                  className={`grid items-center gap-8 lg:gap-14 ${index % 2 === 1 ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]" : "lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"}`}
-                >
-                  <div className={index % 2 === 1 ? "lg:order-2" : undefined}>
-                    <IconChip icon={product.icon} area={product.area} />
-                    <h3 className="mt-4 text-2xl font-semibold tracking-tight">{product.title}</h3>
-                    <p className="mt-2 text-fd-muted-foreground">{product.summary}</p>
-                    <CheckList items={product.items} area={product.area} className="mt-6" />
-                    <Link href={product.href} className={`${textLink} mt-6`}>
-                      {product.title} docs
-                      <ArrowRight className="size-3.5" aria-hidden="true" />
-                    </Link>
-                  </div>
-                  <div className={index % 2 === 1 ? "lg:order-1" : undefined}>
-                    <Screenshot src={product.shot.src} alt={product.shot.alt} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* Solutions */}
-        <section className="border-t border-fd-border bg-fd-card/40">
-          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
-            <SectionHeading eyebrow="Solutions" title="Built for the people who keep software working">
-              How developers, SRE, QA and engineering leaders use Supercheck.
-            </SectionHeading>
-            <SolutionCards className="mt-12" />
-          </div>
-        </section>
-
         {/* As code */}
         <section className="border-t border-fd-border">
           <div className="mx-auto grid max-w-6xl items-start gap-12 px-4 py-20 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -322,6 +307,12 @@ export default async function HomePage() {
                 Define tests, monitors and jobs in one TypeScript file. Review in pull requests, deploy from
                 your terminal or CI.
               </SectionHeading>
+              <div className="mt-6">
+                <CopyCommand />
+                <p className="mt-2 text-sm text-fd-muted-foreground">
+                  then <code className="font-mono text-[13px] text-fd-foreground">supercheck init</code>
+                </p>
+              </div>
               <div className="mt-8 overflow-hidden rounded-lg border border-fd-border">
                 <table className="w-full text-sm">
                   <thead className="bg-fd-muted/40 text-left text-xs text-fd-muted-foreground">
@@ -363,6 +354,16 @@ export default async function HomePage() {
               </div>
             </div>
             <CodeWindow code={configExample} filename="supercheck.config.ts" />
+          </div>
+        </section>
+
+        {/* Solutions */}
+        <section className="border-t border-fd-border bg-fd-card/40">
+          <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 md:py-24">
+            <SectionHeading eyebrow="Solutions" title="Built for the people who keep software working">
+              How developers, SRE, QA and engineering leaders use Supercheck.
+            </SectionHeading>
+            <SolutionCards className="mt-12" />
           </div>
         </section>
 
