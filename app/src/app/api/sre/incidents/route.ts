@@ -107,8 +107,8 @@ export async function POST(request: NextRequest) {
     if (!result.ok) {
       if (result.code === "forbidden") return permissionDeniedResponse(auth.context.organizationId, "Insufficient permissions to create incidents");
       if (result.code === "subscription_required") return NextResponse.json({ error: result.error, code: result.code }, { status: 402 });
-      if (result.code === "rate_limited") {
-        return NextResponse.json({ error: result.error }, { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
+      if (result.code === "rate_limited" || result.code === "unavailable") {
+        return NextResponse.json({ error: result.error }, { status: result.code === "unavailable" ? 503 : 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
       }
       return NextResponse.json(
         { error: result.error, ...(result.code === "invalid" && result.fieldErrors ? { fieldErrors: result.fieldErrors } : {}) },

@@ -9,6 +9,7 @@ import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { canCreateTags, canDeleteTags } from "@/lib/rbac/client-permissions";
+import { tagStyle } from "@/lib/tag-style";
 
 /** Project tag picker for the monitor form, with the same create and delete rights as the test and requirement forms. */
 export function MonitorTagsField({
@@ -65,7 +66,7 @@ export function MonitorTagList({ monitorId }: { monitorId: string }) {
             variant="secondary"
             className="block max-w-[12rem] truncate text-xs"
             title={tag.name}
-            style={tag.color ? { backgroundColor: tag.color + "20", color: tag.color } : {}}
+            style={tagStyle(tag.color)}
           >
             {tag.name}
           </Badge>

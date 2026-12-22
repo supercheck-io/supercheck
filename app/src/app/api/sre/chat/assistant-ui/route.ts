@@ -38,8 +38,9 @@ import {
 } from "@/sre/lib/session-store";
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
-import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes } from "@/lib/sre/copilot-actions";
-import { actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
+import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes, restoreCancelledCopilotActions } from "@/lib/sre/copilot-actions";
+import { ACTION_ONLY_REPLY, actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
+import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
@@ -480,6 +481,7 @@ export async function POST(request: NextRequest) {
     parts: [{ type: "text" as const, text: row.content ?? "" }],
   });
   let history: SreAssistantUiMessage[] = [];
+  let replacedActionIds: string[] = [];
   if (conversation) {
     try {
       const assistantIds = [
@@ -513,8 +515,7 @@ export async function POST(request: NextRequest) {
             { status: 400 },
           );
         }
-        // The replaced reply's cards disappear with it, so its waiting proposals must not run or count any more.
-        await cancelPendingCopilotActions(context, actionIdsFromAttachments(target.attachments));
+        replacedActionIds = actionIdsFromAttachments(target.attachments);
       }
       const verified = claimed.filter((message) => {
         if (message.role === "user") return true;
@@ -636,6 +637,9 @@ export async function POST(request: NextRequest) {
   const modelId = getActualModelName();
   const activeConversationId = conversation.id;
   const assistantMessageId = randomUUID();
+  // The replaced reply's cards disappear with it, so its waiting proposals must not run or count any more. Done only once
+  // nothing can refuse the request, and undone below if the regeneration produces nothing.
+  const cancelledActionIds = await cancelPendingCopilotActions(context, replacedActionIds);
   // The model must not claim an action ran unless it did: give it this chat's latest decisions.
   const actionOutcomes = await recentCopilotActionOutcomes(activeConversationId, context.userId);
   const result = streamText({
@@ -709,11 +713,24 @@ export async function POST(request: NextRequest) {
       "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
     onFinish: async ({ responseMessage, isAborted, outcome, finishReason }) => {
       // On a client disconnect onFinish can run from cancel() with isAborted false, so check the outcome too.
-      if (isAborted || outcome?.status === "aborted") {
-        const partial = getTextFromUiMessage(responseMessage);
-        const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
-        // A stopped regeneration that produced nothing leaves the original reply in place.
-        if (supersede && !partial) return;
+      const partial = getTextFromUiMessage(responseMessage);
+      const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
+      const stopped = isAborted || outcome?.status === "aborted";
+      const failed = outcome?.status === "failed" || finishReason === "error";
+      const proposedActionIds = extractActionIds(responseMessage.parts);
+      // A regeneration that produced nothing leaves the original reply in place, with its proposals. Its own have no card.
+      if (supersede && regenerationIsEmpty({ text: partial, actionCount: proposedActionIds.length, ended: stopped || failed, finishReason })) {
+        try {
+          await cancelPendingCopilotActions(context, proposedActionIds);
+          await restoreCancelledCopilotActions(context, cancelledActionIds, supersede);
+        } catch (error) {
+          logger.error({ error }, "Failed to restore the proposals of a kept Copilot reply");
+        }
+        return;
+      }
+      // A provider error ends a reply like a stop does: a cut-off text is not a finished answer. A first reply that
+      // failed before any text falls through and stores the explanation below.
+      if (stopped || (failed && partial)) {
         try {
           await appendSreMessage(
             {
@@ -724,7 +741,7 @@ export async function POST(request: NextRequest) {
               conversationId: activeConversationId,
               role: "assistant",
               content: partial || "This reply was interrupted before it finished.",
-              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }, ...activityAttachments(responseMessage.parts), ...actionAttachments(responseMessage.parts)],
+              attachments: [{ type: SRE_MESSAGE_INTERRUPTED }, ...citationAttachments(extractCitations(responseMessage.parts, partial)), ...activityAttachments(responseMessage.parts), ...actionAttachments(responseMessage.parts)],
               modelId,
             },
             // The partial regeneration replaces its target, as a finished one does, so a reload shows one reply.
@@ -745,8 +762,8 @@ export async function POST(request: NextRequest) {
           : streamedText) ||
         (finishReason === "tool-calls"
           ? "Copilot reached its tool-call limit for this turn. Ask a narrower question or continue."
-          : extractActionIds(responseMessage.parts).length
-            ? "Review the proposed change below. Nothing changes until you confirm it."
+          : proposedActionIds.length
+            ? ACTION_ONLY_REPLY
             : "Copilot could not complete the read-only check. No failed connector result was treated as evidence.");
 
       try {

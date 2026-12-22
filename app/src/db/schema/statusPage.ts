@@ -265,6 +265,8 @@ export const maintenanceWindowStatusPages = pgTable("maintenance_window_status_p
   statusPageId: uuid("status_page_id").notNull().references(() => statusPages.id, { onDelete: "cascade" }),
   componentIds: uuid("component_ids").array().notNull(),
   notifySubscribers: boolean("notify_subscribers").notNull().default(false),
+  /** Start of the occurrence last posted here, so a post that was since deleted or edited is not made again. */
+  postedOccurrenceStartsAt: timestamp("posted_occurrence_starts_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
   windowPageUniqueIdx: uniqueIndex("maintenance_window_status_pages_window_page_idx").on(table.windowId, table.statusPageId),

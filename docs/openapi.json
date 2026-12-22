@@ -381,10 +381,13 @@
             "description": "A service or monitor is not in the active project"
           },
           "429": {
-            "description": "Too many incidents declared; see Retry-After"
+            "description": "Too many incidents declared, or too many subscriber notifications for the status page; nothing was saved. See Retry-After, or send `statusPage.notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }
@@ -16266,10 +16269,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }
@@ -16725,10 +16731,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       },
@@ -17593,6 +17602,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }
@@ -17730,6 +17745,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }
