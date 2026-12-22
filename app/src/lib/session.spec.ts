@@ -269,6 +269,23 @@ describe('Session Management', () => {
         expect(result[1].role).toBe(Role.ORG_ADMIN);
       });
 
+      it('reports an earlier subscription without returning its ID', async () => {
+        const selectChain = {
+          from: jest.fn().mockReturnThis(),
+          innerJoin: jest.fn().mockReturnThis(),
+          where: jest.fn().mockResolvedValue([
+            { ...mockOrganization, subscriptionPlan: null, subscriptionId: 'sub_1' },
+            { ...mockOrganization, id: 'org-2', subscriptionPlan: null, subscriptionId: null },
+          ]),
+        };
+        mockDbModule.select.mockReturnValue(selectChain);
+
+        const result = await getUserOrganizations(testUserId);
+
+        expect(result.map((org) => org.hasSubscribed)).toEqual([true, false]);
+        expect(result[0]).not.toHaveProperty('subscriptionId');
+      });
+
       it('should convert all role types correctly', async () => {
         const selectChain = {
           from: jest.fn().mockReturnThis(),
