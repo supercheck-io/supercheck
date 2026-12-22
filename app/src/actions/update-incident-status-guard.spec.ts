@@ -34,6 +34,8 @@ jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const repoint = jest.fn();
 jest.mock("@/lib/status-page-reconciliation", () => ({ repointSreStatusPageSlot: (...a: unknown[]) => repoint(...a) }));
+const checkAndIncrement = jest.fn();
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
 import { updateIncidentStatus } from "./update-incident-status";
 
 const base = {
@@ -60,6 +62,15 @@ it("does not reopen an incident that resolved since the caller read it", async (
 it("does not overwrite a newer non-resolved status with a stale one", async () => {
   lockedStatus = "monitoring";
   expect(await updateIncidentStatus(base, { expectedStatus: "investigating" })).toMatchObject({ success: false });
+  expect(sets).toHaveLength(0);
+});
+
+it("ignores a skipNotifyLimit sent by the browser", async () => {
+  lockedStatus = "investigating";
+  checkAndIncrement.mockResolvedValue({ allowed: false, retryAfter: 60 });
+  const options = { expectedStatus: "investigating", skipNotifyLimit: true };
+  expect(await updateIncidentStatus({ ...base, deliverNotifications: true }, options)).toMatchObject({ success: false });
+  expect(checkAndIncrement).toHaveBeenCalledTimes(1);
   expect(sets).toHaveLength(0);
 });
 

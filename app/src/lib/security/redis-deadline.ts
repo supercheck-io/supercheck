@@ -1,7 +1,7 @@
 /** Thrown when a rate-limiter's Redis is not ready or does not answer in time. */
 export class RedisUnavailableError extends Error {}
 
-const DEADLINE_MS = 2000;
+export const DEADLINE_MS = 2000;
 
 /**
  * Runs one Redis call for a fail-closed limiter. The shared client queues commands offline and retries

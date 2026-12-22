@@ -13,7 +13,7 @@ import { addIncidentResources, liveResourceKeys, MAX_INCIDENT_RESOURCES, resolve
 import { watchIncident } from "@/lib/sre/incident-watchers";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
+import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
 import { db } from "@/utils/db";
 
@@ -73,7 +73,7 @@ export type ManualIncidentResult =
     }
   | { ok: false; code: "invalid"; error: string; fieldErrors?: Record<string, string[]> }
   | { ok: false; code: "forbidden" | "not_found"; error: string }
-  | { ok: false; code: "rate_limited"; error: string; retryAfterSeconds: number }
+  | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
   | SubscriptionRequiredResult;
 
 /**
@@ -129,6 +129,9 @@ export async function createManualIncident(
     // Membership rows before anything else, as assignIncident takes them: a role change in flight is waited for, and the checks below read its result.
     await lockOwnerMemberships(tx, { ...scope, userIds: [data.commanderUserId, userId] });
     if (data.commanderUserId && !(await isAssignableUser(organizationId, projectId, data.commanderUserId, tx))) return null;
+    // Before anything is written: refused after the save, a retry would declare the same incident twice.
+    const refused = data.statusPage?.notifySubscribers ? await notifyLimitFailure(data.statusPage.statusPageId) : null;
+    if (refused) return { refused };
     // Like alert-opened incidents: the service owner when a service is named, else the person declaring it.
     const assigneeUserId =
       (data.primaryServiceId ? await getDefaultAssigneeId(tx, { ...scope, serviceId: data.primaryServiceId }) : null) ??
@@ -181,6 +184,10 @@ export async function createManualIncident(
   });
   // The pre-check passed but a role change committed before the locks: same answer as the pre-check.
   if (!outcome) return { ok: false, code: "invalid", error: "Commander must be an editor or admin of this project" };
+  if (outcome.refused) {
+    const { message, limit } = outcome.refused;
+    return { ok: false, code: limit?.unavailable ? "unavailable" : "rate_limited", error: message, retryAfterSeconds: limit?.retryAfter ?? 60 };
+  }
   const { incident, assigneeUserId } = outcome;
 
   await logAuditEvent({
@@ -226,7 +233,7 @@ export async function createManualIncident(
       affectedComponentIds: data.statusPage.componentIds,
       componentStatus: COMPONENT_STATUS_FOR_IMPACT[data.statusPage.impact],
       deliverNotifications: data.statusPage.notifySubscribers,
-    }).catch((error: unknown) => {
+    }, { skipNotifyLimit: true }).catch((error: unknown) => {
       logger.error({ error, incidentId: incident.id }, "Status page post for a declared incident failed");
       return { success: false as const, message: "Failed to post to the status page" };
     });

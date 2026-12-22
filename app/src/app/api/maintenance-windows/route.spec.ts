@@ -104,7 +104,7 @@ describe("maintenance window routes", () => {
     expect((await EXTEND(req("POST", "{bad"), params())).status).toBe(400);
   });
 
-  it("maps core results: 404, 409, 429 with Retry-After, field errors", async () => {
+  it("maps core results: 404, 409, 429 and 503 with Retry-After, field errors", async () => {
     mockRequireAuthContext.mockResolvedValue(ctx("project_editor"));
     mockCore.endMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "conflict", error: "Only an active window can be ended" });
     expect((await END(req("POST"), params())).status).toBe(409);
@@ -114,6 +114,11 @@ describe("maintenance window routes", () => {
     const limited = await EXTEND(req("POST", { byMinutes: 30 }), params());
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("7");
+    mockCore.createMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "unavailable", error: "Subscribers cannot be notified right now.", retryAfterSeconds: 60 });
+    const unavailable = await POST(req("POST", { title: "x" }));
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("Retry-After")).toBe("60");
+    expect(await unavailable.json()).toEqual({ error: "Subscribers cannot be notified right now." });
     mockCore.updateMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "invalid", error: "Choose a valid time zone", fieldErrors: { timezone: "Choose a valid time zone" } });
     expect(await (await PATCH(req("PATCH", { timezone: "x" }), params())).json()).toEqual({ error: "Choose a valid time zone", fieldErrors: { timezone: "Choose a valid time zone" } });
     mockCore.getMaintenanceWindow.mockResolvedValueOnce({ ok: false, code: "forbidden", error: "no" });
