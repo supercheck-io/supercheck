@@ -2,11 +2,13 @@ import { and, count, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql, t
 import { z } from "zod";
 
 import {
+  incidentComponents,
   incidentUpdates,
   incidents as statusPageIncidents,
   maintenanceWindows,
   maintenanceWindowStatusPages,
   maintenanceWindowTargets,
+  statusPageComponents,
   statusPageNotificationEvents,
   statusPages,
 } from "@/db/schema";
@@ -19,6 +21,7 @@ import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { formatSystemMessage, getSystemMessages, incidentCreatedBodies } from "@/lib/status-page-system-messages";
 import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
+import { lockStatusPageComponents, restoreResolvedIncidentComponents } from "@/lib/status-page-reconciliation";
 import { db } from "@/utils/db";
 import { occurrenceAtOrAfter, validateSchedule, type Occurrence, type WindowSchedule } from "./occurrence";
 
@@ -738,6 +741,7 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
   const [updated] = await db.transaction(async (tx) => {
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
+    await lockPostComponents(tx, row.id);
     await resolveLinkedPosts(tx, row.id, actor.userId, now, "This maintenance was cancelled.");
     return tx.update(maintenanceWindows).set({
       cancelledAt: now,
@@ -753,16 +757,28 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/** Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. */
+/** Locks the components of a window's open posts, before the posts: the order the status page tick and manual updates use. */
+const lockPostComponents = (tx: Tx, windowId: string) =>
+  lockStatusPageComponents(tx, inArray(statusPageComponents.id, tx.select({ id: incidentComponents.componentId }).from(incidentComponents)
+    .innerJoin(statusPageIncidents, eq(statusPageIncidents.id, incidentComponents.incidentId))
+    .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), ne(statusPageIncidents.status, "resolved")))));
+
+/**
+ * Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. A post that
+ * had started put its components under maintenance, so they are restored; the caller holds lockPostComponents.
+ */
 async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string, notify = true) {
-  const linked = await tx.select({ id: statusPageIncidents.id })
+  // Locked, so the status page tick cannot start a post between this read and the update below.
+  const linked = await tx.select({ id: statusPageIncidents.id, status: statusPageIncidents.status, statusPageId: statusPageIncidents.statusPageId })
     .from(statusPageIncidents)
-    .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`));
+    .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`))
+    .orderBy(statusPageIncidents.id).for("update");
   for (const incident of linked) {
     // Skip a post someone else resolved meanwhile, so it gets no second update or notice.
     const [resolved] = await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now })
       .where(and(eq(statusPageIncidents.id, incident.id), sql`${statusPageIncidents.status} <> 'resolved'`)).returning({ deliver: statusPageIncidents.deliverNotifications });
     if (!resolved) continue;
+    if (incident.status !== "scheduled") await restoreResolvedIncidentComponents(tx, incident.id, incident.statusPageId);
     // The notify choice from the row this update locked, not the earlier read.
     const deliver = notify && resolved.deliver === true;
     const [update] = await tx.insert(incidentUpdates).values({
@@ -793,6 +809,7 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
     if (!locked) return "changed" as const;
     // Nothing writes the row when an occurrence starts: re-check the clock under the lock.
     if (windowState(row, new Date()) === "active") return "active" as const;
+    await lockPostComponents(tx, row.id);
     // Lock every linked post: one reopened before commit would otherwise be left open and unlinked.
     const linkedPosts = await tx.select({ id: statusPageIncidents.id, status: statusPageIncidents.status }).from(statusPageIncidents)
       .where(eq(statusPageIncidents.maintenanceWindowId, row.id)).orderBy(statusPageIncidents.id).for("update");
