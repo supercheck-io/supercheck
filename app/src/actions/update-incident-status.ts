@@ -36,7 +36,8 @@ export async function updateIncidentStatus(
       return await permissionDeniedResult(organizationId, "Insufficient permissions to update incidents");
     }
 
-    return await updateStatusPageIncident(context, data, options);
+    // Rebuilt, not forwarded: a browser can send any key here, and the core has server-only options.
+    return await updateStatusPageIncident(context, data, { expectedStatus: options?.expectedStatus });
   } catch (error) {
     console.error("Error updating incident status:", error);
     return {

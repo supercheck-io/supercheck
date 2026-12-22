@@ -11,8 +11,8 @@ export async function windowResponse<T extends object>(organizationId: string, r
     return NextResponse.json({ success: true, ...body }, { status });
   }
   if (result.code === "forbidden") return permissionDeniedResponse(organizationId, result.error);
-  if (result.code === "rate_limited") {
-    return NextResponse.json({ error: result.error }, { status: 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
+  if (result.code === "rate_limited" || result.code === "unavailable") {
+    return NextResponse.json({ error: result.error }, { status: result.code === "unavailable" ? 503 : 429, headers: { "Retry-After": String(result.retryAfterSeconds) } });
   }
   if (result.code === "subscription_required") return NextResponse.json({ error: result.error, code: result.code }, { status: 402 });
   const code = { invalid: 400, not_found: 404, conflict: 409 }[result.code];
