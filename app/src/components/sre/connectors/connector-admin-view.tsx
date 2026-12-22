@@ -1494,7 +1494,9 @@ export function ConnectorAdminView({
                     jobResult.status === "failed"
                       ? "The job failed before any evidence was returned. Review the sanitized error above."
                       : jobResult.status === "completed"
-                        ? "The search completed successfully without matching evidence."
+                        ? jobResult.truncated
+                          ? "The search was incomplete, so matching evidence may exist. Narrow the query or use a shorter time window."
+                          : "The search completed successfully without matching evidence."
                         : "The job is still waiting for a result."
                   }
                   icon={<FileSearch className="h-10 w-10" />}

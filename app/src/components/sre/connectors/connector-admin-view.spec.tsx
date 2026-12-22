@@ -452,6 +452,81 @@ describe("ConnectorAdminView", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("does not call an incomplete empty Private Agent job a search without matches", async () => {
+    jest.mocked(searchSreConnectorEvidence).mockResolvedValueOnce({
+      success: true,
+      message: "Queued Private Agent connector search",
+      privateAgentJobId: "018f0000-0000-7000-8000-000000000040",
+      evidence: [],
+      truncated: false,
+    });
+    jest.mocked(getPrivateAgentConnectorJobResult).mockResolvedValueOnce({
+      success: true,
+      job: {
+        id: "018f0000-0000-7000-8000-000000000040",
+        status: "completed",
+        connectorId: connector.id,
+        connectorName: "Kubernetes prod",
+        evidence: [],
+        truncated: true,
+        errorCode: null,
+        resultHash: null,
+        createdAt: "2026-07-21T09:59:59.000Z",
+        startedAt: "2026-07-21T10:00:00.000Z",
+        completedAt: "2026-07-21T10:00:01.000Z",
+        durationMs: 1000,
+      },
+    });
+
+    const kubernetesConnector = {
+      ...connector,
+      name: "Kubernetes prod",
+      type: "kubernetes" as const,
+      endpointUrl: "https://kubernetes.default.svc",
+    };
+
+    render(
+      <ConnectorAdminView
+        loadError={null}
+        initialConnectors={[kubernetesConnector]}
+        setupOptions={{
+          services: [
+            {
+              id: "018f0000-0000-7000-8000-000000000003",
+              name: "checkout",
+              environment: "prod",
+              ownerTeam: "payments",
+            },
+          ],
+          privateAgents: [],
+        }}
+        initialBindings={[]}
+        bindingSetupOptions={{
+          notificationProviders: [],
+          connectors: [],
+          services: [],
+        }}
+      />,
+    );
+
+    openConnectorActions("Kubernetes prod");
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /preview data/i }),
+    );
+    fireEvent.change(screen.getByLabelText("Namespace"), {
+      target: { value: "supercheck" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View job result" }),
+    );
+
+    expect(
+      await screen.findByText(/The search was incomplete, so matching evidence may exist/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/without matching evidence/)).not.toBeInTheDocument();
+  });
+
   it("builds typed CloudWatch metric queries in the evidence search dialog", async () => {
     render(
       <ConnectorAdminView
