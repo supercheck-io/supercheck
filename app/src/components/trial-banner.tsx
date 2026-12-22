@@ -6,6 +6,7 @@ import { Clock } from "lucide-react";
 import {
   SUBSCRIPTION_STATUS_QUERY_KEY,
   fetchSubscriptionStatus,
+  type SubscriptionStatus,
   type TrialStatus,
 } from "@/components/subscription-guard";
 
@@ -29,19 +30,18 @@ export function trialBannerMessage(trial: TrialStatus): string {
  * here (AccessPausedNotice and the subscribe page explain an ended trial).
  */
 export function TrialBanner({
-  initialTrial,
+  initialStatus,
 }: {
-  initialTrial: TrialStatus | null;
+  /** The full status, because this banner fills the query cache that SubscriptionGuard also reads. */
+  initialStatus: SubscriptionStatus | null;
 }) {
   const { data } = useQuery({
     queryKey: SUBSCRIPTION_STATUS_QUERY_KEY,
     queryFn: fetchSubscriptionStatus,
-    initialData: initialTrial
-      ? { isActive: false, plan: null, trial: initialTrial }
-      : undefined,
+    initialData: initialStatus?.trial ? initialStatus : undefined,
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
-    enabled: !!initialTrial,
+    enabled: !!initialStatus?.trial,
   });
 
   const trial = data?.trial;

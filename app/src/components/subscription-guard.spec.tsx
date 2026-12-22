@@ -296,8 +296,8 @@ describe("useAccessPaused inside the guard", () => {
   };
 
   it.each([
-    [false, "trial"],
-    [true, "null"],
+    [false, "true"],
+    [true, "false"],
   ])("reports an ended trial with self-hosted %s as %s", (selfHosted, expected) => {
     mockUseAppConfig.mockReturnValue(makeAppConfig({ isSelfHosted: selfHosted }));
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ended }) as unknown as typeof fetch;
@@ -309,5 +309,24 @@ describe("useAccessPaused inside the guard", () => {
       </QueryClientProvider>,
     );
     expect(screen.getByText(`paused: ${expected}`)).toBeInTheDocument();
+  });
+
+  it("turns creating back on when the page is focused after someone chose a plan", async () => {
+    mockUseAppConfig.mockReturnValue(makeAppConfig());
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ended });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SubscriptionGuard initialSubscriptionStatus={ended} initialIsSelfHosted={false}>
+          <Probe />
+        </SubscriptionGuard>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("paused: true")).toBeInTheDocument();
+
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ isActive: true, plan: "plus", status: "active", trial: null }) });
+    window.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(screen.getByText("paused: false")).toBeInTheDocument());
   });
 });

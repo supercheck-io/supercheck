@@ -314,7 +314,7 @@ export default function Jobs() {
   const createButton = (
     <Button
       onClick={() => router.push("/jobs/create")}
-      disabled={!canCreateJob || !!accessPaused}
+      disabled={!canCreateJob || accessPaused}
       data-testid="create-job-button"
     >
       <Plus className="h-4 w-4 mr-2" />

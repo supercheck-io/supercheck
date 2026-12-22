@@ -49,22 +49,19 @@ export function canBrowseProduct(status: SubscriptionStatus | null | undefined):
 }
 
 /**
- * What ended when an organization can still look around but nothing runs: its free trial, or a plan it
- * subscribed to later. Null while it has access, and while a subscription exists but needs billing attention.
+ * Whether the organization can still look around while nothing runs: its free trial, or a plan it subscribed to
+ * later, has ended. False while it has access, and while a subscription exists but needs billing attention.
  */
-export type AccessPaused = "trial" | "subscription" | null;
-
-export function accessPaused(status: SubscriptionStatus | null | undefined): AccessPaused {
-  if (!status?.trial || hasProductAccess(status)) return null;
-  if (status.status === "active" || status.status === "past_due") return null;
-  return status.plan ? "subscription" : "trial";
+export function accessPaused(status: SubscriptionStatus | null | undefined): boolean {
+  if (!status?.trial || hasProductAccess(status)) return false;
+  return status.status !== "active" && status.status !== "past_due";
 }
 
-const AccessPausedContext = createContext<AccessPaused>(null);
+const AccessPausedContext = createContext(false);
 export const AccessPausedProvider = AccessPausedContext.Provider;
 
-/** Why creating and running are off for this organization, or null when they are available. */
-export function useAccessPaused(): AccessPaused {
+/** Whether creating and running are off because the trial or subscription ended. */
+export function useAccessPaused(): boolean {
   return useContext(AccessPausedContext);
 }
 
@@ -150,7 +147,8 @@ export function SubscriptionGuard({
     initialData: initialSubscriptionStatus ?? undefined,
     staleTime: 0,
     refetchOnMount: "always",
-    refetchOnWindowFocus: false,
+    // An owner may choose a plan elsewhere while this page still shows the paused state.
+    refetchOnWindowFocus: (query) => accessPaused(query.state.data),
     refetchOnReconnect: false,
     enabled: shouldQuerySubscriptionStatus,
     retry: 2,
@@ -186,7 +184,7 @@ export function SubscriptionGuard({
   // Show a full-screen overlay when loading in cloud mode.
   // All API routes have their own server-side auth/subscription checks.
   return (
-    <AccessPausedProvider value={isSelfHosted ? null : accessPaused(subscriptionStatus)}>
+    <AccessPausedProvider value={!isSelfHosted && accessPaused(subscriptionStatus)}>
       {needsOverlay && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
           <SupercheckLoading size="md" message={loadingMessage} />

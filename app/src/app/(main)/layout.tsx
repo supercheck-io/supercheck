@@ -62,7 +62,7 @@ function deriveInitialSubscriptionStatus(
       ? org.subscriptionPlan
       : null;
   if (!plan) {
-    return { isActive: false, plan: null };
+    return { isActive: false, plan: null, status: org.subscriptionStatus };
   }
 
   if (org.subscriptionStatus === "active" || org.subscriptionStatus === "past_due") {
@@ -73,10 +73,11 @@ function deriveInitialSubscriptionStatus(
     return {
       isActive: new Date(org.subscriptionEndsAt).getTime() > Date.now(),
       plan,
+      status: org.subscriptionStatus,
     };
   }
 
-  return { isActive: false, plan };
+  return { isActive: false, plan, status: org.subscriptionStatus };
 }
 
 export default async function MainLayout({
@@ -291,13 +292,13 @@ export default async function MainLayout({
                   </header>
                   <ShellMain className="flex min-h-0 flex-1 flex-col overflow-y-auto">
                     {org && <PendingDeletionBanner organizationId={org.id} pending={orgPendingDeletion} isOwner={isOrgOwner} />}
-                    <TrialBanner initialTrial={initialSubscriptionStatus?.trial ?? null} />
+                    <TrialBanner initialStatus={initialSubscriptionStatus} />
                     <SpendingCapBanner enabled={showSpendingCap} canEditCap={canEditSpendingCap} />
                     <SubscriptionGuard
                       initialSubscriptionStatus={initialSubscriptionStatus}
                       initialIsSelfHosted={initialIsSelfHosted}
                     >
-                      <AccessPausedNotice isOwner={isOrgOwner} />
+                      <AccessPausedNotice isOwner={isOrgOwner} hasSubscribed={!!org?.hasSubscribed} />
                       {children}
                     </SubscriptionGuard>
                   </ShellMain>

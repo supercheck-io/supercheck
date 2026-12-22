@@ -13,7 +13,7 @@ const NOTICE_ROUTES = /^\/(monitors|status-pages|jobs)(\/create(\/.*)?)?\/?$/;
  * Says why nothing runs once the free trial (or a later subscription) has ended, and who can fix it.
  * Only an organization owner can subscribe, so everyone else is pointed to one.
  */
-export function AccessPausedNotice({ isOwner }: { isOwner: boolean }) {
+export function AccessPausedNotice({ isOwner, hasSubscribed }: { isOwner: boolean; hasSubscribed: boolean }) {
   const paused = useAccessPaused();
   const pathname = usePathname();
   if (!paused || !NOTICE_ROUTES.test(pathname)) return null;
@@ -27,10 +27,10 @@ export function AccessPausedNotice({ isOwner }: { isOwner: boolean }) {
         <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
         <span>
           <strong className="font-medium">
-            {paused === "trial" ? "Your trial ended." : "Your subscription ended."}
+            {hasSubscribed ? "Your subscription ended." : "Your trial ended."}
           </strong>{" "}
           Checks and alerts are paused. Your monitors are kept.
-          {paused === "trial" &&
+          {!hasSubscribed &&
             ` Check details are kept for ${trialValues().dataRetentionDays} days, outage records for longer.`}
         </span>
       </span>
