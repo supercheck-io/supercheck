@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { apiKeyRateLimiter, type ApiKeyRateLimitResult } from "@/lib/api-key-rate-limiter";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import {
@@ -105,9 +106,22 @@ export type StatusPageIncidentActor = {
   project: { id: string; name?: string; userRole: string };
 };
 
+type IncidentFailure = { success: false; message: string; forbidden?: boolean; limit?: ApiKeyRateLimitResult };
+
 export type CreateStatusPageIncidentResult =
   | { success: true; message: string; incident: typeof incidents.$inferSelect }
-  | { success: false; message: string; forbidden?: boolean };
+  | IncidentFailure;
+
+/** Posts per status page that may notify its subscribers, across every member and token. */
+const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
+
+/** Ids are lowercased: Postgres accepts any case, and each case would otherwise get its own allowance. Takes one notifying post from the page's allowance; the failure to return when none is left. Call right before the write. */
+export async function notifyLimitFailure(statusPageId: string): Promise<IncidentFailure | null> {
+  const limit = await apiKeyRateLimiter.checkAndIncrement(`status-page-notify:${statusPageId.toLowerCase()}`, NOTIFY_RATE_LIMIT);
+  if (limit.allowed) return null;
+  const reason = limit.unavailable ? "Subscribers cannot be notified right now." : "Too many subscriber notifications for this status page.";
+  return { success: false, limit, message: `${reason} Try again later, or post without notifying subscribers.` };
+}
 
 /**
  * Checks a status page and its components belong to this project before anything is written, so a typo
@@ -317,6 +331,8 @@ export async function insertStatusPageIncident(
 export async function createStatusPageIncident(
   actor: StatusPageIncidentActor,
   data: CreateIncidentData,
+  /** Set only by server code that already took the allowance itself. */
+  options?: { skipNotifyLimit?: boolean },
 ): Promise<CreateStatusPageIncidentResult> {
   const { userId, organizationId, project } = actor;
   const can = (resource: "status_page" | "sre_incident", action: string) =>
@@ -400,6 +416,9 @@ export async function createStatusPageIncident(
           message: "A selected component is not on this status page.",
         };
     }
+    const limited = validatedData.deliverNotifications && !options?.skipNotifyLimit ? await notifyLimitFailure(validatedData.statusPageId) : null;
+    if (limited) return limited;
+
     // Create the incident and initial update in a transaction
     const result = await db.transaction((tx) =>
       insertStatusPageIncident(tx, { userId, organizationId, projectId: project.id }, statusPage, validatedData),
@@ -454,7 +473,7 @@ export async function createStatusPageIncident(
 
 export type UpdateStatusPageIncidentResult =
   | { success: true; message: string; incident: typeof incidents.$inferSelect; reopened: boolean }
-  | { success: false; message: string; forbidden?: boolean };
+  | IncidentFailure;
 
 /**
  * The one path that changes a public incident's status. The status-page action and the SRE incident (timeline post,
@@ -465,7 +484,7 @@ export type UpdateStatusPageIncidentResult =
 export async function updateStatusPageIncident(
   actor: StatusPageIncidentActor,
   data: UpdateIncidentStatusData,
-  options?: { expectedStatus?: string; restoreWhenOpen?: boolean },
+  options?: { expectedStatus?: string; restoreWhenOpen?: boolean; skipNotifyLimit?: boolean },
 ): Promise<UpdateStatusPageIncidentResult> {
   const { userId, organizationId, project } = actor;
   try {
@@ -500,6 +519,9 @@ export async function updateStatusPageIncident(
     if (validatedData.maintenanceNotifications !== undefined && (!hasPendingMaintenanceNotices(existingIncident) || (validatedData.status !== "scheduled" && validatedData.status !== "monitoring"))) {
       return { success: false, message: "Only scheduled or in-progress maintenance has start and end notices to change" };
     }
+
+    const limited = validatedData.deliverNotifications && !options?.skipNotifyLimit ? await notifyLimitFailure(validatedData.statusPageId) : null;
+    if (limited) return limited;
 
     // A caller that sent no explicit choice restores components only when this update first resolves the incident.
     const toWrite = options?.restoreWhenOpen && existingIncident.status !== "resolved" ? { ...validatedData, restoreComponentStatus: true } : validatedData;
@@ -570,7 +592,7 @@ export async function listOpenLinkedStatusPageIncidents(
     .orderBy(incidents.createdAt);
 }
 
-export type StatusPagePublishResult = { published: string[]; failed: string[]; forbidden: boolean };
+export type StatusPagePublishResult = { published: string[]; failed: string[]; forbidden: boolean; notNotified?: string[] };
 
 /**
  * Posts an SRE incident's resolution to every open linked public incident, each with its own notify setting.
@@ -590,6 +612,8 @@ export async function publishSreResolutionToStatusPages(
   if (!rows) return { published: [], failed: ["the linked status pages"], forbidden: false };
   const result: StatusPagePublishResult = { published: [], failed: [], forbidden: false };
   for (const row of rows) {
+    // The resolve already committed, so a used-up allowance drops the notice, never the post: the page must not keep showing an outage that is over.
+    const notify = row.deliverNotifications && !(await notifyLimitFailure(row.statusPageId));
     const posted = await updateStatusPageIncident(
       actor,
       {
@@ -597,12 +621,13 @@ export async function publishSreResolutionToStatusPages(
         statusPageId: row.statusPageId,
         status: "resolved",
         body: summary,
-        deliverNotifications: row.deliverNotifications,
+        deliverNotifications: notify,
         restoreComponentStatus: true,
       },
-      { expectedStatus: row.status },
+      { expectedStatus: row.status, skipNotifyLimit: true },
     ).catch(() => null);
     (posted?.success ? result.published : result.failed).push(row.statusPageName);
+    if (posted?.success && row.deliverNotifications && !notify) (result.notNotified ??= []).push(row.statusPageName);
   }
   return result;
 }
@@ -611,14 +636,17 @@ export async function publishSreResolutionToStatusPages(
 export function describeStatusPagePublish(result: StatusPagePublishResult): { note: string; warning?: string } {
   if (result.forbidden) return { note: "", warning: "You cannot post to status pages, so nothing was published." };
   const note = result.published.length ? `Resolution posted to ${result.published.join(", ")}` : "";
-  return result.failed.length
-    ? { note, warning: `The resolution could not be posted to ${result.failed.join(", ")}. Post it from the status page.` }
-    : { note };
+  const warnings = [
+    ...(result.failed.length ? [`The resolution could not be posted to ${result.failed.join(", ")}. Post it from the status page.`] : []),
+    ...(result.notNotified?.length ? [`Subscribers of ${result.notNotified.join(", ")} were not notified: too many recent notifications.`] : []),
+  ];
+  return warnings.length ? { note, warning: warnings.join(" ") } : { note };
 }
 
 /** HTTP status for a failed create/update result, so every route reports the same failure the same way. */
-export function httpStatusForIncidentFailure(result: { forbidden?: boolean; message: string }): number {
+export function httpStatusForIncidentFailure(result: { forbidden?: boolean; message: string; limit?: ApiKeyRateLimitResult }): number {
   if (result.forbidden) return 403;
+  if (result.limit) return result.limit.unavailable ? 503 : 429;
   if (/not found/i.test(result.message)) return 404;
   if (/changed since/i.test(result.message)) return 409;
   return /^Failed to/.test(result.message) ? 500 : 400;

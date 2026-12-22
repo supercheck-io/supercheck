@@ -26,10 +26,12 @@ jest.mock("@/lib/sre/incident-watchers", () => ({}));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreIncidentUpdateRateLimit: async () => ({ allowed: true }) }));
 // The status page core writes the update and queues subscriber emails; the spec replaces it so nothing is sent.
 const updateStatusPageIncident = jest.fn();
+const notifyLimitFailure = jest.fn();
 const listOpenLinkedStatusPageIncidents = jest.fn();
 const publishSreResolutionToStatusPages = jest.fn();
 jest.mock("@/lib/status-page-incident-core", () => ({
   ...jest.requireActual("@/lib/status-page-incident-core"),
+  notifyLimitFailure: (...a: unknown[]) => notifyLimitFailure(...a),
   updateStatusPageIncident: (...a: unknown[]) => updateStatusPageIncident(...a),
   listOpenLinkedStatusPageIncidents: (...a: unknown[]) => listOpenLinkedStatusPageIncidents(...a),
   publishSreResolutionToStatusPages: (...a: unknown[]) => publishSreResolutionToStatusPages(...a),
@@ -49,6 +51,14 @@ beforeEach(() => {
   listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1)]);
   addIncidentUpdate.mockResolvedValue({ ok: true, incident: { id: ids.incident } });
   updateStatusPageIncident.mockResolvedValue({ success: true });
+  notifyLimitFailure.mockResolvedValue(null);
+});
+
+it("writes nothing when the page has no notifications left", async () => {
+  notifyLimitFailure.mockResolvedValue({ success: false, message: "Too many subscriber notifications for this status page." });
+  expect(await addSreIncidentUpdate(input)).toMatchObject({ success: false, error: expect.stringContaining("Page 1: Too many") });
+  expect(addIncidentUpdate).not.toHaveBeenCalled();
+  expect(updateStatusPageIncident).not.toHaveBeenCalled();
 });
 
 it("posts the note through the status page path, keeping the page incident's status", async () => {
@@ -57,7 +67,7 @@ it("posts the note through the status page path, keeping the page incident's sta
   expect(updateStatusPageIncident).toHaveBeenCalledWith(
     expect.objectContaining({ userId: ids.user, organizationId: ids.org }),
     expect.objectContaining({ incidentId: page(1).id, statusPageId: page(1).statusPageId, status: "investigating", body: input.text, deliverNotifications: true }),
-    { expectedStatus: "investigating" },
+    { expectedStatus: "investigating", skipNotifyLimit: true },
   );
 });
 
@@ -65,14 +75,14 @@ it("posts to every open linked page, each with its own notify setting", async ()
   listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1), page(2, { status: "identified", deliverNotifications: false })]);
   expect(await addSreIncidentUpdate(input)).toEqual({ success: true, message: "Update added and posted to 2 status pages" });
   expect(updateStatusPageIncident).toHaveBeenCalledTimes(2);
-  expect(updateStatusPageIncident).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ status: "identified", deliverNotifications: false }), { expectedStatus: "identified" });
+  expect(updateStatusPageIncident).toHaveBeenNthCalledWith(2, expect.anything(), expect.objectContaining({ status: "identified", deliverNotifications: false }), { expectedStatus: "identified", skipNotifyLimit: true });
 });
 
 it("moves every post to the chosen public status, restoring components when it resolves", async () => {
   listOpenLinkedStatusPageIncidents.mockResolvedValue([page(1), page(2, { status: "monitoring" })]);
   await addSreIncidentUpdate({ ...input, statusPageStatus: "resolved" });
   for (const [n, from] of [[1, "investigating"], [2, "monitoring"]] as const) {
-    expect(updateStatusPageIncident).toHaveBeenNthCalledWith(n, expect.anything(), expect.objectContaining({ status: "resolved", restoreComponentStatus: true }), { expectedStatus: from });
+    expect(updateStatusPageIncident).toHaveBeenNthCalledWith(n, expect.anything(), expect.objectContaining({ status: "resolved", restoreComponentStatus: true }), { expectedStatus: from, skipNotifyLimit: true });
   }
 });
 

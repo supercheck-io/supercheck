@@ -9,11 +9,12 @@ jest.mock("@/utils/db", () => {
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit: async () => ({ allowed: true }) }));
-jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn() }));
+jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn(), notifyLimitFailure: jest.fn() }));
 jest.mock("@/lib/sre/incident-resources", () => ({ resolveIncidentResources: jest.fn() }));
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: async () => null }));
 
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
+import { createStatusPageIncident, notifyLimitFailure } from "@/lib/status-page-incident-core";
 import { createMaintenanceWindow, updateMaintenanceWindow } from "./windows";
 
 const actor = { userId: "u", organizationId: "org-1", orgPendingDeletion: false, project: { id: "p", userRole: "project_editor" } } as never;
@@ -47,4 +48,14 @@ describe("maintenance window targets", () => {
     rows = [[scheduled], [], []];
     await expect(updateMaintenanceWindow(actor, id, { scope: "monitors", targets: { monitorIds: [monitorId] } }, "api")).resolves.toEqual(unknown);
   });
+});
+
+it("create: over the subscriber notification limit nothing is written", async () => {
+  const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
+  jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });
+  const input = { title: "Deploy", scope: "project", ...schedule, notifySubscribers: true, statusPages: [{ statusPageId: id, componentIds: [monitorId] }] };
+  // The mocked db has no transaction(), so reaching the write would throw.
+  await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toEqual({ ok: false, code: "rate_limited", error: "Too many subscriber notifications", retryAfterSeconds: 90 });
+  expect(notifyLimitFailure).toHaveBeenCalledWith(id);
+  expect(createStatusPageIncident).not.toHaveBeenCalled();
 });

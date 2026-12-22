@@ -13557,6 +13557,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }
@@ -13694,6 +13700,12 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many subscriber notifications for this status page; see Retry-After, or post with `notifySubscribers: false`"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was posted"
           }
         }
       }

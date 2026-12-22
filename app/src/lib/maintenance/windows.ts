@@ -16,7 +16,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
 import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkMaintenanceWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { createStatusPageIncident, findStatusPageTargetError, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
+import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { formatSystemMessage, getSystemMessages, incidentCreatedBodies } from "@/lib/status-page-system-messages";
 import { maintenanceNotificationFields, maintenanceReminderFields } from "@/lib/status-page-incident-update";
 import { db } from "@/utils/db";
@@ -136,6 +136,14 @@ async function limited(actor: StatusPageIncidentActor): Promise<WindowResult<obj
   const limit = await checkMaintenanceWriteRateLimit(actor.userId);
   if (limit.allowed) return null;
   return { ok: false, code: "rate_limited", error: "Too many maintenance changes. Try again shortly.", retryAfterSeconds: limit.resetTime ? Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000)) : 60 };
+}
+
+async function takeNotifyAllowance(pages: { statusPageId: string }[]): Promise<WindowResult<never> | null> {
+  for (const page of pages) {
+    const refused = await notifyLimitFailure(page.statusPageId);
+    if (refused) return { ok: false, code: "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
+  }
+  return null;
 }
 
 function audit(actor: StatusPageIncidentActor, action: string, windowId: string, metadata: Record<string, unknown> = {}) {
@@ -352,6 +360,11 @@ export async function createMaintenanceWindow(
     const error = await findStatusPageTargetError({ organizationId: actor.organizationId, projectId: actor.project.id }, page.statusPageId, page.componentIds);
     if (error) return { ok: false, code: "not_found", error };
   }
+  // Taken before anything is written, so a refusal never leaves a window without its post.
+  if (data.notifySubscribers) {
+    const refused = await takeNotifyAllowance(data.statusPages);
+    if (refused) return refused;
+  }
 
   const created = await db.transaction(async (tx): Promise<{ window: WindowRow; overlaps: WindowOverlap[] } | { error: "capped" | "identical" }> => {
     // Serialises creates per project so the cap holds.
@@ -407,7 +420,8 @@ export async function createMaintenanceWindow(
       affectedComponentIds: page.componentIds,
       componentStatus: "under_maintenance",
       deliverNotifications: data.notifySubscribers,
-    }).catch((error: unknown) => {
+      // Taken above, before the window was written.
+    }, { skipNotifyLimit: true }).catch((error: unknown) => {
       logger.error({ error, windowId: created.window.id }, "Posting a maintenance window to a status page failed");
       return { success: false as const, message: "failed" };
     });
@@ -567,6 +581,15 @@ export async function updateMaintenanceWindow(
   let identical = false;
   let overlapsWith: WindowOverlap[] = [];
   let updated: typeof maintenanceWindows.$inferSelect | undefined;
+  // Turning notices on counts like creating with them on. That one unit covers the window's later start, end and cancel notices.
+  if (data.notifySubscribers) {
+    const pages = await db.select({ statusPageId: statusPageIncidents.statusPageId }).from(statusPageIncidents)
+      .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), sql`${statusPageIncidents.status} <> 'resolved'`, sql`${statusPageIncidents.deliverNotifications} is not true`))
+      .union(db.select({ statusPageId: maintenanceWindowStatusPages.statusPageId }).from(maintenanceWindowStatusPages)
+        .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.notifySubscribers, false))));
+    const refused = await takeNotifyAllowance(pages);
+    if (refused) return refused;
+  }
   try {
     [updated] = await db.transaction(async (tx) => {
     // The same per-project lock create takes, so a duplicate cannot slip in beside a create.

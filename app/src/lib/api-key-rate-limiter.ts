@@ -14,6 +14,7 @@
  * - Detailed rate limit headers for responses
  */
 
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { getRedisConnection } from "@/lib/queue";
 import { createLogger } from "@/lib/logger/index";
 import { randomUUID } from "crypto";
@@ -154,7 +155,7 @@ export class ApiKeyRateLimiter {
         return {1, currentCount + cost, oldest[2] or now}
       `;
 
-      const result = (await redis.eval(
+      const result = (await withRedisDeadline(redis, () => redis.eval(
         luaScript,
         1,
         key,
@@ -164,7 +165,7 @@ export class ApiKeyRateLimiter {
         config.timeWindow + 60,
         `${now}:${randomUUID()}`,
         Math.max(1, Math.floor(cost)),
-      )) as [number, number, number];
+      ))) as [number, number, number];
       const [allowed, currentCount, rawOldestTimestamp] = result;
       const oldestTimestamp = Number(rawOldestTimestamp) || now;
       const resetAt = new Date(
