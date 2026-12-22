@@ -395,6 +395,7 @@ export async function createMaintenanceWindow(
 
   // Published after the window exists; a failed post keeps the window (it mutes alerts either way).
   let warning: "status_page_failed" | undefined;
+  const postedPageIds = new Set<string>();
   for (const page of data.statusPages) {
     const posted = await createStatusPageIncident(actor, {
       statusPageId: page.statusPageId,
@@ -416,13 +417,15 @@ export async function createMaintenanceWindow(
       continue;
     }
     const linked = await db.transaction((tx) => linkStatusPagePost(tx, created.window.id, posted.incident.id, occurrence));
-    if (!linked) warning = "status_page_failed";
+    if (linked) postedPageIds.add(page.statusPageId);
+    else warning = "status_page_failed";
   }
   // A series is posted per occurrence by the tick. Saved after the first post is linked, so the tick cannot post the
   // same occurrence twice; a first post that failed above is retried by the tick while the start is still ahead.
   if (data.statusPages.length > 0 && data.recurrence !== "once") {
     await db.insert(maintenanceWindowStatusPages).values(data.statusPages.map((page) => ({
       windowId: created.window.id, statusPageId: page.statusPageId, componentIds: page.componentIds, notifySubscribers: data.notifySubscribers,
+      postedOccurrenceStartsAt: postedPageIds.has(page.statusPageId) ? occurrence.startsAt : null,
     })));
   }
   await audit(actor, "maintenance_window_created", created.window.id, { source, scope: data.scope, recurrence: data.recurrence, targets: targets.length, statusPages: data.statusPages.length });
@@ -590,6 +593,11 @@ export async function updateMaintenanceWindow(
     if (state !== "active" && moved) {
       await tx.update(statusPageIncidents).set({ scheduledFor: occurrence.startsAt, scheduledUntil: occurrence.endsAt, updatedAt: now })
         .where(and(eq(statusPageIncidents.maintenanceWindowId, row.id), eq(statusPageIncidents.status, "scheduled")));
+      // The same upcoming occurrence at a new time: pages it was posted to are not posted to again, even if the post is gone.
+      if (row.occurrenceStartsAt && row.occurrenceStartsAt > now) {
+        await tx.update(maintenanceWindowStatusPages).set({ postedOccurrenceStartsAt: occurrence.startsAt })
+          .where(and(eq(maintenanceWindowStatusPages.windowId, row.id), eq(maintenanceWindowStatusPages.postedOccurrenceStartsAt, row.occurrenceStartsAt)));
+      }
     }
     if (data.title !== undefined || data.description !== undefined) {
       // The public post copies the window's text at creation; keep an unresolved one in step with edits.

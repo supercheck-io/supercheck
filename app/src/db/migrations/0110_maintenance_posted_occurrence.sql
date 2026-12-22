@@ -1,0 +1,1 @@
+ALTER TABLE "maintenance_window_status_pages" ADD COLUMN "posted_occurrence_starts_at" timestamp with time zone;
