@@ -4292,6 +4292,34 @@ describe('MonitorService', () => {
       },
     );
 
+    it("runs in the organization's own capacity without taking the worker's test run slot", async () => {
+      mockDbService.getTestById.mockResolvedValue({
+        id: 'test-1',
+        title: 'Health',
+        organizationId: 'org-1',
+        script: 'test("health", async () => {});',
+      });
+      mockExecutionService.runSingleTest.mockClear();
+      mockExecutionService.runSingleTest.mockRejectedValueOnce(
+        new ExecutionCapacityError('occupied'),
+      );
+      await expect(
+        (
+          service as unknown as {
+            executeSyntheticTest: (
+              id: string,
+              config: { testId: string },
+            ) => Promise<unknown>;
+          }
+        ).executeSyntheticTest('monitor-1', { testId: 'test-1' }),
+      ).rejects.toBeInstanceOf(ExecutionCapacityError);
+      expect(mockExecutionService.runSingleTest).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: 'org-1' }),
+        true,
+        true,
+      );
+    });
+
     it('has no agent details for a passing test without a summary', async () => {
       mockDbService.getTestById.mockResolvedValue({
         id: 'test-1',
