@@ -2,13 +2,14 @@ import { and, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { tool, type Tool } from "ai";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { maintenanceWindows, member, monitors, sreCopilotActions, sreIncidents, sreServices, user, type SreCopilotActionStatus } from "@/db/schema";
+import { maintenanceWindows, member, monitors, sreChatMessages, sreCopilotActions, sreIncidents, sreServices, user, type SreCopilotActionStatus } from "@/db/schema";
 import { MCP_INCIDENTS_WRITE_SCOPE, MCP_READ_SCOPE } from "@/lib/mcp/config";
 import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { PROPOSE_TOOL_PREFIX } from "@/lib/sre/chat-action-ids";
+import { PROPOSE_TOOL_PREFIX, REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
 import { windowState } from "@/lib/maintenance/windows";
+import { isSreMessageSuperseded } from "@/sre/lib/session-store";
 import { db } from "@/utils/db";
 
 /** A proposal waits this long for the user's decision; after that it can no longer run. */
@@ -289,12 +290,12 @@ const ownRow = (context: CopilotActionContext, actionId: string) =>
     eq(sreCopilotActions.projectId, context.project.id),
   );
 
-/** Cancels the caller's waiting proposals among these ids (a regenerated reply replaces their cards). */
-export async function cancelPendingCopilotActions(context: CopilotActionContext, ids: string[]) {
-  if (!ids.length) return;
-  await db
+/** Cancels the caller's waiting proposals among these ids (a regenerated reply replaces their cards); returns those it cancelled. */
+export async function cancelPendingCopilotActions(context: CopilotActionContext, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const cancelled = await db
     .update(sreCopilotActions)
-    .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: "Replaced by a regenerated reply. Nothing was changed." } })
+    .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: REPLACED_ACTION_OUTCOME } })
     .where(
       and(
         inArray(sreCopilotActions.id, ids),
@@ -303,7 +304,39 @@ export async function cancelPendingCopilotActions(context: CopilotActionContext,
         eq(sreCopilotActions.projectId, context.project.id),
         eq(sreCopilotActions.status, "pending"),
       ),
-    );
+    )
+    .returning({ id: sreCopilotActions.id });
+  return cancelled.map((row) => row.id);
+}
+
+/**
+ * Undoes `cancelPendingCopilotActions` when the regeneration produced nothing and the earlier reply stays. Pass only the
+ * ids it returned, so a proposal the user declined stays declined. One past its expiry reads as expired again.
+ * Does nothing when another tab's regeneration replaced the reply meanwhile. The reply's row is locked, so one being
+ * saved right now is waited for, and one saved later cancels the proposals again (see appendSreMessage).
+ */
+export async function restoreCancelledCopilotActions(context: CopilotActionContext, ids: string[], replyId: string) {
+  if (!ids.length) return;
+  await db.transaction(async (tx) => {
+    const [reply] = await tx
+      .select({ attachments: sreChatMessages.attachments })
+      .from(sreChatMessages)
+      .where(eq(sreChatMessages.id, replyId))
+      .for("update");
+    if (!reply || isSreMessageSuperseded(reply)) return;
+    await tx
+      .update(sreCopilotActions)
+      .set({ status: "pending", decidedAt: null, result: null })
+      .where(
+        and(
+          inArray(sreCopilotActions.id, ids),
+          eq(sreCopilotActions.userId, context.userId),
+          eq(sreCopilotActions.organizationId, context.organizationId),
+          eq(sreCopilotActions.projectId, context.project.id),
+          eq(sreCopilotActions.status, "cancelled"),
+        ),
+      );
+  });
 }
 
 /** The caller's own action in the current project, or null. */

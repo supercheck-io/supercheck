@@ -88,7 +88,7 @@ export async function processScheduledMonitor(
     if ((!monitor || monitor.deletingAt || monitor.type === 'heartbeat' || legacyTick) && job.repeatJobKey) {
       try {
         const { monitorSchedulerQueue } = await getQueues();
-        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey); // handles scheduler ids and legacy keys
+        await monitorSchedulerQueue.removeJobScheduler(job.repeatJobKey); // handles scheduler ids and legacy keys
       } catch (error) {
         logger.warn({ err: error, monitorId }, 'Unable to remove stale monitor schedule');
       }
@@ -105,7 +105,7 @@ export async function processScheduledMonitor(
       if (scheduler) {
         // Decided before the best-effort removal, and only on the first attempt: a retry's cycle was admitted already.
         const duplicate = job.attemptsMade === 0 && schedulerCoversTick(scheduler, job);
-        await monitorSchedulerQueue.removeRepeatableByKey(job.repeatJobKey!).catch((error: unknown) => {
+        await monitorSchedulerQueue.removeJobScheduler(job.repeatJobKey!).catch((error: unknown) => {
           logger.warn({ err: error, monitorId }, 'Unable to remove a legacy monitor repeatable');
         });
         if (duplicate) return { success: false };

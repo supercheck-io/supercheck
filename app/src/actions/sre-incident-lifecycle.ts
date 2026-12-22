@@ -11,6 +11,8 @@ import {
   describeStatusPagePublish,
   listOpenLinkedStatusPageIncidents,
   publishSreResolutionToStatusPages,
+  notifyLimitFailure,
+  refundNotifyAllowance,
   updateStatusPageIncident,
 } from "@/lib/status-page-incident-core";
 import { createLogger } from "@/lib/logger/index";
@@ -235,9 +237,19 @@ export async function addSreIncidentUpdate(
       if (targets.length === 0) {
         return { success: false, error: "This incident has no open status page incident to post to" };
       }
+      // Charged together: a refused update costs no page anything.
+      const notifying = targets.filter((target) => target.deliverNotifications);
+      const refused = notifying.length ? await notifyLimitFailure(notifying.map((target) => target.statusPageId)) : null;
+      if (refused) {
+        const page = notifying[refused.limit?.refusedIndex ?? 0]!;
+        return { success: false, error: `${page.statusPageName}: ${refused.message} The status page's own update form can turn notifications off.` };
+      }
     }
     const result = await addIncidentUpdate(auth.actor, parsed.data.incidentId, parsed.data.text);
-    if (!result.ok) return { success: false, error: result.error };
+    if (!result.ok) {
+      for (const target of targets) if (target.deliverNotifications) await refundNotifyAllowance(target.statusPageId);
+      return { success: false, error: result.error };
+    }
     refresh(parsed.data.incidentId);
     if (targets.length > 0) {
       const failed: string[] = [];
@@ -251,8 +263,10 @@ export async function addSreIncidentUpdate(
           body: parsed.data.text,
           deliverNotifications: target.deliverNotifications,
           restoreComponentStatus: status === "resolved",
-        }, { expectedStatus: target.status }).catch(() => null);
-        if (!posted?.success) failed.push(`${target.statusPageName}: ${posted?.message ?? "try again from the status page"}`);
+        }, { expectedStatus: target.status, skipNotifyLimit: true }).catch(() => null);
+        if (posted?.success) continue;
+        failed.push(`${target.statusPageName}: ${posted?.message ?? "try again from the status page"}`);
+        if (target.deliverNotifications) await refundNotifyAllowance(target.statusPageId);
       }
       if (failed.length === targets.length) {
         return { success: true, message: "Update added", warning: `The status page post failed. ${failed.join("; ")}` };

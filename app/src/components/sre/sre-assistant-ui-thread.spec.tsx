@@ -240,39 +240,42 @@ describe("historyMessagesToUiMessages", () => {
   });
 });
 
-describe("regenerate request", () => {
-  const prepare = (initialMessages: React.ComponentProps<typeof SreAssistantUiThread>["initialMessages"]) => {
-    jest.mocked(useProjectContext).mockReturnValue({
-      currentProject: { userRole: "project_admin" },
-    } as ReturnType<typeof useProjectContext>);
-    render(
-      <SreAssistantUiThread
-        conversationId="c1"
-        incidentId={null}
-        initialMessages={initialMessages}
-        onConversationResolved={jest.fn()}
-        onClearError={jest.fn()}
-        onError={jest.fn()}
-      />,
-    );
-    const init = jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as {
-      prepareSendMessagesRequest: (o: Record<string, unknown>) => { body: Record<string, unknown> };
-    };
-    const runtimeOptions = jest.mocked(useChatRuntime).mock.lastCall![0] as unknown as {
-      onFinish: (e: unknown) => void;
-    };
-    const request = (trigger: string, messageId?: string) =>
-      init.prepareSendMessagesRequest({
-        id: "c1",
-        messages: [],
-        trigger,
-        messageId,
-        body: { conversationId: "c1", system: "s" },
-        requestMetadata: undefined,
-      }).body;
-    return { request, runtimeOptions };
+const prepare = (initialMessages: React.ComponentProps<typeof SreAssistantUiThread>["initialMessages"]) => {
+  jest.mocked(useProjectContext).mockReturnValue({
+    currentProject: { userRole: "project_admin" },
+  } as ReturnType<typeof useProjectContext>);
+  const onConversationResolved = jest.fn();
+  const onReplyKept = jest.fn();
+  render(
+    <SreAssistantUiThread
+      conversationId="c1"
+      incidentId={null}
+      initialMessages={initialMessages}
+      onConversationResolved={onConversationResolved}
+      onReplyKept={onReplyKept}
+      onClearError={jest.fn()}
+      onError={jest.fn()}
+    />,
+  );
+  const init = jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as {
+    prepareSendMessagesRequest: (o: Record<string, unknown>) => { body: Record<string, unknown> };
   };
+  const runtimeOptions = jest.mocked(useChatRuntime).mock.lastCall![0] as unknown as {
+    onFinish: (e: unknown) => void;
+  };
+  const request = (trigger: string, messageId?: string) =>
+    init.prepareSendMessagesRequest({
+      id: "c1",
+      messages: [],
+      trigger,
+      messageId,
+      body: { conversationId: "c1", system: "s" },
+      requestMetadata: undefined,
+    }).body;
+  return { request, runtimeOptions, onConversationResolved, onReplyKept };
+};
 
+describe("regenerate request", () => {
   it("sends the id of the last reply after a reload, with the rest of the body unchanged", () => {
     const { request } = prepare([
       { id: "u1", role: "user", content: "q", modelId: null },
@@ -299,6 +302,11 @@ describe("regenerate request", () => {
     request("regenerate-message");
     runtimeOptions.onFinish({ message: { id: "a2", role: "assistant", parts: [] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a1");
+    // Failed, reported as an error only by the finish reason, or simply empty: not stored either.
+    for (const end of [{ isError: true }, { finishReason: "error" }, { finishReason: "stop" }]) {
+      runtimeOptions.onFinish({ message: { id: "a2", role: "assistant", parts: [] }, messages: [], isAbort: false, isError: false, ...end });
+      expect(request("regenerate-message").messageId).toBe("a1");
+    }
     // A stopped regeneration that produced text is stored and replaces a1.
     runtimeOptions.onFinish({ message: { id: "a3", role: "assistant", parts: [{ type: "text", text: "par" }] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a3");
@@ -306,6 +314,45 @@ describe("regenerate request", () => {
     request("submit-message");
     runtimeOptions.onFinish({ message: { id: "a4", role: "assistant", parts: [] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a4");
+    // A limit reached before any text stores its explanation under the new id.
+    runtimeOptions.onFinish({ message: { id: "a5", role: "assistant", parts: [] }, messages: [], isAbort: false, isError: false, finishReason: "tool-calls" });
+    expect(request("regenerate-message").messageId).toBe("a5");
+  });
+});
+
+it("starts from the chat's Live sources choice", () => {
+  jest.mocked(useProjectContext).mockReturnValue({ currentProject: { userRole: "project_admin" } } as ReturnType<typeof useProjectContext>);
+  const body = (initial?: boolean) => {
+    render(
+      <SreAssistantUiThread conversationId="c1" initialMessages={[]} initialUseLiveConnectorTools={initial}
+        onConversationResolved={jest.fn()} onClearError={jest.fn()} onError={jest.fn()} />,
+    );
+    return (jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as { body: Record<string, unknown> }).body;
+  };
+  expect(body(false)).toMatchObject({ useLiveConnectorTools: false });
+  expect(body()).toMatchObject({ useLiveConnectorTools: true });
+});
+
+describe("a regeneration that produced nothing", () => {
+  it("asks for the earlier reply back and leaves the cached transcript alone", () => {
+    const { request, runtimeOptions, onConversationResolved, onReplyKept } = prepare([
+      { id: "u1", role: "user", content: "q", modelId: null },
+      { id: "a1", role: "assistant", content: "a", modelId: null },
+    ]);
+    const user = { id: "u1", role: "user", parts: [{ type: "text", text: "q" }] };
+    const reply = (text: string) => ({ id: "a2", role: "assistant", metadata: { conversationId: "c1" }, parts: text ? [{ type: "text", text }] : [] });
+    const finish = (text: string) =>
+      runtimeOptions.onFinish({ message: reply(text), messages: [user, reply(text)], isAbort: false, isError: false, finishReason: "stop" });
+
+    request("regenerate-message");
+    finish("");
+    expect(onReplyKept).toHaveBeenCalledTimes(1);
+    expect(onConversationResolved).not.toHaveBeenCalled();
+
+    request("regenerate-message");
+    finish("better");
+    expect(onReplyKept).toHaveBeenCalledTimes(1);
+    expect(onConversationResolved).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -378,6 +425,19 @@ describe("activity in history", () => {
     const [ui] = historyMessagesToUiMessages([{ id: "a", role: "assistant", content: "Two runs", modelId: null, activity }]);
     expect(ui.metadata).toEqual(expect.objectContaining({ activity }));
     expect(uiMessagesToHistoryMessages([ui])[0]).toEqual(expect.objectContaining({ activity }));
+  });
+});
+
+describe("a reply with only an action card", () => {
+  it("stays in the client history with its card, under the text the server saved for it", () => {
+    const actionId = "0190e2a4-0000-7000-8000-000000000001";
+    const history = uiMessagesToHistoryMessages([
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Acknowledge it" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "tool-propose_acknowledge_incident", toolCallId: "c1", state: "output-available", input: {}, output: { actionId } }] },
+      { id: "a2", role: "assistant", parts: [] },
+    ] as never);
+    expect(history.map((message) => message.id)).toEqual(["u1", "a1"]);
+    expect(history[1]).toEqual(expect.objectContaining({ actions: [actionId], content: "Review the proposed change below. Nothing changes until you confirm it." }));
   });
 });
 

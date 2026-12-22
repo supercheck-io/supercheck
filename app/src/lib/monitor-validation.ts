@@ -28,6 +28,8 @@ type MonitorValidationInput = {
   incomingTarget?: unknown;
   /** The monitor's saved config on an update. A location list resent unchanged (an edit form round-trip) is not re-checked. */
   storedConfig?: unknown;
+  /** The monitor's saved target on an update. */
+  storedTarget?: unknown;
 };
 
 export type MonitorValidationResult =
@@ -337,6 +339,7 @@ export function validateMonitorConfiguration({
   incomingConfig,
   incomingTarget,
   storedConfig,
+  storedTarget,
 }: MonitorValidationInput): MonitorValidationResult {
   const parsedType = monitorTypeSchema.safeParse(type);
   if (!parsedType.success) {
@@ -530,6 +533,15 @@ export function validateMonitorConfiguration({
   }
 
   if (monitorType === "website") {
+    // Only an https target has a certificate. A monitor already saved this way stays editable.
+    const sslOnHttp = (c: unknown, t: unknown) =>
+      isRecord(c) && c.enableSslCheck === true && typeof t === "string" && parsedProtocol(t) === "http:";
+    if (sslOnHttp(monitorConfig, target) && !sslOnHttp(storedConfig, storedTarget)) {
+      return invalid(
+        "Invalid monitor configuration",
+        "config.enableSslCheck needs an https:// target; use an https:// target or set it to false",
+      );
+    }
     const warningDays = monitorConfig.sslDaysUntilExpirationWarning;
     if (
       warningDays !== undefined &&

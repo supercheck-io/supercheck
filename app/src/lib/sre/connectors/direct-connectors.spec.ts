@@ -768,6 +768,23 @@ describe("direct connectors", () => {
     );
   });
 
+  it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
+    const secret = Buffer.from("VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw").toString("base64");
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "elasticsearch",
+      endpointUrl: "https://search.example.com",
+      surfaces: ["logs"],
+      evidenceTypes: ["log"],
+      credential: { secret },
+    });
+    await connector.search({ ...params, query: "error" });
+    await expect(connector.validate()).resolves.toMatchObject({ status: "valid" });
+    const headers = jest.mocked(global.fetch).mock.calls.map(([, init]) => (init?.headers as Record<string, string>).Authorization);
+    expect(headers).toEqual([`ApiKey ${secret}`, `ApiKey ${secret}`]);
+  });
+
   it("rejects an Elasticsearch timestampField that is not a plain field name", async () => {
     global.fetch = jest.fn() as unknown as typeof fetch;
     const connector = createDirectConnector({
