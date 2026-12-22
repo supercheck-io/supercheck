@@ -64,7 +64,8 @@ function writeTabToUrl(tab: IncidentTab) {
   if (tab === "overview") url.searchParams.delete("tab");
   else url.searchParams.set("tab", tab);
   url.hash = "";
-  window.history.replaceState(window.history.state, "", url);
+  // null, not history.state: Next.js skips its own sync when it sees its markers, and its next refresh would restore the old tab.
+  window.history.replaceState(null, "", url);
 }
 
 export function SreIncidentDetailView({

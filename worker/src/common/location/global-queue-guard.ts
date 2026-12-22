@@ -75,7 +75,8 @@ export class GlobalQueueCapabilityGuard {
           `Location "${this.location}" does not support ${this.workload} execution; paused its global queue consumer`,
         );
       } else if (allowed && this.paused) {
-        worker.resume();
+        // BullMQ 5 returns nothing here, BullMQ 6 a promise that can reject: a failed resume must be retried too.
+        await Promise.resolve(worker.resume());
         this.paused = false;
         this.logger.log(
           `Location "${this.location}" supports ${this.workload} execution again; resumed its global queue consumer`,

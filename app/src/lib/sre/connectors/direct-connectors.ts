@@ -9,9 +9,15 @@ import {
   isObservabilityProviderType,
 } from "./providers/provider-connectors";
 import { isValidKubernetesLabelSelector } from "./kubernetes-label-selector";
+import { elasticsearchAuthHeaders } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
 import { NotionConnector } from "./providers/notion";
+import {
+  cloudWatchStats,
+  cloudWatchSummary,
+  readCloudWatchMetricData,
+} from "./providers/cloudwatch-metrics";
 import { ConnectorQueryRejectedError } from "./providers/provider-query-guards";
 
 import {
@@ -312,15 +318,6 @@ function xmlBlocks(xml: string, tag: string) {
   }
 
   return blocks;
-}
-
-function xmlMemberValues(xml: string, containerTag: string) {
-  const container = xmlText(xml, containerTag)
-    ? xmlBlocks(xml, containerTag)[0]
-    : "";
-  return container
-    ? xmlBlocks(container, "member").map((block) => xmlDecode(block))
-    : [];
 }
 
 function cloudWatchSeverity(state: string) {
@@ -1741,7 +1738,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       throw new Error("Elasticsearch endpoint URL is required");
     return fetchJson({
       url: `${this.endpointUrl}/_cluster/health`,
-      secret: this.secret(),
+      headers: elasticsearchAuthHeaders(this.secret()),
       timeoutMs: this.timeoutMs(),
     });
   }
@@ -1780,7 +1777,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       this.timeoutMs(params),
       (rows, timeoutMs) => {
         url.searchParams.set("size", String(rows));
-        return fetchJson({ url: url.toString(), secret: this.secret(), timeoutMs });
+        return fetchJson({ url: url.toString(), headers: elasticsearchAuthHeaders(this.secret()), timeoutMs });
       },
     );
     const hits = Array.isArray(
@@ -2038,6 +2035,8 @@ type CloudWatchQueryShape = {
 };
 
 export class AwsCloudWatchConnector extends BaseDirectConnector {
+  lastSearchTruncated = false;
+
   constructor(
     options: Omit<
       DirectConnectorOptions,
@@ -2084,6 +2083,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
   async search(
     params: ConnectorSearchParams,
   ): Promise<ConnectorEvidenceItem[]> {
+    this.lastSearchTruncated = false;
     const query = this.parseQuery(params.query);
 
     if (query.namespace && query.metricName) {
@@ -2112,6 +2112,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
   private async cloudWatchRequest(
     parameters: Record<string, string>,
     params?: ConnectorSearchParams,
+    timeoutMs = this.timeoutMs(params),
   ) {
     if (!this.endpointUrl)
       throw new Error("AWS CloudWatch endpoint URL is required");
@@ -2181,7 +2182,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
           : {}),
       },
       body,
-      signal: AbortSignal.timeout(this.timeoutMs(params)),
+      signal: AbortSignal.timeout(timeoutMs),
       cache: "no-store",
       redirect: "error",
     });
@@ -2346,9 +2347,6 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       Action: "GetMetricData",
       StartTime: params.timeWindow.start.toISOString(),
       EndTime: params.timeWindow.end.toISOString(),
-      MaxDatapoints: String(
-        Math.min(Math.max(params.budget.maxRows * 2, 1), 1000),
-      ),
       "MetricDataQueries.member.1.Id": "m1",
       "MetricDataQueries.member.1.ReturnData": "true",
       "MetricDataQueries.member.1.MetricStat.Metric.Namespace": query.namespace,
@@ -2370,24 +2368,19 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       ] = dimension.value;
     });
 
-    const xml = await this.cloudWatchRequest(body, params);
-    const resultsContainer = xmlBlocks(xml, "MetricDataResults")[0] ?? "";
-    const results = xmlBlocks(resultsContainer, "member");
+    const { series, incomplete } = await readCloudWatchMetricData({
+      request: (parameters, timeoutMs) =>
+        this.cloudWatchRequest(parameters, params, timeoutMs),
+      parameters: body,
+      budgetMs: this.timeoutMs(params),
+      xml: { text: xmlText, blocks: xmlBlocks },
+    });
+    this.lastSearchTruncated = incomplete;
     const region = cloudWatchRegion(this.endpointUrl, this.region());
 
-    return results.slice(0, params.budget.maxRows).map((result) => {
-      const label =
-        xmlText(result, "Label") || `${query.namespace}/${query.metricName}`;
-      const values = xmlMemberValues(result, "Values").slice(
-        0,
-        params.budget.maxRows,
-      );
-      const timestamps = xmlMemberValues(result, "Timestamps").slice(
-        0,
-        params.budget.maxRows,
-      );
-      const latestValue = values[0];
-      const latestTimestamp = timestamps[0];
+    return series.slice(0, params.budget.maxRows).map((result) => {
+      const label = result.label || `${query.namespace}/${query.metricName}`;
+      const latestTimestamp = result.timestamps[0];
       const title = `CloudWatch metric: ${label}`;
       const sourceUri = `https://${region}.console.aws.amazon.com/cloudwatch/home?region=${awsEncode(region)}#metricsV2`;
 
@@ -2397,8 +2390,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
         sourceUri,
         title,
         summary: [
-          `${values.length} datapoint${values.length === 1 ? "" : "s"}`,
-          latestValue ? `latest ${latestValue}` : null,
+          ...cloudWatchSummary(result, incomplete),
           query.dimensions.length
             ? query.dimensions
                 .map((dimension) => `${dimension.name}=${dimension.value}`)
@@ -2413,9 +2405,12 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
           statistic: query.statistic,
           periodSeconds: query.periodSeconds,
           dimensions: query.dimensions,
-          statusCode: xmlText(result, "StatusCode"),
-          values,
-          timestamps,
+          statusCode: result.statusCode,
+          incomplete,
+          stats: cloudWatchStats(result),
+          // The newest points only; stats cover all of them.
+          values: result.values.slice(0, params.budget.maxRows),
+          timestamps: result.timestamps.slice(0, params.budget.maxRows),
         }),
         evidenceType: "metric",
         metadata: {

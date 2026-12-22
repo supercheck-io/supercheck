@@ -9,6 +9,7 @@ import { types } from "../tests/data"
 import { Button } from "@/components/ui/button"
 import { Link2Off, ExternalLink } from "lucide-react"
 import { ACTION_ICON } from "@/lib/action-icons"
+import { tagStyle } from "@/lib/tag-style";
 
 interface CreateColumnsProps {
     onUnlink?: (id: string) => void;
@@ -126,11 +127,7 @@ export const createRequirementTestColumns = ({
                                             key={tag.id}
                                             variant="secondary"
                                             className="text-xs whitespace-nowrap flex-shrink-0"
-                                            style={tag.color ? {
-                                                backgroundColor: tag.color + "20",
-                                                color: tag.color,
-                                                borderColor: tag.color + "40"
-                                            } : {}}
+                                            style={tagStyle(tag.color)}
                                         >
                                             {tag.name}
                                         </Badge>
@@ -149,11 +146,7 @@ export const createRequirementTestColumns = ({
                                             key={tag.id}
                                             variant="secondary"
                                             className="text-xs"
-                                            style={tag.color ? {
-                                                backgroundColor: tag.color + "20",
-                                                color: tag.color,
-                                                borderColor: tag.color + "40"
-                                            } : {}}
+                                            style={tagStyle(tag.color, "--primary-foreground")}
                                         >
                                             {tag.name}
                                         </Badge>

@@ -1,5 +1,5 @@
 /** @jest-environment node */
-const queue = { upsertJobScheduler: jest.fn(), removeJobScheduler: jest.fn(), removeRepeatable: jest.fn() };
+const queue = { upsertJobScheduler: jest.fn(), removeJobScheduler: jest.fn() };
 const mockDeleting = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: () => mockDeleting() }) }) }) } }));
 jest.mock("./queue", () => ({ getQueues: async () => ({ monitorSchedulerQueue: queue }) }));
@@ -13,7 +13,6 @@ beforeEach(() => {
   jest.resetAllMocks();
   mockDeleting.mockResolvedValue([]);
   queue.removeJobScheduler.mockResolvedValue(true);
-  queue.removeRepeatable.mockResolvedValue(false);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
@@ -48,27 +47,14 @@ describe("aborted (timed-out) callers do not mutate the queue", () => {
     expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
   });
 
-  it("scheduleMonitor starts no legacy cleanup when aborted while the upsert was pending", async () => {
-    const ctl = new AbortController();
-    queue.upsertJobScheduler.mockImplementation(async () => ctl.abort());
-    await expect(scheduleMonitor(opts, ctl.signal)).resolves.toBe("m");
-    expect(queue.removeRepeatable).not.toHaveBeenCalled();
-  });
-
-  it("scheduleMonitor upserts the scheduler, then removes a legacy repeatable at the same cadence", async () => {
+  it("scheduleMonitor upserts the scheduler under the monitor's one id", async () => {
     await expect(scheduleMonitor(opts)).resolves.toBe("m");
     expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
       "scheduled-monitor-m",
       { every: 300_000, offset: monitorOffsetMs("m", 300_000) },
       expect.objectContaining({ name: "scheduled-monitor-m", data: expect.objectContaining({ monitorId: "m", frequencyMinutes: 5, retryLimit: 3 }) }),
     );
-    expect(queue.removeRepeatable).toHaveBeenCalledWith("scheduled-monitor-m", { every: 300_000 }, "scheduled-monitor-m");
-    expect(queue.upsertJobScheduler.mock.invocationCallOrder[0]).toBeLessThan(queue.removeRepeatable.mock.invocationCallOrder[0]);
-  });
-
-  it("keeps the live scheduler when removing a legacy repeatable fails afterwards", async () => {
-    queue.removeRepeatable.mockRejectedValue(new Error("blip"));
-    await expect(scheduleMonitor(opts)).resolves.toBe("m");
+    expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(1);
   });
 
   it("applies the synthetic frequency floor", async () => {
