@@ -21,7 +21,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Self-hosted K3s version.** New self-hosted installs use K3s 1.37 instead of 1.32, which no longer receives security fixes. Existing installs keep their version: `setup-k3s.sh` warns when it is old, and the self-hosted guide has the upgrade steps.
 - **Faster monitor results and dashboard.** The results list on a monitor page and the dashboard stay fast for monitors with a long history.
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
-- **Job run retention.** Expired job runs are now removed every hour, so workspaces with many runs no longer keep them past the plan's retention.
+- **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
 
 ### Fixed
@@ -94,8 +94,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
-- **Adding worker servers.** The multi-server guide now says to make the new location the default first, so existing monitors keep running, and what to do with monitors that have Local selected.
-- **Remote workers with TLS Redis.** A remote worker can connect to a Redis that requires TLS (`REDIS_TLS_ENABLED`).
 
 ## [1.8.1] - 2026-12-19
 
