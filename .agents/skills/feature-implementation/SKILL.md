@@ -27,7 +27,7 @@ flowchart LR
 | Feature shape | Typical layers |
 |---|---|
 | UI-only | Component/page, accessibility, client/server boundary, UI tests |
-| App CRUD | Schema/migration, validation, RBAC, service, route/action, hook/UI, audit, tests |
+| App CRUD | Schema/migration, validation, RBAC, service, route/action, hook/UI, audit, `docs/openapi.json` entry (or a reasoned one in `app/src/lib/openapi/undocumented-routes.ts`), tests |
 | App and worker | App CRUD plus shared queue contract, processor/service, capacity/cancellation, integration tests |
 | External API/CLI | Bearer auth, stable schemas/status/output, rate limits, compatibility tests, docs |
 | Recorder/browser | Extension permissions/messages, app bridge/API, browser tests, store/release docs |

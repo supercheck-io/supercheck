@@ -5,6 +5,7 @@
     "listTests",
     "getTest",
     "getTestTags",
+    "streamTestStatus",
     "createTest",
     "replaceTestTags",
     "executeTest",
