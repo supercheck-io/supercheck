@@ -357,6 +357,93 @@ describe("recovery and failure compare on the check's own time", () => {
   });
 });
 
+describe("an incident that groups two failing checks", () => {
+  let secondId: string;
+  const setMonitor = (id: string, set: Record<string, unknown>) =>
+    mockDatabase.update(schema.monitors).set(set as never).where(eq(schema.monitors.id, id));
+  const failure = (id: string, at: Date) =>
+    processSreBackgroundAlertTriageJob({
+      sourceFailure: { sourceType: "monitor", sourceId: id, type: "monitor_failure", message: "HTTP 503 Service Unavailable", firedAt: at.toISOString() },
+    });
+  const recovery = async (id: string, at: Date) => {
+    await setMonitor(id, { status: "up" });
+    await processSreBackgroundAlertTriageJob({ sourceRecovery: { sourceType: "monitor", sourceId: id, recoveredAt: at.toISOString() } });
+  };
+
+  beforeEach(async () => {
+    const [second] = await mockDatabase
+      .insert(schema.monitors)
+      .values({ organizationId: orgId, projectId, name: "Checkout API EU", type: "http_request", target: "https://example.com/web", status: "down" })
+      .returning();
+    secondId = second.id;
+    const [service] = await mockDatabase.insert(schema.sreServices).values({ organizationId: orgId, projectId, name: "Checkout" } as never).returning();
+    await mockDatabase.insert(schema.sreServiceResources).values([monitorId, secondId].map((id) => ({ serviceId: service.id, resourceType: "monitor", resourceId: id })) as never);
+    await setMonitor(monitorId, { alertConfig: { enabled: false, incidentEnabled: true } });
+    await setMonitor(secondId, { alertConfig: { enabled: false, incidentEnabled: true } });
+    await failure(monitorId, minutes(0));
+    await failure(secondId, minutes(1));
+    expect(await incidents()).toHaveLength(1);
+  });
+
+  it("stays open while the second check still fails, and ends when that one recovers", async () => {
+    await recovery(monitorId, minutes(5));
+    let [row] = await incidents();
+    expect(row.status).toBe("triggered");
+    expect(await states(row.id)).toContain("source_recovered");
+    expect(jest.mocked(notifyIncidentEvent)).not.toHaveBeenCalledWith(expect.objectContaining({ event: "resolved" }));
+
+    await recovery(secondId, minutes(8));
+    [row] = await incidents();
+    expect(row.status).toBe("resolved");
+    expect(row.resolutionSummary).toMatch(/Checkout API EU passed again/);
+  });
+
+  it("stays open when the joined check recovers first, and ends with the one that opened it", async () => {
+    await recovery(secondId, minutes(5));
+    expect((await incidents())[0].status).toBe("triggered");
+    await recovery(monitorId, minutes(8));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("does not wait for a check that was paused while down", async () => {
+    await setMonitor(secondId, { enabled: false });
+    await recovery(monitorId, minutes(5));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("keeps the opening check's auto-resolve switch when the joined check recovers last", async () => {
+    await setMonitor(monitorId, { alertConfig: { enabled: false, incidentEnabled: true, autoResolveIncident: false } });
+    await recovery(monitorId, minutes(5));
+    await recovery(secondId, minutes(8));
+    const [row] = await incidents();
+    expect(row.status).toBe("triggered");
+    expect(await states(row.id)).toContain("recovered");
+  });
+
+  it("never ends an incident a person declared", async () => {
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
+    await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "related" });
+    await recovery(monitorId, minutes(5));
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+});
+
+it("a person's resolve ends an SSL alert, which no passing check ends, but not a check that still fails", async () => {
+  const firing = async () =>
+    (await mockDatabase.select({ title: schema.sreAlertEvents.title }).from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.status, "firing"))).length;
+  await alert("ssl_expiring", minutes(1), { message: "SSL certificate expires in 6 days" });
+  const [ssl] = await incidents();
+  expect(await firing()).toBe(1);
+  await resolveIncident({ organizationId: orgId, projectId, userId }, ssl.id, "Renewed the certificate");
+  expect(await firing()).toBe(0);
+
+  await alert("monitor_failure", minutes(2));
+  const down = (await incidents()).find((row) => row.status !== "resolved")!;
+  await resolveIncident({ organizationId: orgId, projectId, userId }, down.id, "Known outage");
+  expect(await firing()).toBe(1);
+});
+
 const sourceFailure = (at: Date) =>
   processSreBackgroundAlertTriageJob({
     sourceFailure: { sourceType: "monitor", sourceId: monitorId, type: "monitor_failure", message: "down", firedAt: at.toISOString() },
