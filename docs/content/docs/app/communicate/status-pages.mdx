@@ -255,11 +255,22 @@ Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps), enable *
 
 A new webhook stays **Pending** until the endpoint proves it owns the URL. The same URL is refused if resubmitted within 5 minutes.
 
-Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. A new subscription also carries `signingSecret`, the secret for signing deliveries. It is sent only to your endpoint and never shown in the browser. A retried challenge for a pending subscription carries the same secret. Keep one secret per `statusPageId` and endpoint URL (two URLs on one page get separate secrets): store a `signingSecret` only if you hold none for that page and URL. Once you hold one, accept a new `signingSecret` only from a challenge whose `X-Webhook-Signature` (HMAC-SHA256 of the raw body, as for deliveries, without a timestamp header) verifies against a secret you currently accept, and ignore any unsigned one. Anyone who reaches a fresh endpoint before the first challenge can plant a secret, so confirm that the first challenge came from you. Reply with any `2xx` and echo the token in the `x-supercheck-verification` header or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise it stays pending; resend the challenge from **Subscribers**. A challenge resent from **Subscribers** carries the same stored `signingSecret` (a new one only if none can be read, and it is saved before it is sent), and shows it to the admin once.
+**Verify the endpoint.** Supercheck sends one `POST` (10-second timeout) with `type` `supercheck.webhook.verification`, a single-use `token`, `statusPageId` and `createdAt`. A new subscription also carries `signingSecret`, the secret for signing deliveries.
 
-If the endpoint never answers, visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused** or **Host could not be resolved to an allowed public address**. A non-2xx answer shows its HTTP status.
+Reply with any `2xx` and echo the token in the `x-supercheck-verification` header, or as `{ "challenge": "<token>" }` in a body under 4 KiB. Otherwise the subscription stays pending; resend the challenge from **Subscribers**.
 
-Deliveries are signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with the `signingSecret` from the verification request. Rotating it in **Subscribers** sends the new `signingSecret` to the endpoint in a verification request signed with the current secret, and shows it once to the admin; Supercheck keeps signing with the old secret if the endpoint does not confirm, so keep accepting it until a delivery verifies with the new one. After a successful rotation, deliveries already in flight are still signed with the old secret. Pending webhooks cannot be rotated. Delivery is at least once, so deduplicate by `incident_update_id`.
+**Store the signing secret.** It is sent only to your endpoint and never shown in the browser.
+
+- Keep one secret per `statusPageId` and endpoint URL. Two URLs on one page get separate secrets.
+- Store a `signingSecret` without a signature only if you hold none for that page and URL. Anyone who reaches a fresh endpoint before the first challenge can plant a secret, so confirm that the first challenge came from you.
+- Once you hold one, accept a new `signingSecret` only from a challenge whose `X-Webhook-Signature` verifies against a secret you currently accept. Ignore any unsigned one. Challenges are signed like deliveries, without a timestamp header.
+- A retried or resent challenge carries the same secret. A resend from **Subscribers** creates a new one only if none can be read, and shows the secret to the admin once.
+
+**If verification fails.** Visitors see **Could not reach the endpoint**. Resending from **Subscribers** shows the reason: **Endpoint timed out**, **Connection refused**, **Host could not be resolved to an allowed public address**, or the HTTP status of a non-2xx answer.
+
+**Rotate the secret.** Rotating in **Subscribers** sends the new `signingSecret` to the endpoint in a verification request signed with the current secret, and shows it once to the admin. Keep accepting the old secret until a delivery verifies with the new one: deliveries already in flight still use it, and Supercheck keeps using it if the endpoint does not confirm. Pending webhooks cannot be rotated.
+
+**Verify deliveries.** Each delivery is signed in `X-Webhook-Signature` (HMAC-SHA256 of the raw JSON body) with the `signingSecret`. Delivery is at least once, so deduplicate by `incident_update_id`.
 
 ```ts title="verify-signature.ts"
 import { createHmac, timingSafeEqual } from "node:crypto";
