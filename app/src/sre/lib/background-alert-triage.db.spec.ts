@@ -23,6 +23,7 @@ jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthEr
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 
 import { processSreBackgroundAlertTriageJob, recordTriageSkipped } from "./background-alert-triage";
+import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
 import { resolveIncident } from "@/lib/sre/incident-lifecycle";
@@ -499,6 +500,44 @@ describe("an incident that groups two failing checks", () => {
     expect(firing).toHaveLength(0);
   });
 
+  it("notes a lost recovery found while another check still fails", async () => {
+    const [third] = await mockDatabase
+      .insert(schema.monitors)
+      .values({ organizationId: orgId, projectId, name: "Checkout API US", type: "http_request", target: "https://example.com/us", status: "down", alertConfig: { enabled: false, incidentEnabled: true } } as never)
+      .returning();
+    const [service] = await mockDatabase.select().from(schema.sreServices);
+    await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: service.id, resourceType: "monitor", resourceId: third.id } as never);
+    await failure(third.id, minutes(2));
+    expect(await incidents()).toHaveLength(1);
+    await setMonitor(secondId, { status: "up", lastStatusChangeAt: minutes(4) });
+    await recovery(monitorId, minutes(5));
+    // The late signal finds the alert already ended and must not repeat the note.
+    await recovery(secondId, minutes(5));
+    const rows = await mockDatabase.select({ data: schema.sreIncidentTimelineEvents.eventData }).from(schema.sreIncidentTimelineEvents);
+    const notes = rows.map(({ data }) => data as { state?: string; comment?: string }).filter((data) => data.state === "source_recovered").map((data) => data.comment);
+    expect(notes.sort()).toEqual([
+      "Checkout API EU recovered; Checkout API US is still failing",
+      "Checkout API recovered; Checkout API US is still failing",
+    ]);
+  });
+
+  it.each([
+    ["paused", { status: "paused" }],
+    ["disabled", { enabled: false }],
+    ["being deleted", { deletingAt: new Date() }],
+  ])("is ended by the sweep when the last failing check is %s after the opening check recovered", async (_name, set) => {
+    await setMonitor(monitorId, { status: "up", lastStatusChangeAt: minutes(0.5) });
+    await processSreBackgroundAlertTriageJob({ sourceRecovery: { sourceType: "monitor", sourceId: monitorId, recoveredAt: minutes(0.5).toISOString() } });
+    expect(await reconcileRecoveries()).toBe(0);
+    expect((await incidents())[0].status).toBe("triggered");
+    await setMonitor(secondId, set);
+    expect(await reconcileRecoveries()).toBe(1);
+    const [row] = await incidents();
+    expect(row.status).toBe("resolved");
+    // Not before the paused check's own failure, which would let that failure open a new incident.
+    expect(row.resolvedAt).toEqual(minutes(1));
+  });
+
   it("never ends an incident a person declared", async () => {
     await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
     await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "related" });
@@ -521,6 +560,24 @@ it("a person's resolve ends an SSL alert, which no passing check ends, but not a
   const down = (await incidents()).find((row) => row.status !== "resolved")!;
   await resolveIncident({ organizationId: orgId, projectId, userId }, down.id, "Known outage");
   expect(await firing()).toBe(1);
+});
+
+it("resolving a reopened older incident leaves an alert that a newer open incident now owns", async () => {
+  const actor = { organizationId: orgId, projectId, userId };
+  const firing = async () => (await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.status, "firing"))).length;
+  await alert("ssl_expiring", minutes(1), { message: "SSL certificate expires in 6 days" });
+  const [older] = await incidents();
+  await resolveIncident(actor, older.id, "Renewed the certificate");
+  await mockDatabase.update(schema.sreIncidents).set({ resolvedAt: minutes(2) });
+  await alert("ssl_expiring", minutes(10), { message: "SSL certificate expires in 5 days" });
+  const newer = (await incidents()).find((row) => row.id !== older.id)!;
+  expect(newer.status).toBe("triggered");
+  // The Edit form can reopen the older incident.
+  await mockDatabase.update(schema.sreIncidents).set({ status: "investigating", resolvedAt: null }).where(eq(schema.sreIncidents.id, older.id));
+  await resolveIncident(actor, older.id, "Closed again");
+  expect(await firing()).toBe(1);
+  await resolveIncident(actor, newer.id, "Renewed the certificate");
+  expect(await firing()).toBe(0);
 });
 
 const sourceFailure = (at: Date) =>

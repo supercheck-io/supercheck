@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, not, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
@@ -588,6 +588,8 @@ export async function resolveIncident(
 
     // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
     // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
+    // A later firing reuses the alert row, so one that a newer open incident now owns is not this incident's to end.
+    const newerIncident = alias(sreIncidents, "newer_incident");
     await tx
       .update(sreAlertEvents)
       .set({ status: "resolved", resolvedAt: now })
@@ -600,6 +602,21 @@ export async function resolveIncident(
           inArray(
             sreAlertEvents.id,
             tx.select({ id: sreIncidentAlerts.alertEventId }).from(sreIncidentAlerts).where(eq(sreIncidentAlerts.incidentId, incidentId)),
+          ),
+          notInArray(
+            sreAlertEvents.id,
+            tx
+              .select({ id: sreIncidentAlerts.alertEventId })
+              .from(sreIncidentAlerts)
+              .innerJoin(newerIncident, eq(newerIncident.id, sreIncidentAlerts.incidentId))
+              .where(
+                and(
+                  eq(newerIncident.organizationId, actor.organizationId),
+                  eq(newerIncident.projectId, actor.projectId),
+                  ne(newerIncident.status, "resolved"),
+                  sql`${newerIncident.createdAt} > (select created_at from ${sreIncidents} where id = ${incidentId})`,
+                ),
+              ),
           ),
         ),
       );
@@ -715,10 +732,22 @@ const sourceStillCounts = () =>
     and(isNotNull(jobs.id), liveJob()),
   );
 
+/** In a query on incidents: true while a check grouped into the incident has a firing alert and still counts. */
+export const incidentHasFailingCheck = () =>
+  exists(
+    db
+      .select({ id: sreIncidentAlerts.id })
+      .from(sreIncidentAlerts)
+      .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
+      .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
+      .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
+      .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), eq(sreAlertEvents.status, "firing"), recoverableTrigger(), sourceStillCounts())),
+  );
+
 /**
  * The checks grouped into this incident that are still failing. An alert fires until its check has recovered by its own
  * recovery threshold, so one early pass does not count. A paused, disabled or deleted check no longer counts.
- * A check that recovered without its signal reaching us is settled here; `recoveredAt` is the latest such recovery.
+ * A check that recovered without its signal reaching us is settled here and named in `settled`; `recoveredAt` is the latest such recovery.
  */
 async function settleGroupedSources(tx: Executor, incidentId: string) {
   const rows = await tx
@@ -744,6 +773,7 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
     )
     .orderBy(asc(sreAlertEvents.firedAt));
   const failing = new Set<string>();
+  const settled: string[] = [];
   let recoveredAt: Date | null = null;
   for (const row of rows) {
     const at = await sourceRecoveredSince(row.sourceType as SourceRef["sourceType"], row.sourceId!, row.firedAt, row.recoveryThreshold ?? undefined, tx);
@@ -752,9 +782,10 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
       continue;
     }
     await tx.update(sreAlertEvents).set({ status: "resolved", resolvedAt: at }).where(eq(sreAlertEvents.id, row.alertEventId));
+    settled.push(row.name);
     if (!recoveredAt || at > recoveredAt) recoveredAt = at;
   }
-  return { failing: [...failing], recoveredAt };
+  return { failing: [...failing], settled, recoveredAt };
 }
 
 /** Whether a check that only joined this incident may resolve it: its own triggers have all recovered, or no longer count, and allow it. */
@@ -803,6 +834,7 @@ export async function applySourceRecovery(
       reopenedAt: sreIncidents.reopenedAt,
       acknowledgedAt: sreIncidents.acknowledgedAt,
       assigneeUserId: sreIncidents.assigneeUserId,
+      lastAlertAt: sreIncidents.lastAlertAt,
       role: sreIncidentAlerts.role,
     })
     .from(sreIncidentAlerts)
@@ -889,21 +921,25 @@ export async function applySourceRecovery(
   for (const incident of open) {
     if (seen.has(incident.id)) continue;
     seen.add(incident.id);
-    const { failing, recoveredAt: settledAt } = await settleGroupedSources(tx, incident.id);
-    const now = settledAt && settledAt > source.recoveredAt ? settledAt : source.recoveredAt;
+    const { failing, settled, recoveredAt: settledAt } = await settleGroupedSources(tx, incident.id);
+    // Never before the incident's own last alert: a check that failed later may have been paused or deleted since.
+    const now = [settledAt, incident.lastAlertAt].reduce<Date>((latest, at) => (at && at > latest ? at : latest), source.recoveredAt);
     if (failing.length > 0) {
-      // One note per outage: the worker signal, the recovery alert and the sweep all report the same recovery,
+      // One note per check and outage: the worker signal, the recovery alert and the sweep all report the same recovery,
       // and only the first of them finds the alert still firing.
-      if (ended.length === 0) continue;
+      const names = ended.length > 0 ? [source.targetName, ...settled] : settled;
+      if (names.length === 0) continue;
       const others = failing.length > 1 ? `${failing[0]} and ${failing.length - 1} more are` : `${failing[0]} is`;
-      await tx.insert(sreIncidentTimelineEvents).values({
-        incidentId: incident.id,
-        eventType: "state_change",
-        // Not `recovered`: that state means the whole incident recovered.
-        eventData: { state: "source_recovered", comment: `${source.targetName} recovered; ${others} still failing` },
-        actorType: "system",
-        createdAt: new Date(),
-      });
+      await tx.insert(sreIncidentTimelineEvents).values(
+        names.map((name) => ({
+          incidentId: incident.id,
+          eventType: "state_change" as const,
+          // Not `recovered`: that state means the whole incident recovered.
+          eventData: { state: "source_recovered", comment: `${name} recovered; ${others} still failing` },
+          actorType: "system" as const,
+          createdAt: new Date(),
+        })),
+      );
       continue;
     }
     const triggers = incident.role === "trigger" ? null : await triggersAllowResolve(tx, incident.id);

@@ -54,8 +54,9 @@ describe("POST /api/sre/incidents/[id]/resolve", () => {
     const where = jest.fn(() => ({ returning }));
     const set = jest.fn(() => ({ where }));
     const update = jest.fn(() => ({ set }));
-    // The subquery that finds the incident's alerts, used only to build the update's condition.
-    const select = jest.fn(() => ({ from: () => ({ where: () => ({ getSQL: () => sql`select 1` }) }) }));
+    // The subqueries that pick the incident's alerts, used only to build the update's condition.
+    const subquery = () => ({ getSQL: () => sql`select 1` });
+    const select = jest.fn(() => ({ from: () => ({ where: subquery, innerJoin: () => ({ where: subquery }) }) }));
     const values = jest.fn().mockResolvedValue(undefined);
     const insert = jest.fn(() => ({ values }));
     mockTransaction.mockImplementation(async (callback) => callback({ update, insert, select }));

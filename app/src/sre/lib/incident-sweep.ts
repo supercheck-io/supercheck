@@ -1,9 +1,9 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
-import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
+import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
 import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
@@ -90,6 +90,8 @@ export async function sweepSreIncidents(now = new Date()) {
 // Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
 // unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
 // with autoResolve not off, or joined it and its alert still fires (the switch of the check that opened it decides then).
+// A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
+// last one was paused or deleted; until then it would hold a batch slot for nothing.
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date) =>
   and(
     ne(sreIncidents.status, "resolved"),
@@ -104,6 +106,7 @@ const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof
       and(eq(sreIncidentAlerts.role, "trigger"), sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`),
       and(eq(sreIncidentAlerts.role, "related"), eq(sreAlertEvents.status, "firing")),
     ),
+    or(eq(sreAlertEvents.status, "firing"), not(incidentHasFailingCheck())),
   );
 
 type RecoveryCandidate = {
@@ -113,10 +116,11 @@ type RecoveryCandidate = {
   sourceId: string;
   name: string;
   alertConfig: AlertConfig;
-  lastAlertAt: Date;
+  firedAt: Date;
 };
 
-const latestAlertAt = sql<string>`max(${sreIncidents.lastAlertAt})`;
+// The source's own latest failure: the incident's last alert can belong to another check that joined later.
+const latestFiredAt = sql<string>`max(${sreAlertEvents.firedAt})`;
 
 async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
   const monitorRows = await db
@@ -126,7 +130,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       sourceId: monitors.id,
       name: monitors.name,
       alertConfig: monitors.alertConfig,
-      lastAlertAt: latestAlertAt,
+      firedAt: latestFiredAt,
     })
     .from(sreIncidents)
     .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
@@ -147,8 +151,8 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(monitors.id)
-    // Actionable only if every open incident of the source alerted before the recovery.
-    .having(sql`max(${sreIncidents.lastAlertAt}) < ${monitors.lastStatusChangeAt}`)
+    // Actionable only if the source's latest failure in an open incident came before the recovery.
+    .having(sql`${latestFiredAt} < ${monitors.lastStatusChangeAt}`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   const jobRows = await db
@@ -158,7 +162,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       sourceId: jobs.id,
       name: jobs.name,
       alertConfig: jobs.alertConfig,
-      lastAlertAt: latestAlertAt,
+      firedAt: latestFiredAt,
     })
     .from(sreIncidents)
     .innerJoin(sreIncidentAlerts, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
@@ -178,7 +182,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
       ),
     )
     .groupBy(jobs.id)
-    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > max(${sreIncidents.lastAlertAt}) order by r.completed_at desc limit 1) = 'passed'`)
+    .having(sql`(select r.status from ${runs} r where r.job_id = ${jobs.id} and r.completed_at > ${latestFiredAt} order by r.completed_at desc limit 1) = 'passed'`)
     .orderBy(sql`random()`)
     .limit(BATCH);
   return [
@@ -186,7 +190,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     ...jobRows.map((row) => ({ ...row, sourceType: "job" as const })),
   ].flatMap((row) =>
     row.organizationId && row.projectId
-      ? [{ ...row, organizationId: row.organizationId, projectId: row.projectId, lastAlertAt: new Date(row.lastAlertAt) }]
+      ? [{ ...row, organizationId: row.organizationId, projectId: row.projectId, firedAt: new Date(row.firedAt) }]
       : [],
   );
 }
@@ -198,7 +202,7 @@ export async function reconcileRecoveries(now = new Date(), deadline = Infinity)
     if (Date.now() > deadline) break;
     try {
       // Source still down, its recovery threshold not met yet, or a failure newer than its recovery: null, nothing is touched.
-      const recoveredAt = await sourceRecoveredSince(source.sourceType, source.sourceId, source.lastAlertAt, source.alertConfig?.recoveryThreshold);
+      const recoveredAt = await sourceRecoveredSince(source.sourceType, source.sourceId, source.firedAt, source.alertConfig?.recoveryThreshold);
       if (!recoveredAt) continue;
       const recovery = await handleSourceRecovery({
         organizationId: source.organizationId,
