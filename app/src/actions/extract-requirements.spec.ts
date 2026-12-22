@@ -484,6 +484,14 @@ describe("extractRequirementsFromDocument", () => {
     expect(result.requirements?.length).toBeGreaterThan(0);
   });
 
+  it("sends dollar signs in the document to the AI unchanged", async () => {
+    const text = "The basket must show a total of US$' and $& and $$ for every order above the free delivery limit.";
+    const formData = new MockFormData() as unknown as FormData;
+    formData.append("file", createMockFile(text, "prices.txt", { type: "text/plain" }));
+    expect((await extractRequirementsFromDocument(formData)).success).toBe(true);
+    expect((generateText as jest.Mock).mock.lastCall[0].prompt).toContain(`[ESCAPED]${text}\n</USER_DOCUMENT>`);
+  });
+
   it("flags truncation when the document exceeds the AI length limit", async () => {
     const formData = new MockFormData() as unknown as FormData;
     formData.append("file", createMockFile("Requirements ".repeat(3000), "long.txt", { type: "text/plain" }));
