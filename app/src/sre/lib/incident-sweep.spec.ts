@@ -25,9 +25,9 @@ const mockRecoveredSince = jest.fn();
 const mockStartTriage = jest.fn();
 jest.mock("@/sre/lib/background-alert-triage", () => ({
   handleSourceRecovery: (...a: unknown[]) => mockHandleRecovery(...a),
-  sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a),
   startAutomaticIncidentTriage: (...a: unknown[]) => mockStartTriage(...a),
 }));
+jest.mock("@/lib/sre/source-recovery", () => ({ sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a) }));
 const mockFailStale = jest.fn();
 const mockFailStaleRuns = jest.fn();
 jest.mock("@/sre/lib/stale-run-recovery", () => ({
@@ -89,12 +89,11 @@ describe("reconcileRecoveries", () => {
     expect(await reconcileRecoveries()).toBe(0);
   });
 
-  it("skips autoResolve off", async () => {
+  it("passes the source's own autoResolve switch on", async () => {
     mockResults.push([monitorRow({ alertConfig: { autoResolveIncident: false } })], []);
     mockRecoveredSince.mockResolvedValue(recoveredAt);
-    expect(await reconcileRecoveries()).toBe(0);
-    expect(mockRecoveredSince).not.toHaveBeenCalled();
-    expect(mockHandleRecovery).not.toHaveBeenCalled();
+    await reconcileRecoveries();
+    expect(mockHandleRecovery).toHaveBeenCalledWith(expect.objectContaining({ autoResolve: false }));
   });
 
   it("checks a recovery threshold above 1 against the source's pass streak", async () => {

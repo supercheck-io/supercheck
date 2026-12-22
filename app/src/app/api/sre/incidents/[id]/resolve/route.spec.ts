@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 
 const mockRequirePermissions = jest.fn();
@@ -53,9 +54,11 @@ describe("POST /api/sre/incidents/[id]/resolve", () => {
     const where = jest.fn(() => ({ returning }));
     const set = jest.fn(() => ({ where }));
     const update = jest.fn(() => ({ set }));
+    // The subquery that finds the incident's alerts, used only to build the update's condition.
+    const select = jest.fn(() => ({ from: () => ({ where: () => ({ getSQL: () => sql`select 1` }) }) }));
     const values = jest.fn().mockResolvedValue(undefined);
     const insert = jest.fn(() => ({ values }));
-    mockTransaction.mockImplementation(async (callback) => callback({ update, insert }));
+    mockTransaction.mockImplementation(async (callback) => callback({ update, insert, select }));
 
     const response = await POST(request({ comment: "Rolled back the deployment" }), { params: Promise.resolve({ id: incidentId }) });
     expect(response.status).toBe(200);

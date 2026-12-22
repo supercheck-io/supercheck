@@ -1,13 +1,13 @@
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { recoverableTrigger } from "@/lib/sre/incident-lifecycle";
+import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
-  sourceRecoveredSince,
   startAutomaticIncidentTriage,
 } from "@/sre/lib/background-alert-triage";
 import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStaleSreRuns } from "@/sre/lib/stale-run-recovery";
@@ -88,19 +88,22 @@ export async function sweepSreIncidents(now = new Date()) {
 }
 
 // Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
-// unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), trigger source in the same org/project, autoResolve not off.
+// unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
+// with autoResolve not off, or joined it and its alert still fires (the switch of the check that opened it decides then).
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date) =>
   and(
     ne(sreIncidents.status, "resolved"),
     isNull(sreIncidents.createdByUserId),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
-    eq(sreIncidentAlerts.role, "trigger"),
     recoverableTrigger(),
     eq(sreAlertEvents.organizationId, sreIncidents.organizationId),
     eq(sreAlertEvents.projectId, sreIncidents.projectId),
     eq(sreAlertEvents.sourceType, sourceType),
-    sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`,
+    or(
+      and(eq(sreIncidentAlerts.role, "trigger"), sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`),
+      and(eq(sreIncidentAlerts.role, "related"), eq(sreAlertEvents.status, "firing")),
+    ),
   );
 
 type RecoveryCandidate = {
@@ -193,7 +196,6 @@ export async function reconcileRecoveries(now = new Date(), deadline = Infinity)
   let count = 0;
   for (const source of await findRecoveryCandidates(now)) {
     if (Date.now() > deadline) break;
-    if (source.alertConfig?.autoResolveIncident === false) continue;
     try {
       // Source still down, its recovery threshold not met yet, or a failure newer than its recovery: null, nothing is touched.
       const recoveredAt = await sourceRecoveredSince(source.sourceType, source.sourceId, source.lastAlertAt, source.alertConfig?.recoveryThreshold);
@@ -204,7 +206,7 @@ export async function reconcileRecoveries(now = new Date(), deadline = Infinity)
         sourceType: source.sourceType,
         sourceId: source.sourceId,
         targetName: source.name,
-        autoResolve: true,
+        autoResolve: source.alertConfig?.autoResolveIncident !== false,
         recoveredAt,
         // Deterministic per recovery, so a repeat dedupes its notification.
         discriminator: `${source.sourceType}:${source.sourceId}:${recoveredAt.toISOString()}:sweep`,

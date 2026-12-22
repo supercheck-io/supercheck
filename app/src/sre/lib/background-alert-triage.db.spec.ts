@@ -357,6 +357,33 @@ describe("recovery and failure compare on the check's own time", () => {
   });
 });
 
+describe("an incident that groups a check and a job", () => {
+  const link = async () => {
+    await alert("monitor_failure", minutes(0));
+    const [incident] = await incidents();
+    const [event] = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values({ organizationId: orgId, projectId, fingerprintHash: "f".repeat(64), dedupKey: [projectId, "job", jobId, "job_failed"].join(":"), severity: "sev2", status: "firing", sourceType: "job", sourceId: jobId, title: "Nightly export: Job failed", firedAt: minutes(1) } as never)
+      .returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id, role: "related" });
+  };
+  const monitorRecovers = () => processSreBackgroundAlertTriageJob({ sourceRecovery: { sourceType: "monitor", sourceId: monitorId, recoveredAt: minutes(5).toISOString() } });
+
+  it("waits for a job that is running again after its failure", async () => {
+    await link();
+    await mockDatabase.update(schema.jobs).set({ status: "running" }).where(eq(schema.jobs.id, jobId));
+    await monitorRecovers();
+    expect((await incidents())[0].status).toBe("triggered");
+  });
+
+  it("does not wait for a job that is being deleted", async () => {
+    await link();
+    await mockDatabase.update(schema.jobs).set({ deletingAt: new Date() }).where(eq(schema.jobs.id, jobId));
+    await monitorRecovers();
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+});
+
 describe("an incident that groups two failing checks", () => {
   let secondId: string;
   const setMonitor = (id: string, set: Record<string, unknown>) =>
@@ -366,7 +393,7 @@ describe("an incident that groups two failing checks", () => {
       sourceFailure: { sourceType: "monitor", sourceId: id, type: "monitor_failure", message: "HTTP 503 Service Unavailable", firedAt: at.toISOString() },
     });
   const recovery = async (id: string, at: Date) => {
-    await setMonitor(id, { status: "up" });
+    await setMonitor(id, { status: "up", lastStatusChangeAt: at });
     await processSreBackgroundAlertTriageJob({ sourceRecovery: { sourceType: "monitor", sourceId: id, recoveredAt: at.toISOString() } });
   };
 
@@ -418,6 +445,48 @@ describe("an incident that groups two failing checks", () => {
     const [row] = await incidents();
     expect(row.status).toBe("triggered");
     expect(await states(row.id)).toContain("recovered");
+  });
+
+  it.each([
+    ["the opening check", false, "triggered"],
+    ["the joined check", true, "resolved"],
+  ])("follows the opening check in either recovery order when auto-resolve is off on %s", async (_name, openerAllows, expected) => {
+    await setMonitor(openerAllows ? secondId : monitorId, { alertConfig: { enabled: false, incidentEnabled: true, autoResolveIncident: false } });
+    await recovery(monitorId, minutes(5));
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe(expected);
+  });
+
+  it("notes each recovery once, however often it is reported, and again after a new outage", async () => {
+    const notes = async () => (await states((await incidents())[0].id)).filter((state) => state === "source_recovered").length;
+    await recovery(monitorId, minutes(5));
+    await recovery(monitorId, minutes(5));
+    await recovery(monitorId, minutes(6));
+    expect(await notes()).toBe(1);
+    await setMonitor(monitorId, { status: "down" });
+    await failure(monitorId, minutes(7));
+    await recovery(monitorId, minutes(8));
+    expect(await notes()).toBe(2);
+  });
+
+  it("stays open while the second check has passed fewer times than its recovery threshold", async () => {
+    // One pass sets the status to up; the alert keeps firing until the third.
+    await setMonitor(secondId, { status: "up", lastStatusChangeAt: minutes(4), alertConfig: { enabled: false, incidentEnabled: true, recoveryThreshold: 3 } });
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: secondId, checkedAt: minutes(4), status: "up", isUp: true, consecutiveSuccessCount: 1 } as never);
+    await recovery(monitorId, minutes(5));
+    expect((await incidents())[0].status).toBe("triggered");
+    await recovery(secondId, minutes(6));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("does not wait for a check whose recovery signal was lost, and closes at the later recovery", async () => {
+    await setMonitor(secondId, { status: "up", lastStatusChangeAt: minutes(6) });
+    await recovery(monitorId, minutes(5));
+    const [row] = await incidents();
+    expect(row.status).toBe("resolved");
+    expect(row.resolvedAt).toEqual(minutes(6));
+    const firing = await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.status, "firing"));
+    expect(firing).toHaveLength(0);
   });
 
   it("never ends an incident a person declared", async () => {
