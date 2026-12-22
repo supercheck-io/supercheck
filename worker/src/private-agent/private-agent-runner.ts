@@ -815,13 +815,26 @@ function bounded(
   };
 }
 
+type GitHubCommit = {
+  html_url?: string;
+  sha?: string;
+  commit?: {
+    message?: string;
+    author?: { date?: string; name?: string };
+    committer?: { date?: string };
+  };
+  repository?: { full_name?: string };
+};
+
 async function executeGitHub(
   job: LeasedJob,
 ): Promise<ConnectorExecutionResult> {
   const spec = job.jobSpec;
   const endpoint = normalizedEndpoint(spec);
   const limit = rowLimit(spec, 20);
-  const url = `${endpoint}/search/commits?q=${encodeURIComponent(spec.query)}&per_page=${limit + 1}`;
+  const { start, end } = spec.timeWindow;
+  const query = `${spec.query.trim()} committer-date:${start}..${end}`;
+  const url = `${endpoint}/search/commits?q=${encodeURIComponent(query)}&per_page=${limit + 1}`;
   const payload = await fetchJson(
     url,
     secretFromCredential(job),
@@ -832,20 +845,20 @@ async function executeGitHub(
     },
   );
   const items = Array.isArray((payload as { items?: unknown[] }).items)
-    ? (payload as { items: unknown[] }).items
+    ? ((payload as { items: unknown[] }).items as GitHubCommit[])
     : [];
+  const committedAt = (item: GitHubCommit) =>
+    item.commit?.committer?.date ?? item.commit?.author?.date;
+  const inWindow = items.filter((item) => {
+    const time = Date.parse(committedAt(item) ?? '');
+    return (
+      Number.isNaN(time) ||
+      (time >= Date.parse(start) && time <= Date.parse(end))
+    );
+  });
 
   return bounded(
-    items.map((item) => {
-      const commit = item as {
-        html_url?: string;
-        sha?: string;
-        commit?: {
-          message?: string;
-          author?: { date?: string; name?: string };
-        };
-        repository?: { full_name?: string };
-      };
+    inWindow.map((commit) => {
       const title =
         clip(
           commit.commit?.message?.split('\n')[0],
@@ -855,8 +868,7 @@ async function executeGitHub(
         commit.sha ||
         'GitHub commit';
       const sourceUri =
-        commit.html_url ??
-        `${endpoint}/search?q=${encodeURIComponent(spec.query)}`;
+        commit.html_url ?? `${endpoint}/search?q=${encodeURIComponent(query)}`;
       return {
         id: evidenceId(spec.connectorId, sourceUri, title),
         sourceUri,
@@ -869,13 +881,14 @@ async function executeGitHub(
           .filter(Boolean)
           .join(' - '),
         evidenceType: 'deployment',
-        observedAt: commit.commit?.author?.date ?? spec.timeWindow.end,
+        observedAt: committedAt(commit) ?? end,
         resultHash: hashPayload(commit),
       };
     }),
     limit,
-    // GitHub sets this when its search timed out before finding every match.
-    (payload as { incomplete_results?: unknown }).incomplete_results === true,
+    // GitHub sets incomplete_results when its search timed out before finding every match.
+    (payload as { incomplete_results?: unknown }).incomplete_results === true ||
+      items.length > limit,
   );
 }
 

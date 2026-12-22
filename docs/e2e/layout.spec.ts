@@ -170,3 +170,31 @@ test("without an API URL the tool pages show the methodology and a Supercheck li
   await expect(page.getByRole("heading", { name: "How we check" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Scoring rules" })).toBeVisible();
 });
+
+test("site header: menu links and controls never overlap or leave the page", async ({ page }) => {
+  await page.goto("/");
+  for (const width of [320, 390, 640, 768, 820, 912, 1023, 1024, 1100, 1279, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const problems = await page.evaluate(() => {
+      const controls = [...document.querySelectorAll<HTMLElement>("header a, header button")]
+        .filter((element) => element.checkVisibility() && !element.closest("#mobile-nav"))
+        .map((element) => ({ name: (element.textContent || element.ariaLabel || "").trim(), box: element.getBoundingClientRect() }))
+        .sort((a, b) => a.box.left - b.box.left);
+      return controls.flatMap((control, index) => {
+        const next = controls[index + 1];
+        const limit = next ? next.box.left : document.documentElement.clientWidth;
+        return control.box.right > limit + 0.5 ? [`${control.name} runs into ${next?.name ?? "the page edge"}`] : [];
+      });
+    });
+    expect(problems, `at ${width}px`).toEqual([]);
+  }
+});
+
+test("site header on a tablet: the menu button opens every link, including sign in", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const menu = page.getByRole("navigation", { name: "Mobile" });
+  await expect(menu.getByRole("link", { name: "Blog", exact: true })).toBeVisible();
+  await expect(menu.getByRole("link", { name: "Sign in" })).toBeVisible();
+});

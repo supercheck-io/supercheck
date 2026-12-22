@@ -22,9 +22,10 @@ it("returns who triggered each run and the trigger key name", async () => {
   ];
   let call = 0;
   jest.mocked(db.select).mockImplementation((() => {
-    const result = call++ === 0 ? [{ count: 3 }] : rows;
+    // In call order: the job lookup (a subquery, never awaited), the count, the page, then the page's reports.
+    const result = [[], [{ count: 3 }], rows, []][call++];
     const query: Record<string, unknown> = {};
-    for (const method of ["from", "leftJoin", "where", "orderBy", "offset", "limit"]) query[method] = jest.fn(() => query);
+    for (const method of ["from", "innerJoin", "innerJoinLateral", "where", "orderBy", "offset", "limit", "as"]) query[method] = jest.fn(() => query);
     query.then = (resolve: (r: unknown[]) => unknown) => Promise.resolve(result).then(resolve);
     return query;
   }) as never);

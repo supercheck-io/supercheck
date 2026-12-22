@@ -1,8 +1,8 @@
-import { liveRunOfLiveJob } from "@/lib/deletion/visibility";
+import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { runs, jobs, reports } from "@/db/schema";
-import { desc, eq, and, sql, inArray } from "drizzle-orm";
+import { desc, eq, and, sql, inArray, isNotNull } from "drizzle-orm";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { isUuid } from '@/lib/uuid';
@@ -60,10 +60,7 @@ export async function GET(request: NextRequest) {
     const offset = fetchAll ? 0 : (page - 1) * limit;
 
     // SECURITY: Always filter by org/project from session, never trust client params
-    const filters = [
-      eq(runs.projectId, context.project.id),
-      eq(jobs.organizationId, context.organizationId)
-    ];
+    const filters = [eq(runs.projectId, context.project.id)];
     
     // Optional additional filters
     if (jobId) filters.push(eq(runs.jobId, jobId));
@@ -77,9 +74,15 @@ export async function GET(request: NextRequest) {
       filters.push(runStatusCondition(status));
     }
 
-    // Runs of a job being deleted are gone for the user at once (playground runs have no job).
-    filters.push(liveRunOfLiveJob(runs.jobId));
-    const whereCondition = and(...filters);
+    // The run's job, only when it belongs to the organization and is not being deleted. An inner lateral join with
+    // LIMIT 1 tells the planner that nearly every run has one, so it reads runs newest first from
+    // runs_project_recent_idx and stops at the page. With a plain join it expects few matches and sorts every run.
+    const runJob = db
+      .select({ name: jobs.name, jobType: jobs.jobType, cronSchedule: jobs.cronSchedule })
+      .from(jobs)
+      .where(and(eq(jobs.id, runs.jobId), eq(jobs.organizationId, context.organizationId), liveJob()))
+      .limit(1)
+      .as("run_job");
 
     // PERFORMANCE: Run count and data queries in parallel
     const [countResult, result] = await Promise.all([
@@ -87,16 +90,17 @@ export async function GET(request: NextRequest) {
       db
         .select({ count: sql<number>`count(*)` })
         .from(runs)
-        .leftJoin(jobs, eq(runs.jobId, jobs.id))
-        .where(whereCondition),
+        .innerJoin(jobs, eq(runs.jobId, jobs.id))
+        // Runs of a job being deleted are gone for the user at once (playground runs have no job).
+        .where(and(...filters, eq(jobs.organizationId, context.organizationId), liveRunOfLiveJob(runs.jobId))),
       // Data query with all details
       db
         .select({
           id: runs.id,
           jobId: runs.jobId,
-          jobName: jobs.name,
-          jobType: jobs.jobType,
-          cronSchedule: sql<string | null>`coalesce(${runs.metadata}->>'cronSchedule', ${jobs.cronSchedule})`,
+          jobName: runJob.name,
+          jobType: runJob.jobType,
+          cronSchedule: sql<string | null>`coalesce(${runs.metadata}->>'cronSchedule', ${runJob.cronSchedule})`,
           status: runs.status,
           durationMs: runs.durationMs,
           startedAt: runs.startedAt,
@@ -105,22 +109,14 @@ export async function GET(request: NextRequest) {
           // errorDetails: runs.errorDetails, // OPTIMIZED: Exclude full error details from list view
           // A user cancellation is stored as status 'error'; flag it without shipping the details.
           cancelled: runCancelledSql,
-          reportUrl: reports.s3Url,
           trigger: runs.trigger,
           location: runs.location,
           triggeredByUserId: runs.triggeredByUserId,
           triggerKeyName: sql<string | null>`${runs.metadata}->>'triggerKeyName'`,
         })
         .from(runs)
-        .leftJoin(jobs, eq(runs.jobId, jobs.id))
-        .leftJoin(
-          reports,
-          and(
-            sql`${reports.entityId} = ${runs.id}::text`,
-            inArray(reports.entityType, ['job', 'k6_job'])
-          )
-        )
-        .where(whereCondition)
+        .innerJoinLateral(runJob, sql`true`)
+        .where(and(...filters))
         // Queued runs have no startedAt (NULL sorts first in DESC); fall back to createdAt and break ties by id.
         .orderBy(desc(sql`coalesce(${runs.startedAt}, ${runs.createdAt})`), desc(runs.id))
         .limit(limit)
@@ -129,7 +125,17 @@ export async function GET(request: NextRequest) {
 
     const total = Number(countResult[0]?.count ?? 0);
 
-    const creatorOf = await loadCreators(result.map((run) => run.triggeredByUserId));
+    // Reports are looked up for this page's runs only, never joined to every report.
+    const [creatorOf, pageReports] = await Promise.all([
+      loadCreators(result.map((run) => run.triggeredByUserId)),
+      result.length === 0
+        ? []
+        : db
+            .select({ runId: reports.entityId, s3Url: reports.s3Url })
+            .from(reports)
+            .where(and(inArray(reports.entityType, ["job", "k6_job"]), inArray(reports.entityId, result.map((run) => run.id)), isNotNull(reports.s3Url))),
+    ]);
+    const reportUrlOf = new Map(pageReports.map((report) => [report.runId, report.s3Url]));
     // The raw user id stays server-side; clients get the name and avatar.
     const withoutTriggeredByUserId = <T extends { triggeredByUserId: unknown }>({ triggeredByUserId: _omit, ...rest }: T) => rest;
 
@@ -177,7 +183,7 @@ export async function GET(request: NextRequest) {
         ...withoutTriggeredByUserId(run),
         triggeredByName: creatorOf(run.triggeredByUserId).createdByName,
         triggeredByImage: creatorOf(run.triggeredByUserId).createdByImage,
-        reportUrl: runReportPath(run.id, run.reportUrl),
+        reportUrl: runReportPath(run.id, reportUrlOf.get(run.id)),
         duration: computeDuration(),
         startedAt: run.startedAt ? run.startedAt.toISOString() : null,
         completedAt: run.completedAt ? run.completedAt.toISOString() : null,

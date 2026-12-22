@@ -52,6 +52,8 @@ flowchart TD
 
 - Every aggregation is tenant-scoped and uses explicit time range, time zone, status definitions, and units.
 - Avoid N+1 and unbounded scans. Use suitable composite indexes and inspect plans for high-volume queries.
+- `GET /api/runs` reads a page newest first from `runs_project_recent_idx`; keep its `coalesce(started_at, created_at) DESC, id DESC` order and the lateral job lookup, since a plain join on `jobs.organization_id` makes the planner sort every run. Reports are fetched for the page's run ids only.
+- `monitor_results` rows are wide (`details` holds the response headers), so high-volume reads should be answered by an index alone, as the dashboard's 24h response times are by `monitor_results_monitor_checked_stats_idx`. Selecting or filtering on another column brings the row reads back.
 - Keep aggregate semantics aligned with raw execution/monitor state so dashboards, exports, and APIs report the same answer. Uptime and regional rollups come from `app/src/lib/monitor-aggregation-service.ts`; dashboard counts must use the same status definitions (for example, error and blocked runs are not passing).
 - Export generation is permission-checked, bounded, escaped against spreadsheet/formula injection where relevant, and downloaded through scoped paths.
 - Cache keys include all tenant/filter dimensions and invalidate when underlying state changes.

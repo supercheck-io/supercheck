@@ -211,3 +211,31 @@ it("still serves the dashboard when queue stats fail", async () => {
     expect((await response.json()).queue).toEqual({ running: 0, queued: 0, runningCapacity: 0, queuedCapacity: 0 });
   } finally { log.mockRestore(); }
 });
+
+it("answers the 24h response times of a busy project from the index, without reading the wide result rows", async () => {
+  const [busy] = await mockDatabase
+    .insert(schema.projects).values({ organizationId: mockContext.organizationId, name: "Busy" }).returning();
+  await client.unsafe(`
+    INSERT INTO monitors (id, organization_id, project_id, name, type, target, status)
+      SELECT gen_random_uuid(), '${mockContext.organizationId}', '${busy.id}', 'Busy ' || g, 'http_request', 'https://b.test', 'up' FROM generate_series(1, 20) g;
+    INSERT INTO monitor_results (id, monitor_id, checked_at, status, is_up, response_time_ms, details)
+      SELECT gen_random_uuid(), m.id, now() - g * interval '5 minutes', 'up', true, 100 + g % 3, jsonb_build_object('body', repeat(md5(g::text), 30))
+      FROM generate_series(1, 2000) g, monitors m WHERE m.project_id = '${busy.id}';
+  `);
+  await client.unsafe("VACUUM ANALYZE");
+  mockContext = { ...mockContext, project: { id: busy.id } };
+
+  const logged: { query: string; params: unknown[] }[] = [];
+  const plain = mockDatabase;
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query, params) => logged.push({ query, params }) } });
+  try {
+    const { monitors } = await (await GET()).json();
+    expect(monitors.responseTime).toEqual({ avg: 101, min: 100, max: 102 });
+  } finally { mockDatabase = plain; }
+
+  const responseTimes = logged.filter(({ query }) => /\bMIN\("monitor_results"\."response_time_ms"\)/i.test(query));
+  expect(responseTimes).toHaveLength(1);
+  const plan = (await client.unsafe(`EXPLAIN ${responseTimes[0].query}`, responseTimes[0].params as never[]))
+    .map((row) => row["QUERY PLAN"]).join("\n");
+  expect(plan).toContain("Index Only Scan using monitor_results_monitor_checked_stats_idx");
+});
