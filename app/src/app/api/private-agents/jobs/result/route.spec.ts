@@ -73,6 +73,17 @@ describe("Private Agent job result route", () => {
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", errorCode: "result_rejected" }));
   });
 
+  it("accepts evidence dated with a timezone offset, which older agents send for GitHub commits", async () => {
+    mockSelectLimit.mockResolvedValue([{ id: jobId, status: "leased", leaseExpiresAt: new Date(Date.now() + 60_000) }]);
+    mockTransaction.mockResolvedValue(true);
+    const evidence = [{
+      id: "e1", sourceUri: "https://github.com/a/b/commit/c", title: "fix", summary: "a/b", evidenceType: "deployment",
+      observedAt: "2026-06-22T14:38:36-08:00", resultHash: "a".repeat(64),
+    }];
+    expect((await POST(request({ ...body, evidence }))).status).toBe(200);
+    expect((await POST(request({ ...body, evidence: [{ ...evidence[0], observedAt: "yesterday" }] }))).status).toBe(400);
+  });
+
   it("returns 409 when the lease is unknown or expired", async () => {
     mockSelectLimit.mockResolvedValue([]);
     const response = await POST(request(body));

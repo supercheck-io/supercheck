@@ -18,7 +18,8 @@ const evidenceSummarySchema = z.object({
   title: z.string().min(1).max(500),
   summary: z.string().max(2000),
   evidenceType: z.string().min(1).max(30),
-  observedAt: z.string().datetime(),
+  // Older agents forward the provider's timezone offset unchanged.
+  observedAt: z.string().datetime({ offset: true }),
   resultHash: z.string().regex(/^[a-f0-9]{64}$/i),
 });
 
