@@ -131,6 +131,24 @@ test("home: proof and AI SRE come before the rest of the platform, and the incid
   await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
 });
 
+test("home hero: text and buttons sit beside the headline on wide screens and under it on narrow ones", async ({ page }) => {
+  await page.goto("/");
+  const headline = page.locator("h1");
+  const hero = page.locator("main section").filter({ has: headline });
+  const start = hero.getByRole("link", { name: "Start free" });
+  const github = hero.getByRole("link", { name: "View on GitHub" });
+
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [h, s, g] = await Promise.all([headline.boundingBox(), start.boundingBox(), github.boundingBox()]);
+    if (!h || !s || !g) throw new Error("the hero is not visible");
+    expect(Math.abs(s.y - g.y), `buttons share a row at ${width}px`).toBeLessThan(1);
+    expect(s.height, `button text stays on one line at ${width}px`).toBeLessThan(48);
+    if (width >= 1024) expect(s.x, `beside the headline at ${width}px`).toBeGreaterThan(h.x + h.width);
+    else expect(s.y, `under the headline at ${width}px`).toBeGreaterThan(h.y + h.height);
+  }
+});
+
 test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
   await page.goto("/");

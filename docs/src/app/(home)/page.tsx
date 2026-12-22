@@ -6,7 +6,7 @@ import { SiteHeader } from "../../components/site-header";
 import { CodeWindow } from "../../components/landing/code-window";
 import { IncidentExample } from "../../components/landing/incident-example";
 import { CopyCommand, HeroVideo } from "../../components/landing/interactive";
-import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, textLink, type Area } from "../../components/landing/ui";
+import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, secondaryButton, textLink, type Area } from "../../components/landing/ui";
 import { SiteFooter } from "../../components/site-footer";
 import { toolGroups } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
@@ -167,22 +167,31 @@ export default async function HomePage() {
 
       <main>
         {/* Hero */}
-        <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-24">
-          <h1 className="max-w-5xl text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05]">
-            Open-source testing, monitoring, and AI SRE{" "}
-            <span className="whitespace-nowrap">
-              – <span className="hero-accent">as code</span>
-            </span>
-          </h1>
-          <p className="mt-6 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
-            Playwright and k6 tests, uptime monitors, AI incident response and status pages in one
-            platform on Supercheck Cloud. Start with a 30-day free trial, no card required.
-          </p>
-          <div className="mt-8">
-            <a href={SIGN_UP_URL} className={`${primaryButton} w-full sm:w-auto`}>
-              Start free
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
+        <section className="mx-auto max-w-6xl px-4 pt-16 pb-12 sm:px-6 md:pt-20">
+          {/* Wide screens: headline left, text and buttons right, level at the bottom. Narrower: stacked. */}
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-end lg:gap-14">
+            <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl md:text-6xl md:leading-[1.05] lg:text-5xl lg:leading-[1.05] xl:text-6xl xl:leading-[1.05]">
+              Open-source testing, monitoring, and AI SRE{" "}
+              <span className="whitespace-nowrap">
+                – <span className="hero-accent">as code</span>
+              </span>
+            </h1>
+            <div>
+              <p className="max-w-xl text-pretty text-lg leading-relaxed text-fd-muted-foreground">
+                Run Playwright and k6 tests, monitor uptime, investigate incidents with AI, and keep customers updated
+                on status pages.
+              </p>
+              <div className="mt-6 flex gap-3">
+                <a href={SIGN_UP_URL} className={`${primaryButton} flex-auto sm:flex-none`}>
+                  Start free
+                  <ArrowRight className="size-4" aria-hidden="true" />
+                </a>
+                <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" className={`${secondaryButton} flex-auto sm:flex-none`}>
+                  View on GitHub
+                </a>
+              </div>
+              <p className="mt-3 text-sm text-fd-muted-foreground">30-day free trial, no card required.</p>
+            </div>
           </div>
 
           <div className="mt-12 md:mt-14">
