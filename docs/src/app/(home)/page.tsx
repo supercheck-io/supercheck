@@ -225,8 +225,9 @@ export default async function HomePage() {
           <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-20 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
             <div>
               <SectionHeading eyebrow="AI SRE" title="From alert to likely cause, with the evidence">
-                A failing monitor or job with incident creation on opens an incident. AI SRE reads its results and the
-                logs and metrics you connect, and links findings to the evidence. It is read-only: you decide the fix.
+                A failing monitor or job with incident creation on opens an incident. Run an investigation, and AI SRE
+                reads the results and the logs and metrics you connect, then links findings to the evidence. It is
+                read-only: you decide the fix.
               </SectionHeading>
               <CheckList
                 area="ai"
