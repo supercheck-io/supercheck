@@ -20,6 +20,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
+- **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
 
 ## [0.9.0] - 2026-12-19
 
