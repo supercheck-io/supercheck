@@ -129,6 +129,24 @@ it("writes a secret-bearing monitor only while its target and secret names are t
   ).resolves.toMatchObject({ name: "Renamed" });
 });
 
+it("refuses a stale write that would pair SSL Check with an http:// target", async () => {
+  const { organization } = await seed(1, 0);
+  const [{ id }] = await mockDatabase.select().from(schema.monitors).where(eq(schema.monitors.organizationId, organization.id));
+  const store = (target: string, enableSslCheck?: boolean) =>
+    mockDatabase.update(schema.monitors).set({ type: "website", target, config: { enableSslCheck } }).where(eq(schema.monitors.id, id));
+  const read = { target: "https://example.com", config: {} };
+
+  // Someone turned SSL Check on after this request read the row; it moves the target to http://.
+  await store(read.target, true);
+  await expect(updateMonitorHandler(id, { target: "http://example.com" }, { expectSecretState: read })).rejects.toBeInstanceOf(MonitorTargetChangedError);
+  // Someone moved the target to http://; this request turns SSL Check on.
+  await store("http://example.com");
+  await expect(updateMonitorHandler(id, { config: { enableSslCheck: true } }, { expectSecretState: read })).rejects.toBeInstanceOf(MonitorTargetChangedError);
+  // An unset flag and false are the same, so this is not a conflict.
+  await store(read.target, false);
+  await expect(updateMonitorHandler(id, { config: { enableSslCheck: true } }, { expectSecretState: read })).resolves.toMatchObject({ target: read.target });
+});
+
 it("a config save keeps worker-owned keys written after the app read the row, and drops forged ones", async () => {
   const { pausedRows } = await seed(0, 1);
   const id = pausedRows[0].id;
