@@ -305,6 +305,36 @@ export function bearerHeaders(
   };
 }
 
+// An API key ID and its secret, the two parts Elasticsearch joins with a colon.
+const ELASTICSEARCH_API_KEY = /^[\w-]{16,}:[\w-]{16,}$/;
+
+/**
+ * Elasticsearch takes API keys as `ApiKey <base64 of id:key>` and access or service tokens as `Bearer <token>`.
+ * The stored credential does not say reliably which one it is, so recognise a key by its shape.
+ */
+export function elasticsearchAuthHeaders(
+  secret: string | null,
+): Record<string, string> {
+  if (!secret) return {};
+  // An explicit scheme wins, for a key in a form this does not recognise.
+  const explicit = /^(ApiKey|Bearer)\s+(\S+)$/i.exec(secret.trim());
+  const value = explicit ? explicit[2] : secret.trim();
+  if (explicit?.[1].toLowerCase() === 'bearer') {
+    return { Authorization: `Bearer ${value}` };
+  }
+  if (ELASTICSEARCH_API_KEY.test(value)) {
+    return {
+      Authorization: `ApiKey ${Buffer.from(value).toString('base64')}`,
+    };
+  }
+  const isEncodedKey =
+    /^[A-Za-z0-9+/]+=*$/.test(value) &&
+    ELASTICSEARCH_API_KEY.test(Buffer.from(value, 'base64').toString('latin1'));
+  return {
+    Authorization: `${explicit || isEncodedKey ? 'ApiKey' : 'Bearer'} ${value}`,
+  };
+}
+
 type CachedToken = { token: string; expiresAtMs: number };
 const tokenCache = new Map<string, CachedToken>();
 const MAX_CACHED_TOKENS = 50;
