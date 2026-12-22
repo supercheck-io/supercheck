@@ -4,8 +4,10 @@ import { z } from "zod";
 import {
   sreChatConversations,
   sreChatMessages,
+  sreCopilotActions,
   sreIncidents,
 } from "@/db/schema";
+import { actionIdsFromAttachments, REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import { db } from "@/utils/db";
 
 /** Attachment markers: an interrupted reply stays out of prompts; a superseded one was replaced by a regenerated reply. */
@@ -227,7 +229,10 @@ export async function listSreMessagesByIds(
     );
 }
 
-/** `supersedeMessageId` flags the replaced reply in the same transaction as the new one. */
+/**
+ * `supersedeMessageId` flags the replaced reply in the same transaction as the new one, and cancels its waiting proposals:
+ * another tab's empty regeneration may have given them back, and their cards disappear with the reply.
+ */
 export async function appendSreMessage(input: AppendSreMessageInput, options: { supersedeMessageId?: string } = {}) {
   const parsed = parseOrThrow(appendMessageSchema, input);
 
@@ -255,6 +260,19 @@ export async function appendSreMessage(input: AppendSreMessageInput, options: { 
     const replaced = options.supersedeMessageId
       ? await flagSuperseded(tx, conversation.id, options.supersedeMessageId)
       : null;
+    const replacedActionIds = actionIdsFromAttachments(replaced?.attachments);
+    if (replacedActionIds.length) {
+      await tx
+        .update(sreCopilotActions)
+        .set({ status: "cancelled", decidedAt: now, result: { outcome: REPLACED_ACTION_OUTCOME } })
+        .where(
+          and(
+            inArray(sreCopilotActions.id, replacedActionIds),
+            eq(sreCopilotActions.conversationId, conversation.id),
+            eq(sreCopilotActions.status, "pending"),
+          ),
+        );
+    }
     const [message] = await tx
       .insert(sreChatMessages)
       .values({
@@ -308,7 +326,7 @@ async function flagSuperseded(executor: Pick<typeof db, "update">, conversationI
         sql`not (coalesce(${sreChatMessages.attachments}, '[]'::jsonb) @> ${supersededMarker}::jsonb)`,
       ),
     )
-    .returning({ id: sreChatMessages.id, createdAt: sreChatMessages.createdAt });
+    .returning({ id: sreChatMessages.id, createdAt: sreChatMessages.createdAt, attachments: sreChatMessages.attachments });
   if (!claimed) {
     throw new SreSessionStoreError("The reply was already replaced or is not in this conversation", "already_superseded");
   }

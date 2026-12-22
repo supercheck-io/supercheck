@@ -26,13 +26,24 @@ jest.mock("@/components/sre/sre-assistant-ui-thread", () => ({
     incidentId,
     onError,
     onReplyReplaced,
+    onReplyKept,
+    initialUseLiveConnectorTools,
+    onUseLiveConnectorToolsChange,
   }: {
     initialMessages: Array<{ content: string }>;
     incidentId?: string | null;
     onError?: (message: string) => void;
     onReplyReplaced?: () => void;
+    onReplyKept?: () => void;
+    initialUseLiveConnectorTools?: boolean;
+    onUseLiveConnectorToolsChange?: (enabled: boolean) => void;
   }) => (
     <div data-testid="chat-thread" data-incident={incidentId ?? ""}>
+      {/* Uncontrolled, so it shows whether the thread was remounted. */}
+      <input aria-label="Thread state" defaultValue="" />
+      <button type="button" onClick={() => onReplyKept?.()}>Reply kept</button>
+      <button type="button" onClick={() => onUseLiveConnectorToolsChange?.(false)}>Live sources off</button>
+      <span>Live sources start {String(initialUseLiveConnectorTools)}</span>
       <button type="button" onClick={() => onError?.("Rate limited")}>Fail send</button>
       <button type="button" onClick={() => onReplyReplaced?.()}>Reply replaced</button>
       {initialMessages.map((message, index) => (
@@ -58,6 +69,47 @@ describe("SreAiConsole", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it("shows the saved reply again after a regeneration that produced nothing", () => {
+    render(
+      <SreAiConsole
+        initialHistories={[
+          {
+            conversationId: "c1",
+            incidentId: null,
+            title: "Chat",
+            updatedAt: "2026-10-09",
+            messages: [
+              { id: "u1", role: "user", content: "Question", modelId: null },
+              { id: "a1", role: "assistant", content: "Good answer", modelId: null },
+            ],
+          },
+        ]}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Thread state"), { target: { value: "trimmed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Live sources off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reply kept" }));
+    expect(screen.getByLabelText("Thread state")).toHaveValue("");
+    expect(screen.getByText("Good answer")).toBeInTheDocument();
+    // The same chat keeps its Live sources choice; a new chat starts with it on.
+    expect(screen.getByText("Live sources start false")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /New chat/ }));
+    expect(screen.getByText("Live sources start true")).toBeInTheDocument();
+  });
+
+  it("reloads the saved history when the earlier reply is not in the client's copy", () => {
+    const history = (messages: Array<{ id: string; role: "user" | "assistant"; content: string; modelId: null }>) => [
+      { conversationId: "c1", incidentId: null, title: "Chat", updatedAt: "2026-10-09", messages },
+    ];
+    const question = { id: "u1", role: "user" as const, content: "Question", modelId: null };
+    const refresh = jest.fn();
+    const { rerender } = render(<SreAiConsole initialHistories={history([question])} onRequestHistoryRefresh={refresh} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reply kept" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender(<SreAiConsole initialHistories={history([question, { id: "a1", role: "assistant", content: "Saved reply", modelId: null }])} onRequestHistoryRefresh={refresh} />);
+    expect(screen.getByText("Saved reply")).toBeInTheDocument();
   });
 
   it("keeps New chat incident-scoped and preserves that scope in history", () => {

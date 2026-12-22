@@ -222,6 +222,14 @@ it("applies the daily token limit to triage as well", async () => {
   expect(triage).not.toHaveBeenCalled();
 });
 
+it("tells a limiter that cannot answer apart from a used-up daily limit", async () => {
+  dailyLimit.mockResolvedValue({ status: 503 });
+  expect(await maybeAutoInvestigateOnOpen(input)).toEqual({ handled: false, reason: "daily_limit_unavailable" });
+  dailyLimit.mockResolvedValue({ status: 429 });
+  expect(await maybeAutoInvestigateOnOpen(input)).toEqual({ handled: false, reason: "daily_limit" });
+  expect(start).not.toHaveBeenCalled();
+});
+
 it("starts nothing when billing, the daily limit, the AI config or the incident state refuse", async () => {
   const call = () => maybeAutoInvestigateOnOpen(input);
   assertCanStart.mockRejectedValue(new Error("no plan"));

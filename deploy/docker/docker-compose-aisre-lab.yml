@@ -8,8 +8,16 @@
 #   docker compose -f docker-compose.yml -f docker-compose-aisre-lab.yml \
 #     --profile core up -d
 
+# Docker keeps container logs forever by default. Keep at most 50 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   aisre-demo-service:
+    logging: *default-logging
     build:
       context: ./aisre-lab/demo-service
     profiles: ["aisre-lab", "core"]
@@ -35,6 +43,7 @@ services:
           memory: 64M
 
   aisre-webhook-capture:
+    logging: *default-logging
     build:
       context: ./aisre-lab/webhook-capture
     profiles: ["aisre-lab", "core"]
@@ -55,6 +64,7 @@ services:
           memory: 64M
 
   prometheus:
+    logging: *default-logging
     image: ${AISRE_PROMETHEUS_IMAGE:-prom/prometheus:latest}
     profiles: ["aisre-lab", "core"]
     command:
@@ -84,6 +94,7 @@ services:
           memory: 128M
 
   alertmanager:
+    logging: *default-logging
     image: ${AISRE_ALERTMANAGER_IMAGE:-prom/alertmanager:latest}
     profiles: ["aisre-lab", "core"]
     command:
@@ -110,6 +121,7 @@ services:
           memory: 64M
 
   grafana:
+    logging: *default-logging
     image: ${AISRE_GRAFANA_IMAGE:-grafana/grafana:latest}
     profiles: ["aisre-lab", "core"]
     environment:
@@ -136,6 +148,7 @@ services:
           memory: 128M
 
   loki:
+    logging: *default-logging
     image: ${AISRE_LOKI_IMAGE:-grafana/loki:latest}
     profiles: ["aisre-lab", "logs"]
     command: ["-config.file=/etc/loki/loki.yml"]
@@ -157,6 +170,7 @@ services:
           memory: 128M
 
   promtail:
+    logging: *default-logging
     image: ${AISRE_PROMTAIL_IMAGE:-grafana/promtail:latest}
     profiles: ["aisre-lab", "logs"]
     command: ["-config.file=/etc/promtail/promtail.yml"]
@@ -180,6 +194,7 @@ services:
           memory: 64M
 
   tempo:
+    logging: *default-logging
     image: ${AISRE_TEMPO_IMAGE:-grafana/tempo:latest}
     profiles: ["aisre-lab", "traces"]
     command: ["-config.file=/etc/tempo/tempo.yml"]
@@ -201,6 +216,7 @@ services:
           memory: 128M
 
   otel-collector:
+    logging: *default-logging
     image: ${AISRE_OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:latest}
     profiles: ["aisre-lab", "traces"]
     command: ["--config=/etc/otelcol/config.yml"]

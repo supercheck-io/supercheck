@@ -1219,7 +1219,12 @@ export function MonitorForm({
       // For edit mode, always go directly to save - never show alerts from form submission
       // Alerts can only be accessed via the "Configure Alerts" button in edit mode
       if (editMode) {
-        await handleDirectSave(apiData, true); // Include existing alert settings to preserve them
+        // Turning SSL Check on turns its expiry alert on too, as the Alerts panel does; otherwise the settings are kept as stored.
+        // The panel clears the alert while SSL Check is off, so a stored alert is put back when the check ends up on again.
+        const sslAlertOn =
+          config.enableSslCheck === true &&
+          (initialConfig?.enableSslCheck !== true || initialAlertConfigValue.alertOnSslExpiration === true);
+        await handleDirectSave({ ...apiData, alertConfig: sslAlertOn ? { ...alertConfig, alertOnSslExpiration: true } : alertConfig });
         return;
       }
 
@@ -1250,14 +1255,20 @@ export function MonitorForm({
     }
   }
 
+  const submitForm = form.handleSubmit(onSubmit, (errors) => {
+    invalidSubmitMessageRef.current =
+      firstErrorMessage(errors) ?? "Please fix the highlighted fields";
+    // The fields to fix are in the form, not in the Alerts or Locations panel.
+    setShowAlerts(false);
+    setShowLocationSettings(false);
+  });
+
   async function handleDirectSave(
-    apiData: Record<string, unknown>,
-    includeAlerts = false
+    apiData: Record<string, unknown>
   ) {
     setIsSubmitting(true);
 
     try {
-      const saveData = includeAlerts ? { ...apiData, alertConfig } : apiData;
       const endpoint = editMode ? `/api/monitors/${id}` : "/api/monitors";
       const method = editMode ? "PUT" : "POST";
 
@@ -1267,7 +1278,7 @@ export function MonitorForm({
           "Content-Type": "application/json",
           ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
-        body: JSON.stringify(saveData),
+        body: JSON.stringify(apiData),
       });
 
       if (!response.ok) {
@@ -1280,7 +1291,7 @@ export function MonitorForm({
 
       toast.success(editMode ? "Monitor updated" : "Monitor created", {
         description: editMode
-          ? `Monitor "${apiData.name}" has been updated.`
+          ? `Monitor "${apiData.name ?? form.getValues("name")}" has been updated.`
           : `Monitor "${apiData.name}" has been created.`,
       });
 
@@ -1369,6 +1380,11 @@ export function MonitorForm({
     // Save alerts and/or location config
     // IMPORTANT: Merge with existing config to preserve fields like testId
     if (editMode && id) {
+      // Unsaved edits in the form are saved too; without any, stored values are not validated again.
+      if (form.formState.isDirty) {
+        await submitForm();
+        return;
+      }
       const updateData = {
         alertConfig: alertConfig,
         config: {
@@ -1377,7 +1393,7 @@ export function MonitorForm({
           ...(type === "heartbeat" ? {} : { locationConfig }),
         },
       };
-      await handleDirectSave(updateData, true);
+      await handleDirectSave(updateData);
     }
   }
 
@@ -1551,11 +1567,7 @@ export function MonitorForm({
         <CardContent className="space-y-4">
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit(onSubmit, (errors) => {
-                invalidSubmitMessageRef.current =
-                  firstErrorMessage(errors) ??
-                  "Please fix the highlighted fields";
-              })}
+              onSubmit={submitForm}
               ref={formRef}
               // The schema validates every field with an inline message; the browser's own check (min on
               // number inputs) would block submit first with a bubble that is easy to miss.
