@@ -23,6 +23,9 @@ const spec = (file: string, status: string) => ({
 function runJob(
   report: Record<string, unknown> | null,
   container: Record<string, unknown>,
+  uploadReport = jest
+    .fn()
+    .mockResolvedValue({ success: true, reportUrl: 'https://s3/r' }),
 ) {
   const service = new ExecutionService(
     { get: () => undefined } as unknown as ConfigService,
@@ -37,11 +40,7 @@ function runJob(
       mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
     } as never,
     {} as never,
-    {
-      uploadReport: jest
-        .fn()
-        .mockResolvedValue({ success: true, reportUrl: 'https://s3/r' }),
-    } as never,
+    { uploadReport } as never,
     {
       resolveWorkerDir: jest.fn().mockResolvedValue('/worker'),
       resolveBrowsersPath: jest.fn().mockResolvedValue(null),
@@ -158,5 +157,31 @@ describe('Playwright job results', () => {
       error: 'Execution timed out after 3600000ms',
     });
     expect(result.results.map((r) => r.success)).toEqual([false, false]);
+  });
+
+  it.each([
+    ['errors is not a list', { errors: {} }],
+    ['a message is not text', { errors: [null, { message: 5 }] }],
+  ])('keeps the measured time when %s', async (_name, report) => {
+    const result = await runJob(report, { billableMs: 42_000 });
+    expect(result).toMatchObject({
+      success: false,
+      timedOut: false,
+      billableMs: 42_000,
+    });
+  });
+
+  it('still reports a timeout when storing the report fails', async () => {
+    const result = await runJob(
+      { errors: TIME_LIMIT_ERRORS },
+      { billableMs: 300_000 },
+      jest.fn().mockRejectedValue(new Error('storage unavailable')),
+    );
+    expect(result).toMatchObject({
+      success: false,
+      timedOut: true,
+      error: 'Execution timed out after 300000ms',
+      billableMs: 300_000,
+    });
   });
 });

@@ -922,6 +922,7 @@ export class ExecutionService implements OnModuleDestroy {
     // Container run time once the execution pod has actually started.
     let jobBillableMs = 0;
     let finalError: string | null = null;
+    let timeoutError: string | null = null; // set once the run is known to have reached its limit
     let userCancelled = false;
     let interrupted = false;
     let jobStarted = false;
@@ -1143,6 +1144,7 @@ export class ExecutionService implements OnModuleDestroy {
         // A started run is terminal and recorded as the restart, not a cancellation.
         throw new Error(WORKER_INTERRUPTED_ERROR);
       }
+      if (execResult.timedOut) timeoutError = execResult.error;
 
       // 5. Process result and upload report
       // Removed log - only log errors and final summary
@@ -1287,7 +1289,7 @@ export class ExecutionService implements OnModuleDestroy {
       const finalStatus = isCancellation ? 'error' : 'failed';
       const errorDetails = isCancellation
         ? RUN_CANCELLATION_MARKER
-        : errorMessage;
+        : (timeoutError ?? errorMessage);
 
       // Attempt to mark DB with appropriate status
       await this.dbService
@@ -1315,6 +1317,7 @@ export class ExecutionService implements OnModuleDestroy {
         results: [],
         timestamp,
         billableMs: jobBillableMs,
+        ...(timeoutError && !isCancellation ? { timedOut: true } : {}),
         ...(interrupted ? { interrupted: true } : {}),
         stdout: stdout_log,
         stderr: stderr_log + ((error as Error).stack || ''),
@@ -1581,10 +1584,14 @@ export class ExecutionService implements OnModuleDestroy {
     const report = await this.loadPlaywrightReport(extractedReportsDir).catch(
       () => undefined,
     );
-    for (const error of report?.errors ?? []) {
-      const seconds = error?.message?.match(
-        /Timed out waiting ([\d.]+)s for the .+ to run/,
-      )?.[1];
+    // The report may have any shape: a throw here would lose the run's measured time.
+    const errors: unknown = report?.errors;
+    for (const error of (Array.isArray(errors) ? errors : []) as unknown[]) {
+      const message = (error as { message?: unknown } | null)?.message;
+      if (typeof message !== 'string') continue;
+      const seconds = message
+        .slice(0, 500)
+        .match(/Timed out waiting ([\d.]+)s for the .+ to run/)?.[1];
       // Same text as the container deadline, which the run page and alerts may show on Cloud.
       if (seconds)
         return `Execution timed out after ${Math.round(Number(seconds) * 1000)}ms`;
