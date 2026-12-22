@@ -477,6 +477,40 @@ describe("an incident that groups two failing checks", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it("stays open while a check that failed again has passed fewer times than its recovery threshold", async () => {
+    const passed = (at: Date, count: number) =>
+      mockDatabase.insert(schema.monitorResults).values({ monitorId, checkedAt: at, status: "up", isUp: true, consecutiveSuccessCount: count } as never);
+    await setMonitor(monitorId, { alertConfig: { enabled: false, incidentEnabled: true, recoveryThreshold: 3 } });
+    await recovery(monitorId, minutes(5));
+    // Down again at 6 without an alert, then one pass at 7.
+    await setMonitor(monitorId, { lastStatusChangeAt: minutes(7) });
+    await passed(minutes(7), 1);
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+    expect(await reconcileRecoveries()).toBe(0);
+    await passed(minutes(9), 3);
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("stays open while a job that failed again has passed fewer times than its recovery threshold", async () => {
+    const run = (status: string, at: number) => mockDatabase.insert(schema.runs).values({ jobId, projectId, status, completedAt: minutes(at) } as never);
+    const [incident] = await incidents();
+    await mockDatabase.update(schema.jobs).set({ alertConfig: { enabled: false, incidentEnabled: true, recoveryThreshold: 2 } } as never);
+    await mockDatabase.insert(schema.sreAlertEvents).values({
+      organizationId: orgId, projectId, sourceType: "job", sourceId: jobId, title: "Nightly export: Job failed", dedupKey: `job:${jobId}:job_failed`, fingerprintHash: "nightly", status: "resolved", firedAt: minutes(2), resolvedAt: minutes(4),
+    } as never);
+    const [jobAlert] = await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.sourceId, jobId));
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: jobAlert.id, role: "related", createdAt: minutes(2) } as never);
+    await run("failed", 5);
+    await run("passed", 6);
+    await recovery(monitorId, minutes(7));
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+    await run("passed", 9);
+    expect(await reconcileRecoveries()).toBe(1);
+  });
+
   it.each([
     ["failed", null, "triggered"],
     ["error", null, "triggered"],
@@ -601,6 +635,14 @@ describe("an incident that groups two failing checks", () => {
     expect(row.resolvedAt).toEqual(minutes(1));
   });
 
+  it("is ended by the sweep when the opening check is paused after the joined check recovered", async () => {
+    await recovery(secondId, minutes(5));
+    expect(await reconcileRecoveries()).toBe(0);
+    await setMonitor(monitorId, { status: "paused" });
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
   it("never ends an incident a person declared", async () => {
     await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
     await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "related" });
@@ -640,6 +682,23 @@ it("resolving a reopened older incident leaves an alert that a newer open incide
   await resolveIncident(actor, older.id, "Closed again");
   expect(await firing()).toBe(1);
   await resolveIncident(actor, newer.id, "Renewed the certificate");
+  expect(await firing()).toBe(0);
+});
+
+it("resolving an incident leaves an SSL alert that another open incident still holds, also one created earlier", async () => {
+  const actor = { organizationId: orgId, projectId, userId };
+  const firing = async () => (await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.status, "firing"))).length;
+  await alert("ssl_expiring", minutes(1), { message: "SSL certificate expires in 6 days" });
+  const [ssl] = await incidents();
+  const [event] = await mockDatabase.select().from(schema.sreAlertEvents);
+  const [declared] = await mockDatabase
+    .insert(schema.sreIncidents)
+    .values({ organizationId: orgId, projectId, incidentNumber: 900, title: "Declared", status: "triggered", severity: "sev3", createdByUserId: userId, createdAt: minutes(-60) } as never)
+    .returning();
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: declared.id, alertEventId: event.id, role: "related" } as never);
+  await resolveIncident(actor, ssl.id, "Handled in the declared incident");
+  expect(await firing()).toBe(1);
+  await resolveIncident(actor, declared.id, "Renewed the certificate");
   expect(await firing()).toBe(0);
 });
 
@@ -797,6 +856,22 @@ describe("a late failure with a recovery threshold above 1 (INC-4)", () => {
     await cycle("g2", minutes(6));
     await alert("monitor_failure", minutes(1));
     expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("reads the aggregated pass count while only one default region of the next cycle has reported", async () => {
+    await mockDatabase
+      .update(schema.monitors)
+      .set({ status: "up", lastStatusChangeAt: minutes(5), alertConfig: threshold(2), config: { aggregatedAlertState: { consecutiveSuccessCount: 1 } } as never })
+      .where(eq(schema.monitors.id, monitorId));
+    const cycle = (id: string, at: Date, status: "open" | "closed", locations: string[]) => [
+      mockDatabase.insert(schema.monitorCycles).values({ id, monitorId, scheduledFor: at, deadlineAt: at, expectedLocations: ["us-east", "eu-central"], strategy: "majority", threshold: 50, status }),
+      mockDatabase.insert(schema.monitorResults).values(
+        locations.map((location) => ({ monitorId, location, executionGroupId: id, checkedAt: at, status: "up" as const, isUp: true, consecutiveSuccessCount: 2 })) as never,
+      ),
+    ];
+    for (const insert of [...cycle("c1", minutes(5), "closed", ["us-east", "eu-central"]), ...cycle("c2", minutes(6), "open", ["us-east"])]) await insert;
+    await alert("monitor_failure", minutes(0));
+    expect((await incidents())[0].status).toBe("triggered");
   });
 
   it("resolves a job only when its last N runs since the failure all passed", async () => {

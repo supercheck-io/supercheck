@@ -89,7 +89,7 @@ export async function sweepSreIncidents(now = new Date()) {
 
 // Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
 // unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
-// with autoResolve not off, or joined it and its alert still fires (the switch of the check that opened it decides then).
+// with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
 // A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
 // last one was paused or deleted; until then it would hold a batch slot for nothing.
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date) =>
@@ -104,7 +104,7 @@ const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof
     eq(sreAlertEvents.sourceType, sourceType),
     or(
       and(eq(sreIncidentAlerts.role, "trigger"), sql`${alertConfig}->>'autoResolveIncident' is distinct from 'false'`),
-      and(eq(sreIncidentAlerts.role, "related"), eq(sreAlertEvents.status, "firing")),
+      eq(sreIncidentAlerts.role, "related"),
     ),
     or(eq(sreAlertEvents.status, "firing"), not(incidentHasFailingCheck())),
   );

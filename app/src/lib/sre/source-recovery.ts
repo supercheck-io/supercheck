@@ -1,23 +1,39 @@
-import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 
-import { monitorResults, monitors, runs } from "@/db/schema";
+import { monitorCycles, monitorResults, monitors, runs } from "@/db/schema";
 import { liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
 // Written as ${monitors}.column: a single-table select drops the table name of a plain column, which is wrong inside a subquery.
 const configuredLocations = sql`${monitors}.config->'locationConfig'->'locations'`;
 /**
- * In a query on monitors: mirrors the worker's isMultiLocationEvaluation (several configured locations, or a latest cycle
- * with results from several regions, as the default regions give). Such a monitor's counters live on the monitor itself;
- * a single-location one's live on its latest result row.
+ * In a query on monitors: mirrors the worker's isMultiLocationEvaluation (several configured locations, or several
+ * expected in the check cycle, as the default regions give). The latest closed cycle decides, since the counters date from
+ * it and an open one can still miss regions; without cycle records, the regions stored for the latest check do.
+ * Such a monitor's counters live on the monitor itself; a single-location one's live on its latest result row.
  */
 export const isMultiLocationMonitor = sql<boolean>`(coalesce(${monitors}.config->'locationConfig'->>'enabled' = 'true'
     and jsonb_typeof(${configuredLocations}) = 'array'
     and (select count(distinct l) from jsonb_array_elements_text(case when jsonb_typeof(${configuredLocations}) = 'array' then ${configuredLocations} else '[]'::jsonb end) l) > 1, false)
-    or (select count(distinct g.location) from ${monitorResults} g
-      where g.monitor_id = ${monitors}.id
-        and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
-          where r.monitor_id = ${monitors}.id order by r.checked_at desc limit 1)) > 1)`;
+    or coalesce(
+      (select jsonb_array_length(c.expected_locations) from ${monitorCycles} c
+        where c.monitor_id = ${monitors}.id and c.status = 'closed' order by c.scheduled_for desc limit 1),
+      (select count(distinct g.location) from ${monitorResults} g
+        where g.monitor_id = ${monitors}.id
+          and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
+            where r.monitor_id = ${monitors}.id order by r.checked_at desc limit 1))) > 1)`;
+
+/**
+ * In a query on monitors that are up: how many times in a row the monitor has passed, by the worker's own counter.
+ * A multi-location monitor's stored count can predate this recovery (kept across a switch to one location and back), so
+ * it counts only up to the check cycles actually run since the monitor came up.
+ */
+export const monitorPassCount = sql<number>`(case when ${isMultiLocationMonitor}
+    then least(coalesce((${monitors}.config->'aggregatedAlertState'->>'consecutiveSuccessCount')::float, 0),
+      (select count(distinct coalesce(g.execution_group_id, g.id::text)) from ${monitorResults} g
+        where g.monitor_id = ${monitors}.id and g.checked_at >= ${monitors}.last_status_change_at))
+    else coalesce((select r.consecutive_success_count from ${monitorResults} r
+      where r.monitor_id = ${monitors}.id order by r.checked_at desc limit 1), 0) end)::float`;
 
 /**
  * When the source is already back up after this failure fired, the time it recovered.
@@ -37,31 +53,12 @@ export async function sourceRecoveredSince(
   // Compared in SQL: these are timestamps without time zone.
   if (sourceType === "monitor") {
     const [row] = await executor
-      .select({ at: monitors.lastStatusChangeAt, config: monitors.config, multiLocation: isMultiLocationMonitor })
+      .select({ at: monitors.lastStatusChangeAt, passes: monitorPassCount })
       .from(monitors)
       .where(and(eq(monitors.id, sourceId), liveMonitor(), eq(monitors.status, "up"), gt(monitors.lastStatusChangeAt, firedAt)))
       .limit(1);
-    if (!row?.at || needed === 1) return row?.at ?? null;
-    let passes: number;
-    if (row.multiLocation) {
-      const state = (row.config as { aggregatedAlertState?: { consecutiveSuccessCount?: unknown } } | null)?.aggregatedAlertState;
-      // The stored count can predate this recovery (kept across a switch to one location and back), so it counts only
-      // up to the check cycles actually run since the monitor came up.
-      const [cycles] = await executor
-        .select({ count: sql<number>`count(distinct coalesce(${monitorResults.executionGroupId}, ${monitorResults.id}::text))::int` })
-        .from(monitorResults)
-        .where(and(eq(monitorResults.monitorId, sourceId), gte(monitorResults.checkedAt, row.at)));
-      passes = Math.min(typeof state?.consecutiveSuccessCount === "number" ? state.consecutiveSuccessCount : 0, cycles?.count ?? 0);
-    } else {
-      const [latest] = await executor
-        .select({ passes: monitorResults.consecutiveSuccessCount })
-        .from(monitorResults)
-        .where(and(eq(monitorResults.monitorId, sourceId), gt(monitorResults.checkedAt, firedAt)))
-        .orderBy(desc(monitorResults.checkedAt))
-        .limit(1);
-      passes = latest?.passes ?? 0;
-    }
-    return passes >= needed ? row.at : null;
+    // One pass is what set the status to up.
+    return row?.at && (needed === 1 || row.passes >= needed) ? row.at : null;
   }
   const latest = await executor
     .select({ status: runs.status, at: runs.completedAt })

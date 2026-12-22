@@ -29,7 +29,7 @@ import {
   type IncidentNotifyEvent,
 } from "./incident-notifier";
 import { watchIncident } from "./incident-watchers";
-import { sourceRecoveredSince } from "./source-recovery";
+import { monitorPassCount, sourceRecoveredSince } from "./source-recovery";
 
 export const MAX_RESOLUTION_SUMMARY_LENGTH = 2000;
 export const MAX_INCIDENT_UPDATE_LENGTH = 2000;
@@ -593,8 +593,9 @@ export async function resolveIncident(
 
     // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
     // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
-    // A later firing reuses the alert row, so one that a newer open incident now owns is not this incident's to end.
-    const newerIncident = alias(sreIncidents, "newer_incident");
+    // A later firing reuses the alert row and may have joined another incident, so one that another open incident still
+    // holds is not this incident's to end: the last of them does.
+    const otherIncident = alias(sreIncidents, "other_incident");
     await tx
       .update(sreAlertEvents)
       .set({ status: "resolved", resolvedAt: now })
@@ -613,13 +614,13 @@ export async function resolveIncident(
             tx
               .select({ id: sreIncidentAlerts.alertEventId })
               .from(sreIncidentAlerts)
-              .innerJoin(newerIncident, eq(newerIncident.id, sreIncidentAlerts.incidentId))
+              .innerJoin(otherIncident, eq(otherIncident.id, sreIncidentAlerts.incidentId))
               .where(
                 and(
-                  eq(newerIncident.organizationId, actor.organizationId),
-                  eq(newerIncident.projectId, actor.projectId),
-                  ne(newerIncident.status, "resolved"),
-                  sql`${newerIncident.createdAt} > (select created_at from ${sreIncidents} where id = ${incidentId})`,
+                  eq(otherIncident.organizationId, actor.organizationId),
+                  eq(otherIncident.projectId, actor.projectId),
+                  ne(otherIncident.status, "resolved"),
+                  ne(otherIncident.id, incidentId),
                 ),
               ),
           ),
@@ -737,19 +738,28 @@ const sourceStillCounts = () =>
     and(isNotNull(jobs.id), liveJob()),
   );
 
+const recoveryThreshold = sql<number | null>`(coalesce(${monitors.alertConfig}, ${jobs.alertConfig})->>'recoveryThreshold')::float`;
+
 /**
- * In the same query: true when the check failed again after its alert ended. Its new alert may still be queued (or never
- * come, below the failure threshold), so the check's own state decides, not only the alert row.
+ * In the same query: true when the check failed again after its alert ended and has not recovered since, by its own
+ * recovery threshold. Its new alert may still be queued (or never come, below the failure threshold), so the check's own
+ * state decides, not only the alert row.
  */
-const sourceFailedAgain = () =>
-  or(
-    and(eq(monitors.status, "down"), gt(monitors.lastStatusChangeAt, sreAlertEvents.resolvedAt)),
+const sourceFailedAgain = () => {
+  const needed = sql`greatest(1, floor(coalesce(${recoveryThreshold}, 1)))`;
+  return or(
+    and(
+      gt(monitors.lastStatusChangeAt, sreAlertEvents.resolvedAt),
+      // One pass is what set the status to up, so only a higher threshold needs the count.
+      or(eq(monitors.status, "down"), and(eq(monitors.status, "up"), sql`${needed} > 1`, sql`${monitorPassCount} < ${needed}`)),
+    ),
     // Cancelled runs say nothing about the job, as in the worker.
-    sql`(select ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${sreAlertEvents.resolvedAt}
-      from ${runs}
-      where ${runs.jobId} = ${jobs.id} and ${runs.completedAt} is not null and not ${runCancelledSql}
-      order by ${runs.completedAt} desc limit 1)`,
+    sql`exists (select 1 from ${runs}
+      where ${runs.jobId} = ${jobs.id} and ${runs.status} in ('failed', 'error') and ${runs.completedAt} > ${sreAlertEvents.resolvedAt} and not ${runCancelledSql}
+        and (select count(*) from ${runs} passed
+          where passed.job_id = ${jobs.id} and passed.status = 'passed' and passed.completed_at > ${runs.completedAt}) < ${needed})`,
   );
+};
 
 /** In a query on incidents: true while a check grouped into the incident still fails and still counts. */
 export const incidentHasFailingCheck = () =>
@@ -778,7 +788,7 @@ async function settleGroupedSources(tx: Executor, incidentId: string) {
       status: sreAlertEvents.status,
       firedAt: sreAlertEvents.firedAt,
       name: sql<string>`coalesce(${monitors.name}, ${jobs.name})`,
-      recoveryThreshold: sql<number | null>`(coalesce(${monitors.alertConfig}, ${jobs.alertConfig})->>'recoveryThreshold')::float`,
+      recoveryThreshold,
     })
     .from(sreIncidentAlerts)
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
