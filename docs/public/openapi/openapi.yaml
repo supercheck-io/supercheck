@@ -8638,7 +8638,11 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many maintenance changes; see Retry-After
+          description: "Too many maintenance changes, or too many subscriber notifications
+            for a status page; see Retry-After, or send `notifySubscribers:
+            false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was saved
   /api/maintenance-windows/{id}:
     get:
       operationId: getMaintenanceWindow
@@ -8962,7 +8966,11 @@ paths:
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
-          description: Too many maintenance changes; see Retry-After
+          description: "Too many maintenance changes, or too many subscriber notifications
+            for a status page; see Retry-After, or send `notifySubscribers:
+            false`"
+        "503":
+          description: Subscribers cannot be notified right now; nothing was saved
     delete:
       operationId: deleteMaintenanceWindow
       summary: Delete a maintenance window

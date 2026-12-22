@@ -78,4 +78,20 @@ describe("ApiKeyRateLimiter", () => {
       }),
     ).resolves.toMatchObject({ allowed: false, remaining: 0, retryAfter: 60 });
   });
+
+  it.each([
+    ["not connected", { status: "reconnecting", eval: jest.fn() }, 0],
+    ["accepting commands but not answering", { status: "ready", eval: jest.fn(() => new Promise(() => {})) }, 1],
+  ])("refuses instead of hanging when Redis is %s", async (_state, redis, calls) => {
+    jest.useFakeTimers();
+    try {
+      (getRedisConnection as jest.Mock).mockResolvedValue(redis);
+      const result = apiKeyRateLimiter.checkAndIncrement("key-1", { enabled: true, timeWindow: 60, maxRequests: 10 });
+      await jest.advanceTimersByTimeAsync(2000);
+      await expect(result).resolves.toMatchObject({ allowed: false, unavailable: true, retryAfter: 60 });
+      expect(redis.eval).toHaveBeenCalledTimes(calls);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

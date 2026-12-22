@@ -94,7 +94,7 @@ export type WindowResult<T> =
   | { ok: true } & T
   | { ok: false; code: "invalid"; error: string; fieldErrors?: Record<string, string> }
   | { ok: false; code: "forbidden" | "not_found" | "conflict"; error: string }
-  | { ok: false; code: "rate_limited"; error: string; retryAfterSeconds: number }
+  | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
 | SubscriptionRequiredResult;
 
 export function windowState(row: Pick<WindowRow, "recurrence" | "cancelledAt" | "completedAt" | "occurrenceStartsAt" | "occurrenceEndsAt">, now = new Date()): WindowState {
@@ -141,7 +141,7 @@ async function limited(actor: StatusPageIncidentActor): Promise<WindowResult<obj
 async function takeNotifyAllowance(pages: { statusPageId: string }[]): Promise<WindowResult<never> | null> {
   for (const page of pages) {
     const refused = await notifyLimitFailure(page.statusPageId);
-    if (refused) return { ok: false, code: "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
+    if (refused) return { ok: false, code: refused.limit?.unavailable ? "unavailable" : "rate_limited", error: refused.message, retryAfterSeconds: refused.limit?.retryAfter ?? 60 };
   }
   return null;
 }

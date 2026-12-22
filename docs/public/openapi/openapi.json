@@ -12230,10 +12230,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       }
@@ -12689,10 +12692,13 @@
             "description": "Not allowed in the window's current state, or 100 live windows already"
           },
           "429": {
-            "description": "Too many maintenance changes; see Retry-After"
+            "description": "Too many maintenance changes, or too many subscriber notifications for a status page; see Retry-After, or send `notifySubscribers: false`"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "503": {
+            "description": "Subscribers cannot be notified right now; nothing was saved"
           }
         }
       },

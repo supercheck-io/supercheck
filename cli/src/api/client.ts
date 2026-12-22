@@ -25,6 +25,11 @@ function isConnectPhaseError(error: unknown, depth = 0): boolean {
   return isConnectPhaseError(cause, depth + 1)
 }
 
+/** A JSON error body, or undefined: HTML/proxy diagnostics are untrusted and may contain credentials or huge documents. */
+function parseJsonBody(text: string): unknown {
+  try { return JSON.parse(text) } catch { return undefined }
+}
+
 export interface ApiClientOptions {
   baseUrl?: string
   token?: string
@@ -192,6 +197,8 @@ export class ApiClient {
             throw new ApiRequestError(
               `Rate limited${attempt >= maxRetries ? ` after ${attemptLabel}` : ''}: ${method} ${path}.${hint}`,
               429,
+              // The server's reason: which limit was reached, and what still works.
+              parseJsonBody(await response.text().catch(() => '')),
             )
           }
 
@@ -224,18 +231,10 @@ export class ApiClient {
 
         // Client error — don't retry
         if (!response.ok) {
-          let responseBody: unknown
-          try {
-            responseBody = JSON.parse(text)
-          } catch {
-            // HTML/proxy diagnostics are untrusted and may contain credentials or huge documents.
-            responseBody = undefined
-          }
-
           throw new ApiRequestError(
             `API request failed: ${method} ${path} → ${response.status}`,
             response.status,
-            responseBody,
+            parseJsonBody(text),
           )
         }
 

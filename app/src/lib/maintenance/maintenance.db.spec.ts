@@ -14,6 +14,8 @@ let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkMaintenanceWriteRateLimit: jest.fn(async () => ({ allowed: true, remaining: 10 })) }));
+const checkAndIncrement = jest.fn();
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...a: unknown[]) => checkAndIncrement(...a) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 // Permission checks stay real; only the auth module, which reads the database at import, is stubbed.
 jest.mock("@/utils/auth", () => ({ auth: {} }));
@@ -110,6 +112,7 @@ afterAll(async () => {
   }
 });
 
+beforeEach(() => checkAndIncrement.mockReset().mockResolvedValue({ allowed: true }));
 afterEach(async () => {
   await client`DELETE FROM maintenance_windows`;
 });
@@ -354,6 +357,32 @@ describe("window lifecycle (M10, AC12)", () => {
     const plain = await createMaintenanceWindow(admin, oneOff(180), "api");
     if (!plain.ok) throw new Error(plain.error);
     expect(await updateMaintenanceWindow(admin, plain.window.id, { notifySubscribers: true }, "api")).toMatchObject({ ok: false, code: "invalid" });
+  });
+
+  it("counts turning notices on against the page's limit once, and writes nothing when it is refused", async () => {
+    const [page] = await client`INSERT INTO status_pages (id, organization_id, project_id, name, subdomain) VALUES (uuidv7(), ${org}, ${project}, 'Limit', ${`s${randomUUID().slice(0, 8)}`}) RETURNING id`;
+    const [component] = await client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (uuidv7(), ${page!.id}, 'C') RETURNING id`;
+    const created = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [{ statusPageId: page!.id, componentIds: [component!.id] }] }), "api");
+    if (!created.ok) throw new Error(created.error);
+    const saved = async () => (await client`SELECT w.title, i.deliver_notifications AS notify FROM maintenance_windows w JOIN incidents i ON i.maintenance_window_id = w.id WHERE w.id = ${created.window.id}`)[0];
+    const turnOn = () => updateMaintenanceWindow(admin, created.window.id, { title: "Renamed", notifySubscribers: true }, "api");
+    // Created without notices: nothing was counted.
+    expect(checkAndIncrement).not.toHaveBeenCalled();
+
+    for (const [unavailable, code] of [[undefined, "rate_limited"], [true, "unavailable"]] as const) {
+      checkAndIncrement.mockResolvedValueOnce({ allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90, unavailable });
+      expect(await turnOn()).toMatchObject({ ok: false, code, retryAfterSeconds: 90 });
+      expect(await saved()).toEqual({ title: "Deploy", notify: false });
+    }
+
+    checkAndIncrement.mockClear();
+    expect(await turnOn()).toMatchObject({ ok: true });
+    expect(await saved()).toEqual({ title: "Renamed", notify: true });
+    expect(checkAndIncrement.mock.calls.map(([key]) => key)).toEqual([`status-page-notify:${page!.id}`]);
+    // Already on, or turned off: free.
+    expect(await turnOn()).toMatchObject({ ok: true });
+    expect(await updateMaintenanceWindow(admin, created.window.id, { notifySubscribers: false }, "api")).toMatchObject({ ok: true });
+    expect(checkAndIncrement).toHaveBeenCalledTimes(1);
   });
 
   it("a notifySubscribers change whose post was resolved meanwhile gets a conflict and changes nothing (SC-458)", async () => {

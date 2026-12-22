@@ -65,6 +65,14 @@ describe('ApiClient', () => {
     expect(mockFetch).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the reason a 429 gives, but not an HTML body', async () => {
+    const reason = { error: 'Too many subscriber notifications for this status page. Try again later, or post without notifying subscribers.' }
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify(reason), { status: 429, headers: { 'Retry-After': '600' } }))
+    await expect(client.post('/api/status-pages/p/incidents', {})).rejects.toMatchObject({ statusCode: 429, responseBody: reason })
+    mockFetch.mockResolvedValueOnce(new Response('<html>secret</html>', { status: 429, headers: { 'Retry-After': '600' } }))
+    await expect(client.get('/api/jobs')).rejects.toMatchObject({ statusCode: 429, responseBody: undefined })
+  })
+
   it('does not retain an HTML error document in API diagnostics', async () => {
     mockFetch.mockResolvedValueOnce(new Response('<html>' + 'secret'.repeat(3000) + '</html>', { status: 404 }))
     await expect(client.get('/api/jobs/missing')).rejects.toMatchObject({ statusCode: 404, responseBody: undefined })
