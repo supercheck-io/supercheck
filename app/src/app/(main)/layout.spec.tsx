@@ -8,6 +8,7 @@ import { getSelectableProjects } from "@/lib/session";
 import { isSelfHosted } from "@/lib/feature-flags";
 import { PendingDeletionBanner } from "@/components/pending-deletion-banner";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
+import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { TrialBanner } from "@/components/trial-banner";
 import { ShellBootstrapProvider } from "@/components/shell-bootstrap";
 import { SentryBrowser } from "@/components/sentry-browser";
@@ -157,6 +158,17 @@ describe("MainLayout data fetching", () => {
     (getTrialSummary as jest.Mock).mockRejectedValue(new Error("db down"));
     tree = await MainLayout({ children: null });
     expect(findProps(tree, TrialBanner)).toEqual({ initialTrial: null });
+  });
+
+  it.each([
+    ["org_owner", true],
+    ["org_admin", false],
+  ])("tells the paused notice whether an %s can choose a plan: %s", async (role, isOwner) => {
+    signedIn({ id: "o1", subscriptionPlan: null, subscriptionStatus: null });
+    (getUserOrgRole as jest.Mock).mockResolvedValue(role);
+    (getTrialSummary as jest.Mock).mockResolvedValue(undefined);
+    const tree = await MainLayout({ children: null });
+    expect(findProps(tree, AccessPausedNotice)).toEqual({ isOwner });
   });
 
   it("starts every lookup before any of them resolves", async () => {

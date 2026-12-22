@@ -26,7 +26,7 @@ export function trialBannerMessage(trial: TrialStatus): string {
 /**
  * Shows how long the free trial lasts, with a way to subscribe. Rendered only
  * while a trial is active; paying organizations and ended trials show nothing
- * here (an ended trial is explained on the subscribe page).
+ * here (AccessPausedNotice and the subscribe page explain an ended trial).
  */
 export function TrialBanner({
   initialTrial,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useRouter, usePathname } from "next/navigation";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
@@ -28,6 +28,8 @@ export interface TrialStatus {
 export interface SubscriptionStatus {
   isActive: boolean;
   plan: string | null;
+  /** The stored subscription status, sent by the status endpoint. */
+  status?: string | null;
   /** Present when the organization has (or had) a free trial. Not a paid subscription. */
   trial?: TrialStatus | null;
 }
@@ -44,6 +46,26 @@ export function hasProductAccess(status: SubscriptionStatus | null | undefined):
  */
 export function canBrowseProduct(status: SubscriptionStatus | null | undefined): boolean {
   return hasProductAccess(status) || !!status?.trial;
+}
+
+/**
+ * What ended when an organization can still look around but nothing runs: its free trial, or a plan it
+ * subscribed to later. Null while it has access, and while a subscription exists but needs billing attention.
+ */
+export type AccessPaused = "trial" | "subscription" | null;
+
+export function accessPaused(status: SubscriptionStatus | null | undefined): AccessPaused {
+  if (!status?.trial || hasProductAccess(status)) return null;
+  if (status.status === "active" || status.status === "past_due") return null;
+  return status.plan ? "subscription" : "trial";
+}
+
+const AccessPausedContext = createContext<AccessPaused>(null);
+export const AccessPausedProvider = AccessPausedContext.Provider;
+
+/** Why creating and running are off for this organization, or null when they are available. */
+export function useAccessPaused(): AccessPaused {
+  return useContext(AccessPausedContext);
 }
 
 interface SubscriptionGuardProps {
@@ -164,13 +186,13 @@ export function SubscriptionGuard({
   // Show a full-screen overlay when loading in cloud mode.
   // All API routes have their own server-side auth/subscription checks.
   return (
-    <>
+    <AccessPausedProvider value={isSelfHosted ? null : accessPaused(subscriptionStatus)}>
       {needsOverlay && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background">
           <SupercheckLoading size="md" message={loadingMessage} />
         </div>
       )}
       {children}
-    </>
+    </AccessPausedProvider>
   );
 }

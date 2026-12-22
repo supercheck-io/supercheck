@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import StatusPagesList from "./status-pages-list";
+import { AccessPausedProvider } from "@/components/subscription-guard";
 
 const useStatusPagesMock = jest.fn();
 jest.mock("@/hooks/use-status-pages", () => ({ useStatusPages: () => useStatusPagesMock() }));
@@ -41,4 +42,13 @@ it("opens from ?create=true, drops the param on close, and reopens on the next d
   mockSearch = "create=true";
   rerender(<StatusPagesList />);
   await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+});
+
+it("turns creating off after the trial ended, also from ?create=true", () => {
+  useStatusPagesMock.mockReturnValue(base);
+  mockSearch = "create=true";
+  render(<AccessPausedProvider value="trial"><StatusPagesList /></AccessPausedProvider>);
+  expect(screen.getByRole("button", { name: "Create status page" })).toBeDisabled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  mockSearch = "";
 });

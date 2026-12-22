@@ -40,6 +40,7 @@ import { isAIProviderConfigured } from "@/lib/ai/ai-provider";
 import { withDeadline } from "@/lib/with-deadline";
 import { getTrialSummary } from "@/lib/execution/trial-limits";
 import { TrialBanner } from "@/components/trial-banner";
+import { AccessPausedNotice } from "@/components/access-paused-notice";
 import { SpendingCapBanner } from "@/components/spending-cap-banner";
 import { PendingDeletionBanner } from "@/components/pending-deletion-banner";
 import { checkPermissionWithContext, getUserOrgRole } from "@/lib/rbac/middleware";
@@ -296,6 +297,7 @@ export default async function MainLayout({
                       initialSubscriptionStatus={initialSubscriptionStatus}
                       initialIsSelfHosted={initialIsSelfHosted}
                     >
+                      <AccessPausedNotice isOwner={isOrgOwner} />
                       {children}
                     </SubscriptionGuard>
                   </ShellMain>
