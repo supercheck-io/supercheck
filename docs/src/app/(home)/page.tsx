@@ -195,6 +195,7 @@ export default async function HomePage() {
                   sizes="(min-width: 1152px) 1152px, 100vw"
                   className="object-cover object-top"
                   priority
+                  fetchPriority="high"
                 />
               </HeroVideo>
             </div>
@@ -256,7 +257,7 @@ export default async function HomePage() {
             <div className="mt-12 grid gap-14 lg:grid-cols-3 lg:gap-8">
               {products.map((product) => (
                 <div key={product.title}>
-                  <Screenshot src={product.shot.src} alt={product.shot.alt} />
+                  <Screenshot src={product.shot.src} alt={product.shot.alt} sizes="(min-width: 1024px) 352px, 100vw" />
                   <div className="mt-6 flex items-center gap-3">
                     <IconChip icon={product.icon} area={product.area} />
                     <h3 className="text-xl font-semibold tracking-tight">{product.title}</h3>

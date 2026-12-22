@@ -80,6 +80,19 @@ test("home: proof and AI SRE come before the rest of the platform, and the incid
   await expect(proof).toHaveText(["Read the code", "Changelog", "Security"]);
 });
 
+test("home on a sharp desktop screen: the hero image loads first and the three small screenshots use the small files", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  await page.goto("/");
+  await expect(page.getByRole("img", { name: "Supercheck dashboard with monitors" })).toHaveAttribute("fetchpriority", "high");
+  for (const name of ["Monitors list with", "Playground editor with", "Public status page with"]) {
+    const image = page.getByRole("img", { name });
+    await image.scrollIntoViewIfNeeded();
+    await expect(image).toHaveJSProperty("complete", true);
+    expect(await image.evaluate((el: HTMLImageElement) => el.currentSrc)).toContain("-800w.webp");
+  }
+  await page.close();
+});
+
 test("without an API URL the tool pages show the methodology and a Supercheck link, no form", async ({ page }) => {
   test.skip(process.env.E2E_TOOLS === "configured", "needs the default (unconfigured) build");
   await page.goto("/tools/security-headers-checker");

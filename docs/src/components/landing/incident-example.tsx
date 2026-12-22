@@ -65,7 +65,7 @@ export function IncidentExample() {
             <IconChip icon={step.icon} area={step.area} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <h4 className="text-sm font-medium">{step.title}</h4>
+                <p className="text-sm font-medium">{step.title}</p>
                 {step.time && <span className="text-xs tabular-nums text-fd-muted-foreground">{step.time} UTC</span>}
               </div>
               <p className="mt-0.5 text-sm leading-relaxed text-fd-muted-foreground">{step.body}</p>
