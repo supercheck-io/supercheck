@@ -65,6 +65,8 @@ describe("buildCreateItems", () => {
       alertConfig: { enabled: true, notificationProviders: [PROVIDER], alertOnFailure: true, alertOnRecovery: true, alertOnSslExpiration: true },
     });
     expect(items[1].payload).not.toHaveProperty("config.enableSslCheck");
+    const [plain] = build(draft({ monitors: { pages: [{ url: "http://app.example.com/", name: "a" }] } }));
+    expect(plain.payload).toMatchObject({ type: "website", config: { enableSslCheck: false } });
   });
 
   it("sends alertConfig enabled:false when the alerts step is skipped or has no channels", () => {
