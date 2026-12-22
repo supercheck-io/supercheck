@@ -1,6 +1,8 @@
 /** Copilot proposals in a reply: tool names, and the action ids kept with the reply so its cards survive a reload. */
 export const SRE_ACTIONS_ATTACHMENT = "copilot_actions";
 export const PROPOSE_TOOL_PREFIX = "propose_";
+/** Outcome of a proposal cancelled by regenerating its reply. Not final: a regeneration that produces nothing gives it back. */
+export const REPLACED_ACTION_OUTCOME = "Replaced by a regenerated reply. Nothing was changed.";
 const MAX_ACTIONS = 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

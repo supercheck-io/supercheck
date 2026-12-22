@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TableBadge, type TableBadgeTone } from "@/components/ui/table-badge";
+import { REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import type { CopilotActionView } from "@/lib/sre/copilot-actions";
 
 const BADGE: Record<CopilotActionView["status"], { tone: TableBadgeTone; label: string }> = {
@@ -16,6 +17,9 @@ const BADGE: Record<CopilotActionView["status"], { tone: TableBadgeTone; label: 
   expired: { tone: "slate", label: "Expired" },
   unknown: { tone: "warning", label: "Unknown" },
 };
+
+/** Checks after a regeneration cancelled the proposal: the server gives it back moments after a Stop. */
+const REPLACED_CHECKS_MS = [2000, 4000, 8000];
 
 async function request(id: string, init?: RequestInit): Promise<{ action?: CopilotActionView; error?: string }> {
   try {
@@ -45,20 +49,24 @@ export function CopilotActionCard({ id }: { id: string }) {
     };
   }, [id]);
 
-  // A waiting card turns expired on time, and one caught running (after a reload) checks back until it settles.
+  // A waiting card turns expired on time, one caught running (after a reload) checks back until it settles, and one a
+  // regeneration cancelled checks a few times whether it was given back.
   const status = action?.status;
   const expiresAt = action?.expiresAt;
+  const replaced = status === "cancelled" && action?.outcome === REPLACED_ACTION_OUTCOME;
+  const replacedChecks = useRef(0);
   useEffect(() => {
-    if (status !== "pending" && status !== "executing") return;
-    const delay = status === "executing" ? 3000 : Math.max(0, Date.parse(expiresAt ?? "") - Date.now()) + 500;
+    if (status !== "pending" && status !== "executing" && !(replaced && replacedChecks.current < REPLACED_CHECKS_MS.length)) return;
+    const delay = replaced ? REPLACED_CHECKS_MS[replacedChecks.current] : status === "executing" ? 3000 : Math.max(0, Date.parse(expiresAt ?? "") - Date.now()) + 500;
     const timer = window.setTimeout(() => {
+      if (replaced) replacedChecks.current += 1;
       void request(id).then((result) => {
         if (result.action) setAction(result.action);
       });
     }, delay);
     return () => window.clearTimeout(timer);
     // `action` is a new object after every poll, so an action still running schedules the next check.
-  }, [id, status, expiresAt, action]);
+  }, [id, status, replaced, expiresAt, action]);
 
   async function decide(decision: "confirm" | "cancel") {
     setBusy(decision);

@@ -6,7 +6,7 @@ import { maintenanceWindows, member, monitors, sreCopilotActions, sreIncidents, 
 import { MCP_INCIDENTS_WRITE_SCOPE, MCP_READ_SCOPE } from "@/lib/mcp/config";
 import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { PROPOSE_TOOL_PREFIX } from "@/lib/sre/chat-action-ids";
+import { PROPOSE_TOOL_PREFIX, REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
 import { windowState } from "@/lib/maintenance/windows";
 import { db } from "@/utils/db";
@@ -294,7 +294,7 @@ export async function cancelPendingCopilotActions(context: CopilotActionContext,
   if (!ids.length) return [];
   const cancelled = await db
     .update(sreCopilotActions)
-    .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: "Replaced by a regenerated reply. Nothing was changed." } })
+    .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: REPLACED_ACTION_OUTCOME } })
     .where(
       and(
         inArray(sreCopilotActions.id, ids),
