@@ -186,7 +186,8 @@ export function AIFixButton({
           case 429:
             if (result.reason === "ai_credits_exhausted") {
               toast.error("AI credits exhausted", {
-                description: "You have used all your AI credits for this period.",
+                description:
+                  result.message || "You have used all your AI credits for this period. Upgrade your plan or wait for the next billing cycle.",
               });
               return;
             }
