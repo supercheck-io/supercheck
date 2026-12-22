@@ -274,6 +274,27 @@ describe("recovery reconcile", () => {
     expect(await statusOf(offId, streakId, metId, oneId)).toEqual({ [offId]: "triggered", [streakId]: "triggered", [metId]: "resolved", [oneId]: "resolved" });
   });
 
+  it("finds a joined check whose recovery signal was lost after the check that opened the incident recovered", async () => {
+    const t = await tenant();
+    // Auto-resolve is off on the joined check only: the check that opened the incident decides.
+    const id = await incident(t, { alertMinutesAgo: 10 });
+    await setMonitor(t, "up", 20);
+    await mockDatabase.update(schema.sreAlertEvents).set({ status: "resolved", resolvedAt: minutesAgo(20) }).where(eq(schema.sreAlertEvents.sourceId, t.monitorId));
+    const [joined] = await mockDatabase
+      .insert(schema.monitors)
+      .values({ organizationId: t.orgId, projectId: t.projectId, name: "API EU", type: "http_request", target: "https://example.com", status: "down", lastStatusChangeAt: minutesAgo(30), alertConfig: { enabled: true, autoResolveIncident: false } } as never)
+      .returning();
+    const [event] = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values({ organizationId: t.orgId, projectId: t.projectId, fingerprintHash: "e".repeat(64), dedupKey: [t.projectId, "monitor", joined.id, "monitor_failure"].join(":"), severity: "sev2", status: "firing", sourceType: "monitor", sourceId: joined.id, title: "API EU: Monitor down", firedAt: minutesAgo(10) } as never)
+      .returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: id, alertEventId: event.id, role: "related" });
+    expect(await reconcileRecoveries()).toBe(0);
+    await mockDatabase.update(schema.monitors).set({ status: "up", lastStatusChangeAt: minutesAgo(5) }).where(eq(schema.monitors.id, joined.id));
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
   it("job source: resolves when the latest run passed, not when it failed", async () => {
     const ok = await tenant();
     await jobRun(ok, "failed", 40);

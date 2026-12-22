@@ -193,6 +193,28 @@ describe("consumer watchdog", () => {
     expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(true);
   });
 
+  it("finds both clients where BullMQ 6 keeps them", async () => {
+    const blocking = client("end");
+    const command = client();
+    const layout6 = { client: undefined, blockingConnection: undefined };
+    watchConsumer(worker(client(), client(), { ...layout6, backend: { client: Promise.resolve(command), blockingClient: Promise.resolve(blocking) } }));
+    const events = client("end");
+    watchConsumer({ name: "events", backend: { client: Promise.resolve(events) }, closing: undefined } as never);
+    await probeConsumers(1000);
+    expect(blocking.connect).toHaveBeenCalledTimes(1);
+    expect(events.connect).toHaveBeenCalledTimes(1);
+    blocking.status = events.status = "ready";
+    await probeConsumers(2000);
+    expect(command.call).toHaveBeenCalledWith("ROLE");
+    expect(isConsumerHealthy(2000 + DEAD_AFTER_MS)).toBe(true);
+  });
+
+  it("reports a worker whose blocking client cannot be found instead of passing it unchecked", async () => {
+    watchConsumer(worker(client(), client(), { blockingConnection: undefined }));
+    await probeConsumers(1000);
+    expect(isConsumerHealthy(1000 + DEAD_AFTER_MS)).toBe(false);
+  });
+
   it("revives an ended QueueEvents connection and PINGs a shared client", async () => {
     const events = client("end");
     watchConsumer({ name: "events", client: Promise.resolve(events), closing: undefined } as never);

@@ -1,5 +1,5 @@
 {
-  "id": "20d18527-73e2-4918-a1cd-c0a1d0433b7b",
+  "id": "3c5594d7-e9c3-4696-ab39-485eb12f7fc5",
   "prevId": "3c7c9d08-cb2c-4de2-8e67-2998fdb23f8b",
   "version": "7",
   "dialect": "postgresql",
@@ -819,12 +819,6 @@
         "locked_until": {
           "name": "locked_until",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_totp_step": {
-          "name": "last_totp_step",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false
         }
@@ -11054,6 +11048,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "posted_occurrence_starts_at": {
+          "name": "posted_occurrence_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { Worker } from 'bullmq';
 import type Redis from 'ioredis';
+import { blockingClient, commandClient } from './bullmq-clients';
 import { isDraining } from './shutdown-intake';
 
 type WorkerGetter = () => Iterable<Worker | null | undefined>;
@@ -111,10 +112,10 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
       await Promise.all(
         [...live].map(async (worker) => {
           try {
-            const client = (await withTimeout(
-              worker.client,
+            const client = await withTimeout(
+              commandClient(worker),
               'Redis client init',
-            )) as unknown as Redis;
+            );
             clients.set(worker, client);
           } catch (error) {
             clients.set(worker, null);
@@ -187,13 +188,9 @@ export class ConsumerWatchdogService implements OnModuleInit, OnModuleDestroy {
   /** True when the worker's blocking client had ended (it is revived here). */
   private async reviveIfEnded(worker: Worker): Promise<boolean> {
     try {
-      const blocking = (
-        worker as unknown as {
-          blockingConnection?: { client: Promise<Redis> };
-        }
-      ).blockingConnection;
+      const blocking = blockingClient(worker);
       if (!blocking) return false;
-      const client = await withTimeout(blocking.client, 'blocking client init');
+      const client = await withTimeout(blocking, 'blocking client init');
       if (client.status !== 'end') return false;
       if (isDraining()) return true;
       this.logger.warn(
