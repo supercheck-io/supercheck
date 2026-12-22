@@ -99,6 +99,19 @@ describe("SreAiConsole", () => {
     expect(screen.getByText("Live sources start true")).toBeInTheDocument();
   });
 
+  it("reloads the saved history when the earlier reply is not in the client's copy", () => {
+    const history = (messages: Array<{ id: string; role: "user" | "assistant"; content: string; modelId: null }>) => [
+      { conversationId: "c1", incidentId: null, title: "Chat", updatedAt: "2026-10-09", messages },
+    ];
+    const question = { id: "u1", role: "user" as const, content: "Question", modelId: null };
+    const refresh = jest.fn();
+    const { rerender } = render(<SreAiConsole initialHistories={history([question])} onRequestHistoryRefresh={refresh} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reply kept" }));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender(<SreAiConsole initialHistories={history([question, { id: "a1", role: "assistant", content: "Saved reply", modelId: null }])} onRequestHistoryRefresh={refresh} />);
+    expect(screen.getByText("Saved reply")).toBeInTheDocument();
+  });
+
   it("keeps New chat incident-scoped and preserves that scope in history", () => {
     window.history.replaceState(null, "", "/copilot?incident=incident-1");
     render(

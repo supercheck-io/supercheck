@@ -3,6 +3,8 @@ export const SRE_ACTIONS_ATTACHMENT = "copilot_actions";
 export const PROPOSE_TOOL_PREFIX = "propose_";
 /** Outcome of a proposal cancelled by regenerating its reply. Not final: a regeneration that produces nothing gives it back. */
 export const REPLACED_ACTION_OUTCOME = "Replaced by a regenerated reply. Nothing was changed.";
+/** Text saved for a reply that only proposes an action. */
+export const ACTION_ONLY_REPLY = "Review the proposed change below. Nothing changes until you confirm it.";
 const MAX_ACTIONS = 5;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

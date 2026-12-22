@@ -283,6 +283,13 @@ export function SreAiConsole({
     });
   };
 
+  const reloadSavedReplies = () => {
+    if (!conversationId || !onRequestHistoryRefresh) return;
+    reloadCount.current += 1;
+    setPendingReload({ conversationId, staleHistories: initialHistories, reloads: reloadCount.current });
+    onRequestHistoryRefresh();
+  };
+
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-background">
       <Sheet open={isHistoryOpen} onOpenChange={handleHistoryOpenChange}>
@@ -438,20 +445,14 @@ export function SreAiConsole({
             onConversationResolved={handleConversationResolved}
             onClearError={() => setError(null)}
             onError={setError}
-            onReplyReplaced={
-              conversationId && onRequestHistoryRefresh
-                ? () => {
-                    reloadCount.current += 1;
-                    setPendingReload({ conversationId, staleHistories: initialHistories, reloads: reloadCount.current });
-                    onRequestHistoryRefresh();
-                  }
-                : undefined
-            }
+            onReplyReplaced={reloadSavedReplies}
             initialUseLiveConnectorTools={useLiveConnectorTools}
             onUseLiveConnectorToolsChange={setUseLiveConnectorTools}
             onReplyKept={() => {
-              // `activeMessages` still ends with the earlier reply: remount the thread on it.
-              if (!conversationId || activeMessages.at(-1)?.role !== "assistant") return;
+              if (!conversationId) return;
+              // `activeMessages` normally still ends with the earlier reply: remount the thread on it. A reply saved with
+              // only the server's own explanation is not in it.
+              if (activeMessages.at(-1)?.role !== "assistant") return reloadSavedReplies();
               reloadCount.current += 1;
               setThreadKey(`${conversationId}:reload-${reloadCount.current}`);
             }}

@@ -428,6 +428,19 @@ describe("activity in history", () => {
   });
 });
 
+describe("a reply with only an action card", () => {
+  it("stays in the client history with its card, under the text the server saved for it", () => {
+    const actionId = "0190e2a4-0000-7000-8000-000000000001";
+    const history = uiMessagesToHistoryMessages([
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Acknowledge it" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "tool-propose_acknowledge_incident", toolCallId: "c1", state: "output-available", input: {}, output: { actionId } }] },
+      { id: "a2", role: "assistant", parts: [] },
+    ] as never);
+    expect(history.map((message) => message.id)).toEqual(["u1", "a1"]);
+    expect(history[1]).toEqual(expect.objectContaining({ actions: [actionId], content: "Review the proposed change below. Nothing changes until you confirm it." }));
+  });
+});
+
 describe("emptyCopilotReplyError", () => {
   const base = { hasText: false, isAbort: false, isError: false, isDisconnect: false };
   it("says nothing when the reply has text, was stopped, or already showed its own error", () => {

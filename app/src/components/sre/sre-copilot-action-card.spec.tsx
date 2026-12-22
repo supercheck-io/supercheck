@@ -55,11 +55,19 @@ describe("CopilotActionCard", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument());
       unmount();
 
+      // Another tab's regeneration can run for a minute before it gives the proposal back.
+      const startedAt = Date.now();
+      fetchMock.mockReset().mockImplementation(() => reply(200, Date.now() - startedAt < 61_000 ? structuredClone(replaced) : view("pending")));
+      const late = render(<CopilotActionCard id={id} />);
+      for (let i = 0; i < 40; i++) await act(() => jest.advanceTimersByTimeAsync(2000));
+      expect(screen.getByRole("button", { name: "Acknowledge" })).toBeInTheDocument();
+      late.unmount();
+
       // Really replaced: it stops asking after a few checks. Declined by the user: it never asks again.
-      for (const [body, calls] of [[replaced, 4], [view("cancelled", { outcome: "Cancelled. Nothing was changed." }), 1]] as const) {
+      for (const [body, calls] of [[replaced, 7], [view("cancelled", { outcome: "Cancelled. Nothing was changed." }), 1]] as const) {
         fetchMock.mockReset().mockImplementation(() => reply(200, structuredClone(body)));
         const card = render(<CopilotActionCard id={id} />);
-        for (let i = 0; i < 20; i++) await act(() => jest.advanceTimersByTimeAsync(2000));
+        for (let i = 0; i < 40; i++) await act(() => jest.advanceTimersByTimeAsync(2000));
         expect(fetchMock).toHaveBeenCalledTimes(calls);
         card.unmount();
       }

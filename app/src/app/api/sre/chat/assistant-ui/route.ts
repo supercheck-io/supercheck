@@ -39,7 +39,7 @@ import {
 import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
 import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes, restoreCancelledCopilotActions } from "@/lib/sre/copilot-actions";
-import { actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
+import { ACTION_ONLY_REPLY, actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
 import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
@@ -722,7 +722,7 @@ export async function POST(request: NextRequest) {
       if (supersede && regenerationIsEmpty({ text: partial, actionCount: proposedActionIds.length, ended: stopped || failed, finishReason })) {
         try {
           await cancelPendingCopilotActions(context, proposedActionIds);
-          await restoreCancelledCopilotActions(context, cancelledActionIds);
+          await restoreCancelledCopilotActions(context, cancelledActionIds, supersede);
         } catch (error) {
           logger.error({ error }, "Failed to restore the proposals of a kept Copilot reply");
         }
@@ -763,7 +763,7 @@ export async function POST(request: NextRequest) {
         (finishReason === "tool-calls"
           ? "Copilot reached its tool-call limit for this turn. Ask a narrower question or continue."
           : proposedActionIds.length
-            ? "Review the proposed change below. Nothing changes until you confirm it."
+            ? ACTION_ONLY_REPLY
             : "Copilot could not complete the read-only check. No failed connector result was treated as evidence.");
 
       try {

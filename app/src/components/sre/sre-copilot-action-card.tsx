@@ -18,8 +18,11 @@ const BADGE: Record<CopilotActionView["status"], { tone: TableBadgeTone; label: 
   unknown: { tone: "warning", label: "Unknown" },
 };
 
-/** Checks after a regeneration cancelled the proposal: the server gives it back moments after a Stop. */
-const REPLACED_CHECKS_MS = [2000, 4000, 8000];
+/**
+ * Checks after a regeneration cancelled the proposal. The server gives it back moments after a Stop, or once a
+ * regeneration in another tab ends empty, which can take its whole 60 s time limit.
+ */
+const REPLACED_CHECKS_MS = [2000, 4000, 8000, 16_000, 16_000, 20_000];
 
 async function request(id: string, init?: RequestInit): Promise<{ action?: CopilotActionView; error?: string }> {
   try {

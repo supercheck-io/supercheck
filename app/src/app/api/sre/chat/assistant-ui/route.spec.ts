@@ -831,7 +831,7 @@ describe("Copilot assistant-ui chat API", () => {
     await onFinishPromise;
     expect(mockAppendSreMessage).not.toHaveBeenCalled();
     expect(actions.cancelPendingCopilotActions.mock.calls.map((call: unknown[]) => call[1])).toEqual([[kept], [discarded]]);
-    expect(actions.restoreCancelledCopilotActions).toHaveBeenCalledWith(expect.anything(), [kept]);
+    expect(actions.restoreCancelledCopilotActions).toHaveBeenCalledWith(expect.anything(), [kept], AID(1));
 
     // A regeneration that replaces the reply leaves its proposals cancelled.
     actions.restoreCancelledCopilotActions.mockClear();

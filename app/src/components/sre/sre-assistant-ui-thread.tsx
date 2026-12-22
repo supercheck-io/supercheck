@@ -60,7 +60,7 @@ import {
   toolProgressLabel,
   type SreToolActivity,
 } from "@/lib/sre/chat-activity";
-import { extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { ACTION_ONLY_REPLY, extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
 import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { CopilotActionCard } from "@/components/sre/sre-copilot-action-card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -262,7 +262,8 @@ export function uiMessagesToHistoryMessages(
       return [];
     }
 
-    const content = textFromUiMessage(message);
+    // A live reply with only an action card has no text; the server saves it with this one.
+    const content = textFromUiMessage(message) || (message.role === "assistant" && messageActionIds(message).length ? ACTION_ONLY_REPLY : "");
     if (!content) {
       return [];
     }
