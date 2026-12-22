@@ -383,6 +383,146 @@ describe('single Playwright execution outcome', () => {
     expect(options!.expiresAtMs).toBe(expiresAt.getTime());
   });
 
+  it.each([
+    {
+      name: 'the Playwright limit for the whole run',
+      container: { error: 'exit code 1', stdout: '1 failed\n2 did not run' },
+      report: {
+        errors: [
+          {
+            message:
+              '\u001b[31mTimed out waiting 300s for the test suite to run\u001b[39m',
+          },
+        ],
+      },
+      expected: { timedOut: true, error: 'Execution timed out after 300000ms' },
+    },
+    {
+      name: 'the pod deadline',
+      container: {
+        error: 'Execution timed out after 3600000ms',
+        timedOut: true,
+      },
+      report: undefined,
+      expected: {
+        timedOut: true,
+        error: 'Execution timed out after 3600000ms',
+      },
+    },
+    {
+      name: 'a test that only prints the timeout text',
+      container: {
+        error: 'exit code 1',
+        stdout: 'Timed out waiting 300s for the test suite to run',
+      },
+      report: { errors: [] },
+      expected: {
+        timedOut: false,
+        error: 'Script execution failed. See the report for details.',
+      },
+    },
+  ])('tells a timeout from a failure: $name', async (example) => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (...args: unknown[]) => Promise<unknown>;
+    };
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+        executeInContainer: async () => ({
+          success: false,
+          stdout: '',
+          stderr: '',
+          duration: 1,
+          ...example.container,
+        }),
+      },
+      loadPlaywrightReport: async () => {
+        if (!example.report) throw new Error('ENOENT');
+        return example.report;
+      },
+    });
+
+    await expect(
+      service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        true,
+      ),
+    ).resolves.toMatchObject({ success: false, ...example.expected });
+  });
+
+  it('passes a timeout on to the job result', async () => {
+    const service = Object.create(
+      ExecutionService.prototype,
+    ) as ExecutionService;
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      activeExecutions: new Map(),
+      maxConcurrentExecutions: 1,
+      dbService: {
+        storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+        mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
+      },
+      cancellationService: { isCancelled: jest.fn().mockResolvedValue(false) },
+      s3Service: { getBaseUrlForEntity: () => 'http://s3/run-1' },
+      variableResolverService: {
+        resolveProjectVariables: jest
+          .fn()
+          .mockResolvedValue({ variables: {}, secrets: {}, files: {} }),
+      },
+      reportUploadService: {
+        uploadReport: jest
+          .fn()
+          .mockResolvedValue({ success: true, reportUrl: 'report' }),
+      },
+      admissionService: {
+        run: (
+          _org: unknown,
+          _id: unknown,
+          _kind: unknown,
+          _timeout: unknown,
+          callback: (value: undefined) => unknown,
+        ) => callback(undefined),
+      },
+      prepareFileVariables: jest
+        .fn()
+        .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+      _executePlaywrightNativeRunner: jest.fn().mockResolvedValue({
+        success: false,
+        timedOut: true,
+        error: 'Execution timed out after 300000ms',
+        stdout: '',
+        stderr: '',
+      }),
+    });
+
+    await expect(
+      service.runJob({
+        jobId: 'job-1',
+        runId: 'run-1',
+        testScripts: [
+          { id: 'test-1', name: 'a', script: "test('x', () => {})" },
+        ],
+      } as Parameters<ExecutionService['runJob']>[0]),
+    ).resolves.toMatchObject({
+      success: false,
+      timedOut: true,
+      error: 'Execution timed out after 300000ms',
+    });
+  });
+
   it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
     const secret = 'sk-live-0123456789abcdef';
     const message = `${'x'.repeat(190)} ${secret} tail`;

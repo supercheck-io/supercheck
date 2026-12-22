@@ -137,6 +137,7 @@ interface PlaywrightExecutionResult {
   success: boolean;
   cancelled?: boolean;
   interrupted?: boolean;
+  timedOut?: boolean;
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
   started?: boolean;
@@ -1238,6 +1239,7 @@ export class ExecutionService implements OnModuleDestroy {
         timestamp,
         duration: durationStr,
         billableMs: jobBillableMs,
+        timedOut: execResult.timedOut,
         stdout: stdout_log,
         stderr: stderr_log,
       };
@@ -1486,6 +1488,7 @@ export class ExecutionService implements OnModuleDestroy {
 
       // Improve error reporting - but preserve original error for cancellation detection
       let extractedError: string | null = null;
+      let timedOut = execResult.timedOut === true;
       if (!execResult.success) {
         // IMPORTANT: Preserve the original error if it contains exit code info (for cancellation detection)
         if (
@@ -1495,6 +1498,10 @@ export class ExecutionService implements OnModuleDestroy {
             execResult.interrupted)
         ) {
           extractedError = execResult.error;
+        } else if (
+          (extractedError = await this.playwrightTimeout(extractedReportsDir))
+        ) {
+          timedOut = true;
         } else if (
           execResult.stderr &&
           execResult.stderr.trim().length > 0 &&
@@ -1526,6 +1533,7 @@ export class ExecutionService implements OnModuleDestroy {
         success: execResult.success,
         cancelled: execResult.cancelled,
         interrupted: execResult.interrupted,
+        timedOut,
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
         started: execResult.started,
@@ -1555,6 +1563,27 @@ export class ExecutionService implements OnModuleDestroy {
         'utf-8',
       ),
     ) as PlaywrightReport;
+  }
+
+  /**
+   * The error for a run Playwright stopped at its own limit for the whole run (globalTimeout), else null.
+   * Read from the report's run-level errors, never from output a test can print.
+   */
+  private async playwrightTimeout(
+    extractedReportsDir: string,
+  ): Promise<string | null> {
+    const report = await this.loadPlaywrightReport(extractedReportsDir).catch(
+      () => undefined,
+    );
+    for (const error of report?.errors ?? []) {
+      const seconds = error?.message?.match(
+        /Timed out waiting ([\d.]+)s for the .+ to run/,
+      )?.[1];
+      // Same text as the container deadline, which the run page and alerts may show on Cloud.
+      if (seconds)
+        return `Execution timed out after ${Math.round(Number(seconds) * 1000)}ms`;
+    }
+    return null;
   }
 
   /**
@@ -2061,6 +2090,7 @@ export class ExecutionService implements OnModuleDestroy {
     success: boolean;
     cancelled?: boolean;
     interrupted?: boolean;
+    timedOut?: boolean;
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
     started?: boolean;
@@ -2170,6 +2200,7 @@ export class ExecutionService implements OnModuleDestroy {
       success: containerResult.success,
       cancelled: containerResult.cancelled,
       interrupted: containerResult.interrupted,
+      timedOut: containerResult.timedOut,
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
       started: containerResult.started,

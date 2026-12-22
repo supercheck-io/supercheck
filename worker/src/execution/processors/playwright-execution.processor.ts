@@ -648,6 +648,9 @@ export class PlaywrightExecutionProcessor
         // Normal completion
         finalStatus = result.success ? 'passed' : 'failed';
       }
+      // The run is stored as failed; its alert says that it ran out of time.
+      const timedOut = finalStatus === 'failed' && result.timedOut === true;
+      const alertStatus = timedOut ? 'timeout' : finalStatus;
 
       // Update the run status with duration first
       await this.persistWithRetry(runId, () =>
@@ -671,13 +674,14 @@ export class PlaywrightExecutionProcessor
               transaction,
               originalJobId && !runWasCancelled
                 ? {
-                    finalStatus,
+                    finalStatus: alertStatus,
                     durationSeconds,
                     totalTests: result.results?.length ?? 0,
                     passedTests:
                       result.results?.filter((test) => test.success).length ??
                       0,
                     jobType: jobData.jobType ?? 'playwright',
+                    ...(timedOut ? { withReason: true } : {}),
                   }
                 : undefined,
             ),
@@ -736,12 +740,13 @@ export class PlaywrightExecutionProcessor
         organizationId: jobData.organizationId,
         projectId: jobData.projectId,
         runId,
-        finalStatus,
+        finalStatus: alertStatus,
         // A restart-interrupted run is neither a failure to alert on nor part of a streak.
         cancelled: runWasCancelled,
         durationSeconds,
         results: result.results ?? [],
         jobType: jobData.jobType ?? 'playwright',
+        errorMessage: timedOut ? result.error : undefined,
       });
 
       return result;
