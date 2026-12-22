@@ -9,10 +9,10 @@ import {
   isObservabilityProviderType,
 } from "./providers/provider-connectors";
 import { isValidKubernetesLabelSelector } from "./kubernetes-label-selector";
+import { elasticsearchAuthHeaders } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
 import { NotionConnector } from "./providers/notion";
-import { elasticsearchAuthHeaders } from "./providers/provider-core";
 import { ConnectorQueryRejectedError } from "./providers/provider-query-guards";
 
 import {

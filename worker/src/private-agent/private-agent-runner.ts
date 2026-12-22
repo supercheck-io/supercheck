@@ -11,8 +11,8 @@ import {
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
-import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
 import { elasticsearchAuthHeaders } from './providers/provider-core';
+import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
 import { executeObservabilityProviderJob } from './providers/provider-executor';
 import {
   executeMcpJob,
@@ -2323,7 +2323,7 @@ export async function processLeasedJob(
   } catch (error) {
     const errorCode =
       error instanceof Error
-        ? redactMcpText(error.message).slice(0, 100)
+        ? clip(error.message, 100, credentialSecrets(leased.job))
         : 'private_agent_job_error';
     await submitResult(config, leased, 'failed', undefined, errorCode);
     console.warn(`Private Agent job failed: ${errorCode}`);

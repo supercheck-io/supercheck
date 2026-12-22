@@ -1051,6 +1051,55 @@ describe('private agent connector execution', () => {
     });
   });
 
+  it('redacts the job credential from a provider error before reporting it', async () => {
+    const config: PrivateAgentConfig = {
+      apiUrl: 'https://app.supercheck.io',
+      agentId: baseJob.id,
+      token: 'scpac_runtime_1234567890',
+      tokenSource: 'env',
+      credentialFile: null,
+      agentVersion: '1.3.6',
+      retryIntervalMs: 5_000,
+      leaseWaitMs: 25_000,
+      heartbeatIntervalMs: 30_000,
+    };
+    const secret = 'opaque-credential-value';
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            messages: [{ type: 'ERROR', text: `bad search for ${secret}` }],
+          }),
+        ),
+      )
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+    global.fetch = fetchMock;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await processLeasedJob(config, {
+      job: {
+        ...baseJob,
+        credential: { credentialType: 'api_key', value: { secret } },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: 'splunk' as const,
+          endpointUrl: 'https://splunk.internal:8089',
+          query: 'index=main error',
+        },
+      },
+      leaseToken: 'lease-token',
+    });
+
+    const posted = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(posted).toMatchObject({
+      status: 'failed',
+      errorCode: 'Splunk rejected the search: bad search for [REDACTED]',
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
+    warn.mockRestore();
+  });
+
   it('exits on 401s only after 3 in a row spanning 60 seconds, and resets otherwise', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 401 });
     const config = {

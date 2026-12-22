@@ -751,6 +751,33 @@ describe('K6ExecutionService', () => {
       expect(context.__decodedSecret).toBe(utf8Secret);
     });
 
+    it.each([
+      [
+        'a loop',
+        "import { sleep } from 'k6'\nexport default function () {\n  for (let i = 0; i < 3; i++) { sleep(1) }\n}\n",
+      ],
+      [
+        'a semicolon inside a string',
+        "import http from 'k6/http'\nconst headers = { 'Content-Type': 'text/html; charset=utf-8' }\nexport default function () { http.get('https://example.com', { headers }) }\n",
+      ],
+      [
+        'imports with semicolons',
+        "import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () { http.get('https://example.com'); sleep(1); }\n",
+      ],
+    ])(
+      'keeps the script whole and puts the helpers before it: %s',
+      (_name, original) => {
+        const prepared = (service as any).injectK6VariableRuntimeHelpers(
+          original,
+        ) as string;
+
+        expect(prepared.endsWith(original)).toBe(true);
+        const helperAt = prepared.indexOf('globalThis.getSecret');
+        expect(helperAt).toBeGreaterThanOrEqual(0);
+        expect(helperAt).toBeLessThan(prepared.length - original.length);
+      },
+    );
+
     it('should not mutate or pollute non-writable console host methods in k6 runtime', () => {
       let script = (service as any).injectK6VariableRuntimeHelpers(
         'globalThis.__runtimeOk = getVariable("ENV", { default: "ok" });',
