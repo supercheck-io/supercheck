@@ -36,7 +36,8 @@ The docs use the compatible `fumadocs-core`/`fumadocs-ui` 16.17.8 and
 `fumadocs-openapi` 12.5.5 integration. `fumadocs-mdx` remains at 13.0.8, and the
 `mdast-util-to-markdown` 2.1.2 override preserves the custom Markdown handler.
 The API page bundles its OpenAPI document and keeps playground requests behind
-`/api/proxy` with a 30-second timeout.
+`/api/proxy` with a 30-second timeout. The page that reveals a secret has no playground,
+so the secret never passes through that proxy.
 
 Run `npm run test:openapi`, `npm run lint`, `npm run typecheck`, and `npm run build`.
 After the production build, run `npm run test:rendered-api` to check the generated
