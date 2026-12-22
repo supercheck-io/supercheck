@@ -81,6 +81,8 @@ beforeAll(async () => {
   await run("foreign", { jobId: foreignJob.id, startedAt: at(1) });
   await mockDatabase.insert(schema.reports).values([
     { entityType: "job", entityId: ids.new, reportPath: "/r", status: "passed", s3Url: "http://storage/new" },
+    // A second, empty report row must not hide the stored one, in whichever order the two are read.
+    { entityType: "k6_job", entityId: ids.new, reportPath: "/r", status: "failed", s3Url: null },
     { entityType: "job", entityId: ids.old, reportPath: "/r", status: "failed", s3Url: null },
     // A single-test report is not a job report, even when it carries the run's id.
     { entityType: "test", entityId: ids.queued, reportPath: "/r", status: "passed", s3Url: "http://storage/queued" },

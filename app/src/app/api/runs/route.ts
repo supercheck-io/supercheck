@@ -2,7 +2,7 @@ import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/utils/db";
 import { runs, jobs, reports } from "@/db/schema";
-import { desc, eq, and, sql, inArray } from "drizzle-orm";
+import { desc, eq, and, sql, inArray, isNotNull } from "drizzle-orm";
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { isUuid } from '@/lib/uuid';
@@ -133,7 +133,7 @@ export async function GET(request: NextRequest) {
         : db
             .select({ runId: reports.entityId, s3Url: reports.s3Url })
             .from(reports)
-            .where(and(inArray(reports.entityType, ["job", "k6_job"]), inArray(reports.entityId, result.map((run) => run.id)))),
+            .where(and(inArray(reports.entityType, ["job", "k6_job"]), inArray(reports.entityId, result.map((run) => run.id)), isNotNull(reports.s3Url))),
     ]);
     const reportUrlOf = new Map(pageReports.map((report) => [report.runId, report.s3Url]));
     // The raw user id stays server-side; clients get the name and avatar.
