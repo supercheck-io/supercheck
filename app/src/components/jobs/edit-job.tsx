@@ -332,7 +332,8 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
         description: watchedValues.description,
         tests: selectedTests.map(test => ({ id: test.id })),
         cronSchedule: watchedValues.cronSchedule,
-        alertConfig: alertConfig,
+        // An omitted severity keeps the stored one, so Auto is sent as null.
+        alertConfig: { ...alertConfig, incidentSeverity: alertConfig.incidentSeverity ?? null },
         // Lets the server reject the save if someone else changed the job since it was loaded.
         expectedUpdatedAt: initialJobData?.updatedAt ?? undefined,
       };

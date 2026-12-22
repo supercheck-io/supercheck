@@ -85,6 +85,15 @@ describe("EditJob save", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it("sends an Auto incident severity as null, so a stored one is cleared", async () => {
+    mockUpdateJob.mockResolvedValue({ success: true, job: { id: "j1" } });
+
+    await saveEditedJob();
+
+    await waitFor(() => expect(mockUpdateJob).toHaveBeenCalled());
+    expect(mockUpdateJob.mock.calls[0][0].alertConfig.incidentSeverity).toBeNull();
+  });
+
   it("does not warn when the schedule was saved", async () => {
     mockUpdateJob.mockResolvedValue({ success: true, job: { id: "j1" } });
 

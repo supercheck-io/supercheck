@@ -150,7 +150,8 @@ export function normalizeMonitorAlertConfig(
       incidentEnabled: optionalBool("incidentEnabled"),
       incidentSeverity: ["sev1", "sev2", "sev3", "sev4"].includes(raw.incidentSeverity as string)
         ? (raw.incidentSeverity as AlertConfig["incidentSeverity"])
-        : ["sev1", "sev2", "sev3", "sev4"].includes(prior.incidentSeverity as string)
+        // null is Auto; an omitted severity keeps the stored one.
+        : raw.incidentSeverity !== null && ["sev1", "sev2", "sev3", "sev4"].includes(prior.incidentSeverity as string)
           ? (prior.incidentSeverity as AlertConfig["incidentSeverity"])
           : undefined,
       autoResolveIncident: optionalBool("autoResolveIncident"),

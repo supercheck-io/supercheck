@@ -234,6 +234,17 @@ it("update without alertOnFailure keeps a stored false", async () => {
   expect(mockSet.mock.calls[0][0].alertConfig).toMatchObject({ alertOnFailure: false, failureThreshold: 3, recoveryThreshold: 2, customMessage: "hi" });
 });
 
+it("clears a stored incident severity with null (Auto) and keeps it when omitted", async () => {
+  const stored = { enabled: false, notificationProviders: [], alertOnFailure: true, incidentSeverity: "sev1" };
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { incidentSeverity: null } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.incidentSeverity).toBeUndefined();
+  mockSet.mockClear();
+  mockJob(stored);
+  await updateJob({ ...input, alertConfig: { customMessage: "hi" } } as never, context);
+  expect(mockSet.mock.calls[0][0].alertConfig.incidentSeverity).toBe("sev1");
+});
+
 it("applies create defaults when no alertConfig is stored", async () => {
   mockJob(null);
   await updateJob({ ...input, alertConfig: { alertOnSuccess: true } } as never, context);
