@@ -384,7 +384,8 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
      // This ensures we don't break "first login" flow while optimizing standard flow
      const slowProject = await getCurrentProjectContext();
      if (!slowProject) {
-        throw new Error(
+        // Signed in, so a 403: signing in again would not help.
+        throw new ProjectAccessDeniedError(
           "No active project found. Please ensure you have access to at least one project."
         );
      }
