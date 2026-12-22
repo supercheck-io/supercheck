@@ -56,6 +56,45 @@ for (const path of ["/", "/pricing", "/product/ai-sre", "/solutions/sre", "/comp
   });
 }
 
+test("/pricing on a phone: the long tables wait behind a tap, and a link to a section opens it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/pricing");
+  const limits = page.getByRole("heading", { name: "Usage limits" });
+  const rates = page.getByRole("table", { name: "Usage overage rates" });
+  const vendors = page.getByRole("list", { name: "Cost and capability comparison by vendor" });
+  await expect(limits).toBeHidden();
+  await expect(rates).toBeHidden();
+  await expect(vendors).toBeHidden();
+
+  await page.getByText("Compare all plan limits").click();
+  await expect(limits).toBeVisible();
+  await page.getByText("Compare with other tools").click();
+  await expect(vendors).toBeVisible();
+  // The same link opens the section again after the visitor closed it.
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("navigation", { name: "Pricing sections" }).getByRole("link", { name: "Overage rates" }).click();
+    await expect(rates).toBeVisible();
+    await page.getByText("Show overage rates and caps").click();
+    await expect(rates).toBeHidden();
+  }
+
+  await page.goto("/changelog");
+  await page.goto("/pricing#compare");
+  await expect(limits).toBeVisible();
+});
+
+for (const javaScriptEnabled of [true, false]) {
+  test(`/pricing on a desktop ${javaScriptEnabled ? "with" : "without"} JavaScript: every table is open`, async ({ browser }) => {
+    const page = await browser.newPage({ javaScriptEnabled, viewport: { width: 1280, height: 800 } });
+    await page.goto("/pricing");
+    await expect(page.getByRole("table", { name: "Full plan feature comparison" })).toBeVisible();
+    await expect(page.getByRole("table", { name: "Usage overage rates" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Cost and capability comparison by vendor" })).toBeVisible();
+    await expect(page.getByText("Compare all plan limits")).toBeHidden();
+    await page.close();
+  });
+}
+
 test("home: canonical and accessible names for the search and video buttons", async ({ page }) => {
   await page.goto("/");
   const canonical = await page.locator('link[rel="canonical"]').getAttribute("href");
