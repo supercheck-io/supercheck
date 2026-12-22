@@ -299,6 +299,11 @@ describe("regenerate request", () => {
     request("regenerate-message");
     runtimeOptions.onFinish({ message: { id: "a2", role: "assistant", parts: [] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a1");
+    // Failed, reported as an error only by the finish reason, or simply empty: not stored either.
+    for (const end of [{ isError: true }, { finishReason: "error" }, { finishReason: "stop" }]) {
+      runtimeOptions.onFinish({ message: { id: "a2", role: "assistant", parts: [] }, messages: [], isAbort: false, isError: false, ...end });
+      expect(request("regenerate-message").messageId).toBe("a1");
+    }
     // A stopped regeneration that produced text is stored and replaces a1.
     runtimeOptions.onFinish({ message: { id: "a3", role: "assistant", parts: [{ type: "text", text: "par" }] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a3");
@@ -306,6 +311,9 @@ describe("regenerate request", () => {
     request("submit-message");
     runtimeOptions.onFinish({ message: { id: "a4", role: "assistant", parts: [] }, messages: [], isAbort: true });
     expect(request("regenerate-message").messageId).toBe("a4");
+    // A limit reached before any text stores its explanation under the new id.
+    runtimeOptions.onFinish({ message: { id: "a5", role: "assistant", parts: [] }, messages: [], isAbort: false, isError: false, finishReason: "tool-calls" });
+    expect(request("regenerate-message").messageId).toBe("a5");
   });
 });
 

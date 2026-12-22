@@ -61,6 +61,7 @@ import {
   type SreToolActivity,
 } from "@/lib/sre/chat-activity";
 import { extractActionIds, parseActionIds } from "@/lib/sre/chat-action-ids";
+import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { CopilotActionCard } from "@/components/sre/sre-copilot-action-card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useSession } from "@/utils/auth-client";
@@ -904,10 +905,12 @@ export function SreAssistantUiThread({
       onError(formatCopilotError(error));
       if (isReplyReplacedError(error)) onReplyReplaced?.();
     },
-    onFinish: ({ message, messages, isAbort, isError, isDisconnect }) => {
-      // A regeneration stopped or failed before any text is not stored and the replaced reply stays, so keep naming that reply.
-      const emptyStoppedRegeneration = (isAbort || isError) && lastAssistant.regenerating && !textFromUiMessage(message);
-      if (message.role === "assistant" && !emptyStoppedRegeneration) lastAssistant.set(message.id);
+    onFinish: ({ message, messages, isAbort, isError, isDisconnect, finishReason }) => {
+      // An empty regeneration is not stored and the replaced reply stays, so keep naming that reply.
+      const emptyRegeneration =
+        lastAssistant.regenerating &&
+        regenerationIsEmpty({ text: textFromUiMessage(message), actionCount: messageActionIds(message).length, ended: isAbort || isError, finishReason });
+      if (message.role === "assistant" && !emptyRegeneration) lastAssistant.set(message.id);
       if (!isActiveRef.current) {
         return;
       }

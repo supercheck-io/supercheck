@@ -40,6 +40,7 @@ import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
 import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes } from "@/lib/sre/copilot-actions";
 import { actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
+import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
@@ -711,12 +712,13 @@ export async function POST(request: NextRequest) {
       // On a client disconnect onFinish can run from cancel() with isAborted false, so check the outcome too.
       const partial = getTextFromUiMessage(responseMessage);
       const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
+      const stopped = isAborted || outcome?.status === "aborted";
+      const failed = outcome?.status === "failed" || finishReason === "error";
+      // A regeneration that produced nothing leaves the original reply in place.
+      if (supersede && regenerationIsEmpty({ text: partial, actionCount: extractActionIds(responseMessage.parts).length, ended: stopped || failed, finishReason })) return;
       // A provider error ends a reply like a stop does: a cut-off text is not a finished answer. A first reply that
       // failed before any text falls through and stores the explanation below.
-      const failed = outcome?.status === "failed" && Boolean(partial || supersede);
-      if (isAborted || outcome?.status === "aborted" || failed) {
-        // A stopped or failed regeneration that produced nothing leaves the original reply in place.
-        if (supersede && !partial) return;
+      if (stopped || (failed && partial)) {
         try {
           await appendSreMessage(
             {

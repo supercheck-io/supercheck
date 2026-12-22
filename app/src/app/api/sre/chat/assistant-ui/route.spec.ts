@@ -561,6 +561,7 @@ describe("Copilot assistant-ui chat API", () => {
     ["isAborted", () => { streamAborted = true; }],
     ["an aborted outcome", () => { streamOutcomeAborted = true; }],
     ["a provider error", () => { streamOutcomeFailed = true; streamFinishReason = "error"; }],
+    ["a provider error on a completed stream", () => { streamFinishReason = "error"; }],
   ])("stores the partial reply flagged as interrupted when ended by %s", async (_name, abort) => {
     abort();
     assistantResponseText = "Partial find";
@@ -803,6 +804,8 @@ describe("Copilot assistant-ui chat API", () => {
   it.each([
     ["stopped", () => { streamOutcomeAborted = true; }],
     ["failed", () => { streamOutcomeFailed = true; streamFinishReason = "error"; }],
+    ["ended with an error the stream reported as completed", () => { streamFinishReason = "error"; }],
+    ["finished", () => { streamFinishReason = "stop"; }],
   ])("a regeneration that %s before any text persists nothing and keeps the original reply", async (_name, end) => {
     end();
     assistantResponseText = "";
@@ -812,8 +815,20 @@ describe("Copilot assistant-ui chat API", () => {
     expect(mockAppendSreMessage).not.toHaveBeenCalled();
   });
 
-  it("still explains a first reply that failed before any text", async () => {
-    streamOutcomeFailed = true;
+  it.each([
+    ["length", /length limit/],
+    ["tool-calls", /tool-call limit/],
+  ])("a regeneration that hits the %s limit before any text stores that explanation", async (finishReason, text) => {
+    streamFinishReason = finishReason;
+    assistantResponseText = "";
+    mockListSreMessagesByIds.mockResolvedValue([storedRow(AID(1), "assistant", "a1")]);
+    await regenerate(AID(1));
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ content: expect.stringMatching(text) }), { supersedeMessageId: AID(1) });
+  });
+
+  it.each([true, false])("still explains a first reply that failed before any text (stream marked failed: %s)", async (failed) => {
+    streamOutcomeFailed = failed;
     streamFinishReason = "error";
     assistantResponseText = "";
     await send({ messages: [userTurn("u1", "q")] });
