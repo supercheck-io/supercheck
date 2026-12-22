@@ -1176,6 +1176,20 @@ describe('MonitorService', () => {
       expect(result.isUp).toBe(false);
     });
 
+    it('states a certificate failure once, without the advice Node.js gives its operator', async () => {
+      const message =
+        'self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca';
+      const failure = new AxiosError(message, 'DEPTH_ZERO_SELF_SIGNED_CERT');
+      failure.cause = new Error(message);
+      (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
+        throwError(() => failure),
+      );
+      const result = await service['executeHttpRequest']('https://example.com');
+      expect(result.details.errorMessage).toBe(
+        'Code: DEPTH_ZERO_SELF_SIGNED_CERT - self-signed certificate',
+      );
+    });
+
     it('should recognize DNS error code', () => {
       const error = new Error('DNS lookup failed');
       (error as any).code = 'ENOTFOUND';

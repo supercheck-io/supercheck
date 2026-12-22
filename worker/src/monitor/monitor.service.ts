@@ -1999,12 +1999,21 @@ export class MonitorService {
         if (error.code) errorParts.push(`Code: ${error.code}`);
         if (error.message && error.message !== 'Error')
           errorParts.push(error.message);
-        if (error.cause && error.cause instanceof Error) {
+        if (
+          error.cause instanceof Error &&
+          error.cause.message !== error.message
+        ) {
           errorParts.push(`Cause: ${error.cause.message}`);
         }
         const detailedError =
           errorParts.length > 0
-            ? errorParts.join(' - ')
+            ? errorParts
+                .join(' - ')
+                // Node's advice to whoever runs the process means nothing to the monitor's owner.
+                .replace(
+                  /; if the root CA is installed locally, [^-]*--use-system-ca/g,
+                  '',
+                )
             : 'Unknown network error';
 
         this.logger.warn(
