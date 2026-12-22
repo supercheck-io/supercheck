@@ -267,9 +267,17 @@ x-common-env: &common-env # Database Configuration
   QUEUE_ALERT_SLACK_WEBHOOK_URL: ${QUEUE_ALERT_SLACK_WEBHOOK_URL:-} # Slack webhook, or a Discord webhook URL + /slack
   QUEUE_ALERT_WEBHOOK_URL: ${QUEUE_ALERT_WEBHOOK_URL:-} # JSON payload { type: 'queue_alert', alert: ... }
 
+# Docker keeps container logs forever by default. Keep at most 50 MB per container.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   # App (Next.js Frontend)
   app:
+    logging: *default-logging
     build:
       context: ../../app
       dockerfile: Dockerfile
@@ -310,6 +318,7 @@ services:
   # Source-based local iteration using the same per-run Kubernetes Job model
   # as the production Compose variants.
   worker:
+    logging: *default-logging
     # Compose sends SIGKILL after 10s by default; the worker drains in-flight runs for up to
     # WORKER_SHUTDOWN_DRAIN_MS (default 20s) first. Keep this above that value.
     stop_grace_period: 30s
@@ -382,6 +391,7 @@ services:
       - ALL # Drop all capabilities by default
   # PostgreSQL Database
   postgres:
+    logging: *default-logging
     image: postgres:18.6
     # Published so the app/worker can run from source on the host (hybrid mode)
     ports:
@@ -412,6 +422,7 @@ services:
 
   # Redis (for job queues)
   redis:
+    logging: *default-logging
     image: redis:8.10
     # Published so the app/worker can run from source on the host (hybrid mode)
     ports:
@@ -448,6 +459,7 @@ services:
 
   # RustFS (S3-compatible storage, Apache-2.0)
   rustfs:
+    logging: *default-logging
     image: ghcr.io/rustfs/rustfs:1.0.1
     # Published so the app/worker can run from source on the host (hybrid mode)
     ports:
