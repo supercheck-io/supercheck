@@ -140,12 +140,20 @@ describe("assignIncident", () => {
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 
-  it("records commander changes separately and does not email them as assignees", async () => {
+  it("records commander changes separately and emails the new commander, not as an assignee", async () => {
     selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee, "commander");
     expect(inserts[0]).toMatchObject({ eventData: { state: "commander_changed" } });
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_commander_set" }));
+    expect(notifyIncidentEvent).toHaveBeenCalledTimes(1);
+    expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commander_set", commanderUserId: assignee, actorUserId: actor.userId }));
+  });
+
+  it("emails nobody when the commander is cleared", async () => {
+    selectQueue.push([{ current: assignee }]);
+    updateQueue.push([ref]);
+    expect(await assignIncident(actor, incidentId, null, "commander")).toMatchObject({ ok: true, changed: true });
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 });

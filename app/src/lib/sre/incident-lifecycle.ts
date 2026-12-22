@@ -236,7 +236,7 @@ function notify(
   actor: IncidentActor,
   incidentId: string,
   event: IncidentNotifyEvent,
-  extra: { assigneeUserId?: string | null; previousAssigneeUserId?: string | null; detail?: string } = {},
+  extra: { assigneeUserId?: string | null; commanderUserId?: string | null; previousAssigneeUserId?: string | null; detail?: string } = {},
 ) {
   // Never let a delivery problem fail the user action; the notifier logs its own errors.
   void notifyIncidentEvent({
@@ -350,6 +350,7 @@ export async function assignIncident(
     if (assigneeUserId && role === "assignee") {
       notify(actor, incidentId, "assigned", { assigneeUserId, previousAssigneeUserId: result.previous });
     }
+    if (assigneeUserId && role === "commander") notify(actor, incidentId, "commander_set", { commanderUserId: assigneeUserId });
   }
   return { ok: true, incident: result.incident, changed: result.changed };
 }
