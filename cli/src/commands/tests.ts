@@ -18,7 +18,7 @@ import { runCommand } from '../utils/exec.js'
 import { createTempPlaywrightConfig } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
 import { getSse } from '../utils/sse.js'
-import { decodeStoredTestScript, encodeStoredTestScript } from '../utils/script.js'
+import { decodeStoredTestScript, displayTestScript, encodeStoredTestScript } from '../utils/script.js'
 import { readScriptMetadata, remoteOnlyTestType, scriptTestType, stripTitleMetadata } from '../utils/slug.js'
 import type { ApiTestType } from '../utils/validation.js'
 import { addAssignedTags, getAssignedTags, removeAssignedTags } from '../utils/tag-assignment.js'
@@ -249,7 +249,7 @@ testCommand
       logger.output(script, { redact: !exact })
       return
     }
-    outputDetail(data)
+    outputDetail(typeof data.script === 'string' ? { ...data, script: displayTestScript(data.script) } : data)
   })
 
 testCommand
@@ -308,9 +308,9 @@ testCommand
     const created = (data as { test?: Record<string, unknown> }).test ?? data
     const createdId = (created as { id?: string }).id
     logger.success(`Test "${options.title}" created${createdId ? ` (${createdId})` : ''}`)
-    // The summary reports the script's real length, not the stored base64 encoding's.
+    // Decoded, so the summary does not count the stored base64 encoding, and masked for --json.
     if (typeof created.script === 'string') {
-      created.script = decodeStoredTestScript(created.script) ?? created.script
+      created.script = displayTestScript(created.script)
     }
     // Machine output prints the test itself, the same shape as monitor/job create, so `.test.id` is not needed.
     if (getOutputFormat() !== 'json') {
@@ -401,9 +401,9 @@ testCommand
       () => client.patch<Record<string, unknown>>(`/api/tests/${encodeURIComponent(id)}`, body),
     )
     logger.success(`Test ${id} updated`)
-    // The summary reports the script's real length, not the stored base64 encoding's.
+    // Decoded, so the summary does not count the stored base64 encoding, and masked for --json.
     if (typeof data.script === 'string') {
-      data.script = decodeStoredTestScript(data.script) ?? data.script
+      data.script = displayTestScript(data.script)
     }
     outputDetail(data)
   })

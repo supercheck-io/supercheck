@@ -1,4 +1,7 @@
 import { jest, describe, it, expect, beforeEach, afterEach } from '@jest/globals'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const mockGet = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockPost = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
@@ -808,6 +811,35 @@ describe('AI SRE CLI Commands', () => {
     await testCommand.parseAsync(['node', 'test', 'get', 't1', '--include-script'])
     expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('--show-secrets'))
     mockGet.mockReset()
+  })
+
+  describe('test scripts in JSON output', () => {
+    const token = `sck_live_${'a'.repeat(32)}`
+    const source = `fetch("https://x.example.com/a?token=abcdef123456", "${token}")`
+    const stored = Buffer.from(source).toString('base64')
+    const shown = () => (mockOutputDetail.mock.calls.at(-1)![0] as { script: string }).script
+    let dir: string
+    beforeEach(() => {
+      outputFormat = 'json'
+      dir = mkdtempSync(join(tmpdir(), 'supercheck-script-'))
+      writeFileSync(join(dir, 'a.spec.ts'), source)
+    })
+    afterEach(() => { rmSync(dir, { recursive: true, force: true }); mockGet.mockReset(); mockPost.mockReset(); mockPatch.mockReset() })
+
+    // GET returns the script decoded; create and update return it as stored.
+    it.each([
+      ['get', () => { mockGet.mockResolvedValue({ data: { id: 't1', script: source } }); return ['get', 't1', '--include-script'] }],
+      ['create', () => { mockPost.mockResolvedValue({ data: { test: { id: 't1', script: stored } } }); return ['create', '--title', 'Login', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
+      ['update', () => { mockPatch.mockResolvedValue({ data: { id: 't1', script: stored } }); return ['update', 't1', '--type', 'browser', '--file', join(dir, 'a.spec.ts')] }],
+    ])('test %s masks credentials in URL query strings, exact with --show-secrets', async (_name, arrange) => {
+      await testCommand.parseAsync(['node', 'test', ...arrange()])
+      expect(shown()).toMatch(/^fetch\("https:\/\/x\.example\.com\/a\?token=REDACTED"/)
+      expect(shown()).not.toContain('abcdef123456')
+      expect(shown()).not.toContain(token)
+      setRevealSecrets(true)
+      try { await testCommand.parseAsync(['node', 'test', ...arrange()]) } finally { setRevealSecrets(false) }
+      expect(shown()).toBe(`${source}\n`)
+    })
   })
 
   describe('job get', () => {

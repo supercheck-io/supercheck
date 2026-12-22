@@ -8,7 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Added
 
-- **`job get --include-script`.** Prints the decoded script of each of the job's tests, redacted unless you add `--show-secrets`.
+- **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 
 ### Changed
 
@@ -16,6 +16,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
 

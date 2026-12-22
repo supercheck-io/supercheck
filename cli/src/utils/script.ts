@@ -1,3 +1,5 @@
+import { redactText } from './redact.js'
+
 /**
  * Decode, sanitize, and encode test scripts for deploy/pull/diff.
  *
@@ -55,6 +57,11 @@ export function decodeStoredTestScript(script: string | undefined | null): strin
   }
 
   return sanitizeTestScript(script)
+}
+
+/** A script for display: decoded first, because redaction cannot read Base64, then redacted (exact with --show-secrets). */
+export function displayTestScript(script: string): string {
+  return redactText(decodeStoredTestScript(script) ?? '')
 }
 
 export function encodeStoredTestScript(script: string): string {

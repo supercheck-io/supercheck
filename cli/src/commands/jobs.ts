@@ -18,7 +18,7 @@ import { getStoredBaseUrl, requireTriggerKey } from '../auth/store.js'
 import { withSpinner } from '../utils/spinner.js'
 import { extractUuidFromFilename, remoteOnlyTestType } from '../utils/slug.js'
 import { normalizeTestTypeForApi, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
-import { decodeStoredTestScript } from '../utils/script.js'
+import { decodeStoredTestScript, displayTestScript } from '../utils/script.js'
 import { runCommand } from '../utils/exec.js'
 import { createTempPlaywrightConfig } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
@@ -295,7 +295,7 @@ jobCommand
     const withoutScripts = tests.map((test, index) => {
       const shown = { ...test }
       delete shown.script
-      return json && options.includeScript ? { ...shown, script: redactText(scripts[index]) } : shown
+      return json && options.includeScript ? { ...shown, script: displayTestScript(scripts[index]) } : shown
     })
     outputDetail(data.tests === undefined ? data : { ...data, tests: withoutScripts })
     if (!options.includeScript || getOutputFormat() !== 'table') return
