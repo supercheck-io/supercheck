@@ -262,7 +262,7 @@ Channels: email, Slack, Teams, Discord, Telegram and plain webhooks. Paging serv
 
 **Resolve incident** needs a summary (up to 2,000 characters), pre-filled from recovery and the AI root cause. State the fix and the checks that confirmed recovery. With open status page posts you may update, **Publish resolution to the status page** (on by default) posts it as their resolved update.
 
-Resolving records your decision and summary on the incident and **Activity**. It doesn't run checks or apply remediation. A failed status page post shows as a warning and never undoes the resolve. Over the API, publishing is opt-in (`publishToStatusPages: true`). MCP `resolve_incident` never publishes. When every linked public post is resolved but the incident is open, a banner offers **Resolve incident**. Closing through the edit panel isn't available.
+Resolving records your decision and summary on the incident and **Activity**. It doesn't run checks or apply remediation. A failed status page post shows as a warning and never undoes the resolve. Over the API, publishing is opt-in (`publishToStatusPages: true`). MCP `resolve_incident` never publishes. When every linked public post is resolved but the incident is open, a banner offers **Resolve incident**. After a reopen it waits for a post resolved since then. Closing through the edit panel isn't available.
 
 </Accordion>
 

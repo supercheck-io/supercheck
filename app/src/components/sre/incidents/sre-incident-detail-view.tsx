@@ -138,7 +138,13 @@ export function SreIncidentDetailView({
   const publicIncidents = detail.publicIncidents ?? [];
   const openPublicIncidents = publicIncidents.filter((post) => ["investigating", "identified", "monitoring"].includes(post.status));
   // The public side is over but the incident is still open: prompt, never close it automatically (a resolve needs a summary).
-  const publicAllResolved = open && permissions.canUpdate && publicIncidents.length > 0 && publicIncidents.every((post) => post.status === "resolved");
+  // After a reopen, posts resolved before it belong to the closed period and say nothing about the new one.
+  const publicAllResolved =
+    open &&
+    permissions.canUpdate &&
+    publicIncidents.length > 0 &&
+    publicIncidents.every((post) => post.status === "resolved") &&
+    (!incident.reopenedAt || publicIncidents.some((post) => post.resolvedAt && post.resolvedAt > incident.reopenedAt!));
   const statusPagePosts = permissions.canPostToStatusPage ? openPublicIncidents : [];
 
   const runControls = permissions.canInvestigate ? (
