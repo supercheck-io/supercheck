@@ -37,6 +37,18 @@ const daysAgo = (days: number) => {
 };
 const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 
+// Marks every page all-visible, as in a settled table. A snapshot held by an autovacuum worker in this new database can
+// stop one VACUUM from doing that, and the planner then avoids index-only scans, so repeat it until it worked.
+const vacuumResults = async () => {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await client.unsafe("VACUUM ANALYZE");
+    const [{ settled }] = await client.unsafe("SELECT relallvisible = relpages AS settled FROM pg_class WHERE oid = 'monitor_results'::regclass");
+    if (settled) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("monitor_results was not marked all-visible");
+};
+
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
   maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
@@ -222,7 +234,7 @@ it("answers the 24h response times of a busy project from the index, without rea
       SELECT gen_random_uuid(), m.id, now() - g * interval '5 minutes', 'up', true, 100 + g % 3, jsonb_build_object('body', repeat(md5(g::text), 30))
       FROM generate_series(1, 2000) g, monitors m WHERE m.project_id = '${busy.id}';
   `);
-  await client.unsafe("VACUUM ANALYZE");
+  await vacuumResults();
   mockContext = { ...mockContext, project: { id: busy.id } };
 
   const logged: { query: string; params: unknown[] }[] = [];
@@ -238,4 +250,38 @@ it("answers the 24h response times of a busy project from the index, without rea
   const plan = (await client.unsafe(`EXPLAIN ${responseTimes[0].query}`, responseTimes[0].params as never[]))
     .map((row) => row["QUERY PLAN"]).join("\n");
   expect(plan).toContain("Index Only Scan using monitor_results_monitor_checked_stats_idx");
+});
+
+it("counts the 30-day synthetic monitor runs from the index, without the rows of silent regions", async () => {
+  const [project] = await mockDatabase
+    .insert(schema.projects).values({ organizationId: mockContext.organizationId, name: "Synthetic" }).returning();
+  await client.unsafe(`
+    INSERT INTO monitors (id, organization_id, project_id, name, type, target, status)
+      SELECT gen_random_uuid(), '${mockContext.organizationId}', '${project.id}', 'Browser ' || g, 'synthetic_test', 'test', 'up' FROM generate_series(1, 10) g;
+    INSERT INTO monitor_results (id, monitor_id, checked_at, status, is_up, response_time_ms, details)
+      SELECT gen_random_uuid(), m.id, now() - g * interval '5 minutes', 'up', true, 1000, jsonb_build_object('body', repeat(md5(g::text), 30))
+      FROM generate_series(1, 2000) g, monitors m WHERE m.project_id = '${project.id}';
+    INSERT INTO monitor_results (id, monitor_id, checked_at, status, is_up, response_time_ms, details)
+      SELECT gen_random_uuid(), m.id, now() - interval '1 hour', 'down', false, null, d.details::jsonb
+      FROM monitors m, (VALUES ('{"synthetic": true}'), ('{"error": "timeout"}')) d(details) WHERE m.project_id = '${project.id}';
+  `);
+  await vacuumResults();
+  mockContext = { ...mockContext, project: { id: project.id } };
+
+  const logged: { query: string; params: unknown[] }[] = [];
+  const plain = mockDatabase;
+  mockDatabase = drizzle(client, { schema, logger: { logQuery: (query, params) => logged.push({ query, params }) } });
+  try {
+    const { jobs } = await (await GET()).json();
+    // 20,000 measured runs and 10 timeouts; the 10 rows written for silent regions are no runs.
+    expect(jobs.executionTime).toEqual(expect.objectContaining({ totalMs: 20_000_000, processedRuns: 20_000, skippedRuns: 10 }));
+  } finally { mockDatabase = plain; }
+
+  const totals = logged.filter(({ query }) => /SUM\("response_time_ms"\)|SUM\("monitor_results"\."response_time_ms"\)/i.test(query));
+  expect(totals).toHaveLength(1);
+  const plan = (await client.unsafe(`EXPLAIN ${totals[0].query}`, totals[0].params as never[]))
+    .map((row) => row["QUERY PLAN"]).join("\n");
+  expect(plan).toContain("Index Only Scan using monitor_results_monitor_checked_stats_idx");
+  // `details` is only read for failed checks without a response time.
+  expect(plan).toMatch(/Index Cond: .*is_up = false\).*response_time_ms IS NULL/);
 });

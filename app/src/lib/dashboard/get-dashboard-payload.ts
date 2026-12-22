@@ -15,7 +15,7 @@ import {
 import { eq, gt, gte, and, count, sql, sum, inArray } from "drizzle-orm";
 import { subDays, subHours } from "date-fns";
 import { getQueueStats } from "@/lib/queue-stats";
-import { excludeSyntheticResults } from "@/lib/monitor-result-filters";
+import { countRealResults } from "@/lib/monitor-result-filters";
 import { getDailyCycleCounts, getLast24hCycleCounts } from "@/lib/monitor-availability";
 import { buildSystemIssues } from "@/lib/dashboard/system-health";
 import { FAILED_RUN_STATUSES } from "@/lib/dashboard/run-outcomes";
@@ -242,24 +242,24 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
 
     ]);
 
+    const syntheticMonitorResults = and(
+      gte(monitorResults.checkedAt, last30Days),
+      inArray(monitorResults.monitorId, dbInstance.select({ id: monitors.id }).from(monitors).where(and(
+        eq(monitors.projectId, targetProjectId),
+        eq(monitors.organizationId, context.organizationId),
+        liveMonitor(),
+        eq(monitors.type, 'synthetic_test'),
+      ))),
+    );
     // Monitor aggregation, playground aggregation, availability trend, response time stats, playground trend
     const trendBatch = () => Promise.all([
       // OPTIMIZED: Synthetic monitor executions - SQL aggregation instead of fetching all rows
       // This was causing CPU spikes by fetching 4000+ rows and looping in JS
       dbInstance.select({
         totalResponseTimeMs: sql<number>`COALESCE(SUM(${monitorResults.responseTimeMs}), 0)`.mapWith(Number),
-        count: count(),
+        count: countRealResults(syntheticMonitorResults),
         validCount: sql<number>`COUNT(*) FILTER (WHERE ${monitorResults.responseTimeMs} IS NOT NULL AND ${monitorResults.responseTimeMs} >= 0 AND ${monitorResults.responseTimeMs} <= 86400000)`.mapWith(Number)
-      }).from(monitorResults)
-        .innerJoin(monitors, eq(monitorResults.monitorId, monitors.id))
-        .where(and(
-          gte(monitorResults.checkedAt, last30Days),
-          eq(monitors.projectId, targetProjectId),
-          eq(monitors.organizationId, context.organizationId),
-          liveMonitor(),
-          eq(monitors.type, 'synthetic_test'),
-          excludeSyntheticResults
-        )),
+      }).from(monitorResults).where(syntheticMonitorResults),
 
       // OPTIMIZED: Playground test executions - SQL aggregation instead of fetching all rows
       dbInstance.select({
