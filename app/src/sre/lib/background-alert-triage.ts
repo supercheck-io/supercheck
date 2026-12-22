@@ -1108,6 +1108,11 @@ export async function startAutomaticIncidentTriage(incident: {
   // Already investigated automatically: a later alert joining this incident must not start another AI run.
   if (auto.reason === "already_investigated") return { skipped: true, reason: "already_triaged" };
 
+  // Transient refusals: the alert job tries again later, so the project's investigation is not lost in a large outage.
+  if (auto.reason === "org_concurrency_limit" || auto.reason === "daily_limit_unavailable") {
+    return { skipped: true, reason: auto.reason };
+  }
+
   // Incidents open regardless; AI triage is the optional part on top.
   if (!isSreAutomaticTriageEnabled()) {
     // Nothing else will try: the project's opt-in was refused for a reason that needs a person.
