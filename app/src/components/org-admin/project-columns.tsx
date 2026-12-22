@@ -83,7 +83,7 @@ export function createProjectColumns(): ColumnDef<Project>[] {
     },
     {
       accessorKey: "name",
-      meta: { label: "Project", fill: true, fillShare: 30 },
+      meta: { label: "Project", fill: true, fillShare: 30, fillMinClass: "min-w-56" },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} title="Project" />
       ),

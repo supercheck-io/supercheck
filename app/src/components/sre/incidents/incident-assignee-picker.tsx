@@ -99,10 +99,10 @@ export function IncidentAssigneePicker({
               const person = assigneeUserId ? people.find((p) => p.id === assigneeUserId) : undefined;
               const name = assigneeUserId ? (person?.name ?? assigneeName ?? "Assigned") : null;
               return (
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   {/* No real name: show the neutral icon, not a preset hashed from "Assigned". */}
                   <UserAvatar name={person?.name ?? assigneeName} userId={assigneeUserId} image={person?.image ?? assigneeImage} className="h-5 w-5" />
-                  {name ?? "Unassigned"}
+                  <span className="truncate" title={name ?? undefined}>{name ?? "Unassigned"}</span>
                 </span>
               );
             })()}
