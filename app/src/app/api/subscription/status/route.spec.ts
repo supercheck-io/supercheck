@@ -13,6 +13,9 @@ jest.mock("@/lib/execution/trial-limits", () => ({
   getTrialSummary: jest.fn(),
 }));
 
+jest.mock("@/utils/db", () => ({ db: { query: { organization: { findFirst: jest.fn() } } } }));
+
+import { db } from "@/utils/db";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { getUserOrgRole } from "@/lib/rbac/middleware";
 import { subscriptionService } from "@/lib/services/subscription-service";
@@ -108,6 +111,17 @@ describe("organization subscription confirmation", () => {
     expect(
       subscriptionService.getSubscriptionAccessStatus,
     ).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a revoked subscription", { subscriptionId: "sub_1" }, true],
+    ["a trial-only organization", { subscriptionId: null }, false],
+  ])("reports whether a subscription ever existed for %s, without its ID", async (_name, org, hasSubscribed) => {
+    (subscriptionService.getSubscriptionAccessStatus as jest.Mock).mockResolvedValue({ isActive: false, plan: null, status: "none" });
+    (db.query.organization.findFirst as jest.Mock).mockResolvedValue(org);
+    const body = await (await GET(request())).json();
+    expect(body.hasSubscribed).toBe(hasSubscribed);
+    expect(JSON.stringify(body)).not.toContain("sub_1");
   });
 
   describe("trial", () => {
