@@ -138,6 +138,9 @@ type SreAssistantUiThreadProps = {
   onReplyReplaced?: () => void;
   /** A regeneration produced nothing, so the earlier reply stays saved; show it again. */
   onReplyKept?: () => void;
+  /** The chat's Live sources choice, kept by the parent because it remounts this thread to show other messages. */
+  initialUseLiveConnectorTools?: boolean;
+  onUseLiveConnectorToolsChange?: (enabled: boolean) => void;
 };
 
 /** Error code the chat route returns when the reply to regenerate was replaced elsewhere. */
@@ -869,12 +872,14 @@ export function SreAssistantUiThread({
   onError,
   onReplyReplaced,
   onReplyKept,
+  initialUseLiveConnectorTools = true,
+  onUseLiveConnectorToolsChange,
 }: SreAssistantUiThreadProps) {
   const { currentProject } = useProjectContext();
   const canUseLiveConnectors = canUseSreLiveConnectors(
     currentProject?.userRole,
   );
-  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(true);
+  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(initialUseLiveConnectorTools);
   const uiMessages = useMemo(
     () => historyMessagesToUiMessages(initialMessages),
     [initialMessages],
@@ -959,7 +964,10 @@ export function SreAssistantUiThread({
         incidentId={incidentId}
         useLiveConnectorTools={useLiveConnectorTools && canUseLiveConnectors}
         canUseLiveConnectors={canUseLiveConnectors}
-        onUseLiveConnectorToolsChange={setUseLiveConnectorTools}
+        onUseLiveConnectorToolsChange={(enabled) => {
+          setUseLiveConnectorTools(enabled);
+          onUseLiveConnectorToolsChange?.(enabled);
+        }}
         onClearError={onClearError}
       />
     </AssistantRuntimeProvider>

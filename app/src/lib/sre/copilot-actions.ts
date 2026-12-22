@@ -289,10 +289,10 @@ const ownRow = (context: CopilotActionContext, actionId: string) =>
     eq(sreCopilotActions.projectId, context.project.id),
   );
 
-/** Cancels the caller's waiting proposals among these ids (a regenerated reply replaces their cards). */
-export async function cancelPendingCopilotActions(context: CopilotActionContext, ids: string[]) {
-  if (!ids.length) return;
-  await db
+/** Cancels the caller's waiting proposals among these ids (a regenerated reply replaces their cards); returns those it cancelled. */
+export async function cancelPendingCopilotActions(context: CopilotActionContext, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const cancelled = await db
     .update(sreCopilotActions)
     .set({ status: "cancelled", decidedAt: new Date(), result: { outcome: "Replaced by a regenerated reply. Nothing was changed." } })
     .where(
@@ -302,6 +302,28 @@ export async function cancelPendingCopilotActions(context: CopilotActionContext,
         eq(sreCopilotActions.organizationId, context.organizationId),
         eq(sreCopilotActions.projectId, context.project.id),
         eq(sreCopilotActions.status, "pending"),
+      ),
+    )
+    .returning({ id: sreCopilotActions.id });
+  return cancelled.map((row) => row.id);
+}
+
+/**
+ * Undoes `cancelPendingCopilotActions` when the regeneration produced nothing and the earlier reply stays. Pass only the
+ * ids it returned, so a proposal the user declined stays declined. One past its expiry reads as expired again.
+ */
+export async function restoreCancelledCopilotActions(context: CopilotActionContext, ids: string[]) {
+  if (!ids.length) return;
+  await db
+    .update(sreCopilotActions)
+    .set({ status: "pending", decidedAt: null, result: null })
+    .where(
+      and(
+        inArray(sreCopilotActions.id, ids),
+        eq(sreCopilotActions.userId, context.userId),
+        eq(sreCopilotActions.organizationId, context.organizationId),
+        eq(sreCopilotActions.projectId, context.project.id),
+        eq(sreCopilotActions.status, "cancelled"),
       ),
     );
 }

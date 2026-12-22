@@ -27,17 +27,23 @@ jest.mock("@/components/sre/sre-assistant-ui-thread", () => ({
     onError,
     onReplyReplaced,
     onReplyKept,
+    initialUseLiveConnectorTools,
+    onUseLiveConnectorToolsChange,
   }: {
     initialMessages: Array<{ content: string }>;
     incidentId?: string | null;
     onError?: (message: string) => void;
     onReplyReplaced?: () => void;
     onReplyKept?: () => void;
+    initialUseLiveConnectorTools?: boolean;
+    onUseLiveConnectorToolsChange?: (enabled: boolean) => void;
   }) => (
     <div data-testid="chat-thread" data-incident={incidentId ?? ""}>
       {/* Uncontrolled, so it shows whether the thread was remounted. */}
       <input aria-label="Thread state" defaultValue="" />
       <button type="button" onClick={() => onReplyKept?.()}>Reply kept</button>
+      <button type="button" onClick={() => onUseLiveConnectorToolsChange?.(false)}>Live sources off</button>
+      <span>Live sources start {String(initialUseLiveConnectorTools)}</span>
       <button type="button" onClick={() => onError?.("Rate limited")}>Fail send</button>
       <button type="button" onClick={() => onReplyReplaced?.()}>Reply replaced</button>
       {initialMessages.map((message, index) => (
@@ -83,9 +89,14 @@ describe("SreAiConsole", () => {
       />,
     );
     fireEvent.change(screen.getByLabelText("Thread state"), { target: { value: "trimmed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Live sources off" }));
     fireEvent.click(screen.getByRole("button", { name: "Reply kept" }));
     expect(screen.getByLabelText("Thread state")).toHaveValue("");
     expect(screen.getByText("Good answer")).toBeInTheDocument();
+    // The same chat keeps its Live sources choice; a new chat starts with it on.
+    expect(screen.getByText("Live sources start false")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /New chat/ }));
+    expect(screen.getByText("Live sources start true")).toBeInTheDocument();
   });
 
   it("keeps New chat incident-scoped and preserves that scope in history", () => {

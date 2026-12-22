@@ -8,7 +8,8 @@ jest.mock("@/sre/tools/supercheck-read-tools", () => ({
 
 jest.mock("@/lib/sre/copilot-actions", () => ({
   COPILOT_ACTIONS_RULE: "Copilot actions rule",
-  cancelPendingCopilotActions: jest.fn(async () => undefined),
+  cancelPendingCopilotActions: jest.fn(async () => []),
+  restoreCancelledCopilotActions: jest.fn(async () => undefined),
   createSreCopilotActionTools: jest.fn(() => ({ propose_acknowledge_incident: {} })),
   hasCopilotActions: jest.fn(() => true),
   recentCopilotActionOutcomes: jest.fn(async () => []),
@@ -813,6 +814,43 @@ describe("Copilot assistant-ui chat API", () => {
     await regenerate(AID(1));
     await onFinishPromise;
     expect(mockAppendSreMessage).not.toHaveBeenCalled();
+  });
+
+  it("a regeneration that keeps the original reply gives its proposals back and cancels the ones it discards", async () => {
+    const actions = jest.requireMock("@/lib/sre/copilot-actions");
+    const [kept, discarded] = [AID(7), AID(8)];
+    const target = storedRow(AID(1), "assistant", "a1", [{ type: "copilot_actions", ids: [kept] }]);
+    actions.cancelPendingCopilotActions.mockClear().mockResolvedValueOnce([kept]);
+    actions.restoreCancelledCopilotActions.mockClear();
+    streamOutcomeFailed = true;
+    streamFinishReason = "error";
+    assistantResponseText = "";
+    extraResponseParts = [{ type: "tool-propose_acknowledge_incident", state: "output-available", output: { actionId: discarded } }];
+    mockListSreMessagesByIds.mockResolvedValue([target]);
+    await regenerate(AID(1));
+    await onFinishPromise;
+    expect(mockAppendSreMessage).not.toHaveBeenCalled();
+    expect(actions.cancelPendingCopilotActions.mock.calls.map((call: unknown[]) => call[1])).toEqual([[kept], [discarded]]);
+    expect(actions.restoreCancelledCopilotActions).toHaveBeenCalledWith(expect.anything(), [kept]);
+
+    // A regeneration that replaces the reply leaves its proposals cancelled.
+    actions.restoreCancelledCopilotActions.mockClear();
+    assistantResponseText = "Partial";
+    await regenerate(AID(1));
+    await onFinishPromise;
+    expect(actions.restoreCancelledCopilotActions).not.toHaveBeenCalled();
+  });
+
+  it("keeps the cited evidence of a reply that a provider error cut off", async () => {
+    const citation = "11111111-1111-4111-8111-111111111111";
+    streamOutcomeFailed = true;
+    assistantResponseText = `The deploy failed [${citation}]`;
+    extraResponseParts = [{ type: "tool-search_evidence", state: "output-available", output: { evidence: [{ id: citation, title: "Deploy log", summary: "exit 1" }] } }];
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    const saved = mockAppendSreMessage.mock.lastCall![0] as { attachments: unknown[] };
+    expect(saved.attachments[0]).toEqual({ type: "interrupted" });
+    expect(JSON.stringify(saved.attachments)).toContain("Deploy log");
   });
 
   it.each([

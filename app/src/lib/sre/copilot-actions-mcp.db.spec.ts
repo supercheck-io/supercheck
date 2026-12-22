@@ -22,7 +22,7 @@ jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(), queueLogger: { 
 
 import { createMaintenanceWindow } from "@/lib/maintenance/windows";
 import { logAuditEvent } from "@/lib/audit-logger";
-import { cancelPendingCopilotActions, decideCopilotAction, getCopilotAction, proposeCopilotAction } from "./copilot-actions";
+import { cancelPendingCopilotActions, decideCopilotAction, getCopilotAction, proposeCopilotAction, restoreCancelledCopilotActions } from "./copilot-actions";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `copilot_actions_mcp_${randomUUID().replaceAll("-", "")}`;
@@ -106,6 +106,28 @@ it("cancels the waiting proposals of a replaced reply, and only those", async ()
   await cancelPendingCopilotActions(ctx(), [first.actionId]);
   expect(await getCopilotAction(ctx(), first.actionId)).toEqual(expect.objectContaining({ status: "cancelled", outcome: expect.stringMatching(/regenerated/) }));
   expect(await getCopilotAction(ctx(), second.actionId)).toEqual(expect.objectContaining({ status: "pending" }));
+});
+
+it("gives back only the proposals the regeneration itself cancelled", async () => {
+  await client`DELETE FROM sre_copilot_actions`;
+  const propose = async () => (await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 })).actionId;
+  const [waiting, declined] = [await propose(), await propose()];
+  await decideCopilotAction(ctx(), declined, "cancel");
+  const cancelled = await cancelPendingCopilotActions(ctx(), [waiting, declined]);
+  expect(cancelled).toEqual([waiting]);
+  await restoreCancelledCopilotActions(ctx(bob), cancelled);
+  expect(await getCopilotAction(ctx(), waiting)).toEqual(expect.objectContaining({ status: "cancelled" }));
+  await restoreCancelledCopilotActions(ctx(), cancelled);
+  const restored = await getCopilotAction(ctx(), waiting);
+  expect(restored).toEqual(expect.objectContaining({ status: "pending" }));
+  expect(restored).not.toHaveProperty("outcome");
+  expect(await getCopilotAction(ctx(), declined)).toEqual(expect.objectContaining({ status: "cancelled" }));
+  // One that ran out meanwhile reads as expired, not as waiting.
+  await cancelPendingCopilotActions(ctx(), [waiting]);
+  await client`UPDATE sre_copilot_actions SET expires_at = now() - interval '1 minute' WHERE id = ${waiting}`;
+  await restoreCancelledCopilotActions(ctx(), [waiting]);
+  expect(await getCopilotAction(ctx(), waiting)).toEqual(expect.objectContaining({ status: "expired" }));
+  await client`DELETE FROM sre_copilot_actions`;
 });
 
 it("refuses cards that can only fail: extend or end a window that is not running, cancel one that is over", async () => {

@@ -320,6 +320,19 @@ describe("regenerate request", () => {
   });
 });
 
+it("starts from the chat's Live sources choice", () => {
+  jest.mocked(useProjectContext).mockReturnValue({ currentProject: { userRole: "project_admin" } } as ReturnType<typeof useProjectContext>);
+  const body = (initial?: boolean) => {
+    render(
+      <SreAssistantUiThread conversationId="c1" initialMessages={[]} initialUseLiveConnectorTools={initial}
+        onConversationResolved={jest.fn()} onClearError={jest.fn()} onError={jest.fn()} />,
+    );
+    return (jest.mocked(AssistantChatTransport).mock.lastCall![0] as unknown as { body: Record<string, unknown> }).body;
+  };
+  expect(body(false)).toMatchObject({ useLiveConnectorTools: false });
+  expect(body()).toMatchObject({ useLiveConnectorTools: true });
+});
+
 describe("a regeneration that produced nothing", () => {
   it("asks for the earlier reply back and leaves the cached transcript alone", () => {
     const { request, runtimeOptions, onConversationResolved, onReplyKept } = prepare([

@@ -108,6 +108,8 @@ export function SreAiConsole({
   const [threadKey, setThreadKey] = useState(
     initialHistory?.conversationId ?? "new",
   );
+  // Kept here so a remount of the same chat does not turn Live sources back on.
+  const [useLiveConnectorTools, setUseLiveConnectorTools] = useState(true);
   const [isArchiving, startArchiveTransition] = useTransition();
   const [confirmingArchive, setConfirmingArchive] = useState(false);
 
@@ -176,6 +178,7 @@ export function SreAiConsole({
     setActiveHasEarlier(false);
     setEarlierCursor(null);
     setError(null);
+    setUseLiveConnectorTools(true);
     setThreadKey(`new-${Date.now()}`);
   };
 
@@ -205,6 +208,7 @@ export function SreAiConsole({
     setActiveHasEarlier(history.hasEarlier ?? false);
     setEarlierCursor(null);
     setError(null);
+    setUseLiveConnectorTools(true);
     setThreadKey(history.conversationId);
   };
 
@@ -443,6 +447,8 @@ export function SreAiConsole({
                   }
                 : undefined
             }
+            initialUseLiveConnectorTools={useLiveConnectorTools}
+            onUseLiveConnectorToolsChange={setUseLiveConnectorTools}
             onReplyKept={() => {
               // `activeMessages` still ends with the earlier reply: remount the thread on it.
               if (!conversationId || activeMessages.at(-1)?.role !== "assistant") return;
