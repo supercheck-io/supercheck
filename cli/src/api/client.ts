@@ -27,6 +27,8 @@ function isConnectPhaseError(error: unknown, depth = 0): boolean {
 
 /** How long a 429 waits for the server's reason. */
 const RATE_LIMIT_BODY_MS = 1000
+/** The reason is a short JSON object; anything larger is a proxy page. */
+const RATE_LIMIT_BODY_BYTES = 64 * 1024
 
 /** A JSON error body, or undefined: HTML/proxy diagnostics are untrusted and may contain credentials or huge documents. */
 function parseJsonBody(text: string): unknown {
@@ -201,7 +203,7 @@ export class ApiClient {
               `Rate limited${attempt >= maxRetries ? ` after ${attemptLabel}` : ''}: ${method} ${path}.${hint}`,
               429,
               // The server's reason: which limit was reached, and what still works.
-              parseJsonBody(await this.readWithin(response, RATE_LIMIT_BODY_MS, controller)),
+              parseJsonBody(await this.readShortBody(response, controller)),
             )
           }
 
@@ -330,11 +332,23 @@ export class ApiClient {
     return this.request<T>('DELETE', path, { body })
   }
 
-  /** The body, or an empty text once `ms` passes: the status and headers already say enough to fail now. */
-  private async readWithin(response: Response, ms: number, controller: AbortController): Promise<string> {
-    const timer = setTimeout(() => controller.abort(), ms)
+  /** A 429's body, or an empty text when it is slow or large: the status and headers already say enough to fail now. */
+  private async readShortBody(response: Response, controller: AbortController): Promise<string> {
+    const timer = setTimeout(() => controller.abort(), RATE_LIMIT_BODY_MS)
     try {
-      return await response.text()
+      const reader = response.body?.getReader()
+      if (!reader) return ''
+      const chunks: Uint8Array[] = []
+      let size = 0
+      for (let read = await reader.read(); !read.done; read = await reader.read()) {
+        size += read.value.byteLength
+        if (size > RATE_LIMIT_BODY_BYTES) {
+          await reader.cancel()
+          return ''
+        }
+        chunks.push(read.value)
+      }
+      return Buffer.concat(chunks).toString('utf8')
     } catch {
       return ''
     } finally {

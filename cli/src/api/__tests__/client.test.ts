@@ -83,6 +83,20 @@ describe('ApiClient', () => {
     expect(Date.now() - started).toBeLessThan(4000)
   })
 
+  it('stops reading a 429 body that is too large', async () => {
+    let sent = 0
+    const body = new ReadableStream({
+      pull: (stream) => {
+        sent += 1
+        if (sent > 1000) stream.close()
+        else stream.enqueue(new Uint8Array(16 * 1024).fill(32))
+      },
+    })
+    mockFetch.mockResolvedValueOnce(new Response(body, { status: 429, headers: { 'Retry-After': '600' } }))
+    await expect(client.get('/api/jobs')).rejects.toMatchObject({ statusCode: 429, responseBody: undefined, message: expect.stringContaining('Retry in 600s') })
+    expect(sent).toBeLessThan(10)
+  })
+
   it('does not retain an HTML error document in API diagnostics', async () => {
     mockFetch.mockResolvedValueOnce(new Response('<html>' + 'secret'.repeat(3000) + '</html>', { status: 404 }))
     await expect(client.get('/api/jobs/missing')).rejects.toMatchObject({ statusCode: 404, responseBody: undefined })
