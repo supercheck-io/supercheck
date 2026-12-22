@@ -30,7 +30,7 @@ const UNINDEXED_FK_ALLOWLIST = new Set([
 
 // No redundant index is tolerated; add "index_name" here only with a written reason.
 const REDUNDANT_INDEX_ALLOWLIST = new Set<string>([
-  // Covered by monitor_results_monitor_checked_stats_idx (0110). Kept until that index is built everywhere: a failed
+  // Covered by monitor_results_monitor_checked_stats_idx (0112). Kept until that index is built everywhere: a failed
   // concurrent build is only a warning, and retention cleanup and every result list need one of the two.
   "monitor_results_monitor_checked_idx",
 ]);

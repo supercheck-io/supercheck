@@ -185,7 +185,7 @@ export const runs = pgTable(
       table.projectId,
       table.createdAt
     ),
-    // Newest runs of a project, in the runs list's order; built CONCURRENTLY by migration 0110.
+    // Newest runs of a project, in the runs list's order; built CONCURRENTLY by migration 0112.
     projectRecentIdx: index("runs_project_recent_idx").on(
       table.projectId,
       sql`(coalesce(${table.startedAt}, ${table.createdAt})) DESC`,

@@ -172,25 +172,26 @@ export function executionConfig(config: MonitorConfig | null | undefined) {
   ));
 }
 
-/** What the secret-reference checks saw: the target and the secret names in the stored config. */
+/** What the write's checks saw: the target, and the secret names and SSL Check in the stored config. */
 export type SecretStateSnapshot = { target: string; config: unknown };
 
 /**
- * True while the row's target and its secret references (aiEndpoint.secretKey, mcp.auth.secretKey, auth.secretKey) still match the
- * snapshot. Only those fields are compared, so the worker's own config writes never cause a conflict.
+ * True while the row's target, SSL Check and secret references (aiEndpoint.secretKey, mcp.auth.secretKey, auth.secretKey) still match
+ * the snapshot. Only those fields are compared, so the worker's own config writes never cause a conflict.
  */
 export function secretStateUnchanged(table: typeof monitorTable, snapshot: SecretStateSnapshot) {
-  const c = (snapshot.config ?? {}) as { aiEndpoint?: { secretKey?: unknown }; mcp?: { auth?: { secretKey?: unknown } }; auth?: { secretKey?: unknown } };
+  const c = (snapshot.config ?? {}) as { aiEndpoint?: { secretKey?: unknown }; mcp?: { auth?: { secretKey?: unknown } }; auth?: { secretKey?: unknown }; enableSslCheck?: unknown };
   const name = (v: unknown) => (typeof v === "string" ? v : null);
   return and(
     eq(table.target, snapshot.target),
+    sql`((${table.config} ->> 'enableSslCheck') IS NOT DISTINCT FROM 'true') = ${c.enableSslCheck === true}`,
     sql`(${table.config} -> 'aiEndpoint' ->> 'secretKey') IS NOT DISTINCT FROM ${name(c.aiEndpoint?.secretKey)}`,
     sql`(${table.config} -> 'mcp' -> 'auth' ->> 'secretKey') IS NOT DISTINCT FROM ${name(c.mcp?.auth?.secretKey)}`,
     sql`(${table.config} -> 'auth' ->> 'secretKey') IS NOT DISTINCT FROM ${name(c.auth?.secretKey)}`,
   );
 }
 
-/** The monitor's target or secret references changed after the request read it; the secret checks ran on stale data. */
+/** The monitor's target, SSL Check or secret references changed after the request read it; its checks ran on stale data. */
 export class MonitorTargetChangedError extends Error {
   constructor() {
     super("This monitor was changed by someone else. Reload it and try again.");
@@ -203,7 +204,7 @@ export async function updateMonitorHandler(
   /** Delivery rows to replace in the same transaction as the monitor row (alertConfig writes). */
   options: {
     providerSync?: { ids: string[]; organizationId: string; projectId: string; storedIds?: string[] };
-    /** Write only while the target and secret references still match what the secret-reference checks saw. */
+    /** Write only while the target, SSL Check and secret references still match what the checks saw. */
     expectSecretState?: SecretStateSnapshot;
   } = {},
 ) {

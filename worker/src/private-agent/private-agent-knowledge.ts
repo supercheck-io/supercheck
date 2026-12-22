@@ -32,6 +32,8 @@ export type KnowledgeDeps = {
   ) => Promise<unknown>;
   evidenceId: (connectorId: string, sourceUri: string, title: string) => string;
   hash: (payload: unknown) => string;
+  /** Called when the provider has more matches than the job returns. */
+  onMoreResults?: () => void;
 };
 
 const MAX_BODY_FETCHES = 3;
@@ -169,7 +171,7 @@ async function searchJira(input: KnowledgeJobInput, deps: KnowledgeDeps) {
       : `${endpoint}/rest/api/2/search`,
   );
   url.searchParams.set('jql', jql);
-  url.searchParams.set('maxResults', String(limit));
+  url.searchParams.set('maxResults', String(limit + 1));
   url.searchParams.set(
     'fields',
     'summary,status,priority,issuetype,created,updated,description',
@@ -181,6 +183,7 @@ async function searchJira(input: KnowledgeJobInput, deps: KnowledgeDeps) {
   )) as { issues?: unknown };
   const issues = Array.isArray(payload.issues) ? payload.issues : [];
 
+  if (issues.length > limit) deps.onMoreResults?.();
   return issues.slice(0, limit).flatMap((raw): KnowledgeEvidenceSummary[] => {
     const issue = raw as {
       key?: string;
@@ -249,16 +252,15 @@ async function searchConfluence(input: KnowledgeJobInput, deps: KnowledgeDeps) {
   const deadline = Date.now() + input.timeoutMs;
   const url = new URL(`${endpoint}/rest/api/search`);
   url.searchParams.set('cql', cql);
-  url.searchParams.set('limit', String(limit));
+  url.searchParams.set('limit', String(limit + 1));
   const payload = (await deps.getJson(
     url.toString(),
     headers,
     input.timeoutMs,
   )) as { results?: unknown; _links?: { base?: string } };
-  const hits = (Array.isArray(payload.results) ? payload.results : []).slice(
-    0,
-    limit,
-  ) as Array<{
+  const results = Array.isArray(payload.results) ? payload.results : [];
+  if (results.length > limit) deps.onMoreResults?.();
+  const hits = results.slice(0, limit) as Array<{
     content?: {
       id?: string;
       type?: string;

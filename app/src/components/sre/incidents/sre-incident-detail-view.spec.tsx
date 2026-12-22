@@ -496,6 +496,19 @@ describe("SreIncidentDetailView", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("lets the router see the tab change, so its next refresh does not bring the old ?tab= back", () => {
+    // Next's patched replaceState ignores a call that carries its own state marker, and later rewrites the address from its stale copy.
+    window.history.replaceState({ __NA: true }, "", "/incidents/42?tab=investigation");
+    const replaceState = jest.spyOn(window.history, "replaceState");
+    render(<SreIncidentDetailView detail={detailFixture()} services={[]} initialTab="investigation" />);
+    openTab("Overview");
+    expect(window.location.search).toBe("");
+    expect(replaceState).toHaveBeenCalled();
+    expect(replaceState.mock.calls.filter(([state]) => state?.__NA)).toEqual([]);
+    replaceState.mockRestore();
+    window.history.replaceState(null, "", "/");
+  });
+
   it.each([
     ["investigation", "Mock AI investigation panel"],
     ["evidence", "Monitor timeout"],
@@ -651,6 +664,20 @@ describe("SreIncidentDetailView", () => {
     detail.permissions.canUpdate = false;
     render(<SreIncidentDetailView detail={detail} services={[]} />);
     expect(screen.queryByTestId("public-resolved-banner")).not.toBeInTheDocument();
+  });
+
+  it("does not prompt to resolve a reopened incident over posts resolved before the reopen", () => {
+    const detail = detailFixture();
+    detail.incident.reopenedAt = new Date("2026-12-22T12:00:00Z");
+    const post = { id: "p1", statusPageId: "s1", statusPageName: "Public status", status: "resolved", deliverNotifications: true };
+    detail.publicIncidents = [{ ...post, resolvedAt: new Date("2026-12-22T11:00:00Z") }];
+    const view = render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.queryByTestId("public-resolved-banner")).not.toBeInTheDocument();
+    view.unmount();
+    // A post resolved in the new open period prompts again.
+    detail.publicIncidents = [{ ...post, resolvedAt: new Date("2026-12-22T12:30:00Z") }];
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.getByTestId("public-resolved-banner")).toBeInTheDocument();
   });
 
   it("hides ownership actions for read-only users", () => {

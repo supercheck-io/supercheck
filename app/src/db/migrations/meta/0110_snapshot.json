@@ -1,5 +1,5 @@
 {
-  "id": "3a6005b1-32c6-4165-b7a2-87b501c6454e",
+  "id": "3c5594d7-e9c3-4696-ab39-485eb12f7fc5",
   "prevId": "3c7c9d08-cb2c-4de2-8e67-2998fdb23f8b",
   "version": "7",
   "dialect": "postgresql",
@@ -6708,33 +6708,6 @@
           "method": "btree",
           "with": {}
         },
-        "runs_project_recent_idx": {
-          "name": "runs_project_recent_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "(coalesce(\"started_at\", \"created_at\")) DESC",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "runs_started_at_idx": {
           "name": "runs_started_at_idx",
           "columns": [
@@ -7390,39 +7363,6 @@
             },
             {
               "expression": "checked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "monitor_results_monitor_checked_stats_idx": {
-          "name": "monitor_results_monitor_checked_stats_idx",
-          "columns": [
-            {
-              "expression": "monitor_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "checked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "is_up",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "response_time_ms",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -11108,6 +11048,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "posted_occurrence_starts_at": {
+          "name": "posted_occurrence_starts_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

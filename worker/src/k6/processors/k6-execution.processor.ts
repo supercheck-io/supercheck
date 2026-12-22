@@ -37,6 +37,7 @@ import {
 } from '../../common/billable-ms';
 import * as schema from '../../db/schema';
 import { JobNotificationService } from '../../execution/services/job-notification.service';
+import { withPendingJobAlert } from '../../execution/services/pending-job-alert';
 import { K6_QUEUE } from '../k6.constants';
 import { truncateConsoleOutput } from '../console-output';
 import { consumesWorkerQueue } from '../../common/worker-queues';
@@ -534,6 +535,24 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
             runUpdate.errorDetails = sql`CASE WHEN ${schema.runs.errorDetails} = ${RUN_CANCELLATION_MARKER} THEN NULL ELSE ${schema.runs.errorDetails} END`;
           }
 
+          // Saved with the final status, so a crash before the alert below is sent cannot lose it.
+          if (taskData.jobId && !wasCancelled && !wasInterrupted) {
+            metadataExpression = withPendingJobAlert(
+              metadataExpression ?? schema.runs.metadata,
+              {
+                finalStatus: result.timedOut ? 'timeout' : runStatus,
+                durationSeconds: Math.round(
+                  (Date.now() - processStartTime) / 1000,
+                ),
+                totalTests: 1,
+                passedTests: result.success ? 1 : 0,
+                jobType: taskData.jobType ?? 'k6',
+                location: taskData.location ?? null,
+                withReason: result.timedOut,
+              },
+            );
+          }
+
           if (metadataExpression) {
             runUpdate.metadata = metadataExpression;
           }
@@ -723,6 +742,21 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
                 : isCancellation
                   ? RUN_CANCELLATION_MARKER
                   : message,
+              ...(taskData.jobId && !isCancellation && !interruptedFailure
+                ? {
+                    metadata: withPendingJobAlert(schema.runs.metadata, {
+                      finalStatus: 'failed',
+                      durationSeconds: Math.round(
+                        (Date.now() - processStartTime) / 1000,
+                      ),
+                      totalTests: 1,
+                      passedTests: 0,
+                      jobType: taskData.jobType ?? 'k6',
+                      location: taskData.location ?? null,
+                      withReason: true,
+                    }),
+                  }
+                : {}),
             })
             .where(
               and(

@@ -164,7 +164,7 @@ export const monitorResults = pgTable(
       table.monitorId,
       table.checkedAt
     ),
-    // Answers the dashboard's 24h response times without reading the wide rows; built CONCURRENTLY by migration 0110.
+    // Answers the dashboard's 24h response times without reading the wide rows; built CONCURRENTLY by migration 0112.
     monitorCheckedStatsIdx: index("monitor_results_monitor_checked_stats_idx").on(
       table.monitorId,
       table.checkedAt,

@@ -3,12 +3,14 @@
   "icon": "KeyRound",
   "pages": [
     "listCliTokens",
+    "getContext",
     "createCliToken",
     "requestDeviceCode",
     "exchangeDeviceCode",
     "approveDeviceCode",
     "denyDeviceCode",
     "updateCliToken",
+    "revokeCurrentCliToken",
     "deleteCliToken"
   ]
 }
