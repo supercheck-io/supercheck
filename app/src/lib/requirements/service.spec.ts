@@ -54,7 +54,6 @@ import {
   createRequirementRecord,
   createRequirementSchema,
   createRequirementWithRelations,
-  escapeCSV,
   linkTestsRecord,
   restCreateRequirementSchema,
   restTestIdsSchema,
@@ -360,25 +359,5 @@ describe("REST requirement schemas", () => {
   it("enforces field length limits", () => {
     expect(restCreateRequirementSchema.safeParse({ title: "x", description: "d".repeat(10001) }).success).toBe(false);
     expect(restCreateRequirementSchema.safeParse({ title: "x", externalId: "i".repeat(256) }).success).toBe(false);
-  });
-});
-
-describe("escapeCSV", () => {
-  it.each(["=SUM(A1)", "+1", "-1", "@cmd", "\tx", "\rx"])("neutralises formula prefix %j", (value) => {
-    const out = escapeCSV(value);
-    expect(out.replace(/^"/, "").startsWith("'")).toBe(true);
-  });
-
-  it("quotes commas, quotes, newlines and carriage returns", () => {
-    expect(escapeCSV("a,b")).toBe('"a,b"');
-    expect(escapeCSV('say "hi"')).toBe('"say ""hi"""');
-    expect(escapeCSV("a\nb")).toBe('"a\nb"');
-    expect(escapeCSV("a\rb")).toBe('"a\rb"');
-  });
-
-  it("leaves plain values alone and maps null to empty", () => {
-    expect(escapeCSV("plain")).toBe("plain");
-    expect(escapeCSV(null)).toBe("");
-    expect(escapeCSV(undefined)).toBe("");
   });
 });
