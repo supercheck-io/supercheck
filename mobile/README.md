@@ -11,7 +11,7 @@ npm ci
 EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:3000 npm run ios      # or: npm run android
 ```
 
-`EXPO_PUBLIC_SERVER_URL` is the development server to use, by an address the phone can reach. Start that server with `SELF_HOSTED=false`, or it refuses the app. Without the variable the app uses Supercheck Cloud. The app contains native modules, so use a development build as above, not Expo Go. `npm run ios` needs Xcode and `npm run android` needs Android Studio.
+`EXPO_PUBLIC_SERVER_URL` is the development server to use, by an address the phone can reach. Run it with `npm run dev`; a production build with `SELF_HOSTED=true` refuses the app. Without the variable the app uses Supercheck Cloud. The app contains native modules, so use a development build as above, not Expo Go. `npm run ios` needs Xcode and `npm run android` needs Android Studio.
 
 `npm run web` opens the screens in a browser for quick layout work. There are no alerts, Face ID or keychain there, and a browser cannot call a server on another origin unless you put both behind one address.
 

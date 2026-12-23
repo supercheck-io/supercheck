@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { AuthCard, AuthHeader } from "@/components/auth/auth-shell";
-import { isCloudHosted } from "@/lib/feature-flags";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { CODE_CHALLENGE, SIGN_IN_STATE } from "@/lib/mobile/sign-in";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { auth } from "@/utils/auth";
@@ -23,7 +23,7 @@ export default async function MobileAuthorizePage({
 }: {
   searchParams: Promise<{ code_challenge?: string | string[]; state?: string | string[] }>;
 }) {
-  if (!isCloudHosted()) notFound();
+  if (!isMobileAppEnabled()) notFound();
   const { code_challenge: codeChallenge, state } = await searchParams;
   if (typeof codeChallenge !== "string" || typeof state !== "string" || !CODE_CHALLENGE.test(codeChallenge) || !SIGN_IN_STATE.test(state)) {
     return (

@@ -49,6 +49,13 @@ it("keeps the mobile app off on a self-hosted server", async () => {
   expect(mockWorker).not.toHaveBeenCalled();
 });
 
+it("lets a development server work with the app", async () => {
+  process.env.SELF_HOSTED = "true";
+  const environment = jest.replaceProperty(process, "env", { ...process.env, NODE_ENV: "development" });
+  expect((await authorize(request("authorize"))).status).toBe(401);
+  environment.restore();
+});
+
 it("keeps it on for Supercheck Cloud", async () => {
   delete process.env.SELF_HOSTED;
   expect((await authorize(request("authorize"))).status).toBe(401);

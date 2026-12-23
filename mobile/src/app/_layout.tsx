@@ -13,9 +13,8 @@ import { openProject } from "@/lib/queries";
 import { queryClient } from "@/lib/query-client";
 import { useSession } from "@/lib/session";
 import { FONT, useColors } from "@/lib/theme";
-import type { Me } from "@/lib/types";
 
-export { ErrorBoundary } from "expo-router";
+export { ErrorScreen as ErrorBoundary } from "@/components/error-screen";
 
 /** A detail opened from a notification still has the tabs to go back to. */
 export const unstable_settings = { initialRouteName: "(tabs)" };
@@ -34,6 +33,8 @@ function useNotificationTaps(signedIn: boolean) {
       // The tap that started the app is reported twice.
       if (!target || openedNotifications.has(identifier)) return;
       openedNotifications.add(identifier);
+      // Or a restart of the app opens it once more.
+      Notifications.clearLastNotificationResponse();
       openProject(target.projectId);
       const params = { id: target.targetId };
       if (target.kind === "incident") router.push({ pathname: "/incident/[id]", params });
@@ -56,10 +57,8 @@ function useDeviceRegistration(deviceId: string | undefined) {
   useEffect(() => {
     if (!deviceId || Platform.OS === "web") return;
     const register = () =>
-      void registerDevice()
-        .then((device) => device && queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device }))
-        // Without a connection it is tried again when the app next opens.
-        .catch(() => undefined);
+      // Without a connection it is tried again when the app next opens.
+      void registerDevice().catch(() => undefined);
     register();
     const active = AppState.addEventListener("change", (status) => status === "active" && register());
     const token = Notifications.addPushTokenListener(register);

@@ -1,12 +1,12 @@
-import { useColorScheme, type TextStyle } from "react-native";
+import { Platform, useColorScheme, type TextStyle } from "react-native";
 
-/** The web app's colours (app/src/app/globals.css), as the hex values React Native needs. */
+/** The web app's colours (app/src/app/globals.css), as the hex values React Native needs. Coloured text is a little darker in light mode, to be readable at 4.5:1 on a badge. */
 const light = {
   page: "#ffffff", text: "#09090b", card: "#f4f4f5", border: "#e4e4e7", muted: "#e4e4e6", mutedText: "#62626c", secondary: "#ebebec",
   primary: "#18181b", onPrimary: "#fafafa", sheet: "#ffffff", selected: "#ffffff",
-  success: "#00a63e", failure: "#e7000b", warning: "#f19700", successText: "#008236", failureText: "#c10007", warningText: "#bb4d00",
+  success: "#00a63e", failure: "#e7000b", warning: "#f19700", successText: "#007a33", failureText: "#c10007", warningText: "#b04600",
   successWash: "#e0f5e8", failureWash: "#fde9e9", warningWash: "#fdeed6", purpleWash: "#f3e7ff", blueWash: "#e4ecff", cyanWash: "#d9f4f9",
-  ai: "#7f22fe", blue: "#155dfc", purple: "#9810fa", cyan: "#007090",
+  ai: "#7f22fe", blue: "#1457ee", purple: "#9810fa", cyan: "#007090",
   typeAqua: "#00929f", typeCyan: "#0092b8", typeRose: "#d93382", typeTeal: "#009689", typeSky: "#0084d1", typeFuchsia: "#ce22ad",
 };
 export type Colors = typeof light;
@@ -20,6 +20,9 @@ const dark: Colors = {
   ai: "#a684ff", blue: "#51a2ff", purple: "#c27aff", cyan: "#51d8f1",
   typeAqua: "#23d2e2", typeCyan: "#00d3f2", typeRose: "#f87baa", typeTeal: "#00d5be", typeSky: "#00bcff", typeFuchsia: "#f378ce",
 };
+
+/** The smallest size of anything to tap: 44 points on iOS, 48 on Android. */
+export const TOUCH = Platform.OS === "android" ? 48 : 44;
 
 export const useColors = (): Colors => (useColorScheme() === "dark" ? dark : light);
 

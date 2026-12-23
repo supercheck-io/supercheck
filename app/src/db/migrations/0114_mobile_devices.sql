@@ -33,6 +33,7 @@ CREATE TABLE "mobile_devices" (
 	"project_levels" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"last_seen_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"last_push_at" timestamp with time zone,
+	"sign_out_warned_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "mobile_devices_platform_check" CHECK (platform IN ('ios', 'android')),
 	CONSTRAINT "mobile_devices_quiet_check" CHECK (quiet_start BETWEEN 0 AND 1439 AND quiet_end BETWEEN 0 AND 1439)

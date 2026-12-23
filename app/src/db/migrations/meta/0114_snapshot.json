@@ -1,5 +1,5 @@
 {
-  "id": "faf1a595-0ea7-4eec-87db-4e59488be2cd",
+  "id": "c43bbbbc-3e8c-401d-b196-1769666fff53",
   "prevId": "30d12d57-fe46-4ae0-a7a1-68b0442b9642",
   "version": "7",
   "dialect": "postgresql",
@@ -25431,6 +25431,12 @@
         },
         "last_push_at": {
           "name": "last_push_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sign_out_warned_at": {
+          "name": "sign_out_warned_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

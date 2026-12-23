@@ -10,8 +10,9 @@ import { Screen } from "@/components/screen";
 import { Button, Dot, Empty, Heading, IconButton, List, Row, Txt } from "@/components/ui";
 import { plural, since } from "@/lib/format";
 import type { MonitorState } from "@/lib/labels";
+import { alertHealth, usePhone } from "@/lib/phone";
 import { useHome, useProject } from "@/lib/queries";
-import { useColors, type ColorName } from "@/lib/theme";
+import { TOUCH, useColors, type ColorName } from "@/lib/theme";
 import type { Home, StatusPage } from "@/lib/types";
 
 type Verdict = { tone: "failure" | "warning" | "success"; state: string; title: string; text: string; incidentId?: string };
@@ -50,6 +51,9 @@ export default function HomeScreen() {
   const home = useHome();
   const [picking, setPicking] = useState(false);
   const [posting, setPosting] = useState<StatusPage | null>(null);
+  const phone = usePhone();
+  const device = me.data?.device;
+  const silent = phone && device ? !alertHealth(phone, device).reached : false;
   const data = home.data;
   const now = data && verdict(data, me.data?.user.id);
   const header = (
@@ -82,6 +86,13 @@ export default function HomeScreen() {
             <Txt style={styles.verdictText}>{now.text}</Txt>
             {now.incidentId ? <Button primary label="Open incident" onPress={() => router.push({ pathname: "/incident/[id]", params: { id: now.incidentId! } })} style={styles.open} /> : null}
           </View>
+          {silent ? (
+            <View style={styles.silent}>
+              <List>
+                <Row first title="This phone does not get alerts" detail="Fix it in Settings" left={<Dot color="warning" />} onPress={() => router.navigate("/settings")} />
+              </List>
+            </View>
+          ) : null}
           {data.monitors ? (
             <View style={styles.tally}>
               {TALLY.map(([state, label], index) => {
@@ -163,13 +174,14 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingLeft: 18, paddingRight: 8, minHeight: 52 },
-  project: { flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 1, minHeight: 44 },
+  project: { flexDirection: "row", alignItems: "center", gap: 9, flexShrink: 1, minHeight: TOUCH },
   projectName: { flexShrink: 1 },
   logo: { width: 26, height: 26 },
   verdict: { marginHorizontal: -18, paddingHorizontal: 18, paddingVertical: 22 },
   state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
   verdictText: { marginTop: 8 },
   open: { marginTop: 16 },
+  silent: { marginTop: 18 },
   tally: { flexDirection: "row", marginTop: 18 },
   count: { flex: 1, minHeight: 54, justifyContent: "center" },
   number: { fontFamily: "Geist-SemiBold", fontSize: 24, lineHeight: 29, fontVariant: ["tabular-nums"] },

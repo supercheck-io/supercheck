@@ -5,7 +5,7 @@ import { Field, Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, List, Segments, SwitchRow, Txt } from "@/components/ui";
 import { usePageComponents, usePostStatus } from "@/lib/queries";
-import { useColors } from "@/lib/theme";
+import { TOUCH, useColors } from "@/lib/theme";
 import type { PageStatus, Severity } from "@/lib/types";
 
 const TEMPLATES: Partial<Record<PageStatus, string>> = {
@@ -108,5 +108,5 @@ export function PostStatusSheet({ page, updateOf, incident, onClose }: Props) {
 const styles = StyleSheet.create({
   affected: { gap: 8 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, justifyContent: "center" },
+  chip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, minHeight: TOUCH, justifyContent: "center" },
 });

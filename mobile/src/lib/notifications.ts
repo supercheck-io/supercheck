@@ -6,8 +6,9 @@ import { Linking, Platform } from "react-native";
 
 import { api } from "@/lib/api";
 import { ACKNOWLEDGE } from "@/lib/notification-actions";
+import { queryClient } from "@/lib/query-client";
 import { getSession } from "@/lib/session";
-import type { DeviceSettings } from "@/lib/types";
+import type { DeviceSettings, Me } from "@/lib/types";
 
 /** Set in builds Apple allows to sound through silent mode and Do Not Disturb. */
 const CRITICAL_ALERTS = Constants.expoConfig?.extra?.criticalAlerts === true;
@@ -63,11 +64,13 @@ export function prepareNotifications(): Promise<void> {
         Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
       ]);
     }
-    await Notifications.setNotificationCategoryAsync("incident", [
+    await Notifications.setNotificationCategoryAsync(
+      "incident",
       // Unlocking first: anyone holding the phone could otherwise tell the team that the incident is in hand.
-      { identifier: ACKNOWLEDGE, buttonTitle: "Acknowledge", options: { opensAppToForeground: false, isAuthenticationRequired: true } },
-      { identifier: "open", buttonTitle: "Open", options: { opensAppToForeground: true } },
-    ]);
+      [{ identifier: ACKNOWLEDGE, buttonTitle: "Acknowledge", options: { opensAppToForeground: false, isAuthenticationRequired: true } }],
+      // iOS shows this on a lock screen that hides previews.
+      { previewPlaceholder: "An incident needs a look" },
+    );
   })().catch((error: unknown) => {
     prepared = undefined;
     throw error;
@@ -76,8 +79,8 @@ export function prepareNotifications(): Promise<void> {
 }
 
 /** Tells the server how to reach this phone now. Runs each time the app opens: tokens and permissions change without notice. */
-export async function registerDevice(): Promise<DeviceSettings | null> {
-  if (!getSession() || Platform.OS === "web") return null;
+export async function registerDevice(): Promise<void> {
+  if (!getSession() || Platform.OS === "web") return;
   await prepareNotifications();
   const permission = await Notifications.getPermissionsAsync();
   let pushToken: string | null | undefined = null;
@@ -95,7 +98,7 @@ export async function registerDevice(): Promise<DeviceSettings | null> {
       ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
     },
   });
-  return device;
+  queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device });
 }
 
 /** Whether the system lets urgent alerts through its silent mode, which only the person can allow. */

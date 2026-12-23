@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { BellRing, Moon, Siren, SlidersHorizontal } from "@/components/icons";
 import { Screen } from "@/components/screen";
@@ -48,8 +48,9 @@ export default function AllowAlertsScreen() {
         </View>
       </View>
       <View style={styles.buttons}>
-        <Button primary label="Allow alerts" onPress={() => void allow()} />
-        <Button label="Not now" onPress={close} />
+        <Button primary label="Continue" onPress={() => void allow()} />
+        {/* Apple wants this screen to lead to its own question and nowhere else. */}
+        {Platform.OS === "ios" ? null : <Button label="Not now" onPress={close} />}
       </View>
     </Screen>
   );

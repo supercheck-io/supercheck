@@ -1,20 +1,36 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
-import { alertHealth } from "@/app/(tabs)/settings";
 import IncidentScreen from "@/app/incident/[id]";
+import SettingsScreen from "@/app/(tabs)/settings";
+import { redirectSystemPath } from "@/app/+native-intent";
+import AllowAlertsScreen from "@/app/allow-alerts";
 import RunScreen from "@/app/run/[id]";
+import { ErrorScreen } from "@/components/error-screen";
+import { stepTime } from "@/components/quiet-hours-sheet";
 import { ToastProvider } from "@/components/toast";
+import { alertHealth } from "@/lib/phone";
 import { startSession } from "@/lib/session";
 import type { Home, IncidentDetail, Permissions, Run } from "@/lib/types";
 
 const mockParams: { id: string } = { id: "i1" };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: jest.fn(), Stack: { Screen: () => null } }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: () => null } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
-jest.mock("expo-notifications", () => ({}));
+const mockUseEffect = useEffect;
+const mockPermission = jest.fn();
+const mockCategory = jest.fn();
+jest.mock("expo-notifications", () => ({
+  getPermissionsAsync: () => mockPermission(),
+  requestPermissionsAsync: () => mockPermission(),
+  setNotificationHandler: jest.fn(),
+  setNotificationCategoryAsync: (...args: unknown[]) => mockCategory(...args),
+  IosAuthorizationStatus: { PROVISIONAL: 3 },
+}));
+jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
+jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
 jest.mock("expo-task-manager", () => ({ defineTask: jest.fn() }));
 jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
 jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
@@ -42,7 +58,7 @@ let answers: Record<string, unknown>;
 let sent: { method: string; path: string; body: unknown }[];
 
 function serve(can: Permissions, rest: Record<string, unknown>) {
-  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: {}, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), ...rest };
+  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), ...rest };
 }
 function show(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
@@ -51,6 +67,7 @@ function show(children: ReactNode) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockParams.id = "i1";
   sent = [];
   startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" });
@@ -79,6 +96,19 @@ describe("Home", () => {
     expect(verdict(home({ monitors: { counts, down: [] } }), "me").tone).toBe("warning");
     expect(verdict(home({ monitors: { counts: { ...counts, down: 1 }, down: [{ id: "m", name: "API", type: "website", since: now }] } }), "me")).toMatchObject({ tone: "failure", title: "API is down" });
     expect(verdict(home({ monitors: null }), "me").state).not.toBe("All clear");
+  });
+
+  it("says so when no alert can reach this phone, and only then", async () => {
+    serve(ALL, {});
+    const view = await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText("This phone does not get alerts")).toBeNull();
+    await view.unmount();
+
+    mockPermission.mockResolvedValue({ granted: false, canAskAgain: false });
+    await show(<HomeScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /This phone does not get alerts/ }));
+    expect(mockRouter.navigate).toHaveBeenCalledWith("/settings");
   });
 
   it("offers a retry when it cannot be loaded", async () => {
@@ -132,6 +162,50 @@ describe("Incident", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents", body: { name: "Checkout fails", status: "investigating", impact: "critical", componentIds: ["c1"], notifySubscribers: false, sreIncidentId: "i1" } });
   });
+});
+
+describe("Settings", () => {
+  it("changes the quiet hours in half hours", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Change quiet hours" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "From: 30 minutes later" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Until: 30 minutes earlier" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "PATCH", path: "/api/mobile/device", body: { quietStart: 1350, quietEnd: 390 } }]));
+    expect([stepTime(1410, 1), stepTime(0, -1), stepTime(615, 1), stepTime(615, -1)]).toEqual([0, 1410, 630, 600]);
+  });
+
+  it("explains what holds alerts back", async () => {
+    serve(ALL, {});
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Alerts late or missing?" }));
+    expect(await screen.findByText("Focus and Do Not Disturb")).toBeTruthy();
+  });
+});
+
+it("asks for alerts through Apple's own question, with nothing else to choose", async () => {
+  serve(ALL, {});
+  await show(<AllowAlertsScreen />);
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
+  // A tap on the alert itself opens the app, so a button for that would only repeat it.
+  expect(mockCategory).toHaveBeenCalledWith("incident", [expect.objectContaining({ identifier: "acknowledge" })], { previewPlaceholder: "An incident needs a look" });
+});
+
+it("keeps the answer of the sign-in page away from the screens", () => {
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: false })).toBeNull();
+  expect(redirectSystemPath({ path: "supercheck://auth?code=a&state=b", initial: true })).toBe("/");
+  expect(redirectSystemPath({ path: "supercheck://incident/1", initial: false })).toBe("supercheck://incident/1");
+});
+
+it("offers to try again when a screen fails", async () => {
+  const retry = jest.fn(async () => undefined);
+  await render(<ErrorScreen error={new Error("boom")} retry={retry} />);
+  await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+  expect(retry).toHaveBeenCalled();
+  expect(screen.queryByText(/boom/)).toBeNull();
 });
 
 describe("Run", () => {

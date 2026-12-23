@@ -30,7 +30,17 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: "io.supercheck.app",
     supportsTablet: true,
+    icon: { light: "./assets/icon.png", dark: "./assets/icon-dark.png", tinted: "./assets/icon-tinted.png" },
     config: { usesNonExemptEncryption: false },
+    // Apple does not read the manifests of statically linked packages, so their reasons are repeated here (PrivacyInfo.xcprivacy in each).
+    privacyManifests: {
+      NSPrivacyAccessedAPITypes: [
+        { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryFileTimestamp", NSPrivacyAccessedAPITypeReasons: ["C617.1", "0A2A.1", "3B52.1"] },
+        { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace", NSPrivacyAccessedAPITypeReasons: ["E174.1", "85F4.1"] },
+        { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryUserDefaults", NSPrivacyAccessedAPITypeReasons: ["CA92.1"] },
+        { NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategorySystemBootTime", NSPrivacyAccessedAPITypeReasons: ["35F9.1"] },
+      ],
+    },
     entitlements: {
       "com.apple.developer.usernotifications.time-sensitive": true,
       ...(criticalAlerts ? { "com.apple.developer.usernotifications.critical-alerts": true } : {}),
@@ -38,7 +48,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: "io.supercheck.app",
-    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", backgroundColor: "#0b0b0d" },
+    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/adaptive-icon-monochrome.png", backgroundColor: "#0b0b0d" },
     // The session is in the keystore and would not survive a restore anyway.
     allowBackup: false,
     // In Expo's template, but not used by this app.
@@ -47,7 +57,7 @@ const config: ExpoConfig = {
   },
   web: { bundler: "metro", output: "single" },
   plugins: [
-    "expo-router",
+    ["expo-router", { sitemap: false }],
     ["expo-splash-screen", { image: "./assets/splash.png", imageWidth: 96, backgroundColor: "#ffffff", dark: { backgroundColor: "#0b0b0d" } }],
     [
       "expo-font",

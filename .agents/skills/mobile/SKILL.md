@@ -9,7 +9,7 @@ Read `mobile/README.md` first: it says what is where and how to run it. Check th
 
 ## Scope
 
-Supercheck Cloud only. `isCloudHosted()` guards sign-in and the push queue, so a self-hosted server has no phones and sends no push. Do not document or offer the app for self-hosting, and do not add its settings to `deploy/`.
+Supercheck Cloud only. `isMobileAppEnabled()` guards sign-in and the push queue, so a self-hosted server has no phones and sends no push. `next dev` allows both. Do not document or offer the app for self-hosting, and do not add its settings to `deploy/`.
 
 The app is for the person who gets the alert. It reads, and it offers the few actions someone needs away from a desk: acknowledge, assign, check now, post to a status page, resolve, pause, run again, cancel. Creating and editing monitors, tests, jobs and settings stays on the web, and so do billing and administration.
 
@@ -34,7 +34,7 @@ The app is for the person who gets the alert. It reads, and it offers the few ac
 - Say "all clear" only when data was loaded and says so. Offline and failed states show what is known and how old it is.
 - An action that failed must say so. This matters most for **Acknowledge** on a notification, where nobody is looking at the app.
 - Import each icon from its own file through `src/components/icons.ts`.
-- Text scales with the system setting and touch targets are at least 44 points. Check 320 px width, a tablet, light and dark.
+- Text scales with the system setting and touch targets are at least `TOUCH` (44 points on iOS, 48 on Android). Check 320 px width, a tablet, light and dark.
 
 ## Checks
 

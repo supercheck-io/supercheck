@@ -24,6 +24,9 @@ export type IncidentPush = {
 /** Which phone a ticket went to, for the receipt check later. */
 export type SentTicket = { ticketId: string; deviceId: string; tokenHash: string };
 
+/** A notice about the phone itself: nothing to acknowledge or open. */
+const NO_TARGET = { categoryId: undefined };
+
 type Recipient = { userId: string; devices: AlertDevice[] };
 
 /** People with a signed-in phone who may see this kind of thing in the project. */
@@ -217,6 +220,32 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
   );
 }
 
+/** Tells phones that their sign-in is about to end: afterwards no alert reaches them, and nobody would notice. */
+export async function sendSignOutWarnings(phones: { device: AlertDevice & { pushToken: string }; expiresAt: Date }[], now = new Date()): Promise<SentTicket[]> {
+  if (!phones.length) return [];
+  const tickets = await sendPushMessages(phones.map(({ device, expiresAt }) => {
+    const days = Math.max(1, Math.round((expiresAt.getTime() - now.getTime()) / 86_400_000));
+    const message = buildPushMessage(
+      { ...device, hideDetails: false },
+      { kind: "incident", event: "sign_out", projectId: "", targetId: "", title: "Open Supercheck to keep getting alerts", body: `This phone is signed out in ${days} ${days === 1 ? "day" : "days"} unless you open the app.`, severity: null },
+      now,
+    );
+    return { ...message, ...NO_TARGET, data: { kind: "notice" }, collapseId: "sign-out", tag: "sign-out", threadId: "sign-out" };
+  }));
+  const sent: SentTicket[] = [];
+  const gone: SentTicket[] = [];
+  phones.forEach(({ device }, i) => {
+    const ticket = tickets[i];
+    const phone = { deviceId: device.id, tokenHash: pushTokenHash(device.pushToken) };
+    if (ticket.ok) sent.push({ ticketId: ticket.id, ...phone });
+    else if (ticket.gone) gone.push({ ticketId: "", ...phone });
+    else console.warn("A mobile sign-out warning was refused by the push service:", ticket.code);
+  });
+  if (sent.length) await db.update(mobileDevices).set({ signOutWarnedAt: now }).where(inArray(mobileDevices.id, sent.map((row) => row.deviceId)));
+  await forgetTokens(gone);
+  return sent;
+}
+
 /** A test alert to one phone, sent as the most urgent kind so the person hears what an outage sounds like. */
 export async function sendTestPush(device: AlertDevice & { pushToken: string }, now = new Date()): Promise<SentTicket | "gone" | "failed"> {
   const message = buildPushMessage(
@@ -224,8 +253,7 @@ export async function sendTestPush(device: AlertDevice & { pushToken: string }, 
     { kind: "incident", event: "test", projectId: "", targetId: "", title: "Test alert", body: "This is how Supercheck reaches you when something breaks.", severity: "sev1" },
     now,
   );
-  // Nothing to acknowledge or open.
-  const [ticket] = await sendPushMessages([{ ...message, categoryId: undefined, data: { kind: "test" }, collapseId: "test", tag: "test", threadId: "test" }]);
+  const [ticket] = await sendPushMessages([{ ...message, ...NO_TARGET, data: { kind: "test" }, collapseId: "test", tag: "test", threadId: "test" }]);
   const phone = { deviceId: device.id, tokenHash: pushTokenHash(device.pushToken) };
   if (ticket.ok) {
     await db.update(mobileDevices).set({ lastPushAt: now }).where(eq(mobileDevices.id, device.id));

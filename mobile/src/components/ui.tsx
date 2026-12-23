@@ -3,7 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View,
 
 import { ChevronRight } from "@/components/icons";
 import type { Tone } from "@/lib/labels";
-import { TEXT, useColors, type ColorName, type Colors } from "@/lib/theme";
+import { TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
 
 export type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
@@ -132,6 +132,8 @@ export function Segments<T extends string>({ label, options, value, onChange }: 
             aria-checked={selected}
             accessibilityLabel={text}
             onPress={() => onChange(key)}
+            // With the frame around it, the full height of a touch target.
+            hitSlop={{ top: 3, bottom: 3 }}
             style={[styles.segment, selected && { backgroundColor: colors.selected }]}
           >
             <Txt kind="badge" numberOfLines={1} color={selected ? "text" : "mutedText"} maxFontSizeMultiplier={1.4}>{text}</Txt>
@@ -204,9 +206,9 @@ export const styles = StyleSheet.create({
   disabled: { opacity: 0.55 },
   dim: { opacity: 0.6 },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 50, paddingHorizontal: 10, paddingVertical: 10, borderRadius: Platform.OS === "android" ? 25 : 13 },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
   segments: { flexDirection: "row", borderRadius: 10, padding: 3 },
-  segment: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
+  segment: { flex: 1, minHeight: TOUCH - 6, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
   badge: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   facts: { marginTop: 16 },

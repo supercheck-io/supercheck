@@ -5,7 +5,7 @@ import { session } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { allowDeviceAuthRequest } from "@/lib/auth/device-auth-rate-limit";
 import { deviceJson, readDeviceBody } from "@/lib/auth/device-http";
-import { isCloudHosted } from "@/lib/feature-flags";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { createLogger } from "@/lib/logger/pino-config";
 import { buildMobileRedirect, CODE_CHALLENGE, createMobileCode, SIGN_IN_STATE } from "@/lib/mobile/sign-in";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
@@ -17,7 +17,7 @@ const logger = createLogger({ module: "mobile-auth" });
 
 /** POST /api/mobile/auth/authorize: the signed-in person lets the app that opened this page sign in as them. */
 export async function POST(request: NextRequest) {
-  if (!isCloudHosted()) return deviceJson({ error: "not_found" }, 404);
+  if (!isMobileAppEnabled()) return deviceJson({ error: "not_found" }, 404);
   const crossOrigin = requireSameOriginRequest(request);
   if (crossOrigin) return crossOrigin;
 

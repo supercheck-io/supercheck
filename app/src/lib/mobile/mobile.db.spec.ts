@@ -97,7 +97,7 @@ async function addSession(userId: string, values: Partial<typeof schema.session.
 }
 
 async function addPhone(userId: string, values: Partial<typeof schema.mobileDevices.$inferInsert> = {}) {
-  const session = await addSession(userId);
+  const session = await addSession(userId, { expiresAt: new Date(Date.now() + 90 * 86_400_000) });
   const [device] = await mockDatabase
     .insert(schema.mobileDevices)
     .values({ userId, sessionId: session.id, name: "Phone", platform: "ios", pushToken: `ExponentPushToken[${randomBytes(11).toString("hex")}]`, ...values })
@@ -370,6 +370,30 @@ describe("failures without an incident", () => {
     await sweepMobileAlerts();
     await sweepMobileAlerts();
     expect(sentTo().map((message) => message.title)).toEqual(["API"]);
+  });
+
+  it("warns a phone nobody opens before its sign-in ends, every three days, until someone does", async () => {
+    const day = 86_400_000;
+    const phone = await addPhone(owner);
+    await addPhone(viewer, { pushToken: null });
+    const end = phone.session.expiresAt.getTime();
+    const at = (daysBefore: number) => new Date(end - daysBefore * day);
+    await sweepMobileAlerts(at(8));
+    expect(mockSend).not.toHaveBeenCalled();
+    // Not lost when the push service is away.
+    mockSend.mockRejectedValueOnce(new Error("offline"));
+    await expect(sweepMobileAlerts(at(6.9))).rejects.toThrow("offline");
+    mockSend.mockClear();
+    expect(await sweepMobileAlerts(at(6.9))).toHaveLength(1);
+    await sweepMobileAlerts(at(6.8));
+    expect(sentTo()).toEqual([expect.objectContaining({ to: phone.device.pushToken, body: "This phone is signed out in 7 days unless you open the app.", data: { kind: "notice" }, categoryId: undefined })]);
+    await sweepMobileAlerts(at(3.8));
+    expect(mockSend).toHaveBeenCalledTimes(2);
+
+    const [device] = await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, phone.device.id));
+    await updateDevice(device, {}, at(0.7));
+    await sweepMobileAlerts(at(0.7));
+    expect(mockSend).toHaveBeenCalledTimes(2);
   });
 
   it("removes alerts after 7 days", async () => {

@@ -1,9 +1,9 @@
-import { and, desc, eq, exists, gt, inArray, isNotNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 
-import { alertHistory, jobs, member, mobileAlerts, mobileDevices, monitors, projects, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents } from "@/db/schema";
+import { alertHistory, jobs, member, mobileAlerts, mobileDevices, monitors, projects, runs, session, sreAlertEvents, sreIncidentAlerts, sreIncidents } from "@/db/schema";
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { incidentsEnabled } from "@/lib/incident-settings";
-import { deliverAlert, findRecipients, type SentTicket } from "@/lib/mobile/push-deliver";
+import { deliverAlert, findRecipients, sendSignOutWarnings, type SentTicket } from "@/lib/mobile/push-deliver";
 import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 import { runCancelledSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
@@ -13,7 +13,11 @@ const SETTLE_MS = 60_000;
 /** Older failures are not news. Covers an app restart, not a long outage of the app itself. */
 const LOOK_BACK_MS = 15 * 60_000;
 const MAX_PER_SWEEP = 100;
-const KEEP_ALERTS_MS = 7 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const KEEP_ALERTS_MS = 7 * DAY_MS;
+/** A phone nobody opened for long hears about its sign-out a week before, and every three days until then. */
+const WARN_BEFORE_MS = 7 * DAY_MS;
+const WARN_AGAIN_MS = 3 * DAY_MS;
 
 /** True when someone in the row's organization has a phone that can ring. */
 const organizationHasPhone = (organizationId: typeof jobs.organizationId | typeof monitors.organizationId) =>
@@ -110,10 +114,27 @@ async function monitorAlerts(now: Date): Promise<SentTicket[]> {
   return sent;
 }
 
-/** Runs every minute: failures no incident tells about, and the end of the 7 days an alert is listed. */
+/** Someone who only reads the notifications never opens the app, and would stop getting them without a word. */
+async function signOutWarnings(now: Date): Promise<SentTicket[]> {
+  const rows = await db
+    .select({ device: mobileDevices, expiresAt: session.expiresAt })
+    .from(mobileDevices)
+    .innerJoin(session, eq(session.id, mobileDevices.sessionId))
+    .where(and(
+      isNotNull(mobileDevices.pushToken),
+      gt(session.expiresAt, now),
+      lt(session.expiresAt, new Date(now.getTime() + WARN_BEFORE_MS)),
+      or(isNull(mobileDevices.signOutWarnedAt), lt(mobileDevices.signOutWarnedAt, new Date(now.getTime() - WARN_AGAIN_MS))),
+    ))
+    .orderBy(session.expiresAt)
+    .limit(MAX_PER_SWEEP);
+  return sendSignOutWarnings(rows.flatMap(({ device, expiresAt }) => (device.pushToken ? [{ device: { ...device, pushToken: device.pushToken }, expiresAt }] : [])), now);
+}
+
+/** Runs every minute: failures no incident tells about, phones about to be signed out, and the end of the 7 days an alert is listed. */
 export async function sweepMobileAlerts(now = new Date()): Promise<SentTicket[]> {
   await db.delete(mobileAlerts).where(lt(mobileAlerts.createdAt, new Date(now.getTime() - KEEP_ALERTS_MS)));
   const [phone] = await db.select({ id: mobileDevices.id }).from(mobileDevices).where(isNotNull(mobileDevices.pushToken)).limit(1);
   if (!phone) return [];
-  return [...(await failedJobAlerts(now)), ...(await monitorAlerts(now))];
+  return [...(await failedJobAlerts(now)), ...(await monitorAlerts(now)), ...(await signOutWarnings(now))];
 }

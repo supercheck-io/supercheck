@@ -57,6 +57,8 @@ export const mobileDevices = pgTable(
     projectLevels: jsonb("project_levels").$type<Record<string, MobileAlertLevel>>().notNull().default({}),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     lastPushAt: timestamp("last_push_at", { withTimezone: true }),
+    /** When the phone was last told that it will be signed out unless someone opens the app. */
+    signOutWarnedAt: timestamp("sign_out_warned_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => ({

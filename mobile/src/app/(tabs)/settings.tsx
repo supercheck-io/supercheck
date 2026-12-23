@@ -1,62 +1,28 @@
 import { useMutation } from "@tanstack/react-query";
 import * as Application from "expo-application";
-import { useFocusEffect } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useCallback, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { useState } from "react";
+import { Platform } from "react-native";
 
-import { BellRing, Check, ChevronsUpDown, LogOut, UserX } from "@/components/icons";
+import { BellRing, Check, ChevronsUpDown, CircleHelp, LogOut, UserX } from "@/components/icons";
+import { AlertHelpSheet } from "@/components/alert-help-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
+import { QuietHoursSheet } from "@/components/quiet-hours-sheet";
 import { Screen } from "@/components/screen";
 import { Sheet } from "@/components/sheet";
 import { useToast } from "@/components/toast";
 import { Button, Dot, Heading, List, Row, SwitchRow, Txt } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { SERVER_URL } from "@/lib/config";
-import { confirmIdentity, identityMethod } from "@/lib/confirm-identity";
+import { confirmIdentity } from "@/lib/confirm-identity";
 import { minuteOfDay } from "@/lib/format";
 import { ALERT_LEVEL } from "@/lib/labels";
-import { getAlertPermission, openAlertSettings, registerDevice, requestAlertPermission, urgentAlertsAllowed, type AlertPermission } from "@/lib/notifications";
+import { openAlertSettings, registerDevice, requestAlertPermission } from "@/lib/notifications";
+import { alertHealth, usePhone } from "@/lib/phone";
 import { useDeviceSettings, useProject } from "@/lib/queries";
 import { endSession, setPreferences, useSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
-import type { AlertLevel, DeviceSettings, Project } from "@/lib/types";
-
-type Phone = { permission: AlertPermission; urgent: boolean; identity: string | null };
-
-/** What the phone's own settings allow. Read again on every return, because they change outside the app. */
-function usePhone(): Phone | null {
-  const [phone, setPhone] = useState<Phone | null>(null);
-  useFocusEffect(
-    useCallback(() => {
-      let current = true;
-      const read = () =>
-        void Promise.all([getAlertPermission(), urgentAlertsAllowed(), identityMethod()])
-          .then(([permission, urgent, identity]) => current && setPhone({ permission, urgent, identity }))
-          .catch(() => undefined);
-      read();
-      const active = AppState.addEventListener("change", (status) => status === "active" && read());
-      return () => {
-        current = false;
-        active.remove();
-      };
-    }, []),
-  );
-  return phone;
-}
-
-/** Whether an urgent alert will be heard, in one honest sentence. */
-export function alertHealth(phone: Pick<Phone, "permission" | "urgent">, device: Pick<DeviceSettings, "pushEnabled" | "breakThrough">): { ok: boolean; title: string; text: string } {
-  if (phone.permission !== "granted") return { ok: false, title: "This phone does not get alerts", text: "Alerts are turned off for Supercheck on this phone." };
-  if (!device.pushEnabled) return { ok: false, title: "This phone is not connected yet", text: "Open the app with a connection, then send a test alert." };
-  if (!device.breakThrough) return { ok: false, title: "Urgent alerts may not wake you", text: "They stay quiet when this phone is silent." };
-  if (!phone.urgent) {
-    return Platform.OS === "android"
-      ? { ok: false, title: "Urgent alerts may not wake you", text: "Do Not Disturb still holds them back. Allow urgent alerts to override it in the phone's settings." }
-      : { ok: false, title: "Urgent alerts get through Focus", text: "The silent switch still mutes their sound." };
-  }
-  return { ok: true, title: "Urgent alerts will wake you", text: "They sound even when this phone is silent." };
-}
+import type { AlertLevel, Project } from "@/lib/types";
 
 export default function SettingsScreen() {
   const colors = useColors();
@@ -65,7 +31,7 @@ export default function SettingsScreen() {
   const { preferences } = useSession();
   const phone = usePhone();
   const settings = useDeviceSettings();
-  const [sheet, setSheet] = useState<"project" | "delete" | "sign-out" | null>(null);
+  const [sheet, setSheet] = useState<"project" | "delete" | "sign-out" | "help" | "quiet" | null>(null);
   const [levelOf, setLevelOf] = useState<Project | null>(null);
   const device = me.data?.device;
   const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
@@ -92,7 +58,6 @@ export default function SettingsScreen() {
     try {
       if (phone?.permission === "ask" && (await requestAlertPermission()) === "granted") {
         await registerDevice();
-        await me.refetch();
       } else await openAlertSettings(phone?.permission ?? "blocked");
     } catch (error) {
       toast.failed(error);
@@ -109,6 +74,7 @@ export default function SettingsScreen() {
             {health ? <Row first title={health.title} detail={health.text} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
             {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} onPress={() => void fix()} /> : null}
             <Row first={!health} title="Send a test alert" detail="Arrives in a few seconds" left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate()} />
+            <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
           </List>
 
           <Heading>Alerts on this phone</Heading>
@@ -116,6 +82,7 @@ export default function SettingsScreen() {
             <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
             <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
+            {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
             <SwitchRow title="Hide details on the lock screen" detail="Says that something needs a look, not what" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>
 
@@ -154,6 +121,8 @@ export default function SettingsScreen() {
       ) : null}
 
       {sheet === "project" ? <ProjectSheet onClose={() => setSheet(null)} /> : null}
+      {sheet === "help" ? <AlertHelpSheet onClose={() => setSheet(null)} /> : null}
+      {sheet === "quiet" && device ? <QuietHoursSheet start={device.quietStart} end={device.quietEnd} onSave={save} onClose={() => setSheet(null)} /> : null}
       {sheet === "sign-out" ? (
         <Sheet title="Sign out?" text="This phone stops getting alerts until you sign in again." onClose={() => setSheet(null)}>
           <Button primary label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />

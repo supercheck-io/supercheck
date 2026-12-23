@@ -46,8 +46,10 @@ export default function TabLayout() {
         tabBarActiveTintColor: colors.text,
         tabBarInactiveTintColor: colors.mutedText,
         tabBarStyle: { backgroundColor: colors.page, borderTopColor: colors.border, height: 58 + insets.bottom, paddingTop: 4 },
+        // The bar has a fixed height, as the system's own tab bars do.
+        tabBarAllowFontScaling: false,
         tabBarLabelStyle: { fontFamily: FONT.medium, fontSize: 11, lineHeight: 14 },
-        tabBarBadgeStyle: { backgroundColor: colors.failure, color: "#ffffff", fontFamily: FONT.semibold, fontSize: 11 },
+        tabBarBadgeStyle: { backgroundColor: "#e7000b", color: "#ffffff", fontFamily: FONT.semibold, fontSize: 11 },
         sceneStyle: { backgroundColor: colors.page },
       }}
     >

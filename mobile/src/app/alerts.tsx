@@ -9,7 +9,7 @@ import { openProject, useAlerts, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { Alert } from "@/lib/types";
 
-/** What this person's phones were sent, so an alert swiped away in a hurry is not lost. */
+/** What happened in this person's projects, so an alert swiped away in a hurry is not lost. */
 export default function AlertsScreen() {
   const colors = useColors();
   const router = useRouter();
@@ -51,9 +51,9 @@ export default function AlertsScreen() {
           </Fragment>
         ))
       ) : (
-        <Empty title="No alerts" text="Alerts sent to this phone appear here." />
+        <Empty title="No alerts" text="Incidents and failures in your projects appear here." />
       )}
-      <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>Alerts you swiped away stay here for 7 days.</Txt>
+      {days.size ? <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>Alerts stay here for 7 days, also the ones you swiped away.</Txt> : null}
     </Screen>
   );
 }

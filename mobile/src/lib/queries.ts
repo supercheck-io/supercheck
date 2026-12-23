@@ -185,7 +185,7 @@ export const usePostStatus = () =>
     });
   });
 
-type DeviceChange = Partial<Pick<DeviceSettings, "breakThrough" | "jobFailures" | "hideDetails" | "quietHours" | "projectLevels">>;
+type DeviceChange = Partial<Pick<DeviceSettings, "breakThrough" | "jobFailures" | "hideDetails" | "quietHours" | "quietStart" | "quietEnd" | "projectLevels">>;
 
 /** Saves an alert setting. The switch moves at once and moves back when the server refuses. */
 export function useDeviceSettings() {
