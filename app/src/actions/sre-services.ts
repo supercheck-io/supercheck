@@ -293,16 +293,22 @@ function normalizeService(row: typeof sreServices.$inferSelect): SreServiceListI
   };
 }
 
-/** Adds each owner's name with one query, and none when no service has a person as owner. */
+/** Adds each owner's name with one query, and none when no service has a person as owner.
+ * Display only: a failed lookup leaves the names out, so a saved change is not reported as failed. */
 async function withOwnerNames(services: SreServiceListItem[]): Promise<SreServiceListItem[]> {
   const ids = [...new Set(services.flatMap((service) => service.ownerUserId ?? []))];
   if (!ids.length) return services;
-  const people = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids));
-  const names = new Map(people.map((person) => [person.id, person.name]));
-  return services.map((service) => ({
-    ...service,
-    ownerName: service.ownerUserId ? names.get(service.ownerUserId) ?? null : null,
-  }));
+  try {
+    const people = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids));
+    const names = new Map(people.map((person) => [person.id, person.name]));
+    return services.map((service) => ({
+      ...service,
+      ownerName: service.ownerUserId ? names.get(service.ownerUserId) ?? null : null,
+    }));
+  } catch (error) {
+    logger.error({ error }, "Failed to look up service owner names");
+    return services;
+  }
 }
 
 // The owner must be an org member who can act on this project's incidents (editor or above).

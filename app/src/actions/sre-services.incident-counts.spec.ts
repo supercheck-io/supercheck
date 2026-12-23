@@ -73,4 +73,13 @@ describe("getSreServices incidents in the last 30 days", () => {
     const result = await getSreServices("p1");
     expect(result.success && result.services.map((s) => s.ownerName)).toEqual(["Pat Lab", null]);
   });
+
+  it("still returns the services when the owner lookup fails", async () => {
+    mockSelect
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => [{ ...serviceRow("s1"), ownerUserId: "u7" }] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ groupBy: async () => [] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: async () => { throw new Error("connection lost"); } }) });
+    const result = await getSreServices("p1");
+    expect(result.success && result.services.map((s) => s.id)).toEqual(["s1"]);
+  });
 });

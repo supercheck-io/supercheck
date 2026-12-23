@@ -19,7 +19,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Options that had no effect are refused.** These used to be ignored, and now fail with the reason:
   - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
   - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` without the matching `--repeat`.
-- **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601 with a time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
+- **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
 
 ### Fixed
 
