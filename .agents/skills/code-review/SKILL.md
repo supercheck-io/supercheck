@@ -91,7 +91,7 @@ flowchart TD
 ```
 
 - Run proportionate focused checks and broaden for shared/high-risk contracts (commands in `supercheck-testing-qa`).
-- CI coverage gaps to account for: `*.db.spec.ts` suites run only under `npm run test:db`, not `npm test`; the PR E2E job only typechecks and lists specs (`playwright test --list`), and the browser suite runs in `e2e-full.yml`. A green PR does not prove either.
+- Test coverage gaps to account for: `npm test` skips `*.db.spec.ts` (PR CI runs them with `npm run test:db`). PRs that touch the app, worker or `deploy/docker` run only the `@critical` browser tests (`compose-e2e.yml`); the E2E job in `pr-validation.yml` just typechecks and lists specs. The full suite runs at release (`compose-e2e.yml` with `full: true`, without a worker, so without `@execution` tests) and by hand against staging (`e2e-full.yml`), so a green PR does not prove it.
 - Confirm whitespace/diff checks, package contents, ignored/generated files, migrations, and docs/skills parity.
 - Separate commit readiness from merge and release readiness.
 - An unavailable browser/provider/production check is a disclosed acceptance boundary, never a pass.

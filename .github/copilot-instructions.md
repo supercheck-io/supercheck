@@ -32,19 +32,20 @@ npm run generate-docs
 
 ## High-Level Architecture
 
-- Supercheck is organized into five primary packages:
+- Supercheck is organized into these packages:
   - `/app`: Next.js frontend + API
   - `/worker`: NestJS BullMQ workers for Playwright, k6, and monitor execution
   - `/docs`: Next.js docs site
   - `/cli`: Command-line client
   - `/recorder`: Browser recorder and extension packages
+  - `/tools`: Cloudflare Worker behind the free tools on the site
 - Execution flow is: UI/API request -> App API route creates/updates DB run rows -> App enqueues BullMQ jobs in Redis -> Worker processors execute and update statuses/artifacts -> results are stored in Postgres + S3-compatible storage (RustFS).
 - Queue topology is intentionally mixed:
   - Playwright: single global queue (`playwright-global`)
   - k6: global queue (`k6-global`) plus per-location queues (e.g., `k6-local`, `k6-us-east`) — dynamically created from `locations` DB table
   - Monitor: per-location queues only (e.g., `monitor-local`, `monitor-us-east`) — dynamically created from `locations` DB table
 - Worker location routing is controlled by `WORKER_LOCATION` in `/worker/src/k6/k6.module.ts` and `/worker/src/monitor/monitor.module.ts`.
-- Scheduling now runs in the App side (see worker `AppModule` comment: scheduler module removed from worker).
+- Schedulers run in the App, not in the worker.
 
 ## Key Conventions
 
@@ -79,7 +80,11 @@ npm run generate-docs
   - `/worker/src/k6/k6.constants.ts`
   - `/worker/src/monitor/monitor.constants.ts`
 - Do not rename queue constants in one place only.
-- After any location CRUD, call `invalidateLocationCache()`, `invalidateQueueMaps()`, `invalidateQueueEventHub()`, and `invalidateBullBoard()` (from `@/lib/bull-board/state`). `invalidateQueueMaps()` publishes `supercheck:queue-refresh` so other app replicas and workers apply the same change. App state is shared on `globalThis`; refresh only changed regional clients and preserve global/scheduler/unchanged regional clients. Keep disabled k6 clients and capacity events while admitted work remains; exclude them from new routing and dashboard lists. Reconcile missed events (including an empty enabled set), preserve clients during DB outages, and serialize queue/event-hub refreshes. Do not keep a second in-memory location or Bull Board cache that ignores that event.
+- After any location CRUD, call `invalidateLocationCache()`, `invalidateQueueMaps()`, `invalidateQueueEventHub()`, and `invalidateBullBoard()` (from `@/lib/bull-board/state`). `invalidateQueueMaps()` publishes `supercheck:queue-refresh` so other app replicas and workers apply the same change. When you change that refresh:
+  - App state is shared on `globalThis`. Refresh only changed regional clients; preserve global, scheduler and unchanged ones.
+  - Keep disabled k6 clients and capacity events while admitted work remains, but exclude them from new routing and dashboard lists.
+  - Reconcile missed events (including an empty enabled set), preserve clients during DB outages, and serialize queue/event-hub refreshes.
+  - Do not keep a second in-memory location or Bull Board cache that ignores that event.
 - Pass Redis options to app `QueueEvents` so BullMQ owns its dedicated blocking connection. An untracked external Redis duplicate leaks because BullMQ duplicates it again.
 
 ### Execution and scaling behavior
