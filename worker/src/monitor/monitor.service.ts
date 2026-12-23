@@ -48,6 +48,7 @@ import {
   ErrorContext,
 } from '../common/errors/standardized-error-handler';
 import { ResourceManagerService } from '../common/resources/resource-manager.service';
+import { WORKER_INTERRUPTED_ERROR } from '../common/security/container-executor.service';
 import { decodeStoredTestScript } from '../common/utils/test-script';
 import {
   LocationService,
@@ -176,6 +177,9 @@ export const checkTimeoutSeconds = (
   fallback: number,
 ): number =>
   Math.min(configured ?? fallback, TIMEOUTS_SECONDS.MONITOR_CHECK_MAX);
+
+/** The runner stopped before the check finished, so there is no result for the target. */
+class CheckInterruptedError extends Error {}
 
 @Injectable()
 export class MonitorService {
@@ -565,9 +569,12 @@ export class MonitorService {
       // A busy organization slot is not a target failure; let the processor
       // defer the check instead of recording a false down result.
       if (error instanceof ExecutionCapacityError) throw error;
-      if (error instanceof ExecutionEntitlementError) {
-        // No entitlement or allowance is not a target failure: skip the check
-        // like a billing hold instead of recording a false down result.
+      if (
+        error instanceof ExecutionEntitlementError ||
+        error instanceof CheckInterruptedError
+      ) {
+        // No entitlement or allowance, or a lost runner, is not a target failure:
+        // skip the check like a billing hold instead of recording a false down result.
         this.logger.warn(
           `Skipping monitor ${jobData.monitorId}: ${error.message}`,
         );
@@ -3661,6 +3668,10 @@ export class MonitorService {
         error instanceof ExecutionEntitlementError
       )
         throw error;
+      // The runner was lost mid-check, which says nothing about the target. Skipped, not retried: the test
+      // already ran in part, and the next scheduled check covers it.
+      if (getErrorMessage(error) === WORKER_INTERRUPTED_ERROR)
+        throw new CheckInterruptedError(WORKER_INTERRUPTED_ERROR);
       const responseTimeMs = Date.now() - startTime;
 
       // A crashed test rethrows its message, which can quote customer run output.

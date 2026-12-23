@@ -4450,6 +4450,37 @@ describe('MonitorService', () => {
       ).resolves.toBeNull();
     });
 
+    it.each([
+      ['lost its runner', 'Interrupted by worker restart', null],
+      ['crashed', 'spawn failed', { status: 'error', isUp: false }],
+    ])(
+      'handles a synthetic check that %s',
+      async (_name, message, expected) => {
+        mockDbService.getTestById.mockResolvedValue({
+          id: 'test-1',
+          title: 'Health',
+          script: 'test("health", async () => {});',
+        });
+        mockExecutionService.runSingleTest.mockRejectedValue(
+          new Error(message),
+        );
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          status: 'active',
+          organizationId: 'org-1',
+        });
+        const result = await runCheck({
+          monitorId: 'monitor-1',
+          type: 'synthetic_test',
+          target: '',
+          config: { testId: 'test-1' },
+        } as never);
+        // Null is a skipped check: no result is stored and nobody is alerted.
+        if (expected === null) expect(result).toBeNull();
+        else expect(result).toMatchObject(expected);
+      },
+    );
+
     it.each([false, true])(
       'preserves the check result when receipt failure is %s',
       async (failReceipt) => {

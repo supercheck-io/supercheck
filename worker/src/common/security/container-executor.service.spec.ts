@@ -764,7 +764,7 @@ describe('ContainerExecutorService', () => {
           ) => {
             service['shutdownDeletedRunIds'].add('run-8');
             await collect();
-            return { exitCode: 0, timedOut: false, cancelled: false };
+            return { exitCode: 0, timedOut: false, podLost: false };
           },
         );
       service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
@@ -784,7 +784,7 @@ describe('ContainerExecutorService', () => {
     describe('pod that never starts', () => {
       const runWithPendingPod = async (
         podAfterDelete: unknown,
-        outcome = { exitCode: 124, timedOut: true, cancelled: false },
+        outcome = { exitCode: 124, timedOut: true, podLost: false },
         podAfterJobDelete?: unknown,
       ) => {
         const deleteNamespacedJob = jest.fn().mockResolvedValue({});
@@ -1031,7 +1031,7 @@ describe('ContainerExecutorService', () => {
       it('does not re-queue a run that finished or was not timed out', async () => {
         const { result, deleteNamespacedJob } = await runWithPendingPod(
           { status: { phase: 'Pending' } },
-          { exitCode: 1, timedOut: false, cancelled: false },
+          { exitCode: 1, timedOut: false, podLost: false },
         );
         expect(deleteNamespacedJob).not.toHaveBeenCalled();
         expect(result.capacityExhausted).toBeUndefined();
@@ -1068,7 +1068,7 @@ describe('ContainerExecutorService', () => {
             collect: () => Promise<void>,
           ) => {
             await collect();
-            return { exitCode: 0, timedOut: false, cancelled: false };
+            return { exitCode: 0, timedOut: false, podLost: false };
           },
         );
       service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
@@ -1115,7 +1115,7 @@ describe('ContainerExecutorService', () => {
           expect(trackedKey).toMatch(/^job:/);
           // Shutdown's cleanup deletes every tracked Job and marks it.
           service['shutdownDeletedRunIds'].add(trackedKey);
-          return { exitCode: 137, timedOut: false, cancelled: true };
+          return { exitCode: 137, timedOut: false, podLost: true };
         });
 
       const result = await service.executeInContainer(
@@ -1776,6 +1776,71 @@ describe('ContainerExecutorService', () => {
       expect(outcome).toMatchObject({ exitCode: 1, message: undefined });
     });
 
+    it.each([
+      ['evicted before its script finished', 143, null, true],
+      ['evicted after its script finished', 1, 1, false],
+      ['evicted after it passed', 0, null, false],
+    ])(
+      'reads the outcome of a pod %s',
+      async (_name, exitCode, marker, podLost) => {
+        const running = {
+          status: {
+            containerStatuses: [
+              {
+                name: 'execution',
+                state: { running: { startedAt: new Date() } },
+              },
+            ],
+          },
+        };
+        const evicted = {
+          status: {
+            conditions: [{ type: 'DisruptionTarget', status: 'True' }],
+            containerStatuses: [
+              {
+                name: 'execution',
+                state: { terminated: { exitCode, reason: 'Error' } },
+              },
+            ],
+          },
+        };
+        service['coreApi'] = {
+          readNamespacedPod: jest
+            .fn()
+            .mockResolvedValueOnce(running)
+            .mockResolvedValue(evicted),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['sleep'] = jest.fn().mockResolvedValue(undefined);
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(marker);
+        const outcome = await service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          5000,
+          { startedAtMs: null, finishedAtMs: null },
+          jest.fn().mockResolvedValue(undefined),
+        );
+        expect(outcome).toMatchObject({ exitCode, podLost });
+      },
+    );
+
+    it('reports a pod that no longer exists as lost and bills only the time it ran', async () => {
+      service['coreApi'] = {
+        readNamespacedPod: jest
+          .fn()
+          .mockRejectedValue(new Error('HTTP-Code: 404 Message: NotFound')),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      const evidence = { startedAtMs: Date.now() - 5000, finishedAtMs: null };
+      const outcome = await service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        5000,
+        evidence,
+        jest.fn(),
+      );
+      expect(outcome).toMatchObject({ podLost: true, timedOut: false });
+      expect(evidence.finishedAtMs).not.toBeNull();
+    });
+
     it('records container start and finish times as billable evidence', async () => {
       const evidence = { startedAtMs: null, finishedAtMs: null } as {
         startedAtMs: number | null;
@@ -1898,7 +1963,7 @@ describe('ContainerExecutorService', () => {
       );
       expect(outcome).toMatchObject({
         exitCode: 137,
-        cancelled: false,
+        podLost: false,
         message: 'OOMKilled',
       });
     });
@@ -1951,7 +2016,7 @@ describe('ContainerExecutorService', () => {
               collect: () => Promise<void>,
             ) => {
               if (!earlyTermination) await collect();
-              return { exitCode: 0, timedOut: false, cancelled: false };
+              return { exitCode: 0, timedOut: false, podLost: false };
             },
           );
         service['startLogStreamWithReconnect'] = jest
@@ -2216,12 +2281,19 @@ describe('ContainerExecutorService', () => {
     );
 
     describe.each([
-      [true, true, false, 'Interrupted by worker restart'],
-      [true, false, false, 'Interrupted by worker restart'], // killed before it vanished
-      [false, true, true, 'Execution cancelled (exit code 137)'],
+      ['deleted by shutdown', true, true, false, WORKER_INTERRUPTED_ERROR],
+      ['killed by shutdown', true, false, false, WORKER_INTERRUPTED_ERROR],
+      ['lost with its node', false, true, false, WORKER_INTERRUPTED_ERROR],
+      [
+        'deleted as the user cancels',
+        false,
+        true,
+        true,
+        'Execution cancelled (exit code 137)',
+      ],
     ])(
-      'when the pod disappears (deleted by shutdown=%s)',
-      (deletedByShutdown, podGone, cancelled, error) => {
+      'when the pod is %s',
+      (_name, deletedByShutdown, podLost, cancelled, error) => {
         it(`reports cancelled=${cancelled}`, async () => {
           service['batchApi'] = {
             createNamespacedJob: jest
@@ -2235,8 +2307,11 @@ describe('ContainerExecutorService', () => {
           service['waitForExecutionOutcome'] = jest.fn().mockResolvedValue({
             exitCode: 137,
             timedOut: false,
-            cancelled: podGone,
+            podLost,
           });
+          jest
+            .spyOn(service['cancellationService'], 'isCancelled')
+            .mockResolvedValue(cancelled);
           service['startLogStreamWithReconnect'] = jest
             .fn()
             .mockReturnValue(new AbortController());
@@ -2253,7 +2328,7 @@ describe('ContainerExecutorService', () => {
 
           expect(result.success).toBe(false);
           expect(result.cancelled).toBe(cancelled);
-          expect(result.interrupted ?? false).toBe(deletedByShutdown);
+          expect(result.interrupted ?? false).toBe(!cancelled);
           expect(result.error).toBe(error);
           expect(service['shutdownDeletedRunIds'].has('run-9')).toBe(false);
         });
