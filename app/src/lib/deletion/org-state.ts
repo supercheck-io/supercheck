@@ -49,7 +49,7 @@ export async function isOrgPendingDeletion(organizationId: string | null | undef
 }
 
 /** Pending state read on the caller's own transaction (no second connection), optionally locking the organization row. */
-export async function readOrgPendingOn(tx: Pick<typeof db, "select">, organizationId: string, lock: "share" | "update"): Promise<boolean | null> {
+export async function readOrgPendingOn(tx: Pick<typeof db, "select">, organizationId: string, lock: "share" | "no key update" | "update"): Promise<boolean | null> {
   const [row] = await tx.select({ at: organization.deletionRequestedAt }).from(organization).where(eq(organization.id, organizationId)).for(lock);
   return row ? !!row.at : null;
 }
