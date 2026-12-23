@@ -22,12 +22,13 @@ export type PendingJobAlert = Pick<
   withReason?: boolean;
 };
 
-/** `base` (a jsonb expression) plus the owed alert, due for takeover once the lease has passed. */
+/** `base` (a jsonb expression) plus the owed alert, due for takeover once the lease has passed. Pass 0 when no worker holds it. */
 export function withPendingJobAlert(
   base: SQLWrapper,
   alert: PendingJobAlert | SQL,
+  leaseSeconds = JOB_ALERT_LEASE_SECONDS,
 ): SQL {
   const fields =
     'finalStatus' in alert ? sql`${JSON.stringify(alert)}::text::jsonb` : alert;
-  return sql`coalesce(${base}, '{}'::jsonb) || jsonb_build_object(${PENDING_JOB_ALERT_KEY}::text, ${fields} || jsonb_build_object('dueAt', extract(epoch from now()) + ${JOB_ALERT_LEASE_SECONDS}::int))`;
+  return sql`coalesce(${base}, '{}'::jsonb) || jsonb_build_object(${PENDING_JOB_ALERT_KEY}::text, ${fields} || jsonb_build_object('dueAt', extract(epoch from now()) + ${leaseSeconds}::int))`;
 }

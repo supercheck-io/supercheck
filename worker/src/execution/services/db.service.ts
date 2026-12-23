@@ -1002,6 +1002,7 @@ export class DbService implements OnModuleInit {
         metadata: sql`CASE WHEN ${runs.jobId} IS NULL THEN ${runs.metadata} ELSE ${withPendingJobAlert(
           runs.metadata,
           sql`jsonb_build_object('finalStatus', 'failed', 'durationSeconds', 0, 'location', ${runs.location}, 'totalTests', 1, 'passedTests', 0, 'withReason', true)`,
+          0,
         )} END`,
       })
       .where(
