@@ -18,6 +18,7 @@
     "getMaintenanceWindow",
     "createMonitor",
     "createMonitorNotification",
+    "checkMonitorNow",
     "replaceMonitorTags",
     "rotateHeartbeatUrl",
     "heartbeatPingPost",

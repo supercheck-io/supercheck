@@ -7509,6 +7509,58 @@ paths:
               description: Seconds to wait before retrying.
               schema:
                 type: integer
+  /api/monitors/{id}/check:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Monitor ID
+    post:
+      operationId: checkMonitorNow
+      summary: Check a monitor now
+      description: "Runs one check in every location of the monitor, outside its
+        schedule. It is a normal check: it counts for uptime and can send alerts
+        and open incidents. Requires monitor manage or update permission. One
+        check per monitor every 30 seconds. The check runs in the background;
+        read its result with `GET /api/monitors/{id}/results`."
+      tags:
+        - Monitors
+      responses:
+        "202":
+          description: Check started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  message:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "402":
+          description: "Checking needs an active subscription (Supercheck Cloud only), for
+            example after a trial has ended. Body: `{ error, code }`."
+        "403":
+          description: Insufficient permission
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The monitor is paused, or it is a heartbeat monitor, which has no
+            check to run
+        "429":
+          description: This monitor was checked in the last 30 seconds
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          description: Internal server error
   /api/monitors/{id}/notifications:
     parameters:
       - name: id
