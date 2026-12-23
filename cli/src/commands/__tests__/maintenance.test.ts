@@ -235,6 +235,13 @@ describe('maintenance --service by name', () => {
     expect(mockGet).toHaveBeenLastCalledWith('/api/maintenance-windows', { serviceId: id(6) })
   })
 
+  it('fetches the service list once for several names', async () => {
+    await run('create', '--title', 'T', '--service', 'Checkout', '--service', 'Pay', '--start', 'now', '--duration', '1h')
+    expect(mockPost.mock.calls[0]![1]).toMatchObject({ targets: { serviceIds: [id(5), id(6)] } })
+    await run('update', id(9), '--service', 'Checkout', '--service', 'Pay')
+    expect(mockGet.mock.calls).toEqual([['/api/sre/services'], ['/api/sre/services']]) // one per command
+  })
+
   it('refuses an unknown name before anything is written', async () => {
     await expect(run('create', '--title', 'T', '--service', 'nope', '--start', 'now', '--duration', '1h')).rejects.toThrow('No service named "nope"')
     expect(mockPost).not.toHaveBeenCalled()
