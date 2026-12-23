@@ -654,3 +654,39 @@ it("does not advance the hourly cursor past hours whose combined row is missing"
   ))).length;
   expect(await combinedAt(at(60))).toBe(1);
 });
+
+describe("cycle counting for status pages and dashboards", () => {
+  it("runs without just-in-time compilation, which costs far more than the query", async () => {
+    // auto_explain reports the plan PostgreSQL really used. A cost limit of 0 compiles every query that allows it.
+    const plans: string[] = [];
+    const explained = postgres(`${process.env.TEST_DATABASE_URL!.replace(/\/[^/]*$/, "")}/${name}`, {
+      max: 1,
+      onnotice: (notice) => plans.push(String(notice.message)),
+    });
+    const original = mockDatabase;
+    try {
+      await explained.unsafe(`LOAD 'auto_explain'; SET auto_explain.log_min_duration = 0; SET auto_explain.log_analyze = on;
+        SET auto_explain.log_level = notice; SET jit = on; SET jit_above_cost = 0`);
+      mockDatabase = drizzle(explained, { schema });
+      const now = new Date();
+      await original.insert(schema.monitorResults).values({
+        monitorId, checkedAt: new Date(now.getTime() - 60_000), location: "local", status: "up", isUp: true, executionGroupId: randomUUID(),
+      });
+      plans.length = 0;
+      const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId], new Date(now.getTime() - 3_600_000), now);
+
+      await monitorAggregationService.getRawCycleCountsForDays([{ monitorId, day: now.toISOString().slice(0, 10) }], now);
+
+      expect(counts.get(monitorId)).toMatchObject({ totalChecks: 1, successfulChecks: 1 });
+      // Grouped and ungrouped checks, for the hours and for the days.
+      const listed = plans.filter((plan) => plan.includes("jsonb_to_recordset"));
+      expect(listed).toHaveLength(4);
+      expect(listed.filter((plan) => plan.includes("JIT:"))).toEqual([]);
+      // Only these queries: the session keeps its setting.
+      expect((await explained`SHOW jit`)[0].jit).toBe("on");
+    } finally {
+      mockDatabase = original;
+      await explained.end({ timeout: 5 });
+    }
+  });
+});
