@@ -848,8 +848,9 @@ export class CapacityManager {
       const { runs } = await import('@/db/schema');
       const { and, eq } = await import('drizzle-orm');
       try {
+        const { withOwedJobAlert } = await import('./owed-job-alert');
         // Job ids are run ids, and the payload that would say otherwise is the unreadable part.
-        await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: reason })
+        await db.update(runs).set({ status: 'failed', completedAt: new Date(), errorDetails: reason, metadata: withOwedJobAlert() })
           .where(and(eq(runs.id, jobId), eq(runs.status, 'queued')));
       } catch (recordError) {
         await this.requeue(redis, organizationId, score, jobId);
@@ -952,9 +953,11 @@ export class CapacityManager {
           const { db } = await import('@/utils/db');
           const { runs } = await import('@/db/schema');
           const { and, eq, inArray } = await import('drizzle-orm');
+          const { withOwedJobAlert } = await import('./owed-job-alert');
           await db.update(runs).set({
             status: 'failed',
             completedAt: new Date(),
+            metadata: withOwedJobAlert(),
           }).where(and(eq(runs.id, jobData.runId), inArray(runs.status, ['queued', 'running'])));
           logger.warn({ runId: jobData.runId }, "Marked orphaned run as failed after promotion failure");
         } catch (dbError) {
@@ -1464,6 +1467,7 @@ export async function failRunsOnUnservedQueues(
   const { and, eq, inArray, isNull, ne, or, sql } = await import('drizzle-orm');
   const { RUN_CANCELLATION_MARKER } = await import('./run-cancellation-marker');
   const { UNSERVED_QUEUE_RUN_MESSAGE } = await import('./execution-errors');
+  const { withOwedJobAlert } = await import('./owed-job-alert');
 
   let failedRuns = 0;
   for (const queue of confirmed) {
@@ -1488,6 +1492,7 @@ export async function failRunsOnUnservedQueues(
             durationMs: 0,
             completedAt: new Date(),
             errorDetails: UNSERVED_QUEUE_RUN_MESSAGE,
+            metadata: withOwedJobAlert(),
           }).where(and(
             eq(runs.id, (job.data?.runId as string | undefined) ?? id),
             inArray(runs.status, ['queued', 'running']),

@@ -558,7 +558,8 @@ describe("scheduled job bookkeeping", () => {
       .mockReturnValueOnce(selectRows([{ status: "active" }]))
       .mockReturnValueOnce(selectRows([]));
     await processScheduledJob(scheduledJob);
-    expect(JSON.stringify(sets)).not.toContain("secret internal detail");
+    expect(sets.map((values) => values.errorDetails)).toContain("Failed to prepare test scripts");
+    expect(JSON.stringify(sets.map((values) => values.errorDetails))).not.toContain("secret internal detail");
   });
 });
 

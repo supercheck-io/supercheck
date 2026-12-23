@@ -1,4 +1,5 @@
 jest.mock("@/utils/db", () => ({ db: { update: jest.fn(() => ({ set: jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) })) })) } }));
+import { SQL } from "drizzle-orm";
 jest.mock("./execution/execution-policy", () => ({ getExecutionPolicy: jest.fn().mockResolvedValue({ tier: "paid", priority: 0 }), assertExecutionWorkload: jest.fn().mockResolvedValue(undefined), ExecutionWorkloadError: class ExecutionWorkloadError extends Error { constructor(message: string, readonly status: 400 | 402 = 400, readonly inFlightOnly = false) { super(message); } } }));
 /**
  * Capacity Manager Tests
@@ -233,7 +234,11 @@ describe('CapacityManager', () => {
       it('is failed and dropped instead of holding the head of the queue forever', async () => {
         mockRedisGet.mockResolvedValue('{"type": not json');
         const { db } = jest.requireMock('@/utils/db');
+        const set = jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) }));
+        db.update.mockReturnValueOnce({ set });
         expect(await capacityManager['promoteJob'](testOrgId, queued.jobId)).toBe(false);
+        // The run never reaches a worker, so it owes the job alert itself.
+        expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', metadata: expect.any(SQL) }));
         expect(getExecutionPolicy).not.toHaveBeenCalledWith(expect.anything());
         expect(mockRedisZrem).toHaveBeenCalledWith(expect.stringContaining(testOrgId), queued.jobId);
         expect(db.update).toHaveBeenCalled();
@@ -1421,6 +1426,8 @@ describe('Unserved-queue sweep', () => {
   it('waits for a second pass before touching a queue with no worker', async () => {
     const job = makeJob();
     where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1', jobId: 'parent-job' }]) });
+    const set = jest.fn(() => ({ where }));
+    jest.requireMock('@/utils/db').db.update.mockReturnValue({ set });
     const queue = makeQueue('k6-nowhere-1', { j1: job });
     expect(await failRunsOnUnservedQueues([queue])).toBe(0);
     expect(job.remove).not.toHaveBeenCalled();
@@ -1429,6 +1436,7 @@ describe('Unserved-queue sweep', () => {
     expect(where).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith('org-1', 'j1');
     expect(syncJobStatus).toHaveBeenCalledWith(expect.anything(), 'parent-job');
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', metadata: expect.any(SQL) }));
   });
 
   it('never touches a queue a worker still heartbeats for', async () => {
