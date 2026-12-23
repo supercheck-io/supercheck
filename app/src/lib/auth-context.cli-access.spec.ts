@@ -53,6 +53,12 @@ describe("a valid CLI token whose owner lost access", () => {
     expect(authErrorStatus(await caught())).toBe(401);
   });
 
+  it("is a 403 when the owner's stored role is not a single role", async () => {
+    tokenWithAccess({ projectId: "project-a", projectName: "A", projectOrgId: "org", orgRole: "project_editor,project_viewer" });
+    expect(authErrorStatus(await caught())).toBe(403);
+    expect(db.update).not.toHaveBeenCalled();
+  });
+
   it("still authenticates an owner who has a role", async () => {
     tokenWithAccess({ projectId: "project-a", projectName: "A", projectOrgId: "org", orgRole: "org_owner" });
     await expect(requireAuthContext()).resolves.toMatchObject({ userId: "user", isCliAuth: true, cliTokenId: "key" });

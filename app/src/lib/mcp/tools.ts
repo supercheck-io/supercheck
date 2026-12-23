@@ -21,7 +21,6 @@ import {
   sreInvestigationRecommendations,
   sreInvestigationRuns,
   sreServiceDependencies,
-  sreServiceHealthSnapshots,
   sreServiceOwners,
   sreServices,
   statusPageComponentMonitors,
@@ -41,6 +40,7 @@ import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError,
 import { getMcpResourceUrl, MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, MCP_READ_SCOPE, UNTRUSTED } from "./config";
 import { MCP_OUTPUT_SCHEMAS } from "./output-schemas";
 import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
+import { getServiceHealth } from "@/lib/sre/service-health";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
@@ -48,7 +48,7 @@ import { listDeployments, DEPLOYMENT_LIST_LIMIT } from "@/lib/sre/deployments";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sanitizeAgentSummary } from "@/lib/agent-test/run-summary";
-import { heartbeatSummary } from "@/lib/heartbeat/state";
+import { heartbeatSummary, monitorStatusForRead } from "@/lib/heartbeat/state";
 import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { runHasReportSql } from "@/lib/run-report";
@@ -391,12 +391,28 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   };
 
   tool("list_monitors", "List monitors with current status (targets are stripped of credentials and query strings). Heartbeat monitors add `heartbeat` (state, last ping, next expected ping, grace); the ping URL is never returned." + UNTRUSTED, "monitor", { ...page, status: z.enum(MONITOR_STATUS_VALUES).optional(), search: searchArg("name") }, async ({ limit, cursor, status, search }) => {
-    const rows = await db
+    // A heartbeat is returned with its live status, which can differ from the stored one until the worker handles its newest
+    // ping. The query keeps those heartbeats, and the status that is returned decides.
+    const statusMayDiffer = and(
+      eq(monitors.type, "heartbeat"),
+      or(
+        eq(monitors.status, "pending"),
+        sql`coalesce((${monitors.heartbeatState}->>'pingSeq')::bigint, 0) > coalesce((${monitors.heartbeatState}->>'evaluatedSeq')::bigint, 0)`,
+      ),
+    );
+    const readPage = (after: string | undefined) => db
       .select({ id: monitors.id, name: monitors.name, type: monitors.type, target: monitors.target, status: monitors.status, lastCheckAt: monitors.lastCheckAt, alertConfig: monitors.alertConfig, ...heartbeatColumns })
       .from(monitors)
-      .where(scope(monitors, [liveMonitor(), cursor ? lt(monitors.id, cursor) : undefined, status ? eq(monitors.status, status) : undefined, search ? ilike(monitors.name, likePattern(search)) : undefined]))
+      .where(scope(monitors, [liveMonitor(), after ? lt(monitors.id, after) : undefined, status ? or(eq(monitors.status, status), statusMayDiffer) : undefined, search ? ilike(monitors.name, likePattern(search)) : undefined]))
       .orderBy(desc(monitors.id))
       .limit(limit + 1);
+    let batch = await readPage(cursor);
+    const rows = batch.filter((m) => !status || monitorStatusForRead(m) === status);
+    // Rows were dropped: read on until the page is full or the list ends.
+    while (rows.length <= limit && batch.length > limit) {
+      batch = await readPage(batch[batch.length - 1].id);
+      rows.push(...batch.filter((m) => monitorStatusForRead(m) === status));
+    }
     const { items, nextCursor } = paged(rows, limit);
     return {
       monitors: items.map((m) => ({
@@ -404,7 +420,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         name: safeText(m.name, 255),
         type: m.type,
         target: safeTarget(m.target),
-        status: m.status,
+        status: monitorStatusForRead(m),
         lastCheckAt: iso(m.lastCheckAt),
         silentLocations: silentLocationsOf(m.config),
         ...thresholdFields(m.alertConfig),
@@ -644,7 +660,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         description: safeText(m.description),
         type: m.type,
         target: safeTarget(m.target),
-        status: m.status,
+        status: monitorStatusForRead(m),
         enabled: m.enabled,
         frequencyMinutes: m.frequencyMinutes,
         lastCheckAt: iso(m.lastCheckAt),
@@ -823,7 +839,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { services: items.map(serviceDto), nextCursor };
   });
 
-  tool("get_service", "Get one service with dependencies, owning teams and latest health." + UNTRUSTED, "sre_service", { id: idArg }, async ({ id }) => {
+  tool("get_service", "Get one service with dependencies, owning teams and current health." + UNTRUSTED, "sre_service", { id: idArg }, async ({ id }) => {
     const [s] = await db
       .select({ ...serviceColumns, repoUrl: sreServices.repoUrl })
       .from(sreServices)
@@ -849,12 +865,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       .from(sreServiceOwners)
       .where(and(eq(sreServiceOwners.serviceId, s.id), eq(sreServiceOwners.ownerType, "team")))
       .limit(MAX_CHILDREN);
-    const [health] = await db
-      .select({ health: sreServiceHealthSnapshots.health, healthScore: sreServiceHealthSnapshots.healthScore, windowEnd: sreServiceHealthSnapshots.windowEnd })
-      .from(sreServiceHealthSnapshots)
-      .where(and(eq(sreServiceHealthSnapshots.projectId, ctx.projectId), eq(sreServiceHealthSnapshots.serviceId, s.id)))
-      .orderBy(desc(sreServiceHealthSnapshots.windowEnd))
-      .limit(1);
+    const health = await getServiceHealth({ organizationId: ctx.organizationId, projectId: ctx.projectId, serviceId: s.id });
     return {
       service: {
         ...serviceDto(s),
@@ -862,7 +873,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         dependsOn: edges.filter((e) => e.sourceServiceId === s.id).map((e) => ref(e.targetServiceId)).filter(Boolean),
         dependedOnBy: edges.filter((e) => e.targetServiceId === s.id).map((e) => ref(e.sourceServiceId)).filter(Boolean),
         owners: owners.map((o) => ({ team: safeText(o.ownerRef, 200), role: o.role })),
-        latestHealth: health ? { health: health.health, healthScore: num(health.healthScore), windowEnd: iso(health.windowEnd) } : null,
+        latestHealth: { health: health.health, healthScore: health.healthScore, explanation: health.explanation },
       },
     };
   });

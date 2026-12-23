@@ -24,7 +24,7 @@ jest.mock("@/utils/db", () => ({
 import { Queue } from "bullmq";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import { db } from "@/utils/db";
-import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "./background-alert-triage-queue";
+import { enqueueSreAlertTriageJob, enqueueSreSourceFailure, enqueueSreSourceRecovery } from "./background-alert-triage-queue";
 
 const mockQueueConstructor = Queue as unknown as jest.Mock;
 const mockIsSreBackgroundAlertTriageEnabled = isSreBackgroundAlertTriageEnabled as jest.Mock;
@@ -127,6 +127,20 @@ describe("enqueueSreAlertTriageJob", () => {
     }
   });
 
+  it("queues a recovery under the worker's own job id, and nothing while incidents are off", async () => {
+    const recovery = { sourceType: "monitor" as const, sourceId: "018f0000-0000-7000-8000-000000000011", recoveredAt: "2026-01-01T00:00:00.000Z" };
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(false);
+    expect(await enqueueSreSourceRecovery(recovery)).toBeNull();
+    expect(mockAdd).not.toHaveBeenCalled();
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    await enqueueSreSourceRecovery(recovery);
+    expect(mockAdd).toHaveBeenCalledWith(
+      "source-recovery",
+      { sourceRecovery: recovery },
+      { jobId: `sre-recovery-monitor-${recovery.sourceId}-${Date.parse(recovery.recoveredAt)}` },
+    );
+  });
+
   it("bounds the source-failure add the same way", async () => {
     mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
     mockAdd.mockReturnValueOnce(new Promise(() => {}));
@@ -140,6 +154,16 @@ describe("enqueueSreAlertTriageJob", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it("keys a source failure by its check, also when it carries an earlier alert's time", async () => {
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    const failure = { sourceType: "monitor", sourceId: "018f0000-0000-7000-8000-000000000011", type: "monitor_failure", message: "down", firedAt: "2026-01-01T00:00:00.000Z" } as const;
+    await enqueueSreSourceFailure(failure);
+    expect(mockAdd).toHaveBeenLastCalledWith("source-failure", { sourceFailure: failure }, { jobId: `sre-failure-monitor-${failure.sourceId}-${Date.parse(failure.firedAt)}` });
+    const checkedAt = new Date("2026-01-01T00:05:00.000Z");
+    await enqueueSreSourceFailure(failure, checkedAt);
+    expect(mockAdd).toHaveBeenLastCalledWith("source-failure", { sourceFailure: failure }, { jobId: `sre-failure-monitor-${failure.sourceId}-${checkedAt.getTime()}` });
   });
 
   it("skips non-sent alerts before they reach the background queue", async () => {

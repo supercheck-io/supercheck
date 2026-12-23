@@ -444,7 +444,7 @@ export default function StatusPagesList() {
             action={createButton}
           />
         ) : (
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3 pb-4">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 pb-4">
             {statusPages.map((page) => {
               const statusConfig = getStatusConfig(page.status);
               const StatusIcon = statusConfig.icon;

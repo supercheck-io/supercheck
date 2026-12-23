@@ -320,6 +320,7 @@ import {
   MonitorService,
   MonitorAggregationBusyError,
   AGGREGATION_COMPLETED_TTL_SECONDS,
+  CheckInterruptedError,
 } from './monitor.service';
 import {
   requestPinnedMonitorTarget,
@@ -341,6 +342,7 @@ import { EnhancedValidationService } from '../common/validation/enhanced-validat
 import { CredentialSecurityService } from '../common/security/credential-security.service';
 import { StandardizedErrorHandler } from '../common/errors/standardized-error-handler';
 import { ResourceManagerService } from '../common/resources/resource-manager.service';
+import { WORKER_INTERRUPTED_ERROR } from '../common/security/container-executor.service';
 import { LocationService } from '../common/location/location.service';
 import { RedisService } from '../execution/services/redis.service';
 import { VariableResolverService } from '../common/services/variable-resolver.service';
@@ -1163,6 +1165,36 @@ describe('MonitorService', () => {
       expect((error as any).code).toBe('ETIMEDOUT');
     });
 
+    it.each([
+      ['canceled', 'ERR_CANCELED', 1, 'Request timed out after 1 second'],
+      [
+        'timeout of 30000ms exceeded',
+        'ECONNABORTED',
+        30,
+        'Request timed out after 30 seconds',
+      ],
+      // The network gave up before the limit: keep its own reason.
+      [
+        'connect ETIMEDOUT 203.0.113.1:443',
+        'ETIMEDOUT',
+        30,
+        'Code: ETIMEDOUT - connect ETIMEDOUT 203.0.113.1:443',
+      ],
+    ])(
+      'words a timeout for people: %s',
+      async (message, code, limit, shown) => {
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () => throwError(() => new AxiosError(message, code)),
+        );
+        const result = await service['executeHttpRequest'](
+          'https://example.com',
+          { timeoutSeconds: limit },
+        );
+        expect(result.status).toBe('timeout');
+        expect(result.details.errorMessage).toBe(shown);
+      },
+    );
+
     it('reports the wall-clock abort of a slow response as a timeout', async () => {
       const abort = new AxiosError('canceled', 'ERR_CANCELED');
       (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
@@ -1174,6 +1206,20 @@ describe('MonitorService', () => {
       );
       expect(result.status).toBe('timeout');
       expect(result.isUp).toBe(false);
+    });
+
+    it('states a certificate failure once, without the advice Node.js gives its operator', async () => {
+      const message =
+        'self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca';
+      const failure = new AxiosError(message, 'DEPTH_ZERO_SELF_SIGNED_CERT');
+      failure.cause = new Error(message);
+      (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
+        throwError(() => failure),
+      );
+      const result = await service['executeHttpRequest']('https://example.com');
+      expect(result.details.errorMessage).toBe(
+        'Code: DEPTH_ZERO_SELF_SIGNED_CERT - self-signed certificate',
+      );
     });
 
     it('should recognize DNS error code', () => {
@@ -1402,6 +1448,26 @@ describe('MonitorService', () => {
           authorizationError: 'DEPTH_ZERO_SELF_SIGNED_CERT',
         },
       });
+    });
+
+    it('keeps credentials in the target URL out of the logs', async () => {
+      const logged: unknown[] = [];
+      for (const level of ['debug', 'log', 'warn', 'error'] as const)
+        jest
+          .spyOn(service['logger'], level)
+          .mockImplementation((...args: unknown[]) => void logged.push(args));
+      const target =
+        'https://user:hunter2@example.com/health?api_key=s3cr3t-value';
+      await service['executeSslCheck'](target, {});
+      jest
+        .mocked(vettedLookup)
+        .mockRejectedValueOnce(new Error('lookup failed'));
+      await service['executeSslCheck'](target, {});
+
+      const text = JSON.stringify(logged);
+      expect(text).toContain('SSL Check to https://');
+      expect(text).toContain('SSL Check completed: https://');
+      expect(text).not.toMatch(/hunter2|s3cr3t-value/);
     });
 
     it('refuses an SSL check whose host resolves to a private address, without dialing', async () => {
@@ -1917,6 +1983,36 @@ describe('MonitorService', () => {
         );
         expect(JSON.stringify(result.details)).not.toContain('sekret-value');
         expect(result.details.errorMessage).toContain('***');
+      });
+
+      it('limits stored headers after scrubbing, so no part of a cut secret is kept', async () => {
+        jest
+          .mocked(resolveMonitorSecret)
+          .mockResolvedValueOnce({ ok: true, value: 'sekret-value' });
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () =>
+            of({
+              status: 200,
+              statusText: 'OK',
+              headers: {
+                server: 'nginx',
+                'x-echo': 'sekret-value '.repeat(300),
+                'content-security-policy': "default-src 'self'; ".repeat(200),
+              },
+              data: 'ok',
+            }),
+        );
+        const { details } = await service['executeHttpRequest'](
+          'https://example.com',
+          { auth: { type: 'bearer', secretKey: 'TOKEN' } } as never,
+          'mon-1',
+        );
+        expect(details.responseHeaders?.server).toBe('nginx');
+        expect(details.responseHeaders?.['x-echo']).toContain('[TRUNCATED]');
+        expect(JSON.stringify(details)).not.toContain('sekr');
+        expect(JSON.stringify(details.responseHeaders).length).toBeLessThan(
+          1100,
+        );
       });
 
       it('refuses to send a secret over plain http', async () => {
@@ -4292,6 +4388,34 @@ describe('MonitorService', () => {
       },
     );
 
+    it("runs in the organization's own capacity without taking the worker's test run slot", async () => {
+      mockDbService.getTestById.mockResolvedValue({
+        id: 'test-1',
+        title: 'Health',
+        organizationId: 'org-1',
+        script: 'test("health", async () => {});',
+      });
+      mockExecutionService.runSingleTest.mockClear();
+      mockExecutionService.runSingleTest.mockRejectedValueOnce(
+        new ExecutionCapacityError('occupied'),
+      );
+      await expect(
+        (
+          service as unknown as {
+            executeSyntheticTest: (
+              id: string,
+              config: { testId: string },
+            ) => Promise<unknown>;
+          }
+        ).executeSyntheticTest('monitor-1', { testId: 'test-1' }),
+      ).rejects.toBeInstanceOf(ExecutionCapacityError);
+      expect(mockExecutionService.runSingleTest).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: 'org-1' }),
+        true,
+        true,
+      );
+    });
+
     it('has no agent details for a passing test without a summary', async () => {
       mockDbService.getTestById.mockResolvedValue({
         id: 'test-1',
@@ -4448,6 +4572,202 @@ describe('MonitorService', () => {
           config: { testId: 'test-1' },
         } as never),
       ).resolves.toBeNull();
+    });
+
+    describe('a synthetic check that loses its runner', () => {
+      const counts = new Map<string, number>();
+      const check = (outcome: string, location = 'us-east') => {
+        mockDbService.getTestById.mockResolvedValue({
+          id: 'test-1',
+          title: 'Health',
+          script: 'test("health", async () => {});',
+        });
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          status: 'active',
+          organizationId: 'org-1',
+        });
+        if (outcome === 'ok')
+          mockExecutionService.runSingleTest.mockResolvedValueOnce({
+            success: true,
+            testId: 'run-1',
+          });
+        else
+          mockExecutionService.runSingleTest.mockRejectedValueOnce(
+            new Error(outcome),
+          );
+        return runCheck(
+          {
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+            config: { testId: 'test-1' },
+          } as never,
+          location as never,
+        )
+          .then((result) => result?.status)
+          .catch((error: unknown) =>
+            error instanceof CheckInterruptedError ? 'skipped' : 'threw',
+          );
+      };
+      const redis = mockRedisService.getClient();
+      let restore: () => void;
+
+      beforeEach(() => {
+        counts.clear();
+        const multi = redis.multi.getMockImplementation();
+        redis.multi.mockImplementation(() => {
+          let key = '';
+          const chain = {
+            incr: (k: string) => ((key = k), chain),
+            expire: () => chain,
+            exec: () => {
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+              return Promise.resolve([[null, counts.get(key)]]);
+            },
+          };
+          return chain;
+        });
+        redis.del.mockImplementation((key: string) => {
+          counts.delete(key);
+          return Promise.resolve(1);
+        });
+        restore = () => {
+          redis.multi.mockImplementation(multi);
+          redis.del.mockReset().mockResolvedValue(1);
+        };
+      });
+      afterEach(() => restore());
+
+      it('is skipped twice, then recorded as an error until a check completes', async () => {
+        const seen: unknown[] = [];
+        for (const outcome of [
+          ...Array<string>(4).fill(WORKER_INTERRUPTED_ERROR),
+          'ok',
+          WORKER_INTERRUPTED_ERROR,
+        ])
+          seen.push(await check(outcome));
+        expect(seen).toEqual([
+          'skipped',
+          'skipped',
+          'error',
+          'error',
+          'up',
+          'skipped',
+        ]);
+      });
+
+      it('counts each location on its own, and only checks in a row', async () => {
+        await check(WORKER_INTERRUPTED_ERROR);
+        await check(WORKER_INTERRUPTED_ERROR);
+        expect(await check(WORKER_INTERRUPTED_ERROR, 'eu-central')).toBe(
+          'skipped',
+        );
+        expect(await check('spawn failed')).toBe('error');
+        expect(await check(WORKER_INTERRUPTED_ERROR)).toBe('skipped');
+      });
+
+      it('starts the count again when a check ends before its test runs', async () => {
+        await check(WORKER_INTERRUPTED_ERROR);
+        await check(WORKER_INTERRUPTED_ERROR);
+        mockDbService.getTestById.mockResolvedValueOnce(null);
+        await runCheck(
+          {
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+            config: { testId: 'test-1' },
+          } as never,
+          'us-east',
+        );
+        expect(await check(WORKER_INTERRUPTED_ERROR)).toBe('skipped');
+      });
+
+      it('keeps the results of the other locations of a single job', async () => {
+        const execute = jest.spyOn(service, 'executeMonitor');
+        const run = () =>
+          service.executeMonitorWithLocations({
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+          } as never);
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          config: null,
+        });
+        jest
+          .spyOn(service['locationService'], 'getEffectiveLocations')
+          .mockReturnValue(['us-east', 'eu-central'] as never);
+        const lost = new CheckInterruptedError('lost');
+        const down = { location: 'eu-central', status: 'down' };
+        execute.mockRejectedValueOnce(lost);
+        execute.mockResolvedValueOnce(down as never);
+        await expect(run()).resolves.toEqual([down]);
+        execute.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+        await expect(run()).rejects.toBe(lost);
+        execute.mockRestore();
+      });
+
+      it('has no result when the lost location was failing and its monitor is down', async () => {
+        const execute = jest.spyOn(service, 'executeMonitor');
+        const lost = new CheckInterruptedError('lost');
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          status: 'down',
+          config: null,
+        });
+        jest
+          .spyOn(service['locationService'], 'getEffectiveLocations')
+          .mockReturnValue(['us-east', 'eu-central'] as never);
+        const up = { location: 'us-east', status: 'up', isUp: true };
+        const run = (last: { isUp: boolean } | undefined) => {
+          mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce(
+            last,
+          );
+          execute
+            .mockResolvedValueOnce(up as never)
+            .mockRejectedValueOnce(lost);
+          return service.executeMonitorWithLocations({
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+          } as never);
+        };
+        // us-east alone would read as a recovery of the outage in eu-central.
+        await expect(run({ isUp: false })).rejects.toBe(lost);
+        await expect(run({ isUp: true })).resolves.toEqual([up]);
+        execute.mockRestore();
+      });
+
+      it('treats an unreadable last result as failing, and needs none while the monitor is up', async () => {
+        const { findFirst } = mockDbService.db.query.monitors;
+        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'down' });
+        mockDbService.db.query.monitorResults.findFirst.mockRejectedValueOnce(
+          new Error('db down'),
+        );
+        await expect(
+          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+        ).resolves.toBe(true);
+        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'up' });
+        await expect(
+          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+        ).resolves.toBe(false);
+      });
+
+      it('does not hold a finished or interrupted check while Redis is down', async () => {
+        redis.del.mockReturnValue(new Promise(() => {}));
+        expect(await check('ok')).toBe('up');
+        redis.multi.mockReturnValue({
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: () => new Promise(() => {}),
+        });
+        jest.useFakeTimers();
+        const interrupted = check(WORKER_INTERRUPTED_ERROR);
+        await jest.advanceTimersByTimeAsync(5_000);
+        jest.useRealTimers();
+        expect(await interrupted).toBe('skipped');
+      });
     });
 
     it.each([false, true])(
@@ -5214,6 +5534,50 @@ describe('MonitorService', () => {
         expect.objectContaining({
           currentStatus: 'down',
           reason: 'Monitor is down in 1 location',
+        }),
+      );
+    });
+
+    it('says why a one-location monitor is down', async () => {
+      const monitorWithOneLocation = {
+        ...mockMonitor,
+        status: 'up',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(
+        monitorWithOneLocation,
+      );
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('down');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults(
+        [
+          {
+            ...result('eu-central'),
+            isUp: false,
+            status: 'down',
+            details: { errorMessage: 'Received status code: 500' },
+          },
+        ],
+        { persisted: true },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'down',
+          reason: 'Received status code: 500',
         }),
       );
     });

@@ -230,6 +230,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 - [MCP server for AI tools](https://supercheck.io/docs/mcp)
 - [REST API](https://supercheck.io/docs/api)
 - [Recorder](https://supercheck.io/docs/recorder)
+- Guides: [Playwright synthetic monitoring](https://supercheck.io/blog/playwright-synthetic-monitoring) and [migrating from Checkly](https://supercheck.io/blog/migrate-from-checkly)
 - [Changelog](https://supercheck.io/changelog) and [blog](https://supercheck.io/blog)
 
 ## Contributing and security

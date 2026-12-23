@@ -45,10 +45,10 @@ it.each(["blockUntilSubscribed", "requireValidPolarCustomer"] as const)(
     expect(runSreEvidenceBriefGeneration).not.toHaveBeenCalled();
   },
 );
-it("passes permitted requests through existing subscription checks", async () => {
+it("asks for a plan, not a trial, like the other AI features", async () => {
   expect(await generateSreEvidenceBrief(input)).toEqual({ success: false, error: "No incident" });
-  expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith("org");
-  expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith("org");
+  expect(subscriptionService.blockUntilSubscribed).toHaveBeenCalledWith("org", { allowTrial: false });
+  expect(subscriptionService.requireValidPolarCustomer).toHaveBeenCalledWith("org", { allowTrial: false });
   expect(runSreEvidenceBriefGeneration).toHaveBeenCalled();
 });
 it("checks permissions before subscription or model work", async () => {

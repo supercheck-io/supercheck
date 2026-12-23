@@ -181,6 +181,9 @@ export function validateProviderConfig(
           "Telegram notification providers require both bot token and chat ID."
         );
       }
+      if (mode === "write" && !VALIDATION_PATTERNS.telegramBotToken.test(String(config.botToken).trim())) {
+        throw new Error("Telegram bot token must look like 123456789:ABCdefGHIjklMNOpqrsTUVwxyz.");
+      }
       break;
     case "discord":
       if (missing("discordWebhookUrl")) {
@@ -315,6 +318,11 @@ export function normalizeProviderConfig(
     if (emails === null) return { ...config };
     // Stored as one clean comma-separated list: no blanks, no stray commas.
     return { ...config, emails: emails.split(",").map((e) => e.trim()).filter(Boolean).join(",") };
+  }
+  if (type === "telegram") {
+    // The token goes into the request URL as stored, so a pasted space or line break would stop every alert.
+    const trimmed = (value: unknown) => (typeof value === "string" ? value.trim() : value);
+    return { ...config, botToken: trimmed(config.botToken), chatId: trimmed(config.chatId) };
   }
   if (type !== "webhook") {
     return { ...config };

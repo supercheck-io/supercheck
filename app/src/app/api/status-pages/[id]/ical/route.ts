@@ -17,6 +17,7 @@ import { eq, desc, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { buildContentDisposition } from "@/lib/content-disposition";
 import { normalizePublicStatusPageId } from "@/lib/public-status-page-id";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Escape special characters for iCalendar text values
@@ -127,6 +128,7 @@ export async function GET(
       columns: {
         id: true,
         name: true,
+        headline: true,
         subdomain: true,
         customDomain: true,
         customDomainVerified: true,
@@ -178,6 +180,7 @@ export async function GET(
       "http://localhost:3000";
     const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
     const domain = new URL(baseUrl).hostname;
+    const pageName = publicStatusPageName(statusPage);
     const t = getTranslations(statusPage.language ?? "en");
 
     // Build iCalendar VEVENT entries
@@ -241,14 +244,14 @@ export async function GET(
     const icalFeed = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      `PRODID:-//Supercheck//${escapeIcalText(statusPage.name)}//EN`,
+      `PRODID:-//Supercheck//${escapeIcalText(pageName)}//EN`,
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
       foldLine(
-        `X-WR-CALNAME:${escapeIcalText(statusPage.name)} - Status Updates`
+        `X-WR-CALNAME:${escapeIcalText(pageName)} - Status Updates`
       ),
       foldLine(
-        `X-WR-CALDESC:${escapeIcalText(statusPage.pageDescription || `Incidents and maintenance for ${statusPage.name}`)}`
+        `X-WR-CALDESC:${escapeIcalText(statusPage.pageDescription || `Incidents and maintenance for ${pageName}`)}`
       ),
       "X-WR-TIMEZONE:UTC",
       vevents,

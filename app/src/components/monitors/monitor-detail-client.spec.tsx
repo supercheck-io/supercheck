@@ -809,6 +809,7 @@ describe("detail header and results table", () => {
 describe("time range", () => {
   afterEach(() => {
     mockHistory = undefined;
+    mockSearch = "";
     window.history.replaceState(null, "", "/");
   });
 
@@ -835,9 +836,27 @@ describe("time range", () => {
     expect(window.location.search).toBe("");
   });
 
+  it("lets the router see the range change, so its next refresh does not bring the old ?range= back", () => {
+    // Next's patched replaceState ignores a call that carries its own state marker, and later rewrites the address from its stale copy.
+    window.history.replaceState({ __NA: true }, "", "/?range=30d");
+    const replaceState = jest.spyOn(window.history, "replaceState");
+    try {
+      mockHistory = history();
+      mockSearch = "range=30d";
+      render(<MonitorDetailClient monitor={monitor} />);
+      fireEvent.click(screen.getByRole("button", { name: "7d" }));
+      expect(window.location.search).toBe("?range=7d");
+      expect(replaceState).toHaveBeenCalled();
+      expect(replaceState.mock.calls.filter(([state]) => state?.__NA)).toEqual([]);
+    } finally {
+      replaceState.mockRestore();
+    }
+  });
+
   it("starts on the range from the URL", () => {
     mockHistory = history({ range: "30d", bucketMs: 6 * HOUR });
-    render(<MonitorDetailClient monitor={monitor} initialRange="30d" />);
+    mockSearch = "range=30d";
+    render(<MonitorDetailClient monitor={monitor} />);
     expect(historyArgs[1]).toBe("30d");
     expect(screen.getByText("Last 30 days")).toBeInTheDocument();
     expect(availabilityProps?.description).toBe("Uptime per 6 hours, last 30 days");
@@ -853,7 +872,8 @@ describe("time range", () => {
       retainedFrom: start + 2 * bucketMs,
       buckets: [0, 1, 2, 3, 4].map((i) => ({ t: start + i * bucketMs, total: i === 4 ? 3 : 0, up: i === 4 ? 2 : 0, avgMs: null })),
     });
-    render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} initialRange="7d" />);
+    mockSearch = "range=7d";
+    render(<MonitorDetailClient monitor={{ ...(monitor as object), createdAt: new Date(start + bucketMs).toISOString() } as never} />);
     expect(availabilityProps?.data.map((point) => point.outside)).toEqual(["created", "retention", undefined, undefined, undefined]);
     expect(screen.getByText(/are no longer kept/)).toBeInTheDocument();
   });
@@ -932,7 +952,8 @@ describe("time range", () => {
     mockHistory = history({ summary: { totalChecks: 4, upChecks: 4, uptimePercentage: 100, avgResponseTimeMs: 100, p95ResponseTimeMs: null } });
     mockHistoryError = new Error("boom");
     try {
-      render(<MonitorDetailClient monitor={monitor} initialRange="7d" />);
+      mockSearch = "range=7d";
+      render(<MonitorDetailClient monitor={monitor} />);
       expect(screen.getByTestId("range-stat-uptime")).toHaveTextContent("—");
       fireEvent.focus(screen.getByTestId("range-stat-uptime").querySelector("span[tabindex]")!);
       expect(screen.getAllByText(/Couldn't load the totals/).length).toBeGreaterThan(0);

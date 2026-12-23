@@ -116,6 +116,20 @@ describe("cloudflare custom hostnames", () => {
     expect(deletes).toEqual(["https://api.cloudflare.com/client/v4/zones/zone-1/custom_hostnames/orphan"]);
   });
 
+  it("registers a hostname again when its page verified while the delete was in flight", async () => {
+    const old = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    // Listed and re-checked as unserved, then verified by the time the delete returns.
+    holderLookup.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValueOnce({ id: "page-1" });
+    fetchMock
+      .mockResolvedValueOnce(zone)
+      .mockResolvedValueOnce(ok([{ id: "h1", hostname: "back.acme.test", created_at: old }]))
+      .mockResolvedValueOnce(ok({ id: "h1" }))
+      .mockResolvedValueOnce(ok([]))
+      .mockResolvedValueOnce(ok({ id: "h2", hostname: "back.acme.test", status: "pending" }));
+    await expect(sweepOrphanCustomHostnames()).resolves.toBe(0);
+    expect(fetchMock.mock.calls.map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "GET", "DELETE", "GET", "POST"]);
+  });
+
   it("does not create a duplicate and caches the zone id", async () => {
     const existing = ok([{ id: "h1", hostname: "status.acme.test", status: "active", ssl: { status: "active" } }]);
     fetchMock.mockResolvedValueOnce(zone).mockResolvedValueOnce(existing).mockResolvedValueOnce(existing);

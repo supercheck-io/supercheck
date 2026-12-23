@@ -127,7 +127,6 @@ const SHOTS: Record<string, Shot> = {
   'notification-channel-dialog': { files: ['notification-channel-dialog.webp'], go: at('/notifications?create=true') },
   'agent-test-editor': { files: ['agent-test-editor.webp'], go: at(id((v) => `/playground/${v}`, 'agentTest')) },
   'project-setup': { files: ['project-setup.webp'], go: at('/setup') },
-  'project-setup-welcome': { files: ['project-setup-welcome.webp'], go: at('/setup/welcome') },
 
   // Batch 3 (P2): chrome drift.
   'jobs-list': { files: ['jobs-list.webp'], go: at('/jobs') },
@@ -156,8 +155,6 @@ const SHOTS: Record<string, Shot> = {
   'status-page-incidents': { files: ['status-page-incidents.webp'], go: at(id((v) => `/status-pages/${v}?tab=incidents`, 'statusPage')) },
   'status-page-subscribers': { files: ['status-page-subscribers.webp'], go: at(id((v) => `/status-pages/${v}?tab=subscribers`, 'statusPage')) },
   'status-page-settings': { files: ['status-page-settings.webp'], go: at(id((v) => `/status-pages/${v}?tab=settings`, 'statusPage')) },
-  // /org-admin has no overview tab; its landing view (Projects) is the frame the docs use as the overview.
-  'org-admin-overview': { files: ['org-admin-overview.webp'], go: at(ORG) },
   'org-admin-projects': { files: ['org-admin-projects.webp'], go: at(`${ORG}?tab=projects`) },
   'org-admin-create-project': { files: ['org-admin-create-project.webp'], go: then(`${ORG}?tab=projects`, /create project/i) },
   'org-admin-audit-list': { files: ['org-admin-audit-list.webp'], go: at(`${ORG}?tab=audit`) },

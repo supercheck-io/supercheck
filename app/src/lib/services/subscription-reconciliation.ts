@@ -212,9 +212,14 @@ export async function reconcilePolarSubscriptions(assertOwned: () => void): Prom
   // No new priority work starts after a few seconds, so unbindable organizations cannot starve the rotation.
   const priorityDeadline = started + 5_000;
   /** Returns true on a provider 429, which ends the pass. */
-  const reconcile = async (organizationId: string) => {
+  const reconcile = async (organizationId: string, retried = false): Promise<boolean> => {
     try { await reconcilePolarSubscription(organizationId); return false; }
     catch (error) {
+      // One slow answer is not worth an alert: try once more while the pass still has time.
+      if (!retried && (error as { name?: unknown } | null)?.name === "TimeoutError" && Date.now() < deadline) {
+        assertOwned();
+        return reconcile(organizationId, true);
+      }
       // Sentry receives only this log's message, so name the reason there: only our own messages, never an error text
       // that could echo provider data (a JSON parse error quotes the body it failed on).
       const reason = reconciliationErrorReason(error);

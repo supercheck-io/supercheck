@@ -148,3 +148,16 @@ test('the sitemap lists both comparison hubs', () => {
   const sitemap = readFileSync(new URL('../src/app/sitemap.ts', import.meta.url), 'utf8');
   for (const hub of ['/compare', '/alternatives']) assert.ok(sitemap.includes(`"${hub}",`), `sitemap is missing ${hub}`);
 });
+
+test('the synthetic monitoring guides are linked from the product page, the monitor docs and the README', () => {
+  const product = sources['products.ts'].split('slug: "synthetic-monitoring"')[1].split(/\n    slug: "/)[0];
+  for (const path of ['/blog/playwright-synthetic-monitoring', '/blog/migrate-from-checkly', '/alternatives/checkly']) {
+    assert.ok(product.includes(`href: "${path}"`), `synthetic monitoring product page does not link ${path}`);
+  }
+  assert.ok(sources['product page'].includes('product.articles.map'), 'the product page renders its articles');
+  assert.ok(read('../content/docs/app/monitor.mdx').includes('href="/blog/playwright-synthetic-monitoring"'), 'monitor docs do not link the guide');
+  const readme = read('../../README.md');
+  for (const slug of ['playwright-synthetic-monitoring', 'migrate-from-checkly']) assert.ok(readme.includes(`https://supercheck.io/blog/${slug}`), `README does not link ${slug}`);
+  const guide = sources['blog/playwright-synthetic-monitoring.mdx'];
+  for (const path of ['/alternatives/checkly', '/compare/checkly']) assert.ok(guide.includes(`](${path})`), `the guide does not link ${path}`);
+});

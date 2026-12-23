@@ -171,6 +171,7 @@ it("labels quarantined rows as Quarantined in the table and CSV export", async (
   const parts: unknown[] = [];
   const RealBlob = global.Blob;
   global.Blob = class extends RealBlob { constructor(p?: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(...(p ?? [])); } } as typeof Blob;
+  const { createObjectURL, revokeObjectURL } = URL;
   URL.createObjectURL = jest.fn(() => "blob:x");
   URL.revokeObjectURL = jest.fn();
   try {
@@ -181,5 +182,33 @@ it("labels quarantined rows as Quarantined in the table and CSV export", async (
     expect(parts.join("")).toContain(",Quarantined,");
   } finally {
     global.Blob = RealBlob;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  }
+});
+
+it("escapes addresses and URLs in the CSV export", async () => {
+  getSubscribers.mockResolvedValue({
+    success: true,
+    subscribers: [
+      { ...subscriber, id: "s1", endpoint: "https://example.test/hook?ids=1,2" },
+      { ...subscriber, id: "s2", mode: "email", endpoint: null, email: "+1+2@example.test" },
+    ],
+    stats: { total: 2, verified: 2, pending: 0, quarantined: 0 },
+  });
+  const parts: unknown[] = [];
+  const RealBlob = global.Blob;
+  global.Blob = class extends RealBlob { constructor(p?: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(...(p ?? [])); } } as typeof Blob;
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = jest.fn(() => "blob:x");
+  URL.revokeObjectURL = jest.fn();
+  try {
+    render(<SubscribersTab statusPageId="p1" canUpdate />);
+    await screen.findByText("+1+2@example.test");
+    fireEvent.click(screen.getAllByRole("button", { name: /Export CSV/ })[0]);
+    expect(parts.join("")).toContain('"https://example.test/hook?ids=1,2",webhook,');
+    expect(parts.join("")).toContain("'+1+2@example.test,email,");
+  } finally {
+    global.Blob = RealBlob;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
   }
 });

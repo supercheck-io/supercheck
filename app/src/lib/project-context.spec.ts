@@ -278,3 +278,21 @@ describe("project switching across account and invited projects", () => {
     expect(db.update).not.toHaveBeenCalled();
   });
 });
+
+describe("requireProjectContext for a member with no projects", () => {
+  it("is a 403, because the session is valid and signing in again would not help", async () => {
+    jest.clearAllMocks();
+    mockHeaders.mockResolvedValue({ get: jest.fn().mockReturnValue(null) });
+    mockGetCachedAuthSession.mockResolvedValue({ session: { token: "session-token" }, user: { id: "user-1" } });
+    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: true, userId: "user-1", projectId: null, organizationId: null });
+    const limit = jest.fn().mockResolvedValue([{ activeProjectId: null, activeOrganizationId: "org-1", userId: "user-1", impersonatedBy: null }]);
+    (db.select as jest.Mock).mockReturnValue({ from: () => ({ where: () => ({ limit }) }) });
+    (getCurrentUser as jest.Mock).mockResolvedValue({ id: "user-1" });
+    (getActiveOrganization as jest.Mock).mockResolvedValue({ id: "org-1" });
+    (getUserProjects as jest.Mock).mockResolvedValue([]);
+    await expect(requireProjectContext()).rejects.toMatchObject({
+      code: "PROJECT_ACCESS_DENIED",
+      message: expect.stringContaining("No active project found"),
+    });
+  });
+});

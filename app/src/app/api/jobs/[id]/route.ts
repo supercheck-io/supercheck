@@ -188,6 +188,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
+    const inherited = { cronSchedule: rawData.cronSchedule === undefined, alertConfig: rawData.alertConfig === undefined, description: rawData.description === undefined };
+    // A stored value sent back only applies if the job is unchanged since it was read here.
+    const usesStoredValue = rawData.name === undefined || Object.values(inherited).some(Boolean);
+
     // Merge updates
     const updateData = {
       jobId,
@@ -197,6 +201,7 @@ export async function PATCH(
       // Omitted: updateJob falls back to the stored tests, so a legacy job over the new test cap stays editable.
       tests: rawData.tests,
       alertConfig: rawData.alertConfig !== undefined ? rawData.alertConfig : (existingJob.alertConfig || undefined),
+      expectedUpdatedAt: rawData.expectedUpdatedAt !== undefined ? rawData.expectedUpdatedAt : usesStoredValue ? existingJob.updatedAt?.toISOString() ?? null : undefined,
     } as any; // Cast as any to bypass strict UpdateJobData if needed, though structure matches
 
     const result = await updateJob(updateData, {
@@ -204,14 +209,14 @@ export async function PATCH(
       orgPendingDeletion: context.orgPendingDeletion,
       project,
       organizationId,
-      inherited: { cronSchedule: rawData.cronSchedule === undefined, alertConfig: rawData.alertConfig === undefined, description: rawData.description === undefined },
+      inherited,
     });
 
     if (result.success) {
       return NextResponse.json(result.job);
     } else {
       return NextResponse.json(
-        { error: result.message },
+        { error: result.message ?? (typeof result.error === "string" ? result.error : "Failed to update job") },
         { status: result.message === JOB_CONFLICT_ERROR || ("code" in result && result.code === "name_taken") ? 409 : 400 }
       );
     }
@@ -230,71 +235,8 @@ export async function PATCH(
   }
 }
 
-export async function PUT(
-  request: NextRequest,
-  routeContext: { params: Promise<{ id: string }> }
-) {
-  const params = await routeContext.params;
-  try {
-    const context = await requireAuthContext();
-    const originError = requireSessionSameOrigin(request, context.isCliAuth);
-    if (originError) return originError;
-
-    const canUpdate = checkPermissionWithContext("job", "update", context);
-    if (!canUpdate) {
-      return await permissionDeniedResponse(context.organizationId, "Insufficient permissions");
-    }
-    if (!isUuid(params.id)) return NextResponse.json({ error: "Job not found" }, { status: 404 });
-
-    // Verify job belongs to current project before updating
-    const existingJob = await db.query.jobs.findFirst({
-      where: and(
-        eq(jobs.id, params.id),
-        eq(jobs.projectId, context.project.id),
-        eq(jobs.organizationId, context.organizationId),
-        liveJob()
-      ),
-    });
-
-    if (!existingJob) {
-      return NextResponse.json({ error: "Job not found" }, { status: 404 });
-    }
-
-    const read = await readJsonBody(request);
-    if (read instanceof NextResponse) return read;
-    const body = read.body;
-    const result = await updateJob({
-      ...body,
-      jobId: params.id,
-    }, {
-      userId: context.userId,
-      orgPendingDeletion: context.orgPendingDeletion,
-      project: context.project,
-      organizationId: context.organizationId,
-    });
-    
-    if (result.success) {
-      return NextResponse.json(result.job);
-    } else {
-      return NextResponse.json(
-        { error: result.message },
-        { status: result.message === JOB_CONFLICT_ERROR || ("code" in result && result.code === "name_taken") ? 409 : 400 }
-      );
-    }
-  } catch (error) {
-    if (isAuthError(error)) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : "Authentication required" },
-        { status: authErrorStatus(error) }
-      );
-    }
-    console.error("Error updating job:", error);
-    return NextResponse.json(
-      { error: "Failed to update job" },
-      { status: 500 }
-    );
-  }
-}
+/** `supercheck deploy` sends PUT with only the fields its config sets, so it keeps omitted ones exactly like PATCH. */
+export const PUT = PATCH;
 
 /**
  * DELETE /api/jobs/[id]

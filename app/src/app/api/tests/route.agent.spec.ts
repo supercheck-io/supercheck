@@ -100,3 +100,12 @@ it("refuses an oversize body with 413 before writing", async () => {
   expect((await POST(H.declaredOversizeRequest("/api/tests", "POST", MAX_SCRIPT_BODY_BYTES + 1))).status).toBe(413);
   expect(values).not.toHaveBeenCalled();
 });
+
+it("POST /api/tests stores the script encoded and returns it as text, like GET /api/tests/{id}", async () => {
+  requireAuthContext.mockResolvedValue(ctx("project_editor"));
+  const script = "import { test } from '@playwright/test';\ntest('x', async () => {});\n";
+  const res = await post({ title: "T", type: "browser", script });
+  expect(res.status).toBe(201);
+  expect(values).toHaveBeenCalledWith(expect.objectContaining({ script: Buffer.from(script).toString("base64") }));
+  expect((await res.json()).test.script).toBe(script);
+});

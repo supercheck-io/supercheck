@@ -22,6 +22,10 @@ const handlers = {
   handleCustomerDeleted: jest.fn(),
   handleSubscriptionPastDue: jest.fn(),
 };
+const mockSendEmail = jest.fn();
+const mockVerificationLimit = jest.fn();
+const mockResetLimit = jest.fn();
+const mockClientIp = jest.fn();
 let captured: Record<string, (payload: unknown) => Promise<void>> = {};
 let polarClientOptions: unknown;
 let pluginOptions: unknown;
@@ -65,16 +69,17 @@ jest.mock("@/lib/rbac/permissions", () => ({
   Role: new Proxy({}, { get: (_t, key) => String(key) }),
 }));
 jest.mock("@/lib/email-service", () => ({
-  EmailService: { getInstance: jest.fn(() => ({})) },
+  EmailService: { getInstance: jest.fn(() => ({ sendEmail: mockSendEmail })) },
 }));
 jest.mock("@/lib/session-security", () => ({
-  checkPasswordResetRateLimit: jest.fn(),
-  checkEmailVerificationRateLimit: jest.fn(),
-  getClientIP: jest.fn(),
+  AUTH_EMAILS_PER_IP: 10,
+  checkPasswordResetRateLimit: (...args: unknown[]) => mockResetLimit(...args),
+  checkEmailVerificationRateLimit: (...args: unknown[]) => mockVerificationLimit(...args),
+  getClientIP: () => mockClientIp(),
 }));
 jest.mock("@/lib/email-renderer", () => ({
-  renderPasswordResetEmail: jest.fn(),
-  renderEmailVerificationEmail: jest.fn(),
+  renderPasswordResetEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })),
+  renderEmailVerificationEmail: jest.fn(async () => ({ subject: "s", text: "t", html: "h" })),
 }));
 
 const snake = {
@@ -189,5 +194,57 @@ describe("auth.ts Polar wiring", () => {
         "onSubscriptionUpdated",
       ].sort(),
     );
+  });
+});
+
+describe("auth.ts account emails", () => {
+  type Send = (data: { user: { id: string; email: string; name: string }; url: string }, request?: Request) => Promise<void>;
+  const data = { user: { id: "u1", email: "new@example.test", name: "New" }, url: "https://app.example.test/api/auth/verify-email?token=t" };
+  const request = new Request("https://app.example.test/api/auth/send-verification-email", { method: "POST" });
+  let sendVerification: Send;
+  let sendReset: Send;
+
+  beforeAll(async () => {
+    const config = (await import("./auth")).auth as unknown as {
+      emailVerification: { sendVerificationEmail: Send };
+      emailAndPassword: { sendResetPassword: Send };
+    };
+    sendVerification = config.emailVerification.sendVerificationEmail;
+    sendReset = config.emailAndPassword.sendResetPassword;
+  });
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, "log").mockImplementation(() => {});
+    mockSendEmail.mockResolvedValue({ success: true });
+    mockVerificationLimit.mockResolvedValue({ allowed: true });
+    mockResetLimit.mockResolvedValue({ allowed: true });
+    mockClientIp.mockReturnValue("203.0.113.9");
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it("lets one client address trigger more emails than a single recipient may receive", async () => {
+    await sendVerification(data, request);
+    expect(mockVerificationLimit.mock.calls).toEqual([["new@example.test"], ["203.0.113.9", 10]]);
+    await sendReset(data, request);
+    await new Promise(setImmediate);
+    expect(mockResetLimit.mock.calls).toEqual([["new@example.test"], ["203.0.113.9", 10]]);
+    expect(mockSendEmail).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not put senders without a known address in one shared verification bucket", async () => {
+    mockClientIp.mockReturnValue("unknown");
+    await sendVerification(data, request);
+    expect(mockVerificationLimit.mock.calls).toEqual([["new@example.test"]]);
+    expect(mockSendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["new@example.test", "203.0.113.9"])("answers a limited request with 429 and how long to wait (%s)", async (limited) => {
+    mockVerificationLimit.mockImplementation(async (id: string) =>
+      id === limited ? { allowed: false, resetTime: Date.now() + 4 * 60_000 } : { allowed: true });
+    await expect(sendVerification(data, request)).rejects.toMatchObject({
+      statusCode: 429,
+      message: expect.stringMatching(/^Too many verification email requests.*try again in 4 minutes\.$/),
+    });
+    expect(mockSendEmail).not.toHaveBeenCalled();
   });
 });

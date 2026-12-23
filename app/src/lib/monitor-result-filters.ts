@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { monitorResults } from "@/db/schema";
 
 /**
@@ -17,7 +17,7 @@ const isSynthetic = sql`(
   AND COALESCE(${monitorResults.details}->>'synthetic', '') = 'true'
 )`;
 
-export const excludeSupersededSyntheticResults = sql`NOT (
+const supersededSyntheticResults = sql`(
   ${isSynthetic} AND EXISTS (
     SELECT 1 FROM monitor_results sibling
     WHERE sibling.monitor_id = ${monitorResults.monitorId}
@@ -28,8 +28,24 @@ export const excludeSupersededSyntheticResults = sql`NOT (
   )
 )`;
 
+export const excludeSupersededSyntheticResults = sql`NOT ${supersededSyntheticResults}`;
+
+/**
+ * Counts for `select(...).from(monitorResults).where(scope)`: `count(*)` minus the synthetic rows to leave out. The same
+ * number as filtering them with a NOT, but that filter reads `details`, so it visits every wide row. This way the total
+ * comes from an index, and only failed checks without a response time are looked at.
+ */
+const countWithout = (excluded: SQL) => (scope: SQL | undefined): SQL<number> =>
+  sql`count(*) - (SELECT count(*) FROM ${monitorResults} WHERE ${and(scope, eq(monitorResults.isUp, false), excluded)})`.mapWith(Number);
+
+/** The count of `excludeSupersededSyntheticResults`: a synthetic row that a real result replaced is not counted. */
+export const countChecks = countWithout(supersededSyntheticResults);
+
 /** For latency and execution-time figures: a synthetic row has no measurement at all. */
 export const excludeSyntheticResults = sql`NOT ${isSynthetic}`;
+
+/** The count of `excludeSyntheticResults`. Sums and averages of the response time need no filter: synthetic rows have none. */
+export const countRealResults = countWithout(isSynthetic);
 
 /**
  * For uptime: checks inside a maintenance window are left out of both the numerator and the denominator. The

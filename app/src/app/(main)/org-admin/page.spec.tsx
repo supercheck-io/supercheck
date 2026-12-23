@@ -19,15 +19,15 @@ jest.mock("@/components/breadcrumb-context", () => ({
 jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ isCloudHosted: true }),
 }));
+const mockRefetchDetails = jest.fn();
+const loadedOrgDetails = { details: { id: "org-1", name: "Test organization" }, isLoading: false, error: null, refetch: mockRefetchDetails };
+let mockOrgDetails: Omit<typeof loadedOrgDetails, "details" | "error"> & { details: { id: string; name: string } | null; error: Error | null } = loadedOrgDetails;
 let mockProjectId = "project-1";
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: mockProjectId }),
 }));
 jest.mock("@/hooks/use-organization", () => ({
-  useOrgDetails: () => ({
-    details: { id: "org-1", name: "Test organization" },
-    isLoading: false,
-  }),
+  useOrgDetails: () => mockOrgDetails,
   useOrgMembers: () => ({
     members: [],
     invitations: [],
@@ -61,7 +61,7 @@ jest.mock("@/components/org-admin/subscription-tab", () => ({
   SubscriptionTab: () => null,
 }));
 jest.mock("@/components/members/MemberAccessDialog", () => ({
-  MemberAccessDialog: () => null,
+  MemberAccessDialog: ({ open }: { open: boolean }) => (open ? <p>Invitation dialog</p> : null),
 }));
 jest.mock("@/components/sre/private-agents/private-agents-admin-view", () => ({
   PrivateAgentsAdminView: () => null,
@@ -97,6 +97,7 @@ function renderPage() {
 
 beforeEach(() => {
   mockProjectId = "project-1";
+  mockOrgDetails = loadedOrgDetails;
   mockReplace.mockClear();
   mockFetch.mockReset();
   mockSearchParams = new URLSearchParams("tab=integrations");
@@ -117,6 +118,15 @@ beforeEach(() => {
       queries: [],
     }),
   });
+});
+
+it("opens the invitation dialog from Transfer ownership on another tab", async () => {
+  mockSearchParams = new URLSearchParams();
+  renderPage();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Organization actions" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Transfer ownership" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Invite member" }));
+  expect(await screen.findByText("Invitation dialog")).toBeInTheDocument();
 });
 
 it("loads saved queries only when their dialog is opened", async () => {
@@ -225,4 +235,12 @@ it("reloads integrations when the project changes", async () => {
 
   await waitFor(() => expect(integrationCalls()).toBe(2));
   await screen.findByText("Connector management");
+});
+
+it("says why the organization did not load and offers a retry", () => {
+  mockOrgDetails = { ...loadedOrgDetails, details: null, error: new Error("Internal server error") };
+  renderPage();
+  expect(screen.getByRole("alert")).toHaveTextContent("Internal server error");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(mockRefetchDetails).toHaveBeenCalledTimes(1);
 });

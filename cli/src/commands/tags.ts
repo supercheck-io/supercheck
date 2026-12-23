@@ -68,28 +68,25 @@ tagCommand
     const colorError = tagColorError(options.color)
     if (colorError) throw new CLIError(colorError, ExitCode.ConfigError)
     const client = createAuthenticatedClient()
-    let name = requestedName
-    let matchedId: string | undefined
-    if (name === undefined) {
-      // The API always needs a name, so a color-only update keeps the current one without re-checking legacy names.
-      const { data: tags } = await withSpinner('Fetching tag', () => client.get<{ id: string; name: string }[]>('/api/tags'))
+    const update = (name: string | undefined) => client.put<Record<string, unknown>>(`/api/tags/${encodeURIComponent(id)}`, {
+      ...(name !== undefined && { name }),
+      ...(options.color !== undefined && { color: options.color }),
+    })
+    const { data } = await withSpinner('Updating tag', () => update(requestedName).catch(async (error: unknown) => {
+      // Servers up to 1.8 need the name on every update, so send the current one with the color.
+      const needsName = error instanceof ApiRequestError && error.statusCode === 400 &&
+        (error.responseBody as { error?: unknown } | undefined)?.error === 'Tag name is required'
+      if (requestedName !== undefined || !needsName) throw error
+      const { data: tags } = await client.get<{ id: string; name: string }[]>('/api/tags')
       const current = tags.find((tag) => tag.id.toLowerCase() === id.toLowerCase())
       if (!current) throw new ApiRequestError(`Tag "${id}" not found`, 404)
-      name = current.name
-      matchedId = current.id
-    }
-    const { data } = await withSpinner(
-      'Updating tag',
-      () => client.put<Record<string, unknown>>(`/api/tags/${encodeURIComponent(id)}`, {
-        name,
-        ...(options.color !== undefined && { color: options.color }),
-      }),
-    ).catch((error: unknown) => {
-      if (error instanceof ApiRequestError && error.statusCode === 409) throw new CLIError(`Tag '${name}' already exists`, ExitCode.ApiError, { status: error.statusCode })
+      return update(current.name)
+    })).catch((error: unknown) => {
+      if (requestedName !== undefined && error instanceof ApiRequestError && error.statusCode === 409) throw new CLIError(`Tag '${requestedName}' already exists`, ExitCode.ApiError, { status: error.statusCode })
       throw error
     })
 
-    const canonicalId = typeof data.id === 'string' && data.id ? data.id : matchedId ?? id.toLowerCase()
+    const canonicalId = typeof data.id === 'string' && data.id ? data.id : id.toLowerCase()
     logger.success(`Tag ${canonicalId} updated`)
     outputMutation({ ...data, id: canonicalId, action: 'updated' })
   })

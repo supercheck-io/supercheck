@@ -28,7 +28,7 @@ export type CopilotActionContext = {
 
 /** What the approval card shows. Built from the database, never from model text. */
 export type CopilotActionPreview = {
-  /** "Acknowledge INC-12: Checkout latency high" */
+  /** "Acknowledge #12: Checkout latency high" */
   title: string;
   /** Plain consequences, one per line: "Assigns it to you". */
   effects: string[];
@@ -158,8 +158,12 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
     case "assign_incident":
     case "resolve_incident": {
       const incident = await incidentFor(context, args.id as string);
-      const label = `INC-${incident.number}: ${clip(incident.title)}`;
+      const label = `#${incident.number}: ${clip(incident.title)}`;
       const href = `/incidents/${args.id as string}`;
+      // The same state rule the action applies, so a card that can only fail or do nothing is never shown.
+      if (incident.status === "resolved") {
+        throw new CopilotActionError("invalid", tool === "assign_incident" ? "This incident is resolved. Reopen it before changing its assignee or commander." : "This incident is already resolved.");
+      }
       if (tool === "acknowledge_incident") {
         return { title: `Acknowledge ${label}`, effects: [`${incident.severity} · ${incident.status.replace(/_/g, " ")}`, "Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href };
       }

@@ -15,6 +15,7 @@ import { getPublicStatusPageUrl } from "@/lib/domain-utils";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 import { formatMaintenanceWindow, statusPageTimeZone } from "@/lib/incident-schedule";
 import { emailAppUrl } from "@/emails/base-layout";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Send incident notification emails to all verified subscribers
@@ -171,7 +172,7 @@ export async function sendIncidentNotifications(
     );
     const timeZone = statusPageTimeZone(statusPage.timezone);
     const emailParamsTemplate = {
-      statusPageName: statusPage.name,
+      statusPageName: publicStatusPageName(statusPage),
       logoUrl: statusPageEmailLogoUrl(statusPage.transactionalLogo),
       statusPageUrl,
       incidentUrl: `${statusPageUrl.replace(/\/+$/, "")}/incidents/${incident.id}`,
@@ -180,7 +181,12 @@ export async function sendIncidentNotifications(
           ? formatMaintenanceWindow(getLocaleForLanguage(language), incident.scheduledFor, incident.scheduledUntil, timeZone)
           : undefined,
       incidentName: incident.name,
-      incidentStatus: cancelled ? "cancelled" : incidentStatus,
+      // Maintenance in progress is stored as "monitoring"; the mail says what the status page shows.
+      incidentStatus: cancelled
+        ? "cancelled"
+        : incident.scheduledFor && incidentStatus === "monitoring"
+          ? "under_maintenance"
+          : incidentStatus,
       // A window survives the scheduled -> monitoring -> resolved transitions, so it also marks maintenance in
       // progress and completed maintenance as maintenance, not an incident.
       maintenance: Boolean(incident.scheduledFor),

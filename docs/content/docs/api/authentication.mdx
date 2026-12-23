@@ -17,7 +17,7 @@ curl https://app.supercheck.io/api/jobs \
 | **CLI Token** | `sck_live_` or `sck_test_` | Token owner's permissions in one project | CLI, automation, integrations |
 | **Trigger Key** | `sck_trigger_` (legacy `job_` keys still work) | Single job trigger only | CI/CD pipelines |
 
-## CLI Tokens
+## CLI tokens
 
 CLI tokens are project-scoped and inherit the creating user's permissions.
 
@@ -81,7 +81,7 @@ DELETE /api/cli-tokens/{id}
 Authorization: Bearer <token>
 ```
 
-## Trigger Keys
+## Trigger keys
 
 Trigger keys can only trigger a single job:
 
@@ -100,7 +100,7 @@ Using a trigger key on any other endpoint returns `401`. Missing or invalid cred
 - A project allows at most 20 active (enabled, unexpired) CLI tokens.
 - Tokens stop working when their owner leaves the organization.
 
-## Rate Limiting
+## Rate limiting
 
 Limits depend on the endpoint. The CLI retries `429` responses with exponential backoff.
 

@@ -5,7 +5,6 @@ import {
   isNull,
   lt,
   lte,
-  notInArray,
   or,
   sql,
 } from "drizzle-orm";
@@ -26,8 +25,8 @@ import type { Queue } from "bullmq";
 
 const EVENT_BATCH_SIZE = 25;
 const MAX_EVENTS_PER_TICK = 500;
-export const DELIVERY_BATCH_SIZE = 100;
-export const MAX_DELIVERIES_PER_TICK = 1000;
+// Topped up every tick: enough to keep sending, few enough that a new incident's first notices do not wait for thousands of another page's subscribers.
+export const MAX_QUEUED_DELIVERIES = 500;
 export const DEFAULT_DELIVERY_RETENTION_DAYS = 30;
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 // While a row is queued its job holds the row; do not enqueue it again until
@@ -37,7 +36,7 @@ const ENQUEUE_LEASE_MS = 5 * 60 * 1000;
 // Six attempts with a 60 s exponential base retry for about 31 minutes (60+120+240+480+960 s), so a subscriber
 // endpoint that is down briefly still gets the notification. The row's own attempts counter uses the same limit.
 // Side effect: a later update for the same incident is not enqueued while an earlier delivery to that subscriber is
-// still pending (the not-exists guard in the enqueue query keeps updates in order), so a failing endpoint delays them by up to that window.
+// still pending (subscriber_turn in the enqueue query keeps updates in order), so a failing endpoint delays them by up to that window.
 export const MAX_DELIVERY_ATTEMPTS = 6;
 export const DELIVERY_BACKOFF_BASE_MS = 60_000;
 const RETENTION_DELETE_BATCH = 1000;
@@ -76,34 +75,24 @@ export async function enqueuePendingDeliveries(queue: Queue) {
       ),
     );
 
-  // Deliveries queue asynchronously, so a single selection would keep returning
-  // the same first 100 rows. Track what this tick already queued and keep
-  // draining in bounded batches.
-  const queuedIds: string[] = [];
-  let queued = 0;
-  while (queued < MAX_DELIVERIES_PER_TICK) {
-    const pending = await findPendableDeliveries(
-      Math.min(DELIVERY_BATCH_SIZE, MAX_DELIVERIES_PER_TICK - queued),
-      queuedIds,
-    );
-    if (pending.length === 0) break;
-    for (const delivery of pending) {
-      const previous = await queue.getJob(delivery.id);
-      if (previous) {
-        const state = await previous.getState();
-        if (state === "completed" || state === "failed")
-          await previous.remove();
-      }
-      await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, attempts: MAX_DELIVERY_ATTEMPTS, backoff: { type: "exponential", delay: DELIVERY_BACKOFF_BASE_MS }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
-      queuedIds.push(delivery.id);
+  const counts = await queue.getJobCounts("waiting", "prioritized");
+  const room = MAX_QUEUED_DELIVERIES - (counts.waiting ?? 0) - (counts.prioritized ?? 0);
+  const pending = room > 0 ? await findPendableDeliveries(room) : [];
+  for (const delivery of pending) {
+    const previous = await queue.getJob(delivery.id);
+    if (previous) {
+      const state = await previous.getState();
+      if (state === "completed" || state === "failed")
+        await previous.remove();
     }
-    queued += pending.length;
+    // Any priority puts deliveries behind the scheduler tick, which has none. They all share one, so they stay in order.
+    await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, priority: 1, attempts: MAX_DELIVERY_ATTEMPTS, backoff: { type: "exponential", delay: DELIVERY_BACKOFF_BASE_MS }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
   }
-  if (queuedIds.length) {
+  if (pending.length) {
     await db
       .update(deliveries)
       .set({ enqueuedAt: new Date() })
-      .where(inArray(deliveries.id, queuedIds));
+      .where(inArray(deliveries.id, pending.map((delivery) => delivery.id)));
   }
   // Completed unsubscribe grace periods have no remaining delivery entitlement.
   await db
@@ -177,45 +166,39 @@ async function expandPendingEvents(limit: number): Promise<number> {
   return expanded;
 }
 
-async function findPendableDeliveries(limit: number, excludeIds: string[]) {
-  return db
-    .select({ id: deliveries.id })
-    .from(deliveries)
-    .innerJoin(events, eq(events.id, deliveries.eventId))
-    .where(
-      and(
-        eq(deliveries.status, "pending"),
-        lt(deliveries.attempts, MAX_DELIVERY_ATTEMPTS),
-        or(
-          isNull(deliveries.leasedUntil),
-          lte(deliveries.leasedUntil, new Date()),
-        ),
-        or(
-          isNull(deliveries.enqueuedAt),
-          lt(
-            deliveries.enqueuedAt,
-            new Date(Date.now() - ENQUEUE_LEASE_MS),
-          ),
-        ),
-        excludeIds.length
-          ? notInArray(deliveries.id, excludeIds)
-          : undefined,
-        sql`not exists (
-    select 1 from status_page_notification_deliveries earlier_delivery
-    join status_page_notification_events earlier_event on earlier_event.id = earlier_delivery.event_id
-    where earlier_delivery.subscriber_id = ${deliveries.subscriberId}
-      and earlier_event.incident_id = ${events.incidentId}
-      and earlier_delivery.status = 'pending'
-      and (earlier_event.created_at, earlier_event.id) < (${events.createdAt}, ${events.id})
-  ) and not exists (
-    select 1 from status_page_notification_events earlier_event
-    where earlier_event.incident_id = ${events.incidentId}
-      and earlier_event.expanded_at is null
-      and (earlier_event.created_at, earlier_event.id) < (${events.createdAt}, ${events.id})
-  )`,
-      ),
+/**
+ * The next deliveries to queue. Incidents take turns: the first unsent one of each comes before the second of any, so a
+ * page with thousands of subscribers does not hold up the others. Subscribers get the updates of an incident in order.
+ */
+async function findPendableDeliveries(limit: number): Promise<{ id: string }[]> {
+  const now = new Date().toISOString();
+  const queuedBefore = new Date(Date.now() - ENQUEUE_LEASE_MS).toISOString();
+  // Pending rows are read once. Joining them to themselves is quadratic when the planner expects none, which is normal
+  // just after an incident was expanded, because its statistics are still from before.
+  return db.execute<{ id: string }>(sql`
+    with pending as materialized (
+      select delivery.id, delivery.attempts, delivery.leased_until, delivery.enqueued_at,
+        event.id as event_id, event.incident_id, event.created_at as event_created_at,
+        row_number() over (partition by event.incident_id order by delivery.id) as position,
+        row_number() over (partition by event.incident_id, delivery.subscriber_id order by event.created_at, event.id) as subscriber_turn
+      from ${deliveries} delivery
+      join ${events} event on event.id = delivery.event_id
+      where delivery.status = 'pending'
     )
-    .limit(limit);
+    select pending.id from pending
+    where pending.subscriber_turn = 1
+      and pending.attempts < ${MAX_DELIVERY_ATTEMPTS}
+      and (pending.leased_until is null or pending.leased_until <= ${now}::timestamptz)
+      and (pending.enqueued_at is null or pending.enqueued_at < ${queuedBefore}::timestamptz)
+      and not exists (
+        select 1 from ${events} earlier_event
+        where earlier_event.incident_id = pending.incident_id
+          and earlier_event.expanded_at is null
+          and (earlier_event.created_at, earlier_event.id) < (pending.event_created_at, pending.event_id)
+      )
+    order by pending.position, pending.id
+    limit ${limit}
+  `);
 }
 
 export async function deleteExpiredDeliveries(

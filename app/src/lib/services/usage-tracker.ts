@@ -117,7 +117,7 @@ export class UsageTracker {
       }
       return {
         allowed: false,
-        reason: `You've used all ${limit} AI credits included in your ${plan.plan} plan this month. Credits reset at the start of your next billing cycle.`,
+        reason: `You've used all ${limit} AI credits included in your ${plan.plan} plan this month. Credits reset at the start of your next billing cycle.${plan.plan === "plus" ? " Upgrade to Pro for more." : ""}`,
         used,
         limit,
         status: 429,

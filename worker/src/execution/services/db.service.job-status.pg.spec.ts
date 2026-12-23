@@ -2,12 +2,13 @@
  * Real-PostgreSQL test for job status derivation from runs. Skipped unless MONITOR_CYCLE_TEST_DATABASE_URL is
  * set (CI sets it); migrations are applied by the app's own runner into a throwaway database.
  */
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import * as schema from '../../db/schema';
 import {
   createTestDatabase,
   seedMonitor,
 } from '../../monitor-control/pg-test-database';
+import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
 import { DbService } from './db.service';
 
 jest.setTimeout(120_000);
@@ -135,6 +136,47 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
       .from(schema.jobs)
       .where(eq(schema.jobs.id, jobId));
     expect(job.lastRunAt).not.toBeNull();
+  });
+
+  it('leaves the job alert to send when a run is failed without starting, once and never for a cancelled run', async () => {
+    const failed = await run('queued', '2026-01-01T00:01:00Z');
+    const cancelled = await run('queued', '2026-01-01T00:02:00Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ errorDetails: RUN_CANCELLATION_MARKER })
+      .where(eq(schema.runs.id, cancelled));
+    const reason =
+      'Execution capacity stayed full for 30 minutes; the run was not started';
+    await service.failRunUnlessCancelled(failed, reason);
+    await service.failRunUnlessCancelled(cancelled, reason);
+
+    // Nothing sends it from here, so any worker's sweep picks it up once the lease has passed.
+    await testDb.db.execute(
+      sql`update runs set metadata = jsonb_set(metadata, '{pendingJobAlert,dueAt}', '0') where metadata ? 'pendingJobAlert'`,
+    );
+    const due = await service.claimDueJobAlerts();
+    expect(due).toHaveLength(1);
+    expect(due[0]).toMatchObject({
+      runId: failed,
+      jobId,
+      errorDetails: reason,
+      alert: { finalStatus: 'failed', withReason: true },
+    });
+    expect(await service.claimDueJobAlerts()).toHaveLength(0);
+  });
+
+  it('owes no alert for a run without a job', async () => {
+    const id = await run('queued', '2026-01-01T00:01:00Z');
+    await testDb.db
+      .update(schema.runs)
+      .set({ jobId: null })
+      .where(eq(schema.runs.id, id));
+    await service.failRunUnlessCancelled(id, 'Kubernetes unreachable');
+    const [row] = await testDb.db
+      .select({ metadata: schema.runs.metadata })
+      .from(schema.runs)
+      .where(eq(schema.runs.id, id));
+    expect(row.metadata ?? {}).not.toHaveProperty('pendingJobAlert');
   });
 
   it('settles a job left running with no active run, and leaves a job with an active run alone', async () => {

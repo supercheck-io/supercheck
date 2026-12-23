@@ -19,6 +19,12 @@ describe("monitorForResponse (B7)", () => {
     expect(out.heartbeat).toMatchObject({ lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind: "ping" });
   });
 
+  it("answers the status the summary shows while a /fail ping waits for the worker", () => {
+    const out = monitorForResponse({ ...base, status: "up", heartbeatState: { lastPingAt: new Date().toISOString(), lastPingKind: "fail" as const, pingSeq: 2, evaluatedSeq: 1 } });
+    expect(out.heartbeat?.state).toBe("down");
+    expect(out.status).toBe("down");
+  });
+
   it("leaves other monitors without a heartbeat key in JSON", () => {
     const out = JSON.parse(JSON.stringify(monitorForResponse({ ...base, type: "http_request" })));
     expect(out).not.toHaveProperty("heartbeat");

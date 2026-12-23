@@ -74,6 +74,11 @@ Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `uf
 
 ## Set up
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Worker setup diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
+
 ```mermaid
 sequenceDiagram
     accTitle: Additional worker setup
@@ -95,12 +100,21 @@ sequenceDiagram
     end
 ```
 
+</div>
+</div>
+
 <Steps>
 <Step>
 
 ### Configure the main server
 
-In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code. New locations start with **Browser execution (Playwright)** and **Performance tests (k6)** off and are not the default: turn on the capabilities that worker should run, and turn on **Default location** if new tests and monitors should run there.
+In [Super Admin](/docs/app/deployment/super-admin#locations), add and enable one entry per worker, such as `worker-main` and `worker-extra`. Each worker's `WORKER_LOCATION` must match its entry's code. New locations start with **Browser execution (Playwright)** and **Performance tests (k6)** off: turn on the ones each worker should run. Playwright tests need at least one location with **Browser execution** on.
+
+Turn on **Default location** for the main server's entry (`worker-main`) before you change `WORKER_LOCATION`.
+
+<Callout type="warn">
+Once the main server's `WORKER_LOCATION` is no longer `local`, no worker serves the built-in **Local** location. Monitors and k6 tests that use the default location move to the new default. Edit those that have **Local** selected and choose a new location, otherwise they stop running.
+</Callout>
 
 In the main server's `.env`, set `RUNNING_CAPACITY` to the total number of workers across all servers (2 here), and publish PostgreSQL, Redis and RustFS on the server's **private VPN address** instead of `127.0.0.1`:
 

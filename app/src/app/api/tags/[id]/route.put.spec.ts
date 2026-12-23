@@ -137,3 +137,30 @@ describe("tag rename body", () => {
     expect(mockSet).not.toHaveBeenCalled();
   });
 });
+
+describe("tag update writes only the fields sent", () => {
+  it("changes the color without writing the name, so a concurrent rename is kept", async () => {
+    mockSelectQueue.push([{ id: TAG, name: "prod", color: "#000000" }]);
+    expect((await put({ color: "#FFFFFF" })).status).toBe(200);
+    expect(mockSet.mock.calls[0][0]).toEqual({ color: "#FFFFFF", updatedAt: expect.any(Date) });
+  });
+
+  it("renames without writing the color", async () => {
+    mockSelectQueue.push([{ id: TAG, name: "prod", color: "#000000" }], []);
+    expect((await put({ name: "staging" })).status).toBe(200);
+    expect(mockSet.mock.calls[0][0]).toEqual({ name: "staging", updatedAt: expect.any(Date) });
+  });
+
+  it("still checks a color sent alone", async () => {
+    mockSelectQueue.push([{ id: TAG, name: "prod", color: "#000000" }]);
+    expect((await put({ color: "red" })).status).toBe(400);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it.each([[{}, "Tag name or color is required"], [{ color: null }, "Tag name or color is required"], [{ name: "", color: "#FFFFFF" }, "Tag name is required"], [{ name: 5 }, "Tag name is required"]])("answers 400 for %j", async (body, error) => {
+    const res = await put(body);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(error);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+});

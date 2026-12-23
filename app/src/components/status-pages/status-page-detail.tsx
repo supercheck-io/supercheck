@@ -323,6 +323,7 @@ export function StatusPageDetail({
                   variant="ghost"
                   size="sm"
                   className="h-6 w-6 p-0 flex-shrink-0"
+                  aria-label="Copy status page URL"
                   onClick={handleCopyUrl}
                 >
                   <Copy className={`h-3 w-3 ${ACTION_ICON.copy}`} />

@@ -41,7 +41,7 @@ const mockAcquire = jest.fn();
 jest.mock("@/lib/cleanup-lock", () => ({ acquireOwnedLock: (...args: unknown[]) => mockAcquire(...args) }));
 
 import type { Redis } from "ioredis";
-import { DataLifecycleService, redisCursorStore, URGENT_CLEANUP_ENTITY_TYPES, type CleanupEntityType, type CleanupStrategyConfig, type ICleanupStrategy } from "./data-lifecycle-service";
+import { createDataLifecycleService, DataLifecycleService, redisCursorStore, URGENT_CLEANUP_ENTITY_TYPES, type CleanupEntityType, type CleanupStrategyConfig, type ICleanupStrategy } from "./data-lifecycle-service";
 
 const config = {
   entityType: "monitor_results",
@@ -390,4 +390,11 @@ describe("redisCursorStore", () => {
     await store.set("k", null);
     expect(client.eval).toHaveBeenLastCalledWith(expect.any(String), 2, "cleanup:x:lock", "k", "t-1", "", String(7 * 24 * 3600));
   });
+});
+
+it("cleans up job runs every hour, because one run handles at most 10,000 runs of all organizations", async () => {
+  await createDataLifecycleService().initialize(redis);
+  const [, repeat, job] = queue.upsertJobScheduler.mock.calls.find(([name]) => name === "job_runs-cleanup")!;
+  expect(repeat.pattern).toMatch(/^\d+ \* \* \* \*$/);
+  expect(job.data.config.maxRecordsPerRun).toBe(10_000);
 });

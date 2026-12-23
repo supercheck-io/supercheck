@@ -2,12 +2,11 @@
 
 Thanks for helping. Keep changes small, tested, and documented.
 
-By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md) and get help through [SUPPORT.md](SUPPORT.md).
+By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately through [SECURITY.md](SECURITY.md), never in a public issue, and get help through [SUPPORT.md](SUPPORT.md).
 
 ## Before you start
 
 - Discuss large features, new providers, database changes, or breaking behavior in [GitHub Discussions](https://github.com/supercheck-io/supercheck/discussions) first.
-- Report vulnerabilities privately through [SECURITY.md](SECURITY.md). Do not open a public issue.
 - Search existing issues and pull requests before starting work.
 - For anything larger than a small fix, open or comment on an issue so maintainers can confirm the approach before you invest time.
 
@@ -104,7 +103,8 @@ Use the bug, feature, or docs issue forms for new reports. Pull requests follow 
 | `worker/` | NestJS workers (tests, monitors, notifications) |
 | `cli/` | `@supercheck/cli` and monitoring-as-code commands |
 | `recorder/` | Apache-2.0 browser recorder extension built on Playwright CRX |
-| `docs/` | User-facing documentation (Fumadocs) |
+| `docs/` | User-facing documentation and the marketing site (Fumadocs) |
+| `tools/` | Cloudflare Worker behind the free tools at supercheck.io/tools |
 | `deploy/` | Docker Compose and self-hosted installation files |
 
 The Supercheck CLI is published as [`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli). File CLI and recorder bugs against this repository. CLI command docs live in `docs/content/docs/cli/`.
@@ -138,15 +138,17 @@ npm test
 npm run build
 ```
 
-Worker receipt tests run with embedded PostgreSQL locally. PR validation and
-Release Certification also run them against disposable PostgreSQL 18, including
-concurrent settlement tests. No local database setup is required.
+`npm test` needs no database. The `*.db.spec.ts` suites in the app and worker run
+with `npm run test:db` and need `TEST_DATABASE_URL`; PR validation runs them
+against PostgreSQL 18.
 
 ### Documentation
 
 ```bash
 cd docs
 npm ci
+npm run lint
+npm run typecheck
 npm run build
 ```
 
@@ -159,6 +161,15 @@ npm run typecheck
 npm run lint
 npm test
 npm run build
+```
+
+### Free tools API
+
+```bash
+cd tools
+npm ci
+npm run typecheck
+npm test
 ```
 
 ### Recorder
@@ -211,4 +222,3 @@ The app, worker (including Private Agent mode), deployment assets, and documenta
 
 Before your first pull request can merge, sign the [Contributor License Agreement](CLA.md). You keep the copyright in your contribution, and you allow the project maintainer and their successors to distribute and relicense it, including under commercial terms. A bot comments on your pull request with the exact text to post on its own; you sign once.
 
-All contributors must follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

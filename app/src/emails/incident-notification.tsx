@@ -8,6 +8,7 @@ import {
   translateIncidentImpact,
   type TranslationKeys,
 } from "../lib/status-page-translations";
+import { getSystemMessages } from "../lib/status-page-system-messages";
 import {
   getStatusPageSupportContact,
   getStatusPageSupportCtaLabel,
@@ -57,10 +58,12 @@ const getStatusLabel = (status: string, t: TranslationKeys): string =>
 const getImpactLabel = (impact: string, t: TranslationKeys): string =>
   translateIncidentImpact(impact.toLowerCase(), t);
 
-const introFor = (status: string, t: TranslationKeys) => {
+const introFor = (status: string, t: TranslationKeys, maintenance: boolean, language: string) => {
   switch (status.toLowerCase()) {
+    case "under_maintenance":
+      return getSystemMessages(language).maintenanceStartBody;
     case "resolved":
-      return t.emailIncidentResolvedIntro;
+      return maintenance ? getSystemMessages(language).maintenanceEndBody : t.emailIncidentResolvedIntro;
     case "scheduled":
       return t.emailIncidentScheduledIntro;
     case "cancelled":
@@ -91,6 +94,7 @@ export const IncidentNotificationEmail = ({
   const tone = getIncidentTone(incidentStatus, incidentImpact);
   const statusLabel = getStatusLabel(incidentStatus, t);
   const impactLabel = getImpactLabel(incidentImpact, t);
+  const intro = introFor(incidentStatus, t, maintenance, language);
   const cancelled = incidentStatus.toLowerCase() === "cancelled";
   const supportContact = getStatusPageSupportContact(supportUrl);
   const supportCtaLabel = getStatusPageSupportCtaLabel(language);
@@ -122,7 +126,8 @@ export const IncidentNotificationEmail = ({
         <Heading as="h2" style={incidentTitle}>
           {incidentName}
         </Heading>
-        <Text style={introText}>{introFor(incidentStatus, t)}</Text>
+        {/* An automatic maintenance update is the same sentence; say it once. */}
+        {intro !== incidentDescription.trim() && <Text style={introText}>{intro}</Text>}
       </Section>
 
       <Section style={contentSection}>

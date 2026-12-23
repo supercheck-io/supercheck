@@ -169,3 +169,12 @@ it("answers 409, not 401, when the losing title is itself an authentication phra
   const res = await PUT(new NextRequest(`http://localhost/api/tests/${ID}`, { method: "PUT", body: JSON.stringify({ title: "Authentication required" }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id: ID }) });
   expect(res.status).toBe(409);
 });
+
+it("PUT /api/tests/[id] returns the script as text, like GET", async () => {
+  requireAuthContext.mockResolvedValue(ctx("project_editor"));
+  const script = "import { test } from '@playwright/test';\ntest('x', async () => {});\n";
+  findFirst.mockResolvedValue({ ...stored, script: Buffer.from(script).toString("base64") });
+  const res = await put("browser");
+  expect(res.status).toBe(200);
+  expect((await res.json()).script).toBe(script);
+});

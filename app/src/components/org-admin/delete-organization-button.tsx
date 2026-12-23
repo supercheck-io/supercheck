@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { signOut } from "@/utils/auth-client";
+import { signInAgainForOrganization } from "@/lib/sign-in-again";
 import { clearProjectsCache } from "@/hooks/use-project-context";
 import { ACTION_ICON } from "@/lib/action-icons";
 
@@ -100,12 +100,6 @@ export function DeleteOrganizationButton({ organizationId, organizationName, ope
     setIsDeleting(false);
   };
 
-  const handleReauth = async () => {
-    await signOut().catch(() => undefined);
-    // Signing in again starts a fresh session on the default organization, so come back through the organization switch page.
-    window.location.replace(new URL(`/sign-in?next=${encodeURIComponent(`/switch-organization?org=${organizationId}`)}`, window.location.origin));
-  };
-
   const close = (next: boolean) => {
     if (isDeleting) return;
     setOpen(next);
@@ -184,7 +178,7 @@ export function DeleteOrganizationButton({ organizationId, organizationName, ope
                   <AlertTitle>Sign in again to continue</AlertTitle>
                   <AlertDescription className="space-y-2">
                     <p>For your safety, sign in again, then reopen this dialog and confirm within a few minutes.</p>
-                    <Button size="sm" variant="outline" onClick={() => void handleReauth()}>
+                    <Button size="sm" variant="outline" onClick={() => void signInAgainForOrganization(organizationId)}>
                       Sign in again
                     </Button>
                   </AlertDescription>

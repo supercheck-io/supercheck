@@ -27,6 +27,8 @@ export interface JobNotificationParams {
   jobType?: string;
   location?: string | null;
   errorMessage?: string | null;
+  /** The run produced a report, so errorMessage is the customer's own test failure. */
+  hasReport?: boolean;
   /** The user cancelled the run: it is neither a failure to alert on nor part of a streak. */
   cancelled?: boolean;
   /** Set when the worker that finished the run died before alerting: when the run finished. */
@@ -211,6 +213,7 @@ export class JobNotificationService {
           jobType: alert.jobType,
           location: alert.location,
           errorMessage: alert.withReason ? errorDetails : undefined,
+          hasReport: alert.hasReport,
           redeliveredFor: completedAt ?? undefined,
         }),
       ),
@@ -229,6 +232,7 @@ export class JobNotificationService {
     jobType,
     location,
     errorMessage,
+    hasReport,
     cancelled,
     redeliveredFor,
   }: JobNotificationParams): Promise<void> {
@@ -497,7 +501,9 @@ export class JobNotificationService {
       const payload: NotificationPayload = {
         type: payloadType,
         title,
-        message: alertConfig.customMessage || message,
+        // The custom message describes a failure, so a success or recovery always states what happened.
+        message:
+          (alertType !== 'job_success' && alertConfig.customMessage) || message,
         targetName: job.name,
         targetId: job.id,
         severity,
@@ -515,7 +521,7 @@ export class JobNotificationService {
           consecutiveSuccesses,
           type: effectiveJobType,
           location: location ?? undefined,
-          errorMessage: publicJobFailureReason(errorMessage),
+          errorMessage: publicJobFailureReason(errorMessage, hasReport),
         },
       };
 

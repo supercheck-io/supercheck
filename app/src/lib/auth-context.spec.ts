@@ -51,21 +51,12 @@ describe("isAuthError", () => {
 });
 
 describe("isAuthError / isProjectConfigError overlap", () => {
-  /**
-   * Documents a real ambiguity rather than asserting a preference.
-   *
-   * `isProjectConfigError`'s own doc comment (auth-context.ts:81-83) says a
-   * missing project "should typically return 404 or 422, not 401". But the
-   * message "no active project found" is ALSO one of `isAuthError`'s patterns,
-   * so a handler that tests `isAuthError` first returns 401 for a
-   * missing-project condition. This test pins the current behaviour so that any
-   * change to it is deliberate; the router-level expectation is for a human to
-   * decide.
-   */
-  it("currently matches both predicates for a missing-project message", () => {
-    const missingProject = new Error("No active project found");
+  // requireProjectContext throws this for a signed-in member with no project they may use: handlers answer 403, not 401.
+  it("answers 403 for a missing project, which still matches both predicates", () => {
+    const missingProject = Object.assign(new Error("No active project found"), { code: "PROJECT_ACCESS_DENIED" });
     expect(isAuthError(missingProject)).toBe(true);
     expect(isProjectConfigError(missingProject)).toBe(true);
+    expect(authErrorStatus(missingProject)).toBe(403);
   });
 });
 

@@ -90,10 +90,13 @@ export function redactExactSecrets(value: string, secrets: readonly string[]): s
     if (secret.length < MIN_EXACT_SECRET_CHARS) continue;
     for (let i = value.indexOf(secret); i !== -1; i = value.indexOf(secret, i + 1)) spans.push([i, i + secret.length]);
     // Providers clip long text before it gets here, which can cut a secret short: catch its leading part at the end.
-    for (let len = Math.min(secret.length - 1, value.length); len >= MIN_CLIPPED_SECRET_CHARS; len--) {
-      if (value.endsWith(secret.slice(0, len))) {
-        spans.push([value.length - len, value.length]);
-        break;
+    // Some mark the cut with an ellipsis, which can be followed by more text.
+    for (const end of [value.length, ...Array.from(value.matchAll(/\.{3}|…/g), (cut) => cut.index)]) {
+      for (let len = Math.min(secret.length - 1, end); len >= MIN_CLIPPED_SECRET_CHARS; len--) {
+        if (value.startsWith(secret.slice(0, len), end - len)) {
+          spans.push([end - len, end]);
+          break;
+        }
       }
     }
   }

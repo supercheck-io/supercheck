@@ -12,6 +12,7 @@ jest.mock("@/lib/incident-notifications/status-page-email-logo", () => ({ status
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { db } from "@/utils/db";
+import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { requireProjectContext } from "@/lib/project-context";
 import { resendVerificationEmail } from "./get-status-page-subscribers";
 
@@ -44,7 +45,7 @@ describe("when the verification email cannot be delivered", () => {
       id, statusPageId: "page", mode: "email", email: "a@example.com", verifiedAt: null, purgeAt: null,
       verificationTokenHash: "old-hash", verificationToken: null, createdAt: old, updatedAt: old,
     });
-    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page", name: "P", language: "en", transactionalLogo: null });
+    (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ id: "page", name: "Acme internal", headline: "Acme Status", language: "en", transactionalLogo: null });
     claimedRows = [{ id }];
     set = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), { returning: async () => claimedRows })) });
     (db.update as jest.Mock).mockReturnValue({ set });
@@ -77,6 +78,7 @@ describe("when the verification email cannot be delivered", () => {
 
   it("keeps the new link when the email is sent", async () => {
     expect((await resendVerificationEmail(id)).success).toBe(true);
+    expect(renderStatusPageVerificationEmail).toHaveBeenCalledWith(expect.objectContaining({ statusPageName: "Acme Status" }));
     expect(set).toHaveBeenCalledTimes(1);
   });
 });

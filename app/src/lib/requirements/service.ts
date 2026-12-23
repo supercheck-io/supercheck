@@ -23,6 +23,7 @@ import {
   type RequirementCreatedBy,
 } from "@/db/schema";
 import { db } from "@/utils/db";
+import { escapeCSV } from "@/lib/csv";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { PlanLimitBusyError } from "@/lib/middleware/plan-limit-lock";
@@ -870,18 +871,6 @@ export async function listLinkedTestsRecord(
 // ============================================================================
 // EXPORT CSV
 // ============================================================================
-
-/**
- * Escape one CSV cell. Cells starting with = + - @ tab or CR are prefixed with a single quote so spreadsheets
- * do not evaluate them as formulas; values with separators, quotes or line breaks are quoted.
- */
-export function escapeCSV(value: string | null | undefined): string {
-  if (value === null || value === undefined) return "";
-  let str = String(value);
-  if (/^[=+\-@\t\r]/.test(str)) str = `'${str}`;
-  if (/[,"\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
-  return str;
-}
 
 export async function exportRequirementsCsvRecord(
   ctx: RequirementServiceContext

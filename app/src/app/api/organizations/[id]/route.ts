@@ -6,6 +6,7 @@ import { db } from '@/utils/db';
 import { organization, member, projects, session } from '@/db/schema';
 import { eq, and, count, isNull, ne } from 'drizzle-orm';
 import { Role } from '@/lib/rbac/permissions';
+import { logAuditEvent } from '@/lib/audit-logger';
 import { z } from 'zod';
 import { OrganizationMembershipChangedError, requestOrganizationDeletion } from '@/lib/deletion/organization';
 import { isFreshSession, reauthRequiredResponse } from '@/lib/deletion/reauth';
@@ -211,6 +212,16 @@ export async function PUT(
         { status: 404 }
       );
     }
+
+    await logAuditEvent({
+      userId,
+      organizationId,
+      action: 'organization_updated',
+      resource: 'organization',
+      resourceId: organizationId,
+      metadata: { organizationName: updatedOrg.name, updatedFields: Object.keys(updateData) },
+      success: true,
+    });
     
     return NextResponse.json({
       success: true,

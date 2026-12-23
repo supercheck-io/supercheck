@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { DateCell } from "@/components/ui/table-cells";
 import { DataTableColumnHeader } from "@/components/tests/data-table-column-header";
 import { UserActions } from "./user-actions";
+import { normalizeRole, roleToDisplayName } from "@/lib/rbac/role-normalizer";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { UserCell } from "@/components/ui/user-cell";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
@@ -131,29 +132,11 @@ export const createUserColumns = (
       const rawRole = row.getValue("role") as string;
       const role = rawRole || "project_viewer"; // Align with RBAC default
 
-      // Display role names - NEW RBAC ONLY
-      const getDisplayRole = (role: string) => {
-        switch (role) {
-          case "super_admin":
-            return "Super Admin";
-          case "org_owner":
-            return "Organization Owner";
-          case "org_admin":
-            return "Organization Admin";
-          case "project_editor":
-            return "Project Editor";
-          case "project_viewer":
-            return "Project Viewer";
-          default:
-            return role.charAt(0).toUpperCase() + role.slice(1);
-        }
-      };
-
       return (
         <div className="flex items-center h-8">
           <TableBadge tone={getRoleTone(role)}>
             {getRoleIcon(role)}
-            {getDisplayRole(role)}
+            {roleToDisplayName(normalizeRole(role))}
           </TableBadge>
         </div>
       );

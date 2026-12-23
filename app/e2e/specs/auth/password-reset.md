@@ -1,84 +1,30 @@
-# Password Reset Test Specification
+# Password reset test plan
 
-## Overview
+Tests: `tests/auth/password-reset.spec.ts`, plus the enumeration check in `tests/auth/security.spec.ts`.
+Pages: `/forgot-password` and `/reset-password?token=<token>` in `app/src/app/(auth)/`.
 
-This spec covers the current password reset flow implemented in:
+## Expected behavior
 
-- `app/src/app/(auth)/forgot-password/page.tsx`
-- `app/src/app/(auth)/reset-password/page.tsx`
-- `app/src/lib/session-security.ts`
-- `app/e2e/tests/auth/password-reset.spec.ts`
+- **Request:** submit stays disabled until an email is entered. A successful request shows the same `Check your email` whether or not the account exists. A rate limit or CAPTCHA failure shows an error. The link expires in 1 hour.
+- **Rate limit:** 3 requests per 15 minutes, per email or IP (`checkPasswordResetRateLimit`).
+- **Reset:** a missing token shows an error at once. An invalid or expired token fails on submit.
+- **Password:** at least 8 characters with a lowercase letter, an uppercase letter and a number; both fields must match.
+- **Success:** a confirmation, then `/sign-in` after about 3 seconds.
 
-The flow has two pages:
+## Coverage
 
-- `/forgot-password`
-- `/reset-password?token=<token>`
+| ID | What the test verifies |
+|----|------------------------|
+| `AUTH-009` | The request form loads and a request can be sent. The success check also matches the submit button, so it does not prove the confirmation appears |
+| `AUTH-010` | Unknown and missing tokens are rejected |
+| (no ID) | Empty and malformed emails, mismatched and weak passwords, the link back to sign-in |
 
-## Current Behavior
+Not covered: a complete reset with a delivered token (no mailbox in the suite), a real token after it expires (the "expired" test sends an unknown one), and the rate limit itself.
 
-### Forgot password page
+## Selectors
 
-- Email field is required
-- Submit button is disabled until the email field is non-empty
-- Successful requests move the UI to a `Check your email` success state
-- The success state tells the user the link expires in `1 hour`
-- The back link returns to `/sign-in`
-
-Password reset requests are rate-limited by `checkPasswordResetRateLimit()`:
-
-- `3` attempts
-- `15 minute` window
-- keyed by email or IP
-
-### Reset password page
-
-- Missing token immediately shows `Invalid or missing reset token...`
-- Invalid or expired tokens may still load the page shell, but reset fails when the token is actually used
-- Password validation is client-side before submit:
-  - minimum `8` characters
-  - at least one lowercase letter
-  - at least one uppercase letter
-  - at least one number
-- Confirmation password must match
-- Successful reset shows a success state and redirects to `/sign-in` after roughly `3` seconds
-
-## Automated Coverage
-
-| ID | Status | What the current E2E suite verifies |
-|----|--------|-------------------------------------|
-| `AUTH-009` | Automated | `/forgot-password` loads with email field and submit button |
-| `AUTH-009` | Skipped | Success-state request test exists but is skipped because shared-site rate limiting makes it flaky |
-| `AUTH-010` | Automated | Invalid / expired / missing token states are handled without crashing |
-| `AUTH-011` | Skipped | Full reset flow requires deterministic token provisioning and is not currently automated |
-| `AUTH-046` | Automated (best effort) | Repeated requests eventually surface rate-limit messaging when the environment enforces it |
-| `Validation helpers` | Partially skipped | Mismatch and weak-password tests exist but are skipped until valid reset tokens are available |
-
-## Selector Contract
-
-### Forgot password page
-
-| Element | Current selector |
-|---------|------------------|
-| Email | `[data-testid="forgot-password-email-input"]` |
-| Submit | `[data-testid="forgot-password-submit"]` |
-| Error | `[data-testid="forgot-password-error"]` |
-| Success state | `[data-testid="forgot-password-success"]` |
-| Back to sign in | `[data-testid="back-to-signin-link"]` |
-
-### Reset password page
-
-The reset page does not currently expose dedicated `reset-password-*` test ids. Use the actual field ids and visible copy.
-
-| Element | Current selector |
-|---------|------------------|
-| New password | `#password` |
-| Confirm password | `#confirmPassword` |
-| Submit | `button[type="submit"]` |
-| Error | `[role="alert"]` or visible validation copy |
-| Success state | text such as `Password reset` |
-
-## Notes
-
-- Do not document `reset-password-input` or `reset-password-confirm-input` test ids. They do not exist in the current UI.
-- The current E2E suite is intentionally conservative around full reset completion because it lacks a deterministic mail/token fixture.
-- Keep this spec aligned with the one-hour token expiry described in the success UI and with the server-side reset rate limit.
+| Page | Element | Selector |
+|------|---------|----------|
+| Forgot | Email, submit, error, success | `forgot-password-email-input`, `-submit`, `-error`, `-success` (test ids) |
+| Forgot | Back link | `back-to-signin-link` (test id) |
+| Reset | Password, confirmation | `#password`, `#confirmPassword` (no test ids) |

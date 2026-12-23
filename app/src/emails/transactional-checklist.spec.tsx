@@ -8,6 +8,7 @@ import {
   MonitorAlertEmail,
   OrganizationDeletionEmail,
   OrganizationInvitationEmail,
+  OwnershipTransferEmail,
   PasswordResetEmail,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
@@ -38,6 +39,8 @@ const templates: Array<[string, React.ReactElement]> = [
   ["usage-notification", <UsageNotificationEmail key="9" organizationName="Acme" notificationType="usage_80_percent" resourceType="k6" usageAmount={800} usageLimit={1000} usagePercentage={80} billingPageUrl="https://app.io/org-admin?tab=subscription" periodEndDate="Tue, 01 Dec 2026 00:00:00 UTC" />],
   ["trial-notification", <TrialNotificationEmail key="10" organizationName="Acme" kind="ending" daysRemaining={1} subscribeUrl="https://app.io/billing" />],
   ["organization-deletion", <OrganizationDeletionEmail key="11" organizationName="Acme" kind="requested" purgeDate={at} settingsUrl="https://app.io/org-admin" />],
+  ["ownership-transfer-new-owner", <OwnershipTransferEmail key="14" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://app.io/org-admin" />],
+  ["ownership-transfer-previous-owner", <OwnershipTransferEmail key="15" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://app.io/org-admin" />],
   ["incident-update", <IncidentUpdateEmail key="12" event="created" incidentNumber={15} title="Checkout failing" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/i" occurredAt={at} />],
   [
     "monitor-alert",
@@ -203,6 +206,22 @@ describe("status-page subscriber email (F1, F8, F18)", () => {
     const incident = renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentName="API errors" incidentStatus="investigating" incidentImpact="major" />);
     expect(incident).toContain("View incident");
     expect(incident).not.toContain("View maintenance");
+  });
+
+  it.each([
+    ["under_maintenance", "Scheduled maintenance is in progress.", "Die geplante Wartung läuft."],
+    ["resolved", "Scheduled maintenance completed.", "Die geplante Wartung ist abgeschlossen."],
+  ])("a maintenance that is %s opens with maintenance wording, in the page language and only once", (incidentStatus, english, german) => {
+    const mail = (extra: object) => renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentStatus={incidentStatus} maintenance {...extra} />);
+    const t = getTranslations("en");
+    const html = mail({ incidentDescription: "Expect short interruptions." });
+    expect(html).toContain(english);
+    expect(html).not.toContain(t.emailIncidentReportedIntro);
+    expect(html).not.toContain(t.emailIncidentResolvedIntro);
+    expect(mail({ incidentDescription: "Kurz.", language: "de" })).toContain(german);
+    // The automatic update has the same text, so the intro is left out rather than repeated.
+    expect(mail({ incidentDescription: english }).split(english)).toHaveLength(2);
+    expect(mail({ maintenance: false, incidentStatus: "resolved" })).toContain(t.emailIncidentResolvedIntro);
   });
 
   it("a cancelled maintenance says it was cancelled, with no impact and no resolved wording", () => {

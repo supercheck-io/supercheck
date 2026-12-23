@@ -18,6 +18,8 @@ export const MEMORY_LIMITS = {
   MAX_RESPONSE_SIZE_MB: 10,
   MAX_SANITIZED_RESPONSE_LENGTH: 10000,
   RESPONSE_BODY_SNIPPET_LENGTH: 1000,
+  // Names and values together, stored with every HTTP check
+  MAX_STORED_RESPONSE_HEADERS_LENGTH: 1024,
 
   // Execution limits
   MAX_CONCURRENT_EXECUTIONS: 1,

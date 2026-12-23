@@ -12,6 +12,8 @@ export interface Product {
   title: string;
   intro: string;
   guide: { href: string; label: string };
+  /** In-depth blog guides linked near the end of the page. */
+  articles?: { href: string; label: string }[];
   capabilities: { title: string; body: string }[];
   steps: SolutionStep[];
   faq: { question: string; answer: string }[];
@@ -125,6 +127,12 @@ export const products: Product[] = [
     intro:
       "Write or record a Playwright test, attach it to a synthetic monitor and let Supercheck run it on an interval. When a journey such as login or checkout breaks, you get an alert and a report with the failing step.",
     guide: { href: "/docs/app/monitor#synthetic-monitor", label: "Read the synthetic monitor guide" },
+    articles: [
+      { href: "/blog/playwright-synthetic-monitoring", label: "Playwright synthetic monitoring guide" },
+      { href: "/blog/monitor-a-login-flow-with-playwright", label: "Monitor a login flow" },
+      { href: "/blog/migrate-from-checkly", label: "Migrate from Checkly" },
+      { href: "/alternatives/checkly", label: "Checkly alternatives" },
+    ],
     capabilities: [
       {
         title: "The same tests you run in CI",

@@ -13,11 +13,13 @@ jest.mock("@/lib/auth-context", () => ({
   authErrorStatus: jest.requireActual("@/lib/auth-context").authErrorStatus,
   authErrorResponse: jest.requireActual("@/lib/auth-context").authErrorResponse,
 }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/session", () => ({ getCurrentUser: jest.fn() }));
 jest.mock("next/headers", () => ({ headers: jest.fn(async () => new Headers()) }));
 jest.mock("@/lib/email-service", () => ({ ...jest.requireActual("@/lib/email-service"), isEmailConfigured: jest.fn(() => false) }));
 jest.mock("@/lib/feature-flags", () => ({ isCloudHosted: jest.fn(() => true), isPolarEnabled: jest.fn(() => true) }));
 
+import { logAuditEvent } from "@/lib/audit-logger";
 import { GET, POST } from "./route";
 import { isCloudHosted, isPolarEnabled } from "@/lib/feature-flags";
 import { isEmailConfigured } from "@/lib/email-service";
@@ -329,6 +331,7 @@ describe("invitation privacy and acceptance", () => {
     expect(response.status).toBe(400);
     expect(tx.insert).not.toHaveBeenCalled();
     expect(sessionSet).not.toHaveBeenCalled();
+    expect(logAuditEvent).not.toHaveBeenCalled();
     await expect(db.transaction.mock.results[0].value).rejects.toThrow("INVITE_ALREADY_USED");
   });
 
@@ -396,6 +399,12 @@ describe("invitation privacy and acceptance", () => {
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", organizationId: "org-1", role: "project_editor" }));
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", projectId: "22222222-2222-4222-8222-222222222222", role: "project_editor" }));
     expect(sessionSet).toHaveBeenCalledWith({ activeOrganizationId: "org-1", activeProjectId: "22222222-2222-4222-8222-222222222222" });
+    // Recorded with the membership: same transaction, and a failed record rolls the acceptance back.
+    expect(logAuditEvent).toHaveBeenCalledTimes(1);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "user-1", organizationId: "org-1", action: "member_joined",
+      metadata: { role: "project_editor", invitationId: "11111111-1111-4111-8111-111111111111", projectIds: ["22222222-2222-4222-8222-222222222222"] },
+    }), tx, { strict: true });
   });
 
   it("rolls back a project invitation if its assigned project is no longer in the target scope", async () => {

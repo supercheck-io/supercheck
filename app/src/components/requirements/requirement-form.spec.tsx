@@ -249,3 +249,14 @@ it("on create, still saves the tags and opens the new requirement when its tests
   expect(toastError).toHaveBeenCalledWith("Requirement created, but its tests could not be linked", expect.anything());
   client.clear();
 });
+
+it("names the priority select", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RequirementForm mode="create" />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("combobox", { name: "Priority" })).toBeInTheDocument();
+  client.clear();
+});

@@ -548,7 +548,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
                 passedTests: result.success ? 1 : 0,
                 jobType: taskData.jobType ?? 'k6',
                 location: taskData.location ?? null,
-                withReason: result.timedOut,
+                withReason: Boolean(result.error),
+                hasReport: Boolean(result.reportUrl),
               },
             );
           }
@@ -649,7 +650,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
           results: [{ success: result.success }],
           jobType: taskData.jobType ?? 'k6',
           location: taskData.location ?? null,
-          errorMessage: result.timedOut ? result.error : undefined,
+          errorMessage: result.error,
+          hasReport: Boolean(result.reportUrl),
         });
       }
 

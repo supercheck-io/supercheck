@@ -429,6 +429,7 @@ abstract class BaseDirectConnector implements Connector {
   outputLimits: ConnectorDefinition["outputLimits"];
   protected readonly endpointUrl: string | null;
   protected readonly credential: DirectConnectorCredential | null;
+  lastSearchTruncated = false;
 
   constructor(options: DirectConnectorOptions) {
     this.id = options.id;
@@ -485,6 +486,12 @@ abstract class BaseDirectConnector implements Connector {
       this.outputLimits.maxSeconds ??
       DEFAULT_CONNECTOR_OUTPUT_LIMITS.maxSeconds;
     return Math.min(maxSeconds * 1000, 30_000);
+  }
+
+  /** Keeps `limit` items and records whether any were left out. Ask the provider for one more than `limit` where it takes a limit. */
+  protected capped<T>(items: T[], limit: number, providerHasMore = false): T[] {
+    this.lastSearchTruncated = providerHasMore || items.length > limit;
+    return items.slice(0, limit);
   }
 
   protected secret() {
@@ -576,69 +583,73 @@ export class GitHubConnector extends BaseDirectConnector {
     const items = Array.isArray((payload as { items?: unknown[] }).items)
       ? (payload as { items: unknown[] }).items
       : [];
-    return items
-      .filter((item) => {
-        const commit = item as {
-          commit?: {
-            committer?: { date?: string };
-            author?: { date?: string };
-          };
+    const inWindow = items.filter((item) => {
+      const commit = item as {
+        commit?: {
+          committer?: { date?: string };
+          author?: { date?: string };
         };
-        return isWithinTimeWindow(
-          commit.commit?.committer?.date ?? commit.commit?.author?.date,
-          params.timeWindow.start,
-          params.timeWindow.end,
-        );
-      })
-      .slice(0, params.budget.maxRows)
-      .map((item) => {
-        const commit = item as {
-          html_url?: string;
-          sha?: string;
-          commit?: {
-            message?: string;
-            author?: { date?: string; name?: string };
-            committer?: { date?: string };
-          };
-          repository?: { full_name?: string };
+      };
+      return isWithinTimeWindow(
+        commit.commit?.committer?.date ?? commit.commit?.author?.date,
+        params.timeWindow.start,
+        params.timeWindow.end,
+      );
+    });
+    const { incomplete_results: timedOut, total_count: total } = payload as {
+      incomplete_results?: boolean;
+      total_count?: number;
+    };
+    // GitHub sets incomplete_results when its search timed out before finding every match.
+    const hasMore = timedOut === true || (total ?? 0) > items.length;
+    return this.capped(inWindow, params.budget.maxRows, hasMore).map((item) => {
+      const commit = item as {
+        html_url?: string;
+        sha?: string;
+        commit?: {
+          message?: string;
+          author?: { date?: string; name?: string };
+          committer?: { date?: string };
         };
-        const title =
-          clipRedacted(commit.commit?.message?.split("\n")[0], 180) ||
-          commit.sha ||
-          "GitHub commit";
-        const sourceUri =
-          commit.html_url ??
-          `${this.endpointUrl}/search?q=${encodeURIComponent(boundedQuery)}`;
-        const commitTimestamp =
-          commit.commit?.committer?.date ?? commit.commit?.author?.date;
+        repository?: { full_name?: string };
+      };
+      const title =
+        clipRedacted(commit.commit?.message?.split("\n")[0], 180) ||
+        commit.sha ||
+        "GitHub commit";
+      const sourceUri =
+        commit.html_url ??
+        `${this.endpointUrl}/search?q=${encodeURIComponent(boundedQuery)}`;
+      const commitTimestamp =
+        commit.commit?.committer?.date ?? commit.commit?.author?.date;
 
-        return {
-          id: evidenceId(this.id, sourceUri, title),
-          source: "github",
-          sourceUri,
-          title,
-          summary: [
-            commit.repository?.full_name,
-            commit.commit?.author?.name,
-            commit.sha?.slice(0, 12),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          rawContent: commit.commit?.message,
-          evidenceType: "deployment",
-          metadata: {
-            timestamp: commitTimestamp
-              ? new Date(commitTimestamp)
-              : params.timeWindow.end,
-            tags: ["github", "commit"],
-          },
-          citation: {
-            connectorId: this.id,
-            query: boundedQuery,
-            resultHash: hashConnectorPayload(commit),
-          },
-        };
-      });
+      return {
+        id: evidenceId(this.id, sourceUri, title),
+        source: "github",
+        sourceUri,
+        title,
+        summary: [
+          commit.repository?.full_name,
+          commit.commit?.author?.name,
+          commit.sha?.slice(0, 12),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        rawContent: commit.commit?.message,
+        evidenceType: "deployment",
+        metadata: {
+          timestamp: commitTimestamp
+            ? new Date(commitTimestamp)
+            : params.timeWindow.end,
+          tags: ["github", "commit"],
+        },
+        citation: {
+          connectorId: this.id,
+          query: boundedQuery,
+          resultHash: hashConnectorPayload(commit),
+        },
+      };
+    });
   }
 }
 
@@ -700,7 +711,7 @@ export class GitLabConnector extends BaseDirectConnector {
     url.searchParams.set("until", params.timeWindow.end.toISOString());
     url.searchParams.set(
       "per_page",
-      String(Math.min(params.budget.maxRows, 100)),
+      String(Math.min(params.budget.maxRows + 1, 100)),
     );
     if (search) url.searchParams.set("search", search);
 
@@ -711,7 +722,7 @@ export class GitLabConnector extends BaseDirectConnector {
     });
     const commits = Array.isArray(payload) ? payload : [];
 
-    return commits.slice(0, params.budget.maxRows).map((item) => {
+    return this.capped(commits, params.budget.maxRows, commits.length >= 100).map((item) => {
       const commit = item as {
         id?: string;
         short_id?: string;
@@ -850,76 +861,76 @@ export class PagerDutyConnector extends BaseDirectConnector {
             .map((term) => term.replace(/^(status|urgency|service):/, ""))
             .filter(Boolean);
 
-    return incidents
-      .filter((item) => {
-        if (terms.length === 0) return true;
-        const incident = item as Record<string, unknown>;
-        const searchable = JSON.stringify({
-          title: incident.title,
-          incidentNumber: incident.incident_number,
-          status: incident.status,
-          urgency: incident.urgency,
-          service: incident.service,
-        }).toLowerCase();
-        return terms.every((term) => searchable.includes(term));
-      })
-      .slice(0, params.budget.maxRows)
-      .map((item) => {
-        const incident = item as {
-          id?: string;
-          incident_number?: number;
-          title?: string;
-          status?: string;
-          urgency?: string;
-          created_at?: string;
-          last_status_change_at?: string;
-          html_url?: string;
-          service?: { id?: string; summary?: string };
-          assignments?: Array<{ assignee?: { summary?: string } }>;
-        };
-        const title =
-          clipRedacted(incident.title, 180) ||
-          `PagerDuty incident #${incident.incident_number ?? "unknown"}`;
-        const sourceUri =
-          incident.html_url ??
-          `${this.endpointUrl}/incidents/${incident.id ?? ""}`;
+    const matches = incidents.filter((item) => {
+      if (terms.length === 0) return true;
+      const incident = item as Record<string, unknown>;
+      const searchable = JSON.stringify({
+        title: incident.title,
+        incidentNumber: incident.incident_number,
+        status: incident.status,
+        urgency: incident.urgency,
+        service: incident.service,
+      }).toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+    // PagerDuty sets more when incidents remain past this page; with local terms, those were never matched.
+    const hasMore = (payload as { more?: unknown }).more === true;
+    return this.capped(matches, params.budget.maxRows, hasMore).map((item) => {
+      const incident = item as {
+        id?: string;
+        incident_number?: number;
+        title?: string;
+        status?: string;
+        urgency?: string;
+        created_at?: string;
+        last_status_change_at?: string;
+        html_url?: string;
+        service?: { id?: string; summary?: string };
+        assignments?: Array<{ assignee?: { summary?: string } }>;
+      };
+      const title =
+        clipRedacted(incident.title, 180) ||
+        `PagerDuty incident #${incident.incident_number ?? "unknown"}`;
+      const sourceUri =
+        incident.html_url ??
+        `${this.endpointUrl}/incidents/${incident.id ?? ""}`;
 
-        return {
-          id: evidenceId(this.id, sourceUri, title),
-          source: "pagerduty",
-          sourceUri,
-          title,
-          summary: [
+      return {
+        id: evidenceId(this.id, sourceUri, title),
+        source: "pagerduty",
+        sourceUri,
+        title,
+        summary: [
+          incident.status,
+          incident.urgency,
+          incident.service?.summary,
+          incident.assignments?.[0]?.assignee?.summary,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        rawContent: JSON.stringify(incident),
+        evidenceType: "event",
+        metadata: {
+          timestamp: dateFromValue(
+            incident.last_status_change_at ?? incident.created_at,
+            params.timeWindow.end,
+          ),
+          severity: incident.urgency === "high" ? "critical" : "warning",
+          tags: [
+            "pagerduty",
+            "incident",
             incident.status,
             incident.urgency,
             incident.service?.summary,
-            incident.assignments?.[0]?.assignee?.summary,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          rawContent: JSON.stringify(incident),
-          evidenceType: "event",
-          metadata: {
-            timestamp: dateFromValue(
-              incident.last_status_change_at ?? incident.created_at,
-              params.timeWindow.end,
-            ),
-            severity: incident.urgency === "high" ? "critical" : "warning",
-            tags: [
-              "pagerduty",
-              "incident",
-              incident.status,
-              incident.urgency,
-              incident.service?.summary,
-            ].filter((value): value is string => Boolean(value)),
-          },
-          citation: {
-            connectorId: this.id,
-            query: params.query,
-            resultHash: hashConnectorPayload(incident),
-          },
-        };
-      });
+          ].filter((value): value is string => Boolean(value)),
+        },
+        citation: {
+          connectorId: this.id,
+          query: params.query,
+          resultHash: hashConnectorPayload(incident),
+        },
+      };
+    });
   }
 }
 
@@ -987,8 +998,10 @@ export class PrometheusConnector extends BaseDirectConnector {
   protected validationRequest() {
     if (!this.endpointUrl)
       throw new Error("Prometheus endpoint URL is required");
+    const now = Math.floor(Date.now() / 1000);
     return fetchJson({
-      url: `${this.endpointUrl}/api/v1/status/runtimeinfo`,
+      // The API every read uses: Mimir, Thanos and other compatible backends have no Prometheus status pages.
+      url: `${this.endpointUrl}/api/v1/query_range?query=${encodeURIComponent("vector(1)")}&start=${now}&end=${now}&step=60`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
     });
@@ -1020,7 +1033,7 @@ export class PrometheusConnector extends BaseDirectConnector {
     const result =
       (payload as { data?: { result?: unknown[] } }).data?.result ?? [];
 
-    return result.slice(0, params.budget.maxRows).map((series, index) => {
+    return this.capped(result, params.budget.maxRows).map((series, index) => {
       const metricSeries = series as {
         metric?: Record<string, string>;
         values?: Array<[number, string]>;
@@ -1106,7 +1119,8 @@ export class GrafanaConnector extends BaseDirectConnector {
 
     const url = new URL(`${endpointUrl}/api/search`);
     url.searchParams.set("query", params.query);
-    url.searchParams.set("limit", String(Math.min(params.budget.maxRows, 50)));
+    const limit = Math.min(params.budget.maxRows, 50);
+    url.searchParams.set("limit", String(limit + 1));
 
     const payload = await fetchJson({
       url: url.toString(),
@@ -1115,7 +1129,7 @@ export class GrafanaConnector extends BaseDirectConnector {
     });
     const dashboards = Array.isArray(payload) ? payload : [];
 
-    return dashboards.slice(0, params.budget.maxRows).map((dashboard) => {
+    return this.capped(dashboards, limit).map((dashboard) => {
       const item = dashboard as {
         title?: string;
         url?: string;
@@ -1218,10 +1232,8 @@ export class KubernetesConnector extends BaseDirectConnector {
         : null;
     const basePath = `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods`;
     const podUrl = new URL(`${endpointUrl}${basePath}`);
-    podUrl.searchParams.set(
-      "limit",
-      String(Math.min(params.budget.maxRows, 50)),
-    );
+    const limit = Math.min(params.budget.maxRows, 50);
+    podUrl.searchParams.set("limit", String(limit + 1));
     if (labelSelector) {
       podUrl.searchParams.set("labelSelector", labelSelector);
     }
@@ -1235,7 +1247,10 @@ export class KubernetesConnector extends BaseDirectConnector {
       ? (payload as { items: unknown[] }).items
       : [];
 
-    return pods.slice(0, params.budget.maxRows).map((pod) => {
+    const hasMore = Boolean(
+      (payload as { metadata?: { continue?: string } }).metadata?.continue,
+    );
+    return this.capped(pods, limit, hasMore).map((pod) => {
       const item = pod as {
         metadata?: {
           name?: string;
@@ -1360,7 +1375,8 @@ export class SentryConnector extends BaseDirectConnector {
 
     const url = new URL(`${this.endpointUrl}/issues/`);
     url.searchParams.set("query", params.query);
-    url.searchParams.set("limit", String(Math.min(params.budget.maxRows, 50)));
+    const limit = Math.min(params.budget.maxRows, 50);
+    url.searchParams.set("limit", String(limit + 1));
 
     const payload = await fetchJson({
       url: url.toString(),
@@ -1369,7 +1385,7 @@ export class SentryConnector extends BaseDirectConnector {
     });
     const issues = Array.isArray(payload) ? payload : [];
 
-    return issues.slice(0, params.budget.maxRows).map((issue) => {
+    return this.capped(issues, limit).map((issue) => {
       const item = issue as {
         id?: string;
         shortId?: string;
@@ -1513,7 +1529,7 @@ export class DatadogConnector extends BaseDirectConnector {
       ? (payload as { events: unknown[] }).events
       : [];
 
-    return events.slice(0, params.budget.maxRows).map((event) => {
+    return this.capped(events, params.budget.maxRows).map((event) => {
       const item = event as {
         id?: number | string;
         title?: string;
@@ -1661,7 +1677,10 @@ export class LokiConnector extends BaseDirectConnector {
       // An instant (vector) result is one [time, value] pair per series.
       const values = item.value ? [item.value] : isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
       for (const [timestampNs, line] of values) {
-        if (entries.length >= rowCap) return entries;
+        if (entries.length >= rowCap) {
+          this.lastSearchTruncated = true;
+          return entries;
+        }
 
         const observedAt = isMetricResult
           ? dateFromUnixSeconds(timestampNs, params.timeWindow.end)
@@ -1700,6 +1719,8 @@ export class LokiConnector extends BaseDirectConnector {
       }
     }
 
+    // A full page of log lines may have left older ones unread.
+    this.lastSearchTruncated = !isMetricResult && entries.length >= rowCap;
     return entries;
   }
 }
@@ -1786,7 +1807,8 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       ? (payload as { hits: { hits: unknown[] } }).hits.hits
       : [];
 
-    return hits.slice(0, fetchRows).map((hit) => {
+    // A full page may have left older lines unread.
+    return this.capped(hits, fetchRows, hits.length >= fetchRows).map((hit) => {
       const item = hit as {
         _id?: string;
         _index?: string;
@@ -1883,8 +1905,9 @@ export class TempoConnector extends BaseDirectConnector {
 
   protected validationRequest() {
     if (!this.endpointUrl) throw new Error("Tempo endpoint URL is required");
-    return fetchOk({
-      url: `${this.endpointUrl}/ready`,
+    return fetchJson({
+      // The search API that reads use: a gateway or hosted Tempo often does not expose /ready.
+      url: `${this.endpointUrl}/api/search?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
     });
@@ -1905,7 +1928,8 @@ export class TempoConnector extends BaseDirectConnector {
       "end",
       String(Math.floor(params.timeWindow.end.getTime() / 1000)),
     );
-    url.searchParams.set("limit", String(Math.min(params.budget.maxRows, 100)));
+    const limit = Math.min(params.budget.maxRows, 100);
+    url.searchParams.set("limit", String(limit + 1));
 
     if (normalizedQuery.q) {
       url.searchParams.set("q", normalizedQuery.q);
@@ -1930,7 +1954,7 @@ export class TempoConnector extends BaseDirectConnector {
       ? (payload as { traces: unknown[] }).traces
       : [];
 
-    return traces.slice(0, params.budget.maxRows).map((trace) => {
+    return this.capped(traces, limit).map((trace) => {
       const item = trace as {
         traceID?: string;
         traceId?: string;
@@ -2035,7 +2059,6 @@ type CloudWatchQueryShape = {
 };
 
 export class AwsCloudWatchConnector extends BaseDirectConnector {
-  lastSearchTruncated = false;
 
   constructor(
     options: Omit<
@@ -2083,7 +2106,6 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
   async search(
     params: ConnectorSearchParams,
   ): Promise<ConnectorEvidenceItem[]> {
-    this.lastSearchTruncated = false;
     const query = this.parseQuery(params.query);
 
     if (query.namespace && query.metricName) {
@@ -2258,7 +2280,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
 
     const body: Record<string, string> = {
       Action: "DescribeAlarms",
-      MaxRecords: String(Math.min(params.budget.maxRows, 100)),
+      MaxRecords: String(Math.min(params.budget.maxRows + 1, 100)),
     };
     const prefix = query.alarmPrefix ?? query.freeText;
     if (prefix && prefix !== "*") body.AlarmNamePrefix = prefix.slice(0, 255);
@@ -2273,7 +2295,7 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
     const alarmsContainer = xmlBlocks(xml, "MetricAlarms")[0] ?? "";
     const alarms = xmlBlocks(alarmsContainer, "member");
 
-    return alarms.slice(0, params.budget.maxRows).map((alarm) => {
+    return this.capped(alarms, params.budget.maxRows, Boolean(xmlText(xml, "NextToken"))).map((alarm) => {
       const alarmName = xmlText(alarm, "AlarmName") || "CloudWatch alarm";
       const alarmArn = xmlText(alarm, "AlarmArn");
       const stateValue = xmlText(alarm, "StateValue");
@@ -2375,10 +2397,9 @@ export class AwsCloudWatchConnector extends BaseDirectConnector {
       budgetMs: this.timeoutMs(params),
       xml: { text: xmlText, blocks: xmlBlocks },
     });
-    this.lastSearchTruncated = incomplete;
     const region = cloudWatchRegion(this.endpointUrl, this.region());
 
-    return series.slice(0, params.budget.maxRows).map((result) => {
+    return this.capped(series, params.budget.maxRows, incomplete).map((result) => {
       const label = result.label || `${query.namespace}/${query.metricName}`;
       const latestTimestamp = result.timestamps[0];
       const title = `CloudWatch metric: ${label}`;

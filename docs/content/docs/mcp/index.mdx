@@ -12,7 +12,7 @@ It is **read-only** by default. Two optional permissions, ticked on the approval
 
 ## At a glance
 
-| | |
+| Item | Value |
 |---|---|
 | Endpoint | `https://app.supercheck.io/api/mcp` |
 | Transport | Streamable HTTP |
@@ -20,6 +20,11 @@ It is **read-only** by default. Two optional permissions, ticked on the approval
 | Access | One project per connection. Scope `mcp:read`, plus optional `mcp:incidents:write` and `mcp:sre` |
 
 ## How a connection works
+
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="MCP connection diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
 
 ```mermaid
 sequenceDiagram
@@ -34,6 +39,9 @@ sequenceDiagram
     A->>S: Tools calls with the token
     S-->>A: Redacted, project-scoped results
 ```
+
+</div>
+</div>
 
 ## What the AI tool can and cannot do
 

@@ -3,6 +3,7 @@
 import { liveJob, liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { revalidatePath } from "next/cache";
 import { and, count, desc, eq, gte, inArray, isNotNull, ne, or } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 
 import { db } from "@/utils/db";
@@ -15,7 +16,6 @@ import {
   sreServiceDependencies,
   sreServiceDeployments,
   sreServiceDiscoverySuggestions,
-  sreServiceHealthSnapshots,
   sreServiceResources,
   sreServices,
   statusPageComponents,
@@ -29,7 +29,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { createLogger } from "@/lib/logger/index";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
-import { describeServiceSignals } from "@/lib/sre/service-health-explanation";
+import { getServiceHealth, type SreServiceHealth } from "@/lib/sre/service-health";
 import { buildServiceMapGraph, type ServiceMapGraph } from "@/lib/sre/service-map-graph";
 import { listServiceDependencySuggestions } from "@/lib/sre/service-dependency-suggestions";
 
@@ -174,16 +174,6 @@ export type SreServiceSuggestionItem = {
   createdAt: Date;
 };
 
-export type SreServiceHealthRollup = {
-  health: "healthy" | "degraded" | "failing" | "unknown";
-  score: number | null;
-  stale: boolean;
-  calculatedAt: Date;
-  explanation: string;
-  activeIncidentCount: number;
-  firingAlertCount: number;
-};
-
 export type SreServiceDetail = {
   service: SreServiceListItem;
   services: Array<Pick<SreServiceListItem, "id" | "name" | "status">>;
@@ -191,7 +181,7 @@ export type SreServiceDetail = {
   resources: SreServiceResourceItem[];
   resourceCandidates: SreServiceResourceCandidate[];
   suggestions: SreServiceSuggestionItem[];
-  health: SreServiceHealthRollup;
+  health: SreServiceHealth;
   recentIncidents: Array<{
     id: string;
     incidentNumber: number;
@@ -508,6 +498,29 @@ export async function createSreService(input: z.infer<typeof serviceInputSchema>
   }
 }
 
+/** A deprecated service must not correlate alerts or appear as a live edge on the map. */
+async function retireServiceDependencies(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  organizationId: string,
+  projectId: string,
+  serviceId: string,
+) {
+  await tx
+    .update(sreServiceDependencies)
+    .set({ status: "stale", lastSeenAt: new Date() })
+    .where(
+      and(
+        eq(sreServiceDependencies.organizationId, organizationId),
+        eq(sreServiceDependencies.projectId, projectId),
+        eq(sreServiceDependencies.status, "active"),
+        or(
+          eq(sreServiceDependencies.sourceServiceId, serviceId),
+          eq(sreServiceDependencies.targetServiceId, serviceId),
+        ),
+      ),
+    );
+}
+
 export async function updateSreService(input: z.infer<typeof updateServiceInputSchema>): Promise<ServiceActionResult> {
   try {
     const parsed = updateServiceInputSchema.safeParse(input);
@@ -565,31 +578,39 @@ export async function updateSreService(input: z.infer<typeof updateServiceInputS
       : await ownerRejection(organizationId, project.id, parsed.data.ownerUserId);
     if (ownerError) return ownerError;
 
-    const [service] = await db
-      .update(sreServices)
-      .set({
-        name: parsed.data.name,
-        description: normalizeOptional(parsed.data.description),
-        tier: parsed.data.tier,
-        environment: normalizeOptional(parsed.data.environment),
-        ownerTeam: normalizeOptional(parsed.data.ownerTeam),
-        // undefined leaves the owner as is; null clears it.
-        ownerUserId: parsed.data.ownerUserId,
-        repoUrl: normalizeOptional(parsed.data.repoUrl),
-        otelServiceName: normalizeOptional(parsed.data.otelServiceName),
-        slackChannel: normalizeOptional(parsed.data.slackChannel),
-        status: parsed.data.status,
-        tags: parsed.data.tags,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(sreServices.id, parsed.data.id),
-          eq(sreServices.organizationId, organizationId),
-          eq(sreServices.projectId, project.id)
+    const service = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(sreServices)
+        .set({
+          name: parsed.data.name,
+          description: normalizeOptional(parsed.data.description),
+          tier: parsed.data.tier,
+          environment: normalizeOptional(parsed.data.environment),
+          ownerTeam: normalizeOptional(parsed.data.ownerTeam),
+          // undefined leaves the owner as is; null clears it.
+          ownerUserId: parsed.data.ownerUserId,
+          repoUrl: normalizeOptional(parsed.data.repoUrl),
+          otelServiceName: normalizeOptional(parsed.data.otelServiceName),
+          slackChannel: normalizeOptional(parsed.data.slackChannel),
+          status: parsed.data.status,
+          tags: parsed.data.tags,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(sreServices.id, parsed.data.id),
+            eq(sreServices.organizationId, organizationId),
+            eq(sreServices.projectId, project.id)
+          )
         )
-      )
-      .returning();
+        .returning();
+
+      if (updated?.status === "deprecated") {
+        await retireServiceDependencies(tx, organizationId, project.id, updated.id);
+      }
+
+      return updated;
+    });
 
     await logAuditEvent({
       userId,
@@ -643,20 +664,7 @@ export async function archiveSreService(input: z.infer<typeof archiveServiceInpu
         .returning();
 
       if (archived) {
-        await tx
-          .update(sreServiceDependencies)
-          .set({ status: "stale", lastSeenAt: new Date() })
-          .where(
-            and(
-              eq(sreServiceDependencies.organizationId, organizationId),
-              eq(sreServiceDependencies.projectId, project.id),
-              eq(sreServiceDependencies.status, "active"),
-              or(
-                eq(sreServiceDependencies.sourceServiceId, archived.id),
-                eq(sreServiceDependencies.targetServiceId, archived.id),
-              ),
-            ),
-          );
+        await retireServiceDependencies(tx, organizationId, project.id, archived.id);
       }
 
       return archived;
@@ -693,31 +701,34 @@ function numericValue(value: string | null) {
 
 async function getResourceCandidates(
   context: ServiceContext,
+  /** Looks up exactly these resources instead of the most recent ones. */
+  resourceIds?: string[],
 ): Promise<SreServiceResourceCandidate[]> {
+  const only = (column: AnyPgColumn) => (resourceIds ? inArray(column, resourceIds) : undefined);
   const [monitorRows, jobRows, testRows, componentRows, k6Rows] = await Promise.all([
     db
       .select({ id: monitors.id, name: monitors.name })
       .from(monitors)
-      .where(and(eq(monitors.organizationId, context.organizationId), eq(monitors.projectId, context.project.id), liveMonitor()))
+      .where(and(eq(monitors.organizationId, context.organizationId), eq(monitors.projectId, context.project.id), liveMonitor(), only(monitors.id)))
       .orderBy(desc(monitors.updatedAt))
       .limit(200),
     db
       .select({ id: jobs.id, name: jobs.name })
       .from(jobs)
-      .where(and(eq(jobs.organizationId, context.organizationId), eq(jobs.projectId, context.project.id), liveJob()))
+      .where(and(eq(jobs.organizationId, context.organizationId), eq(jobs.projectId, context.project.id), liveJob(), only(jobs.id)))
       .orderBy(desc(jobs.updatedAt))
       .limit(200),
     db
       .select({ id: tests.id, name: tests.title })
       .from(tests)
-      .where(and(eq(tests.organizationId, context.organizationId), eq(tests.projectId, context.project.id)))
+      .where(and(eq(tests.organizationId, context.organizationId), eq(tests.projectId, context.project.id), only(tests.id)))
       .orderBy(desc(tests.updatedAt))
       .limit(200),
     db
       .select({ id: statusPageComponents.id, name: statusPageComponents.name })
       .from(statusPageComponents)
       .innerJoin(statusPages, eq(statusPageComponents.statusPageId, statusPages.id))
-      .where(and(eq(statusPages.organizationId, context.organizationId), eq(statusPages.projectId, context.project.id)))
+      .where(and(eq(statusPages.organizationId, context.organizationId), eq(statusPages.projectId, context.project.id), only(statusPageComponents.id)))
       .orderBy(desc(statusPageComponents.updatedAt))
       .limit(200),
     db
@@ -728,10 +739,11 @@ async function getResourceCandidates(
           eq(k6PerformanceRuns.organizationId, context.organizationId),
           eq(k6PerformanceRuns.projectId, context.project.id),
           liveRunOfLiveJob(k6PerformanceRuns.jobId),
+          only(k6PerformanceRuns.id),
         ),
       )
       .orderBy(desc(k6PerformanceRuns.createdAt))
-      .limit(50),
+      .limit(resourceIds ? 200 : 50),
   ]);
 
   return [
@@ -810,61 +822,6 @@ async function resourceBelongsToProject(
   }
 }
 
-function buildHealthRollup(input: {
-  snapshot: typeof sreServiceHealthSnapshots.$inferSelect | undefined;
-  activeIncidents: number;
-  firingAlerts: number;
-  criticalIncidents: number;
-  criticalAlerts: number;
-  hasResources: boolean;
-}): SreServiceHealthRollup {
-  const calculatedAt = input.snapshot?.windowEnd ?? new Date();
-  const stale = Boolean(input.snapshot && Date.now() - input.snapshot.windowEnd.getTime() > 15 * 60 * 1000);
-
-  if (input.activeIncidents > 0 || input.firingAlerts > 0) {
-    const failing = input.criticalIncidents > 0 || input.criticalAlerts > 0;
-    return {
-      health: failing ? "failing" : "degraded",
-      score: failing ? 0 : 0.5,
-      stale: false,
-      calculatedAt: new Date(),
-      explanation: describeServiceSignals({
-        activeIncidents: input.activeIncidents,
-        firingAlerts: input.firingAlerts,
-        critical: failing,
-      }),
-      activeIncidentCount: input.activeIncidents,
-      firingAlertCount: input.firingAlerts,
-    };
-  }
-
-  if (input.snapshot && !stale) {
-    return {
-      health: input.snapshot.health,
-      score: numericValue(input.snapshot.healthScore),
-      stale: false,
-      calculatedAt,
-      explanation: "Latest service health snapshot; no active incident or firing alert overrides it.",
-      activeIncidentCount: 0,
-      firingAlertCount: 0,
-    };
-  }
-
-  return {
-    health: "unknown",
-    score: null,
-    stale,
-    calculatedAt,
-    explanation: stale
-      ? "The latest health snapshot is stale and there are no current incident or alert signals."
-      : input.hasResources
-        ? "Linked resources have no recent health snapshot; no active incident or firing alert currently overrides this state."
-        : "Link monitors, jobs, tests, or status components to calculate service health.",
-    activeIncidentCount: 0,
-    firingAlertCount: 0,
-  };
-}
-
 export async function getSreServiceDetail(input: { id: string }): Promise<
   | { success: true; detail: SreServiceDetail }
   | { success: false; error: string; detail: null }
@@ -891,7 +848,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
       resourceRows,
       candidates,
       suggestionRows,
-      snapshot,
+      health,
       incidentRows,
       alertRows,
       deploymentRows,
@@ -934,13 +891,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         projectId: context.project.id,
         serviceId: service.id,
       }),
-      db.query.sreServiceHealthSnapshots.findFirst({
-        where: and(
-          eq(sreServiceHealthSnapshots.serviceId, service.id),
-          eq(sreServiceHealthSnapshots.projectId, context.project.id),
-        ),
-        orderBy: [desc(sreServiceHealthSnapshots.windowEnd)],
-      }),
+      getServiceHealth({ organizationId: context.organizationId, projectId: context.project.id, serviceId: service.id }),
       db
         .select({
           id: sreIncidents.id,
@@ -1002,7 +953,17 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
     ]);
 
     const serviceNames = new Map(serviceRows.map((row) => [row.id, row.name]));
-    const candidateNames = new Map(candidates.map((candidate) => [`${candidate.type}:${candidate.id}`, candidate.name]));
+    const resourceKey = (type: string, id: string) => `${type}:${id}`;
+    const resourceNames = new Map(candidates.map((candidate) => [resourceKey(candidate.type, candidate.id), candidate.name]));
+    // The picker lists only the most recent resources; a linked one can be older.
+    const olderIds = resourceRows
+      .filter((row) => !resourceNames.has(resourceKey(row.resourceType, row.resourceId)))
+      .map((row) => row.resourceId);
+    if (olderIds.length > 0) {
+      for (const resource of await getResourceCandidates(context, olderIds)) {
+        resourceNames.set(resourceKey(resource.type, resource.id), resource.name);
+      }
+    }
     const dependencies = dependencyRows.map((row): SreServiceDependencyItem => ({
       id: row.id,
       sourceServiceId: row.sourceServiceId,
@@ -1021,7 +982,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
       id: row.id,
       resourceType: row.resourceType,
       resourceId: row.resourceId,
-      resourceName: candidateNames.get(`${row.resourceType}:${row.resourceId}`) ?? "Unavailable resource",
+      resourceName: resourceNames.get(resourceKey(row.resourceType, row.resourceId)) ?? "Unavailable resource",
       relationship: row.relationship,
       createdAt: row.createdAt,
     }));
@@ -1042,57 +1003,6 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         createdAt: row.createdAt,
       }];
     });
-    const [activeIncidentTotals, firingAlertTotals, criticalIncidentTotals, criticalAlertTotals] = await Promise.all([
-      db
-        .select({ total: count() })
-        .from(sreIncidents)
-        .where(
-          and(
-            eq(sreIncidents.organizationId, context.organizationId),
-            eq(sreIncidents.projectId, context.project.id),
-            eq(sreIncidents.primaryServiceId, service.id),
-            ne(sreIncidents.status, "resolved"),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreAlertEvents)
-        .where(
-          and(
-            eq(sreAlertEvents.organizationId, context.organizationId),
-            eq(sreAlertEvents.projectId, context.project.id),
-            eq(sreAlertEvents.serviceId, service.id),
-            eq(sreAlertEvents.status, "firing"),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreIncidents)
-        .where(
-          and(
-            eq(sreIncidents.organizationId, context.organizationId),
-            eq(sreIncidents.projectId, context.project.id),
-            eq(sreIncidents.primaryServiceId, service.id),
-            ne(sreIncidents.status, "resolved"),
-            inArray(sreIncidents.severity, ["sev1", "sev2"]),
-          ),
-        ),
-      db
-        .select({ total: count() })
-        .from(sreAlertEvents)
-        .where(
-          and(
-            eq(sreAlertEvents.organizationId, context.organizationId),
-            eq(sreAlertEvents.projectId, context.project.id),
-            eq(sreAlertEvents.serviceId, service.id),
-            eq(sreAlertEvents.status, "firing"),
-            inArray(sreAlertEvents.severity, ["sev1", "sev2"]),
-          ),
-        ),
-    ]);
-    const activeIncidentCount = activeIncidentTotals[0]?.total ?? 0;
-    const firingAlertCount = firingAlertTotals[0]?.total ?? 0;
-
     return {
       success: true,
       detail: {
@@ -1102,14 +1012,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
         resources,
         resourceCandidates: candidates,
         suggestions,
-        health: buildHealthRollup({
-          snapshot,
-          activeIncidents: activeIncidentCount,
-          firingAlerts: firingAlertCount,
-          criticalIncidents: criticalIncidentTotals[0]?.total ?? 0,
-          criticalAlerts: criticalAlertTotals[0]?.total ?? 0,
-          hasResources: resources.length > 0,
-        }),
+        health,
         recentIncidents: incidentRows,
         recentAlerts: alertRows,
         recentDeployments: deploymentRows,

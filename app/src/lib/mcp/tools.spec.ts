@@ -18,6 +18,8 @@ jest.mock("@/lib/notification-providers/channel-health", () => ({ loadProviderHe
 const decryptConfig = jest.fn();
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (...a: unknown[]) => decryptConfig(...a) }));
 const logAuditEvent = jest.fn();
+const getServiceHealth = jest.fn();
+jest.mock("@/lib/sre/service-health", () => ({ getServiceHealth: (...a: unknown[]) => getServiceHealth(...a) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
 
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -195,6 +197,44 @@ describe("MCP tools", () => {
     const one = await handlers.get("get_monitor")!({ id: id(1) });
     expect(one.structuredContent.monitor).toMatchObject({ frequencyMinutes: 60, heartbeat: { graceMinutes: 15 }, alerts: { warnings: { heartbeat_late: true } } });
     for (const res of [list, one]) expect(JSON.stringify(res)).not.toMatch(/heartbeatToken|hb_|pingSeq|curl\/8|\/api\/heartbeat/);
+  });
+
+  it("filters list_monitors by the live status it returns, across pages of rows", async () => {
+    const row = (n: number, over: Record<string, unknown>) => ({
+      id: id(n), name: `m${n}`, type: "heartbeat", target: "", status: "up", enabled: true, frequencyMinutes: 60,
+      lastCheckAt: null, createdAt: null, config: null, alertConfig: null, ...over,
+    });
+    const ping = (lastPingKind: string) => ({ heartbeatState: { lastPingAt: new Date().toISOString(), lastPingKind, pingSeq: 2, evaluatedSeq: 1 } });
+    const failed = row(9, ping("fail"));
+    const recovered = row(8, { status: "down", ...ping("ping") });
+    const down = row(7, { type: "http_request", status: "down" });
+    const older = row(6, { type: "http_request", status: "down" });
+    const list = async (args: Record<string, unknown>) => {
+      const { monitors, nextCursor } = (await handlers.get("list_monitors")!(args)).structuredContent as { monitors: { id: string; status: string }[]; nextCursor: string | null };
+      return { monitors: monitors.map((m) => [m.id, m.status]), nextCursor };
+    };
+
+    // The database returns every heartbeat whose newest ping could change its status; recovered ones are not down.
+    queue.push([failed, recovered, down], [older]);
+    expect(await list({ limit: 2, status: "down" })).toEqual({ monitors: [[id(9), "down"], [id(7), "down"]], nextCursor: id(7) });
+    expect(lastWhere().sql).toMatch(/heartbeat_state/);
+    expect(lastWhere().params).toContain(id(7));
+    queue.push([failed, recovered]);
+    expect(await list({ limit: 2, status: "up" })).toEqual({ monitors: [[id(8), "up"]], nextCursor: null });
+  });
+
+  it("answers the live status of a heartbeat whose failure ping the worker has not handled yet", async () => {
+    const row = {
+      id: id(1), name: "Nightly", description: null, type: "heartbeat", target: "", status: "up", enabled: true, frequencyMinutes: 60,
+      lastCheckAt: null, createdAt: null, config: null, alertConfig: null,
+      heartbeatState: { lastPingAt: new Date().toISOString(), lastPingKind: "fail", pingSeq: 2, evaluatedSeq: 1 },
+    };
+    queue.push([row]);
+    const list = await handlers.get("list_monitors")!({ limit: 5 });
+    expect((list.structuredContent.monitors as unknown[])[0]).toMatchObject({ status: "down", heartbeat: { state: "down" } });
+    queue.push([row]);
+    const one = await handlers.get("get_monitor")!({ id: id(1) });
+    expect(one.structuredContent.monitor).toMatchObject({ status: "down", heartbeat: { state: "down" } });
   });
 
   it("other monitor types carry no heartbeat field", async () => {
@@ -663,14 +703,14 @@ describe("MCP tools", () => {
     queue.push([{ sourceServiceId: id(1), targetServiceId: id(2) }, { sourceServiceId: id(3), targetServiceId: id(1) }]);
     queue.push([{ id: id(2), name: "db" }, { id: id(3), name: "web" }]);
     queue.push([{ ownerRef: "core", role: "primary" }]);
-    queue.push([{ health: "healthy", healthScore: "0.9500", windowEnd: new Date(0) }]);
+    getServiceHealth.mockResolvedValueOnce({ health: "healthy", healthScore: 1, explanation: "2 of 2 linked monitors are up.", activeIncidentCount: 0, firingAlertCount: 0 });
     const res = await handlers.get("get_service")!({ id: id(1) });
     expect(res.structuredContent.service).toMatchObject({
       repoUrl: "https://github.com",
       dependsOn: [{ id: id(2), name: "db" }],
       dependedOnBy: [{ id: id(3), name: "web" }],
       owners: [{ team: "core", role: "primary" }],
-      latestHealth: { health: "healthy", healthScore: 0.95 },
+      latestHealth: { health: "healthy", healthScore: 1, explanation: "2 of 2 linked monitors are up." },
     });
     expect(JSON.stringify(res)).not.toMatch(/secret-chan|t=1/);
   });

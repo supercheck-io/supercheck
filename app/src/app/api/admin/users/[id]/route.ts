@@ -16,7 +16,7 @@ import { adminDeniedResponse } from '@/lib/admin-errors';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
 import { headers } from 'next/headers';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logAdminEvent, logImpersonationEvent } from '@/lib/audit-logger';
 import { checkAdminRateLimit } from '@/lib/session-security';
@@ -183,6 +183,25 @@ class OrganizationCancelledDuringUserDeletionError extends Error {
   constructor() { super('An organization deletion was cancelled while the user was being deleted; nothing was deleted'); }
 }
 
+const SOLE_OWNER_MESSAGE = 'User is the only owner of an organization with other members. Transfer ownership or delete the organization first.';
+class SoleOwnerDuringUserDeletionError extends Error {
+  constructor() { super(SOLE_OWNER_MESSAGE); }
+}
+
+async function isSoleOwnerWithOtherMembers(executor: Pick<typeof db, 'select'>, userId: string): Promise<boolean> {
+  const rows = await executor
+    .select({ organizationId: member.organizationId })
+    .from(member)
+    .where(and(
+      eq(member.userId, userId),
+      eq(member.role, 'org_owner'),
+      sql`exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`,
+      sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.role = 'org_owner' and other.user_id <> ${userId})`,
+    ))
+    .limit(1);
+  return rows.length > 0;
+}
+
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
   // Organizations already deleted by this request; reported even when a later step fails.
@@ -229,22 +248,9 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const userId = resolvedParams.id;
 
     // Deleting the only owner of an organization that still has other members would
-    // leave it with nobody able to manage it. Require an ownership transfer first.
-    const [soleOwned] = await db
-      .select({ organizationId: member.organizationId })
-      .from(member)
-      .where(and(
-        eq(member.userId, userId),
-        eq(member.role, 'org_owner'),
-        sql`exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`,
-        sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.role = 'org_owner' and other.user_id <> ${userId})`,
-      ))
-      .limit(1);
-    if (soleOwned) {
-      return NextResponse.json(
-        { success: false, error: 'User is the only owner of an organization with other members. Transfer ownership first.' },
-        { status: 409 }
-      );
+    // leave it with nobody able to manage it. Refuse until that organization is deleted.
+    if (await isSoleOwnerWithOtherMembers(db, userId)) {
+      return NextResponse.json({ success: false, error: SOLE_OWNER_MESSAGE }, { status: 409 });
     }
 
     // Organizations where this user is the only member are deleted with the user. The admin must
@@ -302,6 +308,11 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
         if ((await readOrgPendingOn(tx, orgId, 'update')) === false) throw new OrganizationCancelledDuringUserDeletionError();
       }
 
+      // 0b. An ownership transfer can have made this user an owner since the check above. It locks the same member rows,
+      // so once they are locked here the answer can't change before the user is gone.
+      await tx.select({ id: member.id }).from(member).where(eq(member.userId, userId)).orderBy(asc(member.id)).for('update');
+      if (await isSoleOwnerWithOtherMembers(tx, userId)) throw new SoleOwnerDuringUserDeletionError();
+
       // 1. Delete API keys (onDelete: "no action" would block user deletion)
       await tx.delete(apikey).where(eq(apikey.referenceId, userId));
 
@@ -355,7 +366,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   } catch (error) {
     const denied = adminDeniedResponse(error);
     if (denied) return denied;
-    if (error instanceof OrganizationCancelledDuringUserDeletionError) {
+    if (error instanceof OrganizationCancelledDuringUserDeletionError || error instanceof SoleOwnerDuringUserDeletionError) {
       return NextResponse.json({ success: false, error: error.message, ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) }, { status: 409 });
     }
     console.error('Admin user DELETE error:', safeErrorFields(error));

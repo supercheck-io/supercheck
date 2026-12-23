@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useState,
   useEffect,
   Suspense,
@@ -8,6 +9,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchQueryAfterCancel } from "@/lib/fetch-query-after-cancel";
@@ -37,6 +39,7 @@ import {
   Cable,
   MoreHorizontal,
   Trash2,
+  Crown,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -57,6 +60,7 @@ import { SubscriptionTab } from "@/components/org-admin/subscription-tab";
 import { DeleteProjectDialog } from "@/components/org-admin/delete-project-dialog";
 import { useDeletedProjects } from "@/components/org-admin/deleted-projects";
 import { DeleteOrganizationButton } from "@/components/org-admin/delete-organization-button";
+import { TransferOwnershipDialog } from "@/components/org-admin/transfer-ownership-dialog";
 import { MemberAccessDialog } from "@/components/members/MemberAccessDialog";
 import { PrivateAgentsAdminView } from "@/components/sre/private-agents/private-agents-admin-view";
 import { ConnectorAdminView } from "@/components/sre/connectors/connector-admin-view";
@@ -293,7 +297,7 @@ function OrgAdminDashboardContent() {
     requestedSavedQueries && safeTab === "integrations",
   );
 
-  const { details: orgDetails, isLoading: detailsLoading } = useOrgDetails();
+  const { details: orgDetails, isLoading: detailsLoading, error: detailsError, refetch: refetchDetails } = useOrgDetails();
   const {
     members,
     invitations,
@@ -391,10 +395,17 @@ function OrgAdminDashboardContent() {
 
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const [showDeleteOrgDialog, setShowDeleteOrgDialog] = useState(false);
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  // New key per opening: the transfer dialog starts clean each time.
+  const [transferKey, setTransferKey] = useState(0);
   // A new key per opening remounts the delete dialog, so it never shows a stale deletion check.
   const [deleteOrgKey, setDeleteOrgKey] = useState(0);
   const [inviting, setInviting] = useState(false);
   const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(false);
+  // Stable, because the tables rebuild their toolbar when these change: a new function per render replaced the button
+  // while its dialog opened, so focus had nowhere to return to.
+  const openInviteDialog = useCallback(() => setShowInviteDialog(true), []);
+  const openCreateProjectDialog = useCallback(() => setShowCreateProjectDialog(true), []);
   const [showEditProjectDialog, setShowEditProjectDialog] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [updatingProject, setUpdatingProject] = useState(false);
@@ -834,11 +845,7 @@ function OrgAdminDashboardContent() {
   if (!orgDetails) {
     return (
       <div className="flex-1 space-y-4 p-4 pt-6">
-        <div className="flex items-center justify-center h-64">
-          <p className="text-muted-foreground">
-            Failed to load organization dashboard
-          </p>
-        </div>
+        <ListErrorState title="Failed to load organization" error={detailsError} onRetry={() => void refetchDetails()} />
       </div>
     );
   }
@@ -862,8 +869,8 @@ function OrgAdminDashboardContent() {
           icon={NAV.organization.icon}
           tone={NAV.organization.tone}
           titleAdornment={
-            <span className="inline-flex min-w-0 max-w-[320px] items-center gap-1">
-              <TableBadge tone="info" className="min-w-0">
+            <span className="inline-flex min-w-0 max-w-[min(320px,100%)] items-center gap-1">
+              <TableBadge tone="info" className="min-w-0 shrink">
                 <Building2 className="mr-1.5 h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{orgDetails.name}</span>
               </TableBadge>
@@ -888,7 +895,17 @@ function OrgAdminDashboardContent() {
                     )}
                     {isOrgOwner && (
                       <>
-                        {userCanRenameOrg && <DropdownMenuSeparator />}
+                        <DropdownMenuItem
+                          disabled={membersLoading}
+                          onSelect={() => {
+                            setTransferKey((k) => k + 1);
+                            setShowTransferDialog(true);
+                          }}
+                        >
+                          <Crown className={`mr-2 h-4 w-4 ${ACTION_ICON.settings}`} />
+                          Transfer ownership
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => {
@@ -903,6 +920,21 @@ function OrgAdminDashboardContent() {
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+              )}
+              {isOrgOwner && (
+                <TransferOwnershipDialog
+                  key={`transfer-${transferKey}`}
+                  organizationId={orgDetails.id}
+                  organizationName={orgDetails.name}
+                  members={members ?? []}
+                  open={showTransferDialog}
+                  onOpenChange={setShowTransferDialog}
+                  onInvite={() => {
+                    // The invitation dialog lives in the Members tab and isn't mounted on the others.
+                    handleTabChange("members");
+                    openInviteDialog();
+                  }}
+                />
               )}
               {isOrgOwner && (
                 <DeleteOrganizationButton
@@ -933,7 +965,7 @@ function OrgAdminDashboardContent() {
               projects={tableProjects}
               onRestoreProject={(project) => void deletedProjects.restore(project)}
               restoringIds={deletedProjects.restoring}
-              onCreateProject={() => setShowCreateProjectDialog(true)}
+              onCreateProject={openCreateProjectDialog}
               onEditProject={handleEditProject}
               onManageLocations={handleManageLocations}
               onManageIncidentPolicy={setPolicyProject}
@@ -1189,7 +1221,7 @@ function OrgAdminDashboardContent() {
                 // Role and project-access changes move the per-project member counts.
                 invalidateProjects();
               }}
-              onInviteMember={() => setShowInviteDialog(true)}
+              onInviteMember={openInviteDialog}
               canInviteMembers={canInviteMembers(
                 normalizeRole(currentUserRole),
               )}

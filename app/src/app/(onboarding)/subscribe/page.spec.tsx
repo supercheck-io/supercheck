@@ -571,7 +571,7 @@ describe("signup plan selection", () => {
 
   it.each([
     [{ subscriptionStatus: "past_due" }, "Payment overdue", "text-rose-700"],
-    [{ subscriptionStatus: "active" }, "Active", "text-emerald-700"],
+    [{ subscriptionStatus: "active" }, "Active", "text-emerald-800"],
     [{ subscriptionStatus: "canceled", subscriptionEndsAt: "2999-01-01T00:00:00Z" }, "Cancellation scheduled", "text-amber-800"],
   ])("colours the status badge for %j", async (status, label, tone) => {
     mockUseOrganizations.mockReturnValue({

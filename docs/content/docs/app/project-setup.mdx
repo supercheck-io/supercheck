@@ -8,7 +8,13 @@ icon: Rocket
 
 ## Run the setup
 
+<p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Project setup steps diagram" tabIndex={0}>
+<div className="min-w-[72rem]">
+
 ```mermaid
+%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
     A[Welcome: pick a focus] --> B[Your app]
     B --> C[Alerts]
@@ -20,7 +26,10 @@ flowchart LR
     F --> G[Top bar: Setup guide]
 ```
 
-![Project setup](/screenshots/project-setup.webp)
+</div>
+</div>
+
+![Project setup welcome step, where you choose what you will mostly do](/screenshots/project-setup.webp)
 
 <Steps>
 <Step>
@@ -30,7 +39,7 @@ flowchart LR
 **Your app.** Enter the URL and optionally choose **Scan**. The scan stores only codes, timings, paths and page titles. Private addresses are refused. A test account is saved at once as an encrypted [project secret](/docs/app/automate/variables).
 </Step>
 <Step>
-**Alerts.** Add [notification channels](/docs/app/communicate/alerts) and send a test alert. Project admins can turn on **Repeat until acknowledged** (sets the reminder interval and, if the policy has no channels, adds yours) and **Also alert on warnings**.
+**Alerts.** Add [notification channels](/docs/app/communicate/alerts) and send a test alert. Choose **Save channel** for each one; without a saved channel nobody is told when a monitor goes down. Project admins can turn on **Repeat until acknowledged** (sets the reminder interval and, if the policy has no channels, adds yours) and **Also alert on warnings**.
 </Step>
 <Step>
 **Monitors.** Pick pages for uptime and SSL. Only the homepage starts ticked. Optionally add a [heartbeat](/docs/app/heartbeat).
@@ -45,15 +54,13 @@ flowchart LR
 **AI SRE.** Connect GitHub, Sentry, Datadog, Grafana or Prometheus [connectors](/docs/app/investigate/connectors). Each shows **Connected** or **Saved, but the token was rejected**. Private-network tools use a private agent from **Organization → Private Agents**. Editors can add services but not connectors. Members who can do neither see **Ask a project admin**.
 </Step>
 <Step>
-**Review and create.** A heartbeat's ping URL is shown once, here.
+**Review and create.** Check the list and create it all at once. **View** next to a monitor opens its page, where the first result appears. A heartbeat's ping URL is shown once, here.
 </Step>
 </Steps>
 
 ## Focus and sidebar
 
 **Review and create** is always last. Use **Change focus** in the user menu to switch.
-
-![Choose what you will mostly do](/screenshots/project-setup-welcome.webp)
 
 | Focus | Steps start with |
 |---|---|
@@ -73,7 +80,7 @@ The sidebar also counts what needs attention: a red number next to **Monitors** 
 
 Until setup is finished or dismissed, the top bar shows a **Setup guide** button that opens the checklist in a side panel (on a screen at least 640px wide, it opens by itself once, the first time you reach the dashboard of a project that has not started setup; otherwise open it with the button), and the sidebar shows **Project setup** with a count such as `4/11` or `4/12`. **Hide guide** hides both for that project. Projects that already have monitors, tests, jobs or status pages see them only after you start setup.
 
-Ticks come from what exists: a monitor, notification channel, heartbeat, status page (or "I don't need one"), requirement, test, job, connector or private agent, service, another member or invitation, a [CLI token](/docs/cli/authentication) and, when the mobile app is enabled, a registered device. Items whose feature is off are hidden.
+Ticks come from what exists: a monitor, notification channel, heartbeat, status page (or "I don't need one"), requirement, test, job, connector or private agent, service, another member or invitation and a [CLI token](/docs/cli/authentication). Items whose feature is off are hidden.
 
 ## FAQ
 

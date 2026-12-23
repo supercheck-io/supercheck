@@ -1,4 +1,4 @@
-import { connectorCredentialSecrets, redactConnectorText, sanitizeConnectorEvidence } from "./output-sanitizer";
+import { connectorCredentialSecrets, redactConnectorText, redactExactSecrets, sanitizeConnectorEvidence } from "./output-sanitizer";
 import { type ConnectorEvidenceItem } from "./connector-base";
 
 const item: ConnectorEvidenceItem = {
@@ -258,4 +258,13 @@ describe("redactConnectorText secret shapes", () => {
     const text = "tokenizer=fast monkey=banana bypass=on token_count: 5 password_policy: strong secret_name: foo";
     expect(redactConnectorText(text)).toBe(text);
   });
+});
+
+it("redacts the leading part of a secret that a provider cut short and marked with an ellipsis", () => {
+  const secret = "Zq81opaqueSourceTokenValue";
+  for (const mark of ["", "...", "…", "... (code 400)"]) {
+    const text = redactExactSecrets(`Splunk rejected the search: session ${secret.slice(0, 14)}${mark}`, [secret]);
+    expect(text).toBe(`Splunk rejected the search: session [REDACTED]${mark}`);
+  }
+  expect(redactExactSecrets("Loading... done", [secret])).toBe("Loading... done");
 });

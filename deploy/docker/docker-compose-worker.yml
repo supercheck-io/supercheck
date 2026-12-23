@@ -25,6 +25,7 @@
 #   REDIS_HOST - Redis hostname (main server IP or hostname)
 #   REDIS_PORT - Redis port (default: 6379)
 #   REDIS_PASSWORD - Redis password from main server
+#   REDIS_TLS_ENABLED - optional, true when Redis requires TLS (most managed providers); same value as the main server
 #   S3_ENDPOINT - S3 endpoint URL (main server or cloud)
 #   WORKER_LOCATION - This worker's region (must match an enabled Super Admin location code, e.g. us-east, eu-west, ap-south)
 #   WORKER_QUEUES   - Queue consumers (monitor, k6, global-playwright, global-k6). Empty = all for self-hosted; required in cloud production.
@@ -98,6 +99,9 @@ services:
       REDIS_HOST: ${REDIS_HOST:?REDIS_HOST is required - Redis hostname or IP of main server}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required - Redis password from main server}
+      REDIS_TLS_ENABLED: ${REDIS_TLS_ENABLED:-false}
+      # Set to 'false' only for self-signed certificates (not recommended in production)
+      REDIS_TLS_REJECT_UNAUTHORIZED: ${REDIS_TLS_REJECT_UNAUTHORIZED:-true}
 
       # Secrets and alert delivery. These must match the main server: the worker decrypts stored
       # secrets (SECRET_ENCRYPTION_KEY, same value, including any ",previous" key) and sends alert

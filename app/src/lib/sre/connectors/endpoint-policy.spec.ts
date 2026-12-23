@@ -71,6 +71,21 @@ describe("connector endpoint policy", () => {
     expect(mockLookup).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "http://localhost:9090", "http://LOCALHOST.:9090", "http://prom.localhost", "http://127.0.0.1:9090", "http://127.1", "http://0.0.0.0",
+    "http://[::1]:9090", "http://[::]", "http://[::ffff:127.0.0.1]", "http://169.254.169.254", "http://metadata.google.internal",
+  ])("rejects %s for a Private Agent, which would refuse it at run time", async (endpoint) => {
+    await expect(assertEndpointAllowedForExecution(endpoint, true)).rejects.toThrow("cannot target localhost or cloud metadata endpoints");
+  });
+
+  it.each(["http://10.0.0.5:9090", "http://192.168.1.4", "http://[fd12::5]:9090", "http://localhost.example.com"])(
+    "still allows %s for a Private Agent",
+    async (endpoint) => {
+      await expect(assertEndpointAllowedForExecution(endpoint, true)).resolves.toBeUndefined();
+      expect(mockLookup).not.toHaveBeenCalled();
+    },
+  );
+
   it("rejects non-HTTP schemes in every execution mode", async () => {
     await expect(
       assertEndpointAllowedForExecution("file:///etc/passwd", true),

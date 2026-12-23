@@ -218,7 +218,7 @@ function DashboardSkeleton() {
             {/* Overview Content - matches main UI structure */}
             <div className="space-y-4">
               {/* Key Metrics Grid - 6 cards per row */}
-              <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <Card key={i} className="relative overflow-hidden">
                     <CardContent className="p-5">
@@ -602,7 +602,7 @@ function DashboardOverview({
   return (
     <div className="space-y-4 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
       {/* KPI row */}
-      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
         <MetricCard
           testId="metric-requirements"
           title="Requirements coverage"

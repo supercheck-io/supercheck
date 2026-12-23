@@ -101,6 +101,26 @@ export default async function ProductPage({ params }: { params: Promise<{ produc
           </div>
         </section>
 
+        {product.articles && (
+          <section aria-labelledby="articles-heading" className="border-t border-fd-border">
+            <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+              <h2 id="articles-heading" className="text-xl font-semibold tracking-tight">
+                Guides and comparisons
+              </h2>
+              <ul className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-6">
+                {product.articles.map((article) => (
+                  <li key={article.href}>
+                    <Link href={article.href} className={textLink}>
+                      {article.label}
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        )}
+
         {RELATED_TOOLS[product.slug] && (
           <section aria-labelledby="free-tools-heading" className="border-t border-fd-border">
             <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">

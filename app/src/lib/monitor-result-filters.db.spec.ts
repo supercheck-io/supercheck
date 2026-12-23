@@ -5,6 +5,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { and, count, eq, sql } from "drizzle-orm";
 import { monitorResults } from "@/db/schema";
 import {
+  countChecks,
+  countRealResults,
   excludeSupersededSyntheticResults,
   excludeSyntheticResults,
 } from "./monitor-result-filters";
@@ -99,6 +101,33 @@ describe("excludeSupersededSyntheticResults", () => {
     await row("other-region", "us", "g1", {});
 
     expect(await counted(excludeSupersededSyntheticResults)).toBe(3);
+  });
+});
+
+describe("countChecks and countRealResults", () => {
+  it("give the same numbers as counting through the filters, as numbers", async () => {
+    await row("legacy", "us", null, null);
+    await row("replaced", "eu", "g1", { synthetic: true });
+    await row("late", "eu", "g1", { statusCode: 200 });
+    await row("silent", "us", "g1", { synthetic: true });
+    await client`INSERT INTO monitor_results (id, monitor_id, execution_group_id, location, details, is_up, response_time_ms)
+      VALUES ('timeout', ${monitorId}, 'g2', 'eu', '{"error": "timeout"}'::jsonb, false, null),
+             ('other-monitor', 'm2', 'g1', 'eu', '{"synthetic": true}'::jsonb, false, null)`;
+
+    const scope = eq(monitorResults.monitorId, monitorId);
+    const [counts] = await db
+      .select({ checks: countChecks(scope), real: countRealResults(scope) })
+      .from(monitorResults)
+      .where(scope);
+
+    expect(counts).toEqual({ checks: 4, real: 3 });
+    expect(await counted(excludeSupersededSyntheticResults)).toBe(4);
+    expect(await counted(excludeSyntheticResults)).toBe(3);
+  });
+
+  it("count nothing as zero", async () => {
+    const scope = eq(monitorResults.monitorId, monitorId);
+    expect(await db.select({ checks: countChecks(scope) }).from(monitorResults).where(scope)).toEqual([{ checks: 0 }]);
   });
 });
 

@@ -3223,7 +3223,8 @@ export function createDataLifecycleService(): DataLifecycleService {
     {
       entityType: "job_runs",
       enabled: true,
-      cronSchedule: "0 3 * * *",
+      // Hourly: maxRecordsPerRun covers all organizations, so a daily run could not keep up with 10,000 runs a day.
+      cronSchedule: "35 * * * *",
       retentionDays: 90, // Fallback if plan settings unavailable
       customConfig: {
         playgroundMaxAgeHours: 24,

@@ -16,6 +16,7 @@ import { z } from "zod";
 import { generateWebhookSecret } from "@/lib/webhook-utils";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 import { emailAppUrl } from "@/emails/base-layout";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 // UUID validation schema
 const uuidSchema = z.string().guid("Invalid ID format");
@@ -507,7 +508,7 @@ export async function resendVerificationEmail(subscriberId: string) {
       // Render email using react-email template
       const emailContent = await renderStatusPageVerificationEmail({
         verificationUrl,
-        statusPageName: statusPage.name,
+        statusPageName: publicStatusPageName(statusPage),
         language: statusPage.language,
         logoUrl: statusPageEmailLogoUrl(statusPage.transactionalLogo),
       });

@@ -3,7 +3,7 @@ import { CopilotActionCard } from "./sre-copilot-action-card";
 
 const id = "0190e2a4-0000-7000-8000-000000000001";
 const view = (status: string, extra: object = {}) => ({
-  action: { id, tool: "acknowledge_incident", status, expiresAt: new Date(Date.now() + 600_000).toISOString(), preview: { title: "Acknowledge INC-7: Checkout slow", effects: ["Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href: `/incidents/${id}` }, ...extra },
+  action: { id, tool: "acknowledge_incident", status, expiresAt: new Date(Date.now() + 600_000).toISOString(), preview: { title: "Acknowledge #7: Checkout slow", effects: ["Assigns it to you if no one has it"], confirmLabel: "Acknowledge", href: `/incidents/${id}` }, ...extra },
 });
 const reply = (status: number, body: object) => Promise.resolve({ ok: status < 400, status, json: async () => body } as Response);
 

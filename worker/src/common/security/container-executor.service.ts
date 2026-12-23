@@ -228,6 +228,7 @@ export const EXECUTION_POD_WAIT_MS = 120_000;
 
 /** Job activeDeadline is the timeout plus 120s; allow the same grace here. */
 const BILLABLE_DEADLINE_GRACE_MS = 150_000;
+const CANCELLATION_LOOKUP_TIMEOUT_MS = 5_000;
 
 function hasStartEvidence(evidence: ContainerStartEvidence): boolean {
   return (
@@ -1080,6 +1081,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         runtimeSecretName,
       });
 
+      const jobSubmittedAt = Date.now();
       const createdJob = await this.batchApi!.createNamespacedJob({
         namespace: this.executionNamespace,
         body: job,
@@ -1227,15 +1229,37 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
       );
-      timedOut = outcome.timedOut;
-      // The deleted Job's pod is seen either gone (404) or killed (137/143) first.
+      const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
+      // Kubernetes also stops a started pod when the Job's own deadline passes, which for a limited run can come
+      // first. It is seen gone or killed (137/143); an out-of-memory kill keeps its own reason.
+      const stoppedByDeadline =
+        !killed &&
+        !deletedByShutdown &&
+        hasStartEvidence(startEvidence) &&
+        Date.now() - jobSubmittedAt >=
+          (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 &&
+        (outcome.podLost ||
+          ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
+            outcome.message !== 'OOMKilled'));
+      timedOut = outcome.timedOut || stoppedByDeadline;
+      const podLost = outcome.podLost && !stoppedByDeadline;
+      // A cancellation may be requested just before the poller's next look.
+      if (podLost && !killed && !deletedByShutdown && options.runId) {
+        // Bounded: with Redis down the lookup waits for it instead of failing, and would hold the run open.
+        const requested = await Promise.race([
+          this.cancellationService
+            .isCancelled(options.runId)
+            .catch(() => false),
+          this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
+        ]);
+        killed = killed || requested;
+      }
+      // A pod nobody cancelled was lost with its node, or deleted by shutdown (seen gone or killed first).
       const interrupted =
         !killed &&
-        this.shutdownDeletedRunIds.has(trackKey) &&
-        (outcome.cancelled ||
-          outcome.exitCode === 137 ||
-          outcome.exitCode === 143);
-      killed = killed || (outcome.cancelled && !interrupted);
+        (podLost ||
+          (deletedByShutdown &&
+            (outcome.exitCode === 137 || outcome.exitCode === 143)));
       // The pod stayed unscheduled for the whole run timeout (no node free, or a slow node scale-up):
       // nothing ran. A pod already bound to a node (for example still pulling its image) keeps the timeout. That is the cluster's capacity, not the run's result, so re-queue it like a
       // full quota instead of reporting a timeout (which a synthetic monitor would record as "down").
@@ -2504,7 +2528,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   ): Promise<{
     exitCode: number;
     timedOut: boolean;
-    cancelled: boolean;
+    /** The pod vanished or was evicted, so its exit code says nothing about the script. */
+    podLost: boolean;
     message?: string;
   }> {
     const startedAt = Date.now();
@@ -2537,12 +2562,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           msg.includes('NotFound') ||
           msg.includes('not found')
         ) {
-          // Pod was deleted externally — most likely by the cancellation poller.
-          // Treat as a user-initiated cancellation so processors record it correctly
-          // instead of returning a generic exitCode=1 failure.
-          this.logger.warn(
-            `Pod ${podName} no longer exists — treating as cancellation`,
-          );
+          // Deleted by the cancellation poller, by shutdown, or by the cluster (a failed or
+          // drained node). The caller knows which.
+          this.logger.warn(`Pod ${podName} no longer exists`);
           // Charge only what actually ran; a pod deleted while still pending
           // has no start evidence and is billed zero.
           if (startEvidence.startedAtMs !== null) {
@@ -2551,8 +2573,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           return {
             exitCode: 137,
             timedOut: false,
-            cancelled: true,
-            message: 'Pod deleted during execution (cancelled)',
+            podLost: true,
+            message: 'Pod deleted during execution',
           };
         }
         throw podError;
@@ -2570,7 +2592,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         return {
           exitCode: guardFailure.exitCode,
           timedOut: false,
-          cancelled: false,
+          podLost: false,
           message:
             'Infrastructure error: execution network isolation not enforced; the run was not started',
         };
@@ -2611,8 +2633,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         return {
           exitCode: terminated.exitCode ?? (timedOut ? 124 : 1),
           timedOut,
-          // Cancellation is recorded by the poller; SIGKILL can also mean OOM.
-          cancelled: false,
+          // Eviction, preemption or a node shutdown killed it. A script that already finished keeps its
+          // result, and SIGKILL alone can also mean OOM.
+          podLost:
+            !artifactsCollected &&
+            terminated.exitCode !== 0 &&
+            pod.status?.conditions?.some(
+              (c) => c.type === 'DisruptionTarget' && c.status === 'True',
+            ) === true,
           message:
             terminated.message ||
             (terminated.reason === 'Error' ? undefined : terminated.reason),
@@ -2650,7 +2678,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return {
       exitCode: 124,
       timedOut: true,
-      cancelled: false,
+      podLost: false,
       message: `Execution timed out after ${timeoutMs}ms`,
     };
   }
@@ -2684,7 +2712,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       `if [ -f ${this.escapeShellArg(exitCodeFile)} ]; then cat ${this.escapeShellArg(exitCodeFile)}; fi`,
     ];
     const stdout = await this.execInPod(podName, command).catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
+      // The Kubernetes client rejects with a WebSocket ErrorEvent, which is not an Error but has a message.
+      const { message } = (err ?? {}) as { message?: unknown };
+      const msg =
+        typeof message === 'string' && message ? message : String(err);
       // Log exec failures at warn level on first occurrence so RBAC / connectivity
       // problems are immediately visible in production instead of being silently
       // swallowed at debug level for the entire timeout window.

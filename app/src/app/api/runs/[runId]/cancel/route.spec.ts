@@ -393,3 +393,11 @@ it("answers 404, like a missing run, when the run's organization cannot be resol
   expect(response.status).toBe(404);
   expect(setCancellationSignal).not.toHaveBeenCalled();
 });
+
+it("does not return internal error text when the cancellation fails", async () => {
+  jest.clearAllMocks();
+  (db.select as jest.Mock).mockImplementation(() => { throw new Error("Failed query: select stored-value"); });
+  const response = await POST(new NextRequest("http://localhost/api/runs/4f87e7cf-200f-5ec1-8ce4-3edcb1590232/cancel", { method: "POST" }), { params: Promise.resolve({ runId: "4f87e7cf-200f-5ec1-8ce4-3edcb1590232" }) });
+  expect(response.status).toBe(500);
+  expect(await response.json()).toEqual({ error: "Failed to cancel run" });
+});

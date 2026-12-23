@@ -40,6 +40,19 @@ describe("AI credit admission", () => {
     await expect(tracker.consumeAICredit("org-1", "ai_create")).resolves.toMatchObject({ allowed: false, status: 429, used: 100 });
   });
 
+  it.each([
+    ["plus", "Credits reset at the start of your next billing cycle. Upgrade to Pro for more."],
+    ["pro", "Credits reset at the start of your next billing cycle."],
+  ] as const)("tells a %s organization what to do when its AI credits run out", async (plan, advice) => {
+    jest.mocked(subscriptionService.getOrganizationPlan).mockResolvedValue({
+      plan, aiCreditsIncluded: 100,
+    } as Awaited<ReturnType<typeof subscriptionService.getOrganizationPlan>>);
+    returning.mockResolvedValue([]);
+    limit.mockResolvedValue([{ aiCreditsUsed: 100, subscriptionPlan: plan }]);
+    const { reason } = await tracker.consumeAICredit("org-1", "ai_fix");
+    expect(reason).toBe(`You've used all 100 AI credits included in your ${plan} plan this month. ${advice}`);
+  });
+
   it("meters trial AI credits against the entitlement without requiring a subscription", async () => {
     jest.mocked(subscriptionService.getOrganizationPlan).mockResolvedValue({
       id: "trial", plan: "plus", aiCreditsIncluded: 100,

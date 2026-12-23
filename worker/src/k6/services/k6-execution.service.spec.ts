@@ -32,7 +32,9 @@ import {
   K6ExecutionService,
   K6ExecutionTask,
   K6ExecutionResult,
+  k6FailureReason,
 } from './k6-execution.service';
+import { k6DeadlineFromScript } from '../k6-deadline';
 import { S3Service } from '../../execution/services/s3.service';
 import { DbService } from '../../execution/services/db.service';
 import { RedisService } from '../../execution/services/redis.service';
@@ -97,6 +99,43 @@ jest.mock('../../common/utils/file-search', () => ({
 jest.mock('../../common/utils/k6-output', () => ({
   pruneK6Output: jest.fn().mockResolvedValue(undefined),
 }));
+
+describe('k6FailureReason', () => {
+  const failing = {
+    metrics: {
+      // --summary-export: true means the threshold was crossed.
+      http_req_failed: { value: 1, thresholds: { 'rate<0.01': true } },
+      http_req_duration: { avg: 1, thresholds: { 'p(95)<600': false } },
+      checks: { passes: 3, fails: 2 },
+    },
+  };
+
+  it('names the crossed thresholds and counts the failed checks', () => {
+    expect(k6FailureReason(failing, 99)).toBe(
+      '1 threshold crossed: http_req_failed rate<0.01. 2 checks failed. See the report for details.',
+    );
+  });
+
+  it('gives a reason when only checks failed, which k6 exits 0 for', () => {
+    expect(
+      k6FailureReason({ metrics: { checks: { passes: 1, fails: 1 } } }, 0),
+    ).toBe('1 check failed. See the report for details.');
+  });
+
+  it('reads the { ok } form and shortens a long list', () => {
+    const thresholds = Object.fromEntries(
+      Array.from({ length: 7 }, (_, i) => [`p(9${i})<1`, { ok: false }]),
+    );
+    expect(k6FailureReason({ metrics: { m: { thresholds } } }, 99)).toBe(
+      '7 thresholds crossed: m p(90)<1, m p(91)<1, m p(92)<1, m p(93)<1, m p(94)<1 and 2 more. See the report for details.',
+    );
+  });
+
+  it('leaves passing runs and crashes to their own message', () => {
+    expect(k6FailureReason({ metrics: {} }, 0)).toBeNull();
+    expect(k6FailureReason(failing, 137)).toBeNull();
+  });
+});
 
 describe('K6ExecutionService', () => {
   let service: K6ExecutionService;
@@ -396,6 +435,51 @@ describe('K6ExecutionService', () => {
       expect(hardDeadlineMs).toBe(timeoutMs);
       expect(expiresAtMs).toBe(expiresAt.getTime());
       expect(call[11]).toEqual({ maxVus: 5, workloadMs: 30000 });
+    });
+    it.each([
+      [
+        'its script deadline',
+        "export const options = { duration: '1m' };\nexport default function () {}",
+        (script: string) => k6DeadlineFromScript(script),
+      ],
+      [
+        'the flat limit when the script plan is longer',
+        "export const options = { duration: '5h' };\nexport default function () {}",
+        () => 3600000,
+      ],
+      [
+        'the flat limit when the script has no literal plan',
+        'export default function () {}',
+        () => 3600000,
+      ],
+    ])('bounds an unlimited run by %s', async (_label, script, expected) => {
+      jest
+        .spyOn(
+          service as unknown as {
+            allocateDashboardPort: () => Promise<number>;
+          },
+          'allocateDashboardPort',
+        )
+        .mockResolvedValue(6000);
+      const executeK6Binary = jest
+        .spyOn(
+          service as unknown as {
+            executeK6Binary: (...args: unknown[]) => Promise<unknown>;
+          },
+          'executeK6Binary',
+        )
+        .mockRejectedValue(new Error('stop after capturing the timeout'));
+      await service['runK6TestReserved']({
+        runId: 'run',
+        testId: 'test',
+        script,
+      } as never).catch((error: unknown) => {
+        expect(error).toMatchObject({
+          message: 'stop after capturing the timeout',
+        });
+      });
+      expect(expected(script)).toBeDefined();
+      expect(executeK6Binary.mock.calls[0][6]).toBe(expected(script));
     });
     it('stops a run that allocates more VUs than its cap', async () => {
       const abortRun = jest.fn();
@@ -1437,6 +1521,67 @@ describe('K6ExecutionService', () => {
         fs.access.mockResolvedValue(undefined);
       },
     );
+
+    it('redacts a secret in a crossed threshold from the failure reason', async () => {
+      const fs = jest.requireMock('fs/promises');
+      fs.readdir = jest.fn().mockResolvedValue([]);
+      fs.readFile.mockResolvedValueOnce(
+        JSON.stringify({
+          metrics: {
+            'http_req_duration{url:https://api.test/?key=super-secret-value}': {
+              thresholds: { 'p(95)<600': true },
+            },
+          },
+        }),
+      );
+      fs.rename = jest.fn().mockResolvedValue(undefined);
+      fs.copyFile = jest.fn().mockResolvedValue(undefined);
+      Object.assign(mockS3Service, {
+        prepareFileVariables: jest
+          .fn()
+          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        getBaseUrlForEntity: jest
+          .fn()
+          .mockReturnValue('https://example.com/run'),
+      });
+      Object.assign(mockDbService, {
+        storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+      });
+      jest
+        .spyOn(service, 'allocateDashboardPort' as never)
+        .mockResolvedValue(0 as never);
+      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+        exitCode: 99,
+        billableMs: 1000,
+        stdout: '',
+        stderr: '',
+        error: null,
+        timedOut: false,
+      } as never);
+      mockVariableResolverService.resolveProjectVariables.mockResolvedValueOnce(
+        {
+          variables: {},
+          secrets: { TOKEN: 'super-secret-value' },
+          files: {},
+        },
+      );
+
+      const result = await service.runK6Test({
+        runId: 'run-1',
+        testId: 'test-1',
+        organizationId: 'org-1',
+        projectId: 'project-1',
+        tests: [],
+        script: "export default function() { getSecret('TOKEN'); }",
+        location: 'local',
+      });
+
+      expect(result.error).toBe(
+        '1 threshold crossed: http_req_duration{url:https://api.test/?key=[SECRET]} p(95)<600. See the report for details.',
+      );
+    });
 
     it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {
       const fs = jest.requireMock('fs/promises');

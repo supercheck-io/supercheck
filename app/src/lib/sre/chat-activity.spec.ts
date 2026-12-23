@@ -16,7 +16,7 @@ describe("Copilot tool activity", () => {
       { label: "Monitor", status: "done" },
       { label: "Status pages", status: "forbidden" },
       { label: "Live source results", status: "error" },
-      { label: "Incidents", detail: "INC-12", status: "running" },
+      { label: "Incidents", detail: "#12", status: "running" },
     ].map((row) => ({ detail: undefined, count: undefined, ...row })));
     expect(JSON.stringify(rows)).not.toContain("secret free text");
   });

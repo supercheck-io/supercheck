@@ -12,6 +12,13 @@ jest.mock("next/navigation", () => {
   return { useRouter: () => router };
 });
 
+const recheckSession = jest.fn();
+jest.mock("@/utils/auth-client", () => {
+  // Stable like Better Auth's, so a re-render alone does not re-run the listener's effect.
+  const session = { refetch: () => recheckSession() };
+  return { useSession: () => session };
+});
+
 class MockEventSource {
   static instances: MockEventSource[] = [];
   closed = false;
@@ -128,6 +135,18 @@ describe("RunStatusListener reconnects after a stream error", () => {
     // One refresh per reopen, never more often than the backoff allows.
     expect(refresh.mock.calls.length).toBeLessThanOrEqual(8);
     expect(elapsed).toBeGreaterThanOrEqual(150000);
+  });
+
+  it("checks the session when the stream is refused again, not when it only dropped once", () => {
+    recheckSession.mockClear();
+    render(<RunStatusListener runId="run-1" status="running" />);
+    act(() => latest().onopen?.());
+    act(() => jest.advanceTimersByTime(30000));
+    act(() => latest().onerror?.(new Event("error")));
+    expect(recheckSession).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(2000));
+    act(() => latest().onerror?.(new Event("error")));
+    expect(recheckSession).toHaveBeenCalledTimes(1);
   });
 
   it("gives up after repeated failures without a connection that stayed up", () => {

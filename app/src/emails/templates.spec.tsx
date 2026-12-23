@@ -16,6 +16,8 @@ import {
   TrialNotificationEmail,
   UsageNotificationEmail,
   OrganizationDeletionEmail,
+  OwnershipTransferEmail,
+  ownershipTransferSubject,
   alertEmailSubject,
 } from "./index";
 import { clipPreview, emailLogoUrl, formatEmailTime } from "./base-layout";
@@ -29,6 +31,8 @@ const cases: Array<[string, React.ReactElement, string[]]> = [
   ["two-factor-disabled", <TwoFactorChangeEmail key="tf" change="disabled" userEmail="u@x.io" resetUrl="https://x.io/forgot-password" />, ["Two-factor authentication is off", "https://x.io/forgot-password", "u@x.io"]],
   ["two-factor-locked", <TwoFactorChangeEmail key="tl" change="locked" userEmail="u@x.io" resetUrl="https://x.io/forgot-password" />, ["Two-factor code entry is paused", "15 minutes", "wrong two-factor codes were entered for u@x.io", "https://x.io/forgot-password"]],
   ["two-factor-admin-reset", <TwoFactorChangeEmail key="tr" change="reset_by_admin" userEmail="u@x.io" resetUrl="https://x.io/forgot-password" />, ["Supercheck support reset two-factor authentication"]],
+  ["ownership-new", <OwnershipTransferEmail key="on" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://x.io/org-admin" />, ["Ada transferred this organization to you", "Ada is now an Org Admin", "https://x.io/org-admin"]],
+  ["ownership-previous", <OwnershipTransferEmail key="op" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://x.io/org-admin" />, ["You transferred this organization to Grace", "Only Grace can transfer it back", "https://x.io/org-admin"]],
   ["email-verification", <EmailVerificationEmail key="b" verificationUrl="https://x.io/v" userEmail="u@x.io" />, ["https://x.io/v"]],
   ["org-invitation", <OrganizationInvitationEmail key="c" inviteUrl="https://x.io/i" organizationName="Acme" role="admin" />, ["Acme", "https://x.io/i"]],
   ["status-page-verification", <StatusPageVerificationEmail key="d" verificationUrl="https://x.io/sv" statusPageName="Acme Status" />, ["https://x.io/sv", "Acme Status"]],
@@ -293,4 +297,9 @@ describe("email shell rules", () => {
     expect(clipPreview("short  text")).toBe("short text");
     expect(clipPreview(`Down: https://${"a".repeat(200)}`)).toHaveLength(140);
   });
+});
+
+it("names the organization in both ownership transfer subjects", () => {
+  expect(ownershipTransferSubject({ recipient: "new_owner", organizationName: "Acme" })).toBe("[Supercheck] You now own Acme");
+  expect(ownershipTransferSubject({ recipient: "previous_owner", organizationName: "Acme" })).toBe("[Supercheck] Ownership of Acme transferred");
 });

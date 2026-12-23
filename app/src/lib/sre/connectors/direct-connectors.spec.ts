@@ -129,6 +129,24 @@ describe("direct connectors", () => {
     expect(evidence[0].title).toBe("Current deploy");
   });
 
+  it("tests a Prometheus connector with a query, which compatible backends without status pages answer", async () => {
+    // Only the range query that reads use is allowed; every other path answers 404.
+    global.fetch = jest.fn(async (input: string) => {
+      const url = new URL(input);
+      const ok = url.pathname === "/prometheus/api/v1/query_range" && url.searchParams.get("query") === "vector(1)" && url.searchParams.get("start") === url.searchParams.get("end");
+      return { ok, status: ok ? 200 : 404, json: async () => ({ status: "success" }) };
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "prometheus",
+      endpointUrl: "https://mimir.example.com/prometheus",
+      surfaces: ["metrics"],
+      evidenceTypes: ["metric"],
+    });
+
+    await expect(connector.validate()).resolves.toMatchObject({ status: "valid" });
+  });
+
   it("normalizes Prometheus query_range results into metric evidence", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -768,6 +786,37 @@ describe("direct connectors", () => {
     );
   });
 
+  it("tests a Tempo connector with the search API that reads use, not /ready", async () => {
+    global.fetch = jest.fn(async (url: string) =>
+      url.endsWith("/ready")
+        ? { ok: false, status: 404, text: async () => "" }
+        : { ok: true, status: 200, json: async () => ({ traces: [] }) },
+    ) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "tempo",
+      endpointUrl: "https://tempo.example.com",
+      surfaces: ["traces"],
+      evidenceTypes: ["trace"],
+    });
+
+    expect((await connector.validate()).status).toBe("valid");
+    expect(global.fetch).toHaveBeenCalledWith("https://tempo.example.com/api/search?limit=1", expect.anything());
+  });
+
+  it("refuses a Tempo endpoint that answers with a web page", async () => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html></html>") })) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "tempo",
+      endpointUrl: "https://tempo.example.com",
+      surfaces: ["traces"],
+      evidenceTypes: ["trace"],
+    });
+
+    expect((await connector.validate()).status).not.toBe("valid");
+  });
+
   it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
     const secret = Buffer.from("VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw").toString("base64");
@@ -1269,5 +1318,86 @@ describe("direct connectors", () => {
       expect.stringContaining("query=checkout"),
       expect.anything(),
     );
+  });
+
+  describe("marks a cut-off result as truncated", () => {
+    const at = "2026-06-21T10:30:00.000Z";
+    const list = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+    const commit = (index: number) => ({ sha: `sha${index}`, commit: { message: `Deploy ${index}`, committer: { date: at } } });
+    const alarms = (count: number, token = "") =>
+      `<DescribeAlarmsResponse><DescribeAlarmsResult><MetricAlarms>${list(count, (index) => `<member><AlarmName>a${index}</AlarmName></member>`).join("")}</MetricAlarms>${token}</DescribeAlarmsResult></DescribeAlarmsResponse>`;
+    const metric = (count: number) => ({
+      data: { resultType: "matrix", result: [{ metric: { app: "a" }, values: list(count, (index) => [1781000000 + index, "1"]) }] },
+    });
+
+    // `asks` is set where the provider takes a limit: the search must request one more than it keeps.
+    const cases: Array<{
+      type: ConnectorDefinition["type"];
+      endpointUrl?: string;
+      query: string;
+      body: (count: number) => unknown;
+      asks?: RegExp;
+    }> = [
+      { type: "github", query: "repo:acme/checkout", body: (n) => ({ total_count: n, items: list(n, commit) }) },
+      { type: "gitlab", query: "project:12", body: (n) => list(n, (index) => ({ id: `c${index}`, title: `Commit ${index}` })), asks: /per_page=6(&|$)/ },
+      { type: "pagerduty", query: "*", body: (n) => ({ incidents: list(n, (index) => ({ id: `P${index}`, title: `Incident ${index}` })) }) },
+      { type: "prometheus", endpointUrl: "https://prom.example.com", query: "up", body: (n) => ({ data: { result: list(n, (index) => ({ metric: { i: String(index) }, values: [[1781000000, "1"]] })) } }) },
+      { type: "grafana", endpointUrl: "https://grafana.example.com", query: "checkout", body: (n) => list(n, (index) => ({ title: `Board ${index}`, url: `/d/${index}` })), asks: /limit=6(&|$)/ },
+      { type: "kubernetes", endpointUrl: "https://k8s.example.com", query: "*", body: (n) => ({ items: list(n, (index) => ({ metadata: { name: `pod-${index}`, namespace: "prod" } })) }), asks: /limit=6(&|$)/ },
+      { type: "sentry", endpointUrl: "https://sentry.io/api/0/projects/acme/checkout", query: "is:unresolved", body: (n) => list(n, (index) => ({ id: String(index), title: `Issue ${index}` })), asks: /limit=6(&|$)/ },
+      { type: "datadog", query: "service:checkout", body: (n) => ({ events: list(n, (index) => ({ id: index, title: `Event ${index}` })) }) },
+      { type: "loki", endpointUrl: "https://loki.example.com", query: 'sum(count_over_time({app="a"}[5m]))', body: metric },
+      { type: "tempo", endpointUrl: "https://tempo.example.com", query: "{}", body: (n) => ({ traces: list(n, (index) => ({ traceID: `t${index}` })) }), asks: /limit=6(&|$)/ },
+      { type: "aws_cloudwatch", endpointUrl: "https://monitoring.us-east-1.amazonaws.com", query: "*", body: (n) => alarms(n) },
+    ];
+
+    const run = async (testCase: Pick<(typeof cases)[number], "type" | "endpointUrl" | "query">, body: unknown) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
+      }) as unknown as typeof fetch;
+      const connector = createDirectConnector({
+        ...baseDefinition,
+        type: testCase.type,
+        endpointUrl: testCase.endpointUrl,
+        credential: { secret: "secret", apiKey: "key", applicationKey: "app", region: "us-east-1" },
+      });
+      const evidence = await connector.search({ ...params, query: testCase.query, filters: { namespace: "prod" } });
+      return { evidence, truncated: connector.lastSearchTruncated };
+    };
+
+    it.each(cases)("$type: more results than the row limit", async (testCase) => {
+      const cut = await run(testCase, testCase.body(6));
+      expect(cut.evidence).toHaveLength(5);
+      expect(cut.truncated).toBe(true);
+      if (testCase.asks) expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(testCase.asks), expect.anything());
+
+      const complete = await run(testCase, testCase.body(5));
+      expect(complete.evidence).toHaveLength(5);
+      expect(complete.truncated).toBe(false);
+    });
+
+    it.each([
+      ["github", { type: "github", query: "repo:acme/checkout" }, { incomplete_results: true, items: [commit(1)] }],
+      ["pagerduty", { type: "pagerduty", query: "checkout" }, { more: true, incidents: [{ id: "P1", title: "checkout down" }] }],
+      ["kubernetes", { type: "kubernetes", endpointUrl: "https://k8s.example.com", query: "*" }, { metadata: { continue: "next" }, items: [{ metadata: { name: "pod-1" } }] }],
+      ["aws_cloudwatch", { type: "aws_cloudwatch", endpointUrl: "https://monitoring.us-east-1.amazonaws.com", query: "*" }, alarms(1, "<NextToken>next</NextToken>")],
+    ] as const)("%s: the provider says there is more", async (_name, testCase, body) => {
+      expect(await run(testCase, body)).toMatchObject({ evidence: { length: 1 }, truncated: true });
+    });
+
+    it.each([
+      ["loki", "https://loki.example.com", '{app="a"}', { data: { resultType: "streams", result: [{ stream: { app: "a" }, values: list(5, (index) => [`${1781000000 + index}000000000`, `line ${index}`]) }] } }],
+      ["elasticsearch", "https://es.example.com", "error", { hits: { hits: list(5, (index) => ({ _id: String(index), _source: { message: `line ${index}` } })) } }],
+    ] as const)("%s: a full page after an oversized response was retried smaller", async (type, endpointUrl, query, body) => {
+      const tooLarge = Object.assign(new Error("Connector response exceeded 10 bytes"));
+      const ok = { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+      global.fetch = jest.fn().mockRejectedValueOnce(tooLarge).mockResolvedValue(ok) as unknown as typeof fetch;
+      const connector = createDirectConnector({ ...baseDefinition, type, endpointUrl, credential: { secret: "secret" } });
+      expect(await connector.search({ ...params, query })).toHaveLength(5);
+      expect(connector.lastSearchTruncated).toBe(true);
+    });
   });
 });

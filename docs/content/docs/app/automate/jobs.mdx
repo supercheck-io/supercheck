@@ -4,7 +4,7 @@ description: Create Supercheck jobs that group tests and run on a schedule, on d
 icon: CalendarClock
 ---
 
-A job groups tests and runs them on a schedule, on demand or from CI/CD, for example nightly regression or post-deploy smoke tests. A Playwright job runs its tests in order. A k6 job runs one test.
+A job groups tests and runs them on a schedule, on demand or from CI/CD, for example nightly regression or post-deploy smoke tests. A Playwright job runs its tests one after another. A k6 job runs one test.
 
 ![Jobs List](/screenshots/jobs-list.webp)
 
@@ -35,7 +35,7 @@ Pick any mix of browser, API, database and custom tests, up to 50 per job. A k6 
 
 ![Select Tests](/screenshots/create-job-select-tests.webp)
 
-Tests run in the order you select them. Put critical tests first.
+Tests for the same browser run in the order you select them, so put critical tests first. A job that mixes browsers runs AI agent tests first, then Chromium, Firefox, Safari and mobile Safari. A Playwright job stops after five failures, and the remaining tests are not run.
 
 ### Schedule
 
@@ -96,7 +96,7 @@ Runs go in parallel up to your capacity; extra runs wait. The indicator opens a 
 
 ![Parallel Execution Dialog](/screenshots/parallel-execution-dialog.webp)
 
-To stop a run, select **Cancel run** and confirm with **Cancel Execution**. Partial results and the cancellation status are in the run details ([Runs](/docs/app/automate/runs)).
+To stop a run, select **Cancel run** and confirm with **Cancel Execution**. The run is then shown as **Cancelled**, without a report ([Runs](/docs/app/automate/runs)).
 
 ## CI/CD integration
 
@@ -205,7 +205,7 @@ Select a job row to open a side panel with its summary, whether alerts are on (*
 | Header | Name, type, description, schedule, next run, test count, alerts, job ID, and **Run**, **View trends**, **Edit**, **Delete** |
 | Summary | **Pass rate**, **Average duration**, **Last result** and **Runs, last 30 days** |
 | **Recent results** | One bar per finished run of the last 30 days (latest 100 at most), green for passed, red for failed or error. Click a bar to open the report |
-| **Tests in this job** | Tests in run order, each linking to its editor |
+| **Tests in this job** | Tests in the order you selected them, each linking to its editor |
 | **Run history** | This job's runs with **Status** and **Trigger** filters. Select a run to open its report |
 
 <Accordions>
@@ -233,7 +233,7 @@ k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `star
 <Accordions>
 <Accordion title="Notification contents" id="notification-contents">
 
-Every notification has the job name, project, duration and a report link. A failure adds the failed tests and an error summary. On a timeout the job is stopped and partial results are saved.
+Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on.
 
 </Accordion>
 <Accordion title="Deleting jobs" id="deleting-jobs">

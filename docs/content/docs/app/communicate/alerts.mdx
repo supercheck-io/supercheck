@@ -41,6 +41,11 @@ Paging services (PagerDuty, Jira Service Management, Splunk On-Call, Better Stac
 | Other test sends | 20 per 10 minutes per user |
 | Deleting a channel | Blocked while a monitor or job uses it. Remove it from them first |
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Notification channel setup diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
+
 ```mermaid
 sequenceDiagram
     accTitle: Configure and respond to alerts
@@ -62,6 +67,9 @@ sequenceDiagram
         You->>App: Open linked monitor, run, or incident
     end
 ```
+
+</div>
+</div>
 
 ## Channel settings [#provider-configuration]
 
@@ -194,7 +202,7 @@ Templates must be valid JSON. Variables use `{{variableName}}` and go inside JSO
 | `{{projectName}}` | Project name | `My Project` |
 | `{{projectId}}` | Project ID | `uuid` |
 | `{{responseTime}}` | Response time in ms | `5200` |
-| `{{errorMessage}}` | Error details | `Connection timeout` |
+| `{{errorMessage}}` | Why the monitor is down or the job failed. Empty on recovery | `Connection timeout` |
 | `{{monitorType}}` | Monitor type | `http_request`, `website`, `ping_host`, `port_check` |
 | `{{dashboardUrl}}` | Link to dashboard | `https://app.supercheck.io/...` |
 | `{{alertAction}}` | Lifecycle action for event APIs | `trigger`, `resolve` |

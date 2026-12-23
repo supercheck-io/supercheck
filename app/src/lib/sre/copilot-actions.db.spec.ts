@@ -87,7 +87,7 @@ beforeEach(async () => {
 
 it("builds the card from the database and runs nothing until confirmed", async () => {
   const { actionId, preview } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
-  expect(preview).toEqual(expect.objectContaining({ title: "Acknowledge INC-7: Checkout slow", confirmLabel: "Acknowledge", href: `/incidents/${incident}` }));
+  expect(preview).toEqual(expect.objectContaining({ title: "Acknowledge #7: Checkout slow", confirmLabel: "Acknowledge", href: `/incidents/${incident}` }));
   expect(mockHandler).not.toHaveBeenCalled();
   expect(await getCopilotAction(ctx(), actionId)).toEqual(expect.objectContaining({ status: "pending" }));
 });
@@ -113,6 +113,19 @@ it("refuses to propose an assignee the confirm step would refuse", async () => {
     code: "invalid",
     message: "Assignee must be an editor or admin of this project",
   });
+});
+
+it("offers no acknowledge, resolve or assign card for a resolved incident", async () => {
+  await client`UPDATE sre_incidents SET status = 'resolved' WHERE id = ${incident}`;
+  try {
+    const refused = (tool: Parameters<typeof proposeCopilotAction>[2], args: Record<string, unknown>) => expect(proposeCopilotAction(ctx(), conversation, tool, { id: incident, ...args })).rejects;
+    await refused("acknowledge_incident", {}).toMatchObject({ code: "invalid", message: "This incident is already resolved." });
+    await refused("resolve_incident", { resolutionSummary: "done" }).toMatchObject({ code: "invalid", message: "This incident is already resolved." });
+    await refused("assign_incident", { assigneeUserId: bob }).toMatchObject({ code: "invalid", message: expect.stringContaining("Reopen it") });
+    expect(await client`SELECT id FROM sre_copilot_actions`).toHaveLength(0);
+  } finally {
+    await client`UPDATE sre_incidents SET status = 'triggered' WHERE id = ${incident}`;
+  }
 });
 
 it("confirms once: a second confirm or a parallel click does not run it again", async () => {

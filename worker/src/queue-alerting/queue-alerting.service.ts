@@ -11,10 +11,11 @@
  *
  * Alert Types:
  * - QUEUE_DEPTH_HIGH: Queue has too many waiting/delayed jobs (>70% warning, >90% critical)
- * - WAIT_TIME_HIGH: Jobs waiting too long (>15m warning, >45m critical)
+ * - WAIT_TIME_HIGH: Jobs waiting too long, or scheduled jobs overdue because nothing runs them (>15m warning, >45m critical)
  * - FAILURE_RATE_HIGH: High failure percentage (>5% warning, >15% critical)
  * - PROCESSING_TIME_HIGH: Slow processing (>15m warning, >30m critical)
  * - QUEUE_STALLED: An active job ran past its queue's timeout, or BullMQ reported it stalled
+ * - QUEUE_CHECK_FAILED: No queue could be read for 5 minutes, usually because Redis is down
  *
  * Thresholds can be customized via environment variables (see config defaults).
  */
@@ -56,6 +57,7 @@ const STATIC_MONITORED_QUEUES = [
   'status-page-jobs',
   'sre-incident-renotify',
   'sre-alert-triage',
+  'deletion-purge',
 ];
 
 const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
@@ -66,6 +68,10 @@ const METRICS_MAX_MINUTES = 60;
 // Active jobs read from each end of the active list per check.
 const ACTIVE_JOB_SAMPLE = 5;
 const STALL_GRACE_MS = 5 * MINUTE_MS;
+const CHECK_FAILED_AFTER_MS = 5 * MINUTE_MS;
+const CHECK_FAILED_KEY = 'all queues:QUEUE_CHECK_FAILED';
+// BullMQ scores a delayed job as its due time in ms times this, plus a sequence number.
+const DELAYED_SCORE_FACTOR = 0x1000;
 // Below this many finished jobs a single failure would read as a high rate.
 const MIN_FINISHED_FOR_FAILURE_RATE = 5;
 
@@ -121,6 +127,9 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private state: QueueAlertingState;
   private checkInterval: NodeJS.Timeout | null = null;
   private healthCheckInProgress = false;
+  private lastQueueReadAt = Date.now();
+  /** Start of the current stretch in which queues could be read. */
+  private queuesReadableSince = 0;
   // Per queue: last stalledCounter seen for each active job id, and when. BullMQ
   // never resets the counter, so only an increase means a new stall.
   private readonly seenStalledCounters = new Map<
@@ -153,8 +162,17 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         'QUEUE_ALERT_EMAILS is not supported; configure QUEUE_ALERT_SLACK_WEBHOOK_URL or QUEUE_ALERT_WEBHOOK_URL for delivery.',
       );
     }
-    await this.initializeRedis();
-    await this.syncQueues();
+    // Startup waits for Redis, so an outage it starts into needs its own watch.
+    this.lastQueueReadAt = Date.now();
+    this.checkInterval = setInterval(() => {
+      void this.alertIfQueuesUnreadable();
+    }, this.config.checkIntervalMs);
+    try {
+      await this.initializeRedis();
+      await this.syncQueues();
+    } finally {
+      this.stopMonitoring();
+    }
     this.startMonitoring();
     this.logger.log(
       `Queue alerting initialized with ${this.queues.size} queues`,
@@ -385,6 +403,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
    * Start the monitoring loop
    */
   private startMonitoring(): void {
+    // Startup can wait for Redis; that time is over now.
+    this.lastQueueReadAt = Date.now();
     this.logger.log(
       `Starting queue monitoring with ${this.config.checkIntervalMs}ms interval`,
     );
@@ -439,6 +459,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
    * Run health check on all queues
    */
   private async runHealthCheck(): Promise<void> {
+    await this.alertIfQueuesUnreadable();
     if (this.healthCheckInProgress) {
       this.logger.debug('Health check already in progress, skipping this tick');
       return;
@@ -471,6 +492,66 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.healthCheckInProgress = false;
     }
+  }
+
+  /**
+   * Redis commands wait for a lost connection instead of failing, so a check
+   * hangs through an outage and evaluates nothing. Alert once; the next check
+   * that reads a queue resolves it.
+   */
+  private async alertIfQueuesUnreadable(): Promise<void> {
+    const silentMs = Date.now() - this.lastQueueReadAt;
+    const limitMs = this.unreadableLimitMs();
+    if (silentMs < limitMs || this.state.activeAlerts.has(CHECK_FAILED_KEY)) {
+      return;
+    }
+    const alert = this.createAlert(
+      'all queues',
+      'QUEUE_CHECK_FAILED',
+      'critical',
+      `No queue could be read for ${(silentMs / MINUTE_MS).toFixed(1)} minutes. Redis may be down; checks and runs do not start without it.`,
+      silentMs,
+      limitMs,
+      new Date(),
+    );
+    if (this.inCooldown(alert)) return;
+    this.state.activeAlerts.set(CHECK_FAILED_KEY, alert);
+    await this.sendAlertNotification(alert);
+  }
+
+  private unreadableLimitMs(): number {
+    return Math.max(CHECK_FAILED_AFTER_MS, 3 * this.config.checkIntervalMs);
+  }
+
+  private markQueueRead(): void {
+    const now = Date.now();
+    if (
+      !this.queuesReadableSince ||
+      now - this.lastQueueReadAt >= this.unreadableLimitMs()
+    ) {
+      this.queuesReadableSince = now;
+    }
+    this.lastQueueReadAt = now;
+  }
+
+  /**
+   * Since when the most overdue scheduled job is late, or null when none is.
+   * Only a running consumer moves due jobs on, so when it is gone they stay here
+   * and the queue looks idle. After a restart or a Redis outage every schedule is
+   * late, so the count starts when queues became readable again.
+   */
+  private async oldestOverdueAt(queue: Queue): Promise<number | null> {
+    const [, score] = await this.redisClient.zrange(
+      queue.toKey('delayed'),
+      0,
+      0,
+      'WITHSCORES',
+    );
+    this.markQueueRead();
+    const dueAt = Math.floor(Number(score) / DELAYED_SCORE_FACTOR);
+    return score && dueAt < Date.now()
+      ? Math.max(dueAt, this.queuesReadableSince)
+      : null;
   }
 
   /**
@@ -536,8 +617,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     const waitingJobs = (
       await queue.getJobs(['waiting', 'prioritized'], 0, 0, true)
     ).filter((job) => job?.timestamp);
-    const oldestJobTimestamp = waitingJobs.length
-      ? Math.min(...waitingJobs.map((job) => job.timestamp))
+    const overdueAt = await this.oldestOverdueAt(queue);
+    const waitingSince = waitingJobs.map((job) => job.timestamp);
+    if (overdueAt !== null) waitingSince.push(overdueAt);
+    const oldestJobTimestamp = waitingSince.length
+      ? Math.min(...waitingSince)
       : null;
 
     // Processing-time trend from local samples
@@ -592,7 +676,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
 
     return {
       name,
-      waiting: counts.waiting || 0,
+      // Jobs with a priority wait in their own set.
+      waiting: (counts.waiting || 0) + (counts.prioritized || 0),
       active: counts.active || 0,
       completed: counts.completed || 0,
       failed: counts.failed || 0,
@@ -600,6 +685,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       paused: isPaused ? 1 : 0,
       waitingChildren: counts['waiting-children'] || 0,
       oldestJobTimestamp,
+      oldestJobOverdue: overdueAt !== null && overdueAt === oldestJobTimestamp,
       averageProcessingTime,
       failureRate,
       oldestActiveStartedAt,
@@ -663,6 +749,10 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     // Check wait time
     if (metrics.oldestJobTimestamp) {
       const waitTimeMs = now.getTime() - metrics.oldestJobTimestamp;
+      const waited = `${(waitTimeMs / 60000).toFixed(1)} minutes`;
+      const message = metrics.oldestJobOverdue
+        ? `A scheduled job is overdue by ${waited}`
+        : `Oldest job waiting for ${waited}`;
 
       if (waitTimeMs >= this.config.waitTimeCriticalThresholdMs) {
         alerts.push(
@@ -670,7 +760,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
             metrics.name,
             'WAIT_TIME_HIGH',
             'critical',
-            `Oldest job waiting for ${(waitTimeMs / 60000).toFixed(1)} minutes`,
+            message,
             waitTimeMs,
             this.config.waitTimeCriticalThresholdMs,
             now,
@@ -682,7 +772,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
             metrics.name,
             'WAIT_TIME_HIGH',
             'warning',
-            `Oldest job waiting for ${(waitTimeMs / 60000).toFixed(1)} minutes`,
+            message,
             waitTimeMs,
             this.config.waitTimeWarningThresholdMs,
             now,
@@ -825,7 +915,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       newAlerts.map((a) => `${a.queueName}:${a.alertType}`),
     );
     for (const [key, activeAlert] of this.state.activeAlerts) {
-      if (!currentAlertKeys.has(key)) {
+      // A check can complete although every queue read failed.
+      const stillUnreadable =
+        key === CHECK_FAILED_KEY &&
+        this.lastQueueReadAt < activeAlert.timestamp.getTime();
+      if (!currentAlertKeys.has(key) && !stillUnreadable) {
         // Alert resolved
         activeAlert.resolved = true;
         activeAlert.resolvedAt = now;
@@ -849,21 +943,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
           await this.sendAlertNotification(alert);
         }
       } else {
-        // New alert - check cooldown
-        const lastAlertOfType = this.state.alertHistory
-          .filter(
-            (a) =>
-              a.queueName === alert.queueName &&
-              a.alertType === alert.alertType,
-          )
-          .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())[0];
-
-        const shouldSend =
-          !lastAlertOfType ||
-          now.getTime() - lastAlertOfType.timestamp.getTime() >=
-            this.config.alertCooldownMs;
-
-        if (shouldSend) {
+        if (!this.inCooldown(alert)) {
           this.state.activeAlerts.set(alertKey, alert);
           await this.sendAlertNotification(alert);
         }
@@ -874,6 +954,16 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     while (this.state.alertHistory.length > 1000) {
       this.state.alertHistory.shift();
     }
+  }
+
+  /** The last alert of this kind, now resolved, was sent less than a cooldown ago. */
+  private inCooldown(alert: QueueAlert): boolean {
+    return this.state.alertHistory.some(
+      (past) =>
+        past.queueName === alert.queueName &&
+        past.alertType === alert.alertType &&
+        Date.now() - past.timestamp.getTime() < this.config.alertCooldownMs,
+    );
   }
 
   /**

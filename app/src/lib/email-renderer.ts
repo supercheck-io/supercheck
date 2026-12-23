@@ -28,6 +28,9 @@ import {
   trialNotificationSubject,
   OrganizationDeletionEmail,
   organizationDeletionSubject,
+  OwnershipTransferEmail,
+  ownershipTransferSubject,
+  type OwnershipTransferRecipient,
   type OrganizationDeletionKind,
   PLAIN_TEXT_RENDER_OPTIONS,
   type TrialNotificationKind,
@@ -299,6 +302,21 @@ export async function renderOrganizationDeletionEmail(params: {
   const component = OrganizationDeletionEmail(params);
   return {
     subject: organizationDeletionSubject(params.kind, params.organizationName, params.daysRemaining, params.projectName),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+/** Sent to both people after an organization changes owner. */
+export async function renderOwnershipTransferEmail(params: {
+  recipient: OwnershipTransferRecipient;
+  organizationName: string;
+  otherPersonName: string;
+  organizationUrl: string;
+}): Promise<RenderedEmail> {
+  const component = OwnershipTransferEmail(params);
+  return {
+    subject: ownershipTransferSubject(params),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

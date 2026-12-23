@@ -6,6 +6,7 @@ import * as schema from '../db/schema';
 import type { MonitorCycleEvaluation } from '../db/schema';
 import { evaluateCycleWarnings } from '../monitor/monitor-cycle-warnings';
 import { toolsInputOf } from '../monitor/mcp-cycle-evaluation';
+import { monitorDownReason } from '../monitor/monitor-down-reason';
 import { MonitorAlertService } from '../monitor/services/monitor-alert.service';
 import {
   MonitorEvaluator,
@@ -310,6 +311,9 @@ export class MonitorCycleService {
           decision,
           expected,
           decision.observed.filter((location) => statuses[location]).length,
+          observedRows
+            .filter((row) => !row.isUp)
+            .map((row) => this.toExecutionResult(row)),
         ),
         avgResponseTimeMs: this.averageResponse(observedRows),
         observedAt: checkedAt.toISOString(),
@@ -601,6 +605,7 @@ export class MonitorCycleService {
     decision: NonNullable<ReturnType<typeof decideMonitorCycle>>,
     expected: string[],
     upCount: number,
+    failed: MonitorExecutionResult[],
   ): string {
     const total = expected.length;
     // At the deadline a silent region failed; on an early closure it simply hasn't reported yet.
@@ -610,9 +615,7 @@ export class MonitorCycleService {
         : ` (awaiting results from ${decision.missing.join(', ')})`
       : '';
     return decision.status === 'down'
-      ? total === 1
-        ? `Monitor is down in 1 location${missing}`
-        : `Monitor is down in ${total - upCount}/${total} locations${missing}`
+      ? monitorDownReason(failed, { down: total - upCount, total }, missing)
       : total === 1
         ? 'Monitor has recovered'
         : `Monitor has recovered (${upCount}/${total} locations up)`;

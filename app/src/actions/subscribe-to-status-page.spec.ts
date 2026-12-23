@@ -319,7 +319,7 @@ describe("public subscribe hardening", () => {
     jest.clearAllMocks();
     (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({
       id: pageId, status: "published", allowPageSubscribers: true, allowIncidentSubscribers: false,
-      allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true, name: "P", subdomain: "p",
+      allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true, name: "Acme internal", headline: "Acme Status", subdomain: "p",
     });
     claimedRows = [{ id: "x" }];
     set = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue(Object.assign(Promise.resolve(undefined), { returning: async () => claimedRows })) });
@@ -478,11 +478,11 @@ describe("public subscribe hardening", () => {
     expectRollbackScopedToSentToken("update");
   });
 
-  it("names the status page and shows its logo in a new subscriber's verification email", async () => {
+  it("names the page by its public headline and shows its logo in a new subscriber's verification email", async () => {
     (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({
       id: pageId, status: "published", allowPageSubscribers: true, allowIncidentSubscribers: false,
       allowEmailSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true,
-      name: "Acme Status", headline: "Acme system status", subdomain: "acme", language: "en",
+      name: "Acme internal", headline: "Acme Status", subdomain: "acme", language: "en",
       transactionalLogo: "status-pages/acme/logo/logo.png",
     });
     expect((await email()).success).toBe(true);
@@ -607,6 +607,7 @@ describe("public subscribe hardening", () => {
       const [url, text] = jest.mocked(deliverSlackText).mock.calls[0];
       expect(url).toBe("https://hooks.slack.com/services/T/B/x");
       expect(text).toMatch(/\/status\/verify\/[0-9a-f]{64}/);
+      expect(text).toContain('"Acme Status"');
     });
 
     it("reports failure when the confirmation message cannot be posted", async () => {
