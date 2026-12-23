@@ -658,13 +658,17 @@ describe('single Playwright execution outcome', () => {
   });
 
   it('redacts a secret with several lines before it keeps the first line of an error', async () => {
-    const pem = '-----BEGIN KEY-----\nabc123\n-----END KEY-----';
+    const pem = '-----BEGIN KEY-----\nabc1234\n-----END KEY-----';
     const colored = 'first\u001b[31mpart\nsecond part';
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (
         ...args: unknown[]
       ) => Promise<{ error: string | null }>;
     };
+    const blobOf = (secret: string) =>
+      Buffer.from(JSON.stringify({ SHORT: '31', KEY: secret })).toString(
+        'base64',
+      );
     const run = (stdout: string, secret: string, shown: string) => {
       Object.assign(service, {
         logger: { log: jest.fn(), debug: jest.fn() },
@@ -708,9 +712,7 @@ describe('single Playwright execution outcome', () => {
         undefined,
         'run-1',
         {
-          SUPERCHECK_SECRETS_B64: Buffer.from(
-            JSON.stringify({ KEY: secret }),
-          ).toString('base64'),
+          SUPERCHECK_SECRETS_B64: blobOf(secret),
         },
       );
     };
@@ -719,12 +721,22 @@ describe('single Playwright execution outcome', () => {
         [pem, pem],
         [pem, JSON.stringify(pem).slice(1, -1)],
         [pem, encodeURIComponent(pem)],
-        ['a"\nb', 'a\\"\\nb'], // short, JSON-escaped
+        // Secrets shorter than the report's own limit.
+        ['a"\nb', 'a\\"\\nb'],
+        ['a&b!c', encodeURIComponent('a&b!c')],
+        ['a&b!c', 'a&amp;b!c'],
+        ['a&b!c', Buffer.from('a&b!c').toString('base64')],
+        // Colour codes inside the secret, and inside its text only (SHORT is part of the code).
         [colored, colored],
+        ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
       ]) {
         const { error } = await run(stdout, secret, shown);
         expect(error).toContain('login: Error: got [SECRET] back');
       }
+    // The variable that carries all secrets, URL-encoded.
+    expect(blobOf(pem)).toMatch(/=$/);
+    const { error } = await run('', pem, encodeURIComponent(blobOf(pem)));
+    expect(error).toContain('login: Error: got [SECRET] back');
   });
 
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {

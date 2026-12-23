@@ -88,14 +88,14 @@ const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
 // index.html can embed the whole Playwright report zip, so it gets a higher cap before failing closed.
 const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
 
-/** Raw, base64, URL-encoded, JSON-escaped and HTML-entity-escaped forms of each secret long enough to redact. */
+/** Raw, base64, URL-encoded, JSON-escaped and HTML-entity-escaped forms of each secret of at least `minLength`. */
 export function secretRedactionVariants(
   secrets: Record<string, string>,
+  minLength = MIN_REPORT_SECRET_LENGTH,
 ): string[] {
   const out = new Set<string>();
   for (const value of Object.values(secrets)) {
-    if (typeof value !== 'string' || value.length < MIN_REPORT_SECRET_LENGTH)
-      continue;
+    if (typeof value !== 'string' || value.length < minLength) continue;
     out.add(value);
     out.add(Buffer.from(value, 'utf8').toString('base64'));
     out.add(encodeURIComponent(value));
@@ -110,7 +110,7 @@ export function secretRedactionVariants(
     );
   }
   return [...out]
-    .filter((v) => v.length >= MIN_REPORT_SECRET_LENGTH)
+    .filter((v) => v.length >= minLength)
     .sort((a, b) => b.length - a.length);
 }
 

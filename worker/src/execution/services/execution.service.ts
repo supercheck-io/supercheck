@@ -1923,36 +1923,30 @@ export class ExecutionService implements OnModuleDestroy {
 
   /**
    * Up to `limit` failing tests in results.json as "<test title>: <first line of its error>", one per spec, in report
-   * order; [] when the report is missing or names none. ANSI codes are removed; callers redact project secrets from it.
+   * order; [] when the report is missing or names none. ANSI codes and the run's secrets, in any encoded form, are removed.
    */
   private async playwrightFailures(
     extractedReportsDir: string,
     env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // The run's secrets, also in encoded or escaped form, are redacted before the first line is taken: half of a secret
-    // with several lines would no longer match. Done before and after the ANSI colour codes (ESC [ ... m) go, since
-    // either the secret or the text around it can contain them. Not clipped: callers redact all project secrets again.
-    const runSecrets = this.decodeRuntimeSecretsFromEnv(env);
-    const secrets = Object.fromEntries(
-      [
-        // The shared variants leave out short secrets; in this short text those are redacted too.
-        ...Object.values(runSecrets).flatMap((value) => [
-          value,
-          JSON.stringify(value).slice(1, -1),
-        ]),
-        ...secretRedactionVariants(runSecrets),
-      ].entries(),
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match. ANSI colour
+    // codes (ESC [ ... m) are removed from the text first, so each form of a secret is matched without them too.
+    const plain = (text: string) =>
+      text
+        .split(String.fromCharCode(27))
+        .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
+        .join('');
+    const forms = secretRedactionVariants(
+      withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
+      1,
     );
-    const redact = (text: string) => this.redactSecretsFromText(text, secrets);
+    const redactions = Object.fromEntries(
+      [...forms, ...forms.map(plain)].entries(),
+    );
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (redact(
-            redact(text)
-              .split(String.fromCharCode(27))
-              .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
-              .join(''),
-          )
+        ? (this.redactSecretsFromText(plain(text), redactions)
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')
