@@ -2,27 +2,18 @@ import { isUuid } from "@/lib/uuid";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
-import {
-  user, session, apikey,
-  tests, jobs, monitors, reports, tags,
-  projectVariables,
-  notificationProviders, notifications,
-  statusPages, incidents, incidentUpdates, incidentTemplates, postmortems,
-  auditLogs, member, verification,
-} from '@/db/schema';
+import { user, session } from '@/db/schema';
 import { requireAdmin } from '@/lib/admin';
 import { revokeUserApiCredentials } from '@/lib/security/password-reset-cleanup';
 import { adminDeniedResponse } from '@/lib/admin-errors';
 import { getCurrentUser } from '@/lib/session';
 import { auth } from '@/utils/auth';
 import { headers } from 'next/headers';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { logAdminEvent, logImpersonationEvent } from '@/lib/audit-logger';
 import { checkAdminRateLimit } from '@/lib/session-security';
-import { pruneAvatars } from '@/lib/user-avatar';
-import { readOrgPendingOn } from '@/lib/deletion/org-state';
-import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from '@/lib/deletion/organization';
+import { deleteUserAccount, soleOwnedOrganization } from '@/lib/deletion/user-account';
 import { isImpersonatedSession } from '@/lib/rbac/middleware';
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -179,10 +170,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-class OrganizationCancelledDuringUserDeletionError extends Error {
-  constructor() { super('An organization deletion was cancelled while the user was being deleted; nothing was deleted'); }
-}
-
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
   // Organizations already deleted by this request; reported even when a later step fails.
@@ -230,16 +217,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     // Deleting the only owner of an organization that still has other members would
     // leave it with nobody able to manage it. Refuse until that organization is deleted.
-    const [soleOwned] = await db
-      .select({ organizationId: member.organizationId })
-      .from(member)
-      .where(and(
-        eq(member.userId, userId),
-        eq(member.role, 'org_owner'),
-        sql`exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`,
-        sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.role = 'org_owner' and other.user_id <> ${userId})`,
-      ))
-      .limit(1);
+    const soleOwned = await soleOwnedOrganization(userId);
     if (soleOwned) {
       return NextResponse.json(
         { success: false, error: 'User is the only owner of an organization with other members. Delete the organization first.' },
@@ -247,106 +225,46 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       );
     }
 
-    // Organizations where this user is the only member are deleted with the user. The admin must
-    // confirm that exact set (the dialog lists them), so a stale or blind request cannot delete one.
-    const soleMemberOrgs = await soleMemberOrganizations(userId);
+    // Organizations where this user is the only member are deleted with the user; the dialog lists them to confirm.
     const read = await readJsonBody(request, undefined, { optional: true });
     if (read instanceof NextResponse) return read;
-    const body = read.body as { confirmDeleteOrganizationIds?: unknown };
-    const confirmed = new Set(Array.isArray(body.confirmDeleteOrganizationIds) ? body.confirmDeleteOrganizationIds : []);
-    if (soleMemberOrgs.length !== confirmed.size || soleMemberOrgs.some((org) => !confirmed.has(org.id))) {
+    const result = await deleteUserAccount({
+      userId,
+      actorUserId: currentAdmin.id,
+      confirmedOrganizationIds: (read.body as { confirmDeleteOrganizationIds?: unknown }).confirmDeleteOrganizationIds,
+      deletedOrganizationIds,
+      onOrganizationRequested: async (org, requested) => {
+        try {
+          await logAdminEvent(currentAdmin.id, 'organization_deletion_requested', org.id, 'organization', org.id, {
+            organizationName: org.name, reason: 'sole_member_user_deleted', userId, purgeAfter: requested.purgeAfter.toISOString(), billing: requested.billing,
+          });
+        } catch (error) {
+          console.error('Failed to audit organization deletion:', safeErrorFields(error));
+        }
+      },
+      audit: (tx) => logAdminEvent(currentAdmin.id, 'user_deleted', userId, 'user', userId, {
+        targetEmail: targetUser.email,
+        ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}),
+      }, tx),
+    });
+    if (!result.ok && result.reason === 'confirm_organizations') {
       return NextResponse.json(
         {
           success: false,
           code: 'confirm_organization_deletion',
-          error: 'Deleting this user also deletes the organizations they are the only member of. Confirm them first.',
-          organizations: soleMemberOrgs,
+          error: result.changed
+            ? `${result.changed.name}: ${result.changed.message}. Review the list and confirm again.`
+            : 'Deleting this user also deletes the organizations they are the only member of. Confirm them first.',
+          organizations: result.organizations,
+          // Earlier organizations in this request are already pending; say so, the user is kept.
+          ...(result.changed ? { deletedOrganizationIds } : {}),
         },
         { status: 409 }
       );
     }
-    for (const org of soleMemberOrgs) {
-      try {
-        // Same pending-window path as every other organization deletion; the purge removes it (and its data) when due.
-        const requested = await requestOrganizationDeletion({ organizationId: org.id, actorUserId: currentAdmin.id, guard: { onlyMemberUserId: userId }, reason: 'account_deletion' });
-        if (requested) {
-          deletedOrganizationIds.push(org.id);
-          try {
-            await logAdminEvent(currentAdmin.id, 'organization_deletion_requested', org.id, 'organization', org.id, {
-              organizationName: org.name, reason: 'sole_member_user_deleted', userId, purgeAfter: requested.purgeAfter.toISOString(), billing: requested.billing,
-            });
-          } catch (error) {
-            console.error('Failed to audit organization deletion:', safeErrorFields(error));
-          }
-        }
-      } catch (error) {
-        // Earlier organizations in this request are already pending; say so, the user is kept.
-        const alreadyDeleted = { deletedOrganizationIds };
-        if (error instanceof OrganizationMembershipChangedError) {
-          return NextResponse.json({
-            success: false,
-            code: 'confirm_organization_deletion',
-            error: `${org.name}: ${error.message}. Review the list and confirm again.`,
-            organizations: await soleMemberOrganizations(userId),
-            ...alreadyDeleted,
-          }, { status: 409 });
-        }
-        throw error;
-      }
+    if (!result.ok) {
+      return NextResponse.json({ success: false, error: result.message, ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) }, { status: 409 });
     }
-
-    await db.transaction(async (tx) => {
-      // 0. The organizations this request put into the pending window must still be pending. A cancel that landed meanwhile
-      // (it takes the same row lock) would otherwise leave an active organization with no members and no scheduled purge.
-      for (const orgId of deletedOrganizationIds) {
-        if ((await readOrgPendingOn(tx, orgId, 'update')) === false) throw new OrganizationCancelledDuringUserDeletionError();
-      }
-
-      // 1. Delete API keys (onDelete: "no action" would block user deletion)
-      await tx.delete(apikey).where(eq(apikey.referenceId, userId));
-
-      // 1b. Delete sessions where this user is the impersonating admin.
-      // impersonatedBy is a text column (non-FK), so these rows would otherwise survive.
-      // Deleting them prevents orphaned impersonation sessions after admin removal.
-      await tx.delete(session).where(eq(session.impersonatedBy, userId));
-
-      // 2. Nullify created_by_user_id references so owned resources persist
-      await tx.update(tests).set({ createdByUserId: null }).where(eq(tests.createdByUserId, userId));
-      await tx.update(jobs).set({ createdByUserId: null }).where(eq(jobs.createdByUserId, userId));
-      await tx.update(monitors).set({ createdByUserId: null }).where(eq(monitors.createdByUserId, userId));
-      await tx.update(reports).set({ createdByUserId: null }).where(eq(reports.createdByUserId, userId));
-      await tx.update(tags).set({ createdByUserId: null }).where(eq(tags.createdByUserId, userId));
-      await tx.update(notificationProviders).set({ createdByUserId: null }).where(eq(notificationProviders.createdByUserId, userId));
-      await tx.update(statusPages).set({ createdByUserId: null }).where(eq(statusPages.createdByUserId, userId));
-      await tx.update(incidents).set({ createdByUserId: null }).where(eq(incidents.createdByUserId, userId));
-      await tx.update(incidentUpdates).set({ createdByUserId: null }).where(eq(incidentUpdates.createdByUserId, userId));
-      await tx.update(incidentTemplates).set({ createdByUserId: null }).where(eq(incidentTemplates.createdByUserId, userId));
-      await tx.update(postmortems).set({ createdByUserId: null }).where(eq(postmortems.createdByUserId, userId));
-      await tx.update(projectVariables).set({ createdByUserId: null }).where(eq(projectVariables.createdByUserId, userId));
-
-      // 3. Preserve audit history while removing its user foreign key
-      await tx.delete(notifications).where(eq(notifications.userId, userId));
-      await tx.update(auditLogs).set({
-        userId: null,
-        details: sql`coalesce(${auditLogs.details}, '{}'::jsonb) || jsonb_build_object('deletedUserId', ${userId}::text)`,
-      }).where(eq(auditLogs.userId, userId));
-
-      // 3b. Verification rows hold the user id as text (trusted devices, 2FA challenges), so no cascade reaches them.
-      await tx.delete(verification).where(eq(verification.value, userId));
-
-      // 4. Delete user — CASCADE handles: session, account, member,
-      //    project_members, invitation.inviterId
-      await tx.delete(user).where(eq(user.id, userId));
-
-      // Same transaction as the deletion: both commit or neither does.
-      await logAdminEvent(currentAdmin.id, 'user_deleted', userId, 'user', userId, {
-        targetEmail: targetUser.email,
-        ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}),
-      }, tx);
-    });
-    
-    // After commit: the stored photos belong to an account that no longer exists.
-    await pruneAvatars(userId, null, 0);
 
     return NextResponse.json({
       success: true,
@@ -355,9 +273,6 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   } catch (error) {
     const denied = adminDeniedResponse(error);
     if (denied) return denied;
-    if (error instanceof OrganizationCancelledDuringUserDeletionError) {
-      return NextResponse.json({ success: false, error: error.message, ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) }, { status: 409 });
-    }
     console.error('Admin user DELETE error:', safeErrorFields(error));
     return NextResponse.json(
       { success: false, error: 'Failed to delete user', ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) },

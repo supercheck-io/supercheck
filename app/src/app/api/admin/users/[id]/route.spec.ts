@@ -31,7 +31,7 @@ beforeEach(() => {
   (getCurrentUser as jest.Mock).mockResolvedValue({ id: "admin" });
   (db.select as jest.Mock).mockReset()
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
-    .mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [] }) }) }); // no sole-owned organizations
+    .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
     delete: () => ({ where: async () => undefined }),
     update: () => ({ set: () => ({ where: async () => undefined }) }),
@@ -66,7 +66,7 @@ it("does not claim deletion when the transaction fails", async () => {
 it("blocks deleting a user who is the only owner of an organization that has other members", async () => {
   (db.select as jest.Mock).mockReset()
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
-    .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ organizationId: "org-1" }] }) }) });
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ id: "org-1", name: "Team" }] }) }) }) });
   const response = await DELETE(new NextRequest("http://localhost/api/admin/users/target"), { params: Promise.resolve({ id: "0c11ab1e-7460-5139-b3b8-920f69f95082" }) });
   expect(response.status).toBe(409);
   expect(db.transaction).not.toHaveBeenCalled();

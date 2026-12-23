@@ -1,0 +1,134 @@
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+  apikey, auditLogs, incidentTemplates, incidentUpdates, incidents, jobs, member, monitors, notificationProviders, notifications,
+  organization, postmortems, projectVariables, reports, session, statusPages, tags, tests, user, verification,
+} from "@/db/schema";
+import { OrganizationMembershipChangedError, requestOrganizationDeletion, soleMemberOrganizations } from "@/lib/deletion/organization";
+import { readOrgPendingOn } from "@/lib/deletion/org-state";
+import { pruneAvatars } from "@/lib/user-avatar";
+import { db } from "@/utils/db";
+
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type SoleMemberOrganization = Awaited<ReturnType<typeof soleMemberOrganizations>>[number];
+type RequestedDeletion = NonNullable<Awaited<ReturnType<typeof requestOrganizationDeletion>>>;
+
+class OrganizationCancelledDuringUserDeletionError extends Error {
+  constructor() { super("An organization deletion was cancelled while the user was being deleted; nothing was deleted"); }
+}
+
+/** An organization with other members that this user is the only owner of: deleting the user would leave nobody to manage it. */
+export async function soleOwnedOrganization(userId: string): Promise<{ id: string; name: string } | null> {
+  const [row] = await db
+    .select({ id: organization.id, name: organization.name })
+    .from(member)
+    .innerJoin(organization, eq(organization.id, member.organizationId))
+    .where(and(
+      eq(member.userId, userId),
+      eq(member.role, "org_owner"),
+      sql`exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.user_id <> ${userId})`,
+      sql`not exists (select 1 from member other where other.organization_id = ${member.organizationId} and other.role = 'org_owner' and other.user_id <> ${userId})`,
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+export type UserDeletionResult =
+  | { ok: true }
+  /** The confirmed list is not the list of organizations that would go too: show it (again) and ask. */
+  | { ok: false; reason: "confirm_organizations"; organizations: SoleMemberOrganization[]; changed?: { name: string; message: string } }
+  | { ok: false; reason: "organization_cancelled"; message: string };
+
+/**
+ * Deletes a user, and first puts every organization they are the only member of into its deletion window. The caller
+ * has checked who asks, and that the user is not a sole owner (soleOwnedOrganization). `deletedOrganizationIds` is
+ * filled as it goes, so the caller can report it even when a later step throws.
+ */
+export async function deleteUserAccount(input: {
+  userId: string;
+  actorUserId: string;
+  confirmedOrganizationIds: unknown;
+  deletedOrganizationIds: string[];
+  onOrganizationRequested: (org: SoleMemberOrganization, requested: RequestedDeletion) => Promise<void>;
+  /** Writes the audit row in the deletion's own transaction: both commit or neither does. */
+  audit: (tx: Transaction) => Promise<void>;
+}): Promise<UserDeletionResult> {
+  const { userId, deletedOrganizationIds } = input;
+  // The exact set must be confirmed (the dialog lists it), so a stale or blind request cannot delete an organization.
+  const organizations = await soleMemberOrganizations(userId);
+  const confirmed = new Set(Array.isArray(input.confirmedOrganizationIds) ? input.confirmedOrganizationIds : []);
+  if (organizations.length !== confirmed.size || organizations.some((org) => !confirmed.has(org.id))) {
+    return { ok: false, reason: "confirm_organizations", organizations };
+  }
+  for (const org of organizations) {
+    try {
+      // Same pending-window path as every other organization deletion; the purge removes it (and its data) when due.
+      const requested = await requestOrganizationDeletion({ organizationId: org.id, actorUserId: input.actorUserId, guard: { onlyMemberUserId: userId }, reason: "account_deletion" });
+      if (requested) {
+        deletedOrganizationIds.push(org.id);
+        await input.onOrganizationRequested(org, requested);
+      }
+    } catch (error) {
+      // Earlier organizations in this request are already pending; the user is kept.
+      if (error instanceof OrganizationMembershipChangedError) {
+        return { ok: false, reason: "confirm_organizations", organizations: await soleMemberOrganizations(userId), changed: { name: org.name, message: error.message } };
+      }
+      throw error;
+    }
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      // 0. The organizations this request put into the pending window must still be pending. A cancel that landed meanwhile
+      // (it takes the same row lock) would otherwise leave an active organization with no members and no scheduled purge.
+      for (const orgId of deletedOrganizationIds) {
+        if ((await readOrgPendingOn(tx, orgId, "update")) === false) throw new OrganizationCancelledDuringUserDeletionError();
+      }
+
+      // 1. Delete API keys (onDelete: "no action" would block user deletion)
+      await tx.delete(apikey).where(eq(apikey.referenceId, userId));
+
+      // 1b. Delete sessions where this user is the impersonating admin.
+      // impersonatedBy is a text column (non-FK), so these rows would otherwise survive.
+      // Deleting them prevents orphaned impersonation sessions after admin removal.
+      await tx.delete(session).where(eq(session.impersonatedBy, userId));
+
+      // 2. Nullify created_by_user_id references so owned resources persist
+      await tx.update(tests).set({ createdByUserId: null }).where(eq(tests.createdByUserId, userId));
+      await tx.update(jobs).set({ createdByUserId: null }).where(eq(jobs.createdByUserId, userId));
+      await tx.update(monitors).set({ createdByUserId: null }).where(eq(monitors.createdByUserId, userId));
+      await tx.update(reports).set({ createdByUserId: null }).where(eq(reports.createdByUserId, userId));
+      await tx.update(tags).set({ createdByUserId: null }).where(eq(tags.createdByUserId, userId));
+      await tx.update(notificationProviders).set({ createdByUserId: null }).where(eq(notificationProviders.createdByUserId, userId));
+      await tx.update(statusPages).set({ createdByUserId: null }).where(eq(statusPages.createdByUserId, userId));
+      await tx.update(incidents).set({ createdByUserId: null }).where(eq(incidents.createdByUserId, userId));
+      await tx.update(incidentUpdates).set({ createdByUserId: null }).where(eq(incidentUpdates.createdByUserId, userId));
+      await tx.update(incidentTemplates).set({ createdByUserId: null }).where(eq(incidentTemplates.createdByUserId, userId));
+      await tx.update(postmortems).set({ createdByUserId: null }).where(eq(postmortems.createdByUserId, userId));
+      await tx.update(projectVariables).set({ createdByUserId: null }).where(eq(projectVariables.createdByUserId, userId));
+
+      // 3. Preserve audit history while removing its user foreign key
+      await tx.delete(notifications).where(eq(notifications.userId, userId));
+      await tx.update(auditLogs).set({
+        userId: null,
+        details: sql`coalesce(${auditLogs.details}, '{}'::jsonb) || jsonb_build_object('deletedUserId', ${userId}::text)`,
+      }).where(eq(auditLogs.userId, userId));
+
+      // 3b. Verification rows hold the user id as text (trusted devices, 2FA challenges), so no cascade reaches them.
+      await tx.delete(verification).where(eq(verification.value, userId));
+
+      // 4. Delete user — CASCADE handles: session, account, member,
+      //    project_members, invitation.inviterId
+      await tx.delete(user).where(eq(user.id, userId));
+
+      await input.audit(tx);
+    });
+  } catch (error) {
+    if (error instanceof OrganizationCancelledDuringUserDeletionError) return { ok: false, reason: "organization_cancelled", message: error.message };
+    throw error;
+  }
+
+  // After commit: the stored photos belong to an account that no longer exists.
+  await pruneAvatars(userId, null, 0);
+  return { ok: true };
+}
