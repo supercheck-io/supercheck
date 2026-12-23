@@ -13,6 +13,7 @@ import { invalidateQueueEventHub } from "@/lib/queue-event-hub";
 import { getCurrentUser } from "@/lib/session";
 import { logAdminEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { removeQueueIfEmpty } from "@/lib/remove-empty-queue";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
 type RouteParams = { params: Promise<{ id: string }> };
@@ -27,17 +28,7 @@ async function removeDeletedLocationQueues(code: string): Promise<void> {
       // The code may have been re-created, or a late job may have arrived, since the delete.
       const [recreated] = await db.select({ id: locations.id }).from(locations).where(eq(locations.code, code)).limit(1);
       if (recreated) return;
-      const counts = await queue.getJobCounts("active", "waiting", "delayed", "paused", "prioritized", "waiting-children");
-      if (Object.values(counts).some((count) => count > 0)) continue;
-      try {
-        // shortcut: a job added in the one round trip between the count and obliterate is lost with the queue. Pausing would
-        // not help (BullMQ still accepts adds to a paused queue); closing it needs an obliterate-if-empty Lua script. The code
-        // is gone from the database and the location cache, so no producer should still route here.
-        await queue.obliterate(); // Throws on active jobs unless forced; never forced here
-      } catch (error) {
-        await queue.resume().catch(() => undefined); // obliterate pauses first; a re-created code must not inherit a paused queue
-        throw error;
-      }
+      await removeQueueIfEmpty(queue, connection);
     } finally {
       await queue.close();
     }
