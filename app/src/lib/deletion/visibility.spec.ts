@@ -77,9 +77,9 @@ const DIRECT_COLUMN_OK = new Set([
 // Roots (monitors, jobs, runs) plus the link and child tables that hang off them: a query on those must also hide a
 // deleting parent, or use the helper, or sit in the allowlist with a reason.
 const ROOT_TABLES = "monitors|jobs|runs|k6PerformanceRuns";
-const CHILD_TABLES = "monitorTags|monitorNotificationSettings|jobNotificationSettings|jobTests|monitorResults|alertHistory";
+const CHILD_TABLES = "monitorTags|monitorNotificationSettings|jobNotificationSettings|jobTests|monitorResults|alertHistory|monitorIncidentSignals";
 const ALL_TABLES = `${ROOT_TABLES}|${CHILD_TABLES}`;
-const SQL_TABLES = "monitors|jobs|runs|k6_performance_runs|monitor_tags|monitor_notification_settings|job_notification_settings|job_tests|monitor_results|alert_history";
+const SQL_TABLES = "monitors|jobs|runs|k6_performance_runs|monitor_tags|monitor_notification_settings|job_notification_settings|job_tests|monitor_results|alert_history|monitor_incident_signals";
 const QUERIES = new RegExp(
   [
     `\\b(?:${ALL_TABLES})\\s+as\\s+\\w+\\b`,

@@ -759,6 +759,14 @@ describe("control-plane signals", () => {
     expect(await relayControlPlaneSignals()).toBe(1);
   });
 
+  it("leaves the signals of a monitor that is being deleted alone", async () => {
+    const t = await tenant();
+    await signal(t, "recovery", minutesAgo(1));
+    await client`UPDATE monitors SET deleting_at = now() WHERE id = ${t.monitorId}`;
+    expect(await relayControlPlaneSignals()).toBe(0);
+    expect(recoveryMock).not.toHaveBeenCalled();
+  });
+
   it("leaves signals older than two days alone, and stops at its deadline", async () => {
     const t = await tenant();
     await signal(t, "failure", minutesAgo(3 * 24 * 60), minutesAgo(3 * 24 * 60));
