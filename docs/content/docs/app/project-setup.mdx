@@ -39,7 +39,7 @@ flowchart LR
 **Your app.** Enter the URL and optionally choose **Scan**. The scan stores only codes, timings, paths and page titles. Private addresses are refused. A test account is saved at once as an encrypted [project secret](/docs/app/automate/variables).
 </Step>
 <Step>
-**Alerts.** Add [notification channels](/docs/app/communicate/alerts) and send a test alert. Project admins can turn on **Repeat until acknowledged** (sets the reminder interval and, if the policy has no channels, adds yours) and **Also alert on warnings**.
+**Alerts.** Add [notification channels](/docs/app/communicate/alerts) and send a test alert. Choose **Save channel** for each one; without a saved channel nobody is told when a monitor goes down. Project admins can turn on **Repeat until acknowledged** (sets the reminder interval and, if the policy has no channels, adds yours) and **Also alert on warnings**.
 </Step>
 <Step>
 **Monitors.** Pick pages for uptime and SSL. Only the homepage starts ticked. Optionally add a [heartbeat](/docs/app/heartbeat).
@@ -54,7 +54,7 @@ flowchart LR
 **AI SRE.** Connect GitHub, Sentry, Datadog, Grafana or Prometheus [connectors](/docs/app/investigate/connectors). Each shows **Connected** or **Saved, but the token was rejected**. Private-network tools use a private agent from **Organization → Private Agents**. Editors can add services but not connectors. Members who can do neither see **Ask a project admin**.
 </Step>
 <Step>
-**Review and create.** A heartbeat's ping URL is shown once, here.
+**Review and create.** Check the list and create it all at once. **View** next to a monitor opens its page, where the first result appears. A heartbeat's ping URL is shown once, here.
 </Step>
 </Steps>
 
