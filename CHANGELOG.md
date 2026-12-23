@@ -46,6 +46,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **CloudWatch connector.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
 - **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
 - **Synthetic monitors.** A synthetic monitor only runs a test from its own project. If its test is in another project, the check reports that the test was not found.
+- **Monitor URLs in server logs.** Credentials in a monitor's URL are no longer written to the app and worker logs when a check is queued or an SSL check runs.
 - **Copilot replies cut off by a provider error.** When the AI provider fails while Copilot regenerates a reply, the earlier reply stays. A reply that stops halfway is marked as interrupted after a reload, instead of looking finished.
 - **Private Agent connectors.** A search that returns only part of the matching results is now marked as truncated. Update the Private Agent to get this fix.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.

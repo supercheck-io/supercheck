@@ -14,13 +14,14 @@ jest.mock("@/lib/monitor-scheduler", () => ({
   deleteScheduledMonitor: jest.fn(),
 }));
 import { db } from "@/utils/db";
+import { addMonitorExecutionJobToQueue } from "@/lib/queue";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import {
   scheduleMonitor,
   deleteScheduledMonitor,
 } from "@/lib/monitor-scheduler";
 import { InvalidNotificationProvidersError, MonitorScheduleError, assertAgentMonitorRunnable } from "@/lib/monitor-write";
-import { updateMonitorHandler, scheduleCreatedMonitor, insertMonitorRecord, MonitorTargetChangedError } from "./monitor-service";
+import { updateMonitorHandler, scheduleCreatedMonitor, insertMonitorRecord, MonitorTargetChangedError, triggerImmediateMonitorExecution } from "./monitor-service";
 
 describe("updateMonitorHandler schedule synchronization", () => {
   const existing = {
@@ -410,5 +411,22 @@ describe("heartbeat monitors in the service", () => {
     // No immediate run: that path would read the monitor a second time and enqueue it.
     expect(db.query.monitors.findFirst).toHaveBeenCalledTimes(1);
     expect(chain.set.mock.calls[0][0]).not.toHaveProperty("heartbeatState");
+  });
+});
+
+describe("triggerImmediateMonitorExecution", () => {
+  it("queues the check without writing the target's credentials to the log", async () => {
+    const target = "https://user:hunter2@example.com/health?api_key=s3cr3t-value";
+    (db.query.monitors.findFirst as jest.Mock).mockResolvedValue({
+      id: "monitor-1", projectId: "project-1", organizationId: "org-1", type: "http_request", target, config: {},
+      frequencyMinutes: 5, enabled: true, status: "up",
+    });
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+    await triggerImmediateMonitorExecution("monitor-1");
+
+    expect(addMonitorExecutionJobToQueue).toHaveBeenCalledWith(expect.objectContaining({ target }));
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/hunter2|s3cr3t-value/);
+    log.mockRestore();
   });
 });

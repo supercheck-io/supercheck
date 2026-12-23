@@ -1450,6 +1450,26 @@ describe('MonitorService', () => {
       });
     });
 
+    it('keeps credentials in the target URL out of the logs', async () => {
+      const logged: unknown[] = [];
+      for (const level of ['debug', 'log', 'warn', 'error'] as const)
+        jest
+          .spyOn(service['logger'], level)
+          .mockImplementation((...args: unknown[]) => void logged.push(args));
+      const target =
+        'https://user:hunter2@example.com/health?api_key=s3cr3t-value';
+      await service['executeSslCheck'](target, {});
+      jest
+        .mocked(vettedLookup)
+        .mockRejectedValueOnce(new Error('lookup failed'));
+      await service['executeSslCheck'](target, {});
+
+      const text = JSON.stringify(logged);
+      expect(text).toContain('SSL Check to https://');
+      expect(text).toContain('SSL Check completed: https://');
+      expect(text).not.toMatch(/hunter2|s3cr3t-value/);
+    });
+
     it('refuses an SSL check whose host resolves to a private address, without dialing', async () => {
       const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
       tls.connect.mockClear();
