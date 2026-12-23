@@ -169,7 +169,7 @@ export const createNotificationProviderSchema = (
         .refine(
           (token) => {
             if (!token) return true;
-            return VALIDATION_PATTERNS.telegramBotToken.test(token);
+            return VALIDATION_PATTERNS.telegramBotToken.test(token.trim());
           },
           {
             message:
@@ -182,7 +182,7 @@ export const createNotificationProviderSchema = (
         .refine(
           (chatId) => {
             if (!chatId) return true;
-            return VALIDATION_PATTERNS.telegramChatId.test(chatId);
+            return VALIDATION_PATTERNS.telegramChatId.test(chatId.trim());
           },
           {
             message:

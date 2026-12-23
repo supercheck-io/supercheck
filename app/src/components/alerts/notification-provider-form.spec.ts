@@ -37,6 +37,15 @@ describe("notification provider form validation", () => {
     ).toBe(true);
   });
 
+  it("accepts a Telegram token and chat ID pasted with surrounding spaces, but not blank ones", () => {
+    const parse = (botToken: string, chatId: string) =>
+      createNotificationProviderSchema().safeParse({ type: "telegram", config: { name: "On-call", botToken, chatId } }).success;
+    expect(parse(" 123456789:ABCdef_ghi-JKL\n", " -1001234567890 ")).toBe(true);
+    expect(parse("123456789:ABC def", "-100")).toBe(false);
+    expect(parse("  ", "-100")).toBe(false);
+    expect(parse("123456789:ABCdef", "  ")).toBe(false);
+  });
+
   it("does not reuse a masked secret after changing channel type", () => {
     const schema = createNotificationProviderSchema(
       new Set(["webhookUrl"]),
