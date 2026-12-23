@@ -51,7 +51,7 @@ function Rows({ rows }: { rows: [term: string, value: string][] }) {
 }
 
 function CheckTiming() {
-  const [interval, setInterval] = useState(5);
+  const [interval, setInterval] = useState(30);
   const [threshold, setThreshold] = useState(1);
   const { first, reminders } = checkAlertTiming(interval, threshold);
   return (
@@ -72,7 +72,7 @@ function CheckTiming() {
 }
 
 function HeartbeatTiming() {
-  const [interval, setInterval] = useState(1440);
+  const [interval, setInterval] = useState(60);
   const [grace, setGrace] = useState(DEFAULT_GRACE);
   const { late, down } = heartbeatTiming(interval, grace === DEFAULT_GRACE ? undefined : grace);
   return (
