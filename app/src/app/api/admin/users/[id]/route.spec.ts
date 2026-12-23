@@ -25,6 +25,8 @@ import { pruneAvatars } from "@/lib/user-avatar";
 import { session, verification } from "@/db/schema";
 import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
 import { DELETE, POST, PUT } from "./route";
+// The deletion transaction locks the user's memberships, then checks for sole ownership again.
+const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending
@@ -33,6 +35,7 @@ beforeEach(() => {
     .mockReturnValueOnce({ from: () => ({ where: () => ({ limit: async () => [{ id: "0c11ab1e-7460-5139-b3b8-920f69f95082", email: "target@example.test" }] }) }) })
     .mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) }); // no sole-owned organizations
   const tx = {
+    select: noMemberships,
     delete: () => ({ where: async () => undefined }),
     update: () => ({ set: () => ({ where: async () => undefined }) }),
   };
@@ -48,6 +51,7 @@ it("records the administrator and deleted account inside the deletion transactio
 it("removes the user's verification rows (trusted devices, second-factor challenges) in the same transaction", async () => {
   const deleted: unknown[] = [];
   (db.transaction as jest.Mock).mockImplementation(async (fn) => fn({
+    select: noMemberships,
     delete: (table: unknown) => { deleted.push(table); return { where: async () => undefined }; },
     update: () => ({ set: () => ({ where: async () => undefined }) }),
   }));

@@ -473,6 +473,13 @@ describe("deleting an account", () => {
     expect((await mockDatabase.select().from(schema.jobs))[0].createdByUserId).toBeNull();
   });
 
+  it("keeps the account when ownership was transferred to it after the check", async () => {
+    await mockDatabase.update(schema.member).set({ role: "org_admin" }).where(eq(schema.member.userId, owner));
+    await mockDatabase.update(schema.member).set({ role: "org_owner" }).where(eq(schema.member.userId, viewer));
+    expect(await remove(viewer)).toMatchObject({ ok: false, reason: "sole_owner", organization: { id: org.id } });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(1);
+  });
+
   it("asks before an organization goes too, then schedules it", async () => {
     expect(await remove(outsider)).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: other.id }] });
     expect(await remove(outsider, [other.id])).toEqual({ ok: true });

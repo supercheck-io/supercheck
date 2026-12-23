@@ -24,7 +24,7 @@ async function requireOwnAccount() {
 }
 
 const blockedByOwnership = (name: string) =>
-  `You are the only owner of ${name}, which has other members. Make someone else an owner, or delete that organization, then delete your account.`;
+  `You are the only owner of ${name}, which has other members. Transfer ownership or delete that organization first, then delete your account.`;
 
 /** What deleting the account takes with it: organizations nobody else is in, and what stops it. */
 export async function GET() {
@@ -97,6 +97,7 @@ export async function DELETE(request: NextRequest) {
         organizations: result.organizations,
       }, { status: 409 });
     }
+    if (!result.ok && result.reason === "sole_owner") return NextResponse.json({ error: blockedByOwnership(result.organization.name), code: "sole_owner" }, { status: 409 });
     if (!result.ok) return NextResponse.json({ error: result.message }, { status: 409 });
     return NextResponse.json({ success: true });
   } catch (error) {

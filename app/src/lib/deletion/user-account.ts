@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import {
   apikey, auditLogs, incidentTemplates, incidentUpdates, incidents, jobs, member, monitors, notificationProviders, notifications,
@@ -17,9 +17,13 @@ class OrganizationCancelledDuringUserDeletionError extends Error {
   constructor() { super("An organization deletion was cancelled while the user was being deleted; nothing was deleted"); }
 }
 
+class SoleOwnerDuringUserDeletionError extends Error {
+  constructor(readonly organization: { id: string; name: string }) { super("The user became the only owner of an organization with other members; nothing was deleted"); }
+}
+
 /** An organization with other members that this user is the only owner of: deleting the user would leave nobody to manage it. */
-export async function soleOwnedOrganization(userId: string): Promise<{ id: string; name: string } | null> {
-  const [row] = await db
+export async function soleOwnedOrganization(userId: string, executor: Pick<typeof db, "select"> = db): Promise<{ id: string; name: string } | null> {
+  const [row] = await executor
     .select({ id: organization.id, name: organization.name })
     .from(member)
     .innerJoin(organization, eq(organization.id, member.organizationId))
@@ -37,7 +41,9 @@ export type UserDeletionResult =
   | { ok: true }
   /** The confirmed list is not the list of organizations that would go too: show it (again) and ask. */
   | { ok: false; reason: "confirm_organizations"; organizations: SoleMemberOrganization[]; changed?: { name: string; message: string } }
-  | { ok: false; reason: "organization_cancelled"; message: string };
+  | { ok: false; reason: "organization_cancelled"; message: string }
+  /** An ownership transfer made them the only owner after the caller's check. */
+  | { ok: false; reason: "sole_owner"; organization: { id: string; name: string } };
 
 /**
  * Deletes a user, and first puts every organization they are the only member of into its deletion window. The caller
@@ -85,6 +91,12 @@ export async function deleteUserAccount(input: {
         if ((await readOrgPendingOn(tx, orgId, "update")) === false) throw new OrganizationCancelledDuringUserDeletionError();
       }
 
+      // 0b. An ownership transfer can have made this user an owner since the caller's check. It locks the same member rows,
+      // so once they are locked here the answer can't change before the user is gone.
+      await tx.select({ id: member.id }).from(member).where(eq(member.userId, userId)).orderBy(asc(member.id)).for("update");
+      const soleOwned = await soleOwnedOrganization(userId, tx);
+      if (soleOwned) throw new SoleOwnerDuringUserDeletionError(soleOwned);
+
       // 1. Delete API keys (onDelete: "no action" would block user deletion)
       await tx.delete(apikey).where(eq(apikey.referenceId, userId));
 
@@ -125,6 +137,7 @@ export async function deleteUserAccount(input: {
     });
   } catch (error) {
     if (error instanceof OrganizationCancelledDuringUserDeletionError) return { ok: false, reason: "organization_cancelled", message: error.message };
+    if (error instanceof SoleOwnerDuringUserDeletionError) return { ok: false, reason: "sole_owner", organization: error.organization };
     throw error;
   }
 

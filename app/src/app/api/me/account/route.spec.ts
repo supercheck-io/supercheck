@@ -56,6 +56,13 @@ it.each([
   expect(mockDelete).not.toHaveBeenCalled();
 });
 
+it("names the team when ownership was transferred to them meanwhile", async () => {
+  mockDelete.mockResolvedValue({ ok: false, reason: "sole_owner", organization: { id: "o2", name: "Team" } });
+  const response = await remove();
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "sole_owner", error: expect.stringContaining("Transfer ownership") });
+});
+
 it("asks again when the list of organizations changed", async () => {
   mockDelete.mockResolvedValue({ ok: false, reason: "confirm_organizations", organizations: [{ id: ORG, name: "New" }] });
   const response = await remove();

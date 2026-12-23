@@ -11617,6 +11617,108 @@
         }
       ]
     },
+    "/api/organizations/{id}/transfer-ownership": {
+      "post": {
+        "operationId": "transferOrganizationOwnership",
+        "summary": "Transfer organization ownership",
+        "description": "Owner only. Makes an existing member the owner and turns the caller into an organization admin, in one step. Billing is unchanged. The body must repeat the organization name in confirmName. Needs a session created within the last few minutes (403 with code REAUTH_REQUIRED otherwise). Returns 403 with code ORG_PENDING_DELETION while the organization is pending deletion. Both people are emailed when mail is configured, and the change is recorded in the audit log. Not allowed while impersonating. Requires an interactive, same-origin browser session; project-scoped CLI tokens receive 403.",
+        "tags": [
+          "Organizations"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "memberId",
+                  "confirmName"
+                ],
+                "properties": {
+                  "memberId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "User ID of the member who becomes the owner, as returned in id by GET /api/organizations/members."
+                  },
+                  "confirmName": {
+                    "type": "string",
+                    "description": "The exact organization name."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ownership transferred",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "newOwnerId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "yourRole": {
+                          "type": "string",
+                          "enum": [
+                            "org_admin"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing or malformed, the name does not match (CONFIRM_NAME_MISMATCH), or the caller chose themselves."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "The member cannot become the owner, already is the owner, or the organization is busy; retry."
+          },
+          "429": {
+            "description": "Too many attempts; retry later."
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ]
+    },
     "/api/organizations/{id}/deletion": {
       "get": {
         "operationId": "getOrganizationDeletion",
@@ -13741,7 +13843,7 @@
         ],
         "summary": "Leave the current organization",
         "operationId": "leaveOrganization",
-        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, and records member_left in the audit log. Owners cannot leave; they can delete the organization instead. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
+        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, and records member_left in the audit log. Owners cannot leave; they transfer ownership or delete the organization first. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
         "security": [
           {
             "sessionCookie": []

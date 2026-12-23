@@ -170,6 +170,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
+const SOLE_OWNER_MESSAGE = 'User is the only owner of an organization with other members. Transfer ownership or delete the organization first.';
+
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
   // Organizations already deleted by this request; reported even when a later step fails.
@@ -219,10 +221,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     // leave it with nobody able to manage it. Refuse until that organization is deleted.
     const soleOwned = await soleOwnedOrganization(userId);
     if (soleOwned) {
-      return NextResponse.json(
-        { success: false, error: 'User is the only owner of an organization with other members. Delete the organization first.' },
-        { status: 409 }
-      );
+      return NextResponse.json({ success: false, error: SOLE_OWNER_MESSAGE }, { status: 409 });
     }
 
     // Organizations where this user is the only member are deleted with the user; the dialog lists them to confirm.
@@ -263,7 +262,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       );
     }
     if (!result.ok) {
-      return NextResponse.json({ success: false, error: result.message, ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) }, { status: 409 });
+      return NextResponse.json({ success: false, error: result.reason === 'sole_owner' ? SOLE_OWNER_MESSAGE : result.message, ...(deletedOrganizationIds.length ? { deletedOrganizationIds } : {}) }, { status: 409 });
     }
 
     return NextResponse.json({

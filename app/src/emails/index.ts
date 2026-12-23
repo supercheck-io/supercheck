@@ -29,3 +29,4 @@ export { TestEmail } from "./test-email";
 export { UsageNotificationEmail, usageNotificationTitle } from "./usage-notification";
 export { TrialNotificationEmail, trialNotificationSubject, type TrialNotificationKind } from "./trial-notification";
 export { OrganizationDeletionEmail, organizationDeletionSubject, type OrganizationDeletionKind } from "./organization-deletion";
+export { OwnershipTransferEmail, ownershipTransferSubject, type OwnershipTransferRecipient } from "./ownership-transfer";
