@@ -1,7 +1,9 @@
 import { readCappedJson } from "@/lib/http/read-capped-json";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
 import {
+  APICallError,
   convertToModelMessages,
+  RetryError,
   streamText,
   stepCountIs,
   type UIMessage,
@@ -252,6 +254,9 @@ function buildAssistantUiSystemPrompt(input: {
     .filter(Boolean)
     .join("\n");
 }
+
+const REPLY_FAILED = "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+const AI_SERVICE_FAILED = "The AI service did not answer. Your question is saved. Try again in a few minutes.";
 
 const LENGTH_LIMIT_NOTICE = "\n\n_This answer reached its length limit. Ask Copilot to continue._";
 
@@ -686,6 +691,7 @@ export async function POST(request: NextRequest) {
     ]),
   });
 
+  let failure = REPLY_FAILED;
   return result.toUIMessageStreamResponse<SreAssistantUiMessage>({
     originalMessages: messages,
     // The streamed reply carries the id it is stored under, so a later regenerate can name it.
@@ -709,13 +715,16 @@ export async function POST(request: NextRequest) {
         ...(part.finishReason === "length" ? { lengthLimited: true } : {}),
       };
     },
-    onError: () =>
-      "Copilot could not complete the read-only check. No failed connector result was treated as evidence.",
+    onError: (error) => {
+      // The provider's own message stays in the server log: it can name the account or its key.
+      if (APICallError.isInstance(error) || RetryError.isInstance(error)) failure = AI_SERVICE_FAILED;
+      return failure;
+    },
     onFinish: async ({ responseMessage, isAborted, outcome, finishReason }) => {
-      // On a client disconnect onFinish can run from cancel() with isAborted false, so check the outcome too.
       const partial = getTextFromUiMessage(responseMessage);
       const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
-      const stopped = isAborted || outcome?.status === "aborted";
+      // Stop, a reload or a closed tab ends the stream early: the SDK then reports an unknown outcome and no finish reason.
+      const stopped = isAborted || outcome?.status === "aborted" || (outcome?.status === "unknown" && !finishReason);
       const failed = outcome?.status === "failed" || finishReason === "error";
       const proposedActionIds = extractActionIds(responseMessage.parts);
       // A regeneration that produced nothing leaves the original reply in place, with its proposals. Its own have no card.
@@ -764,7 +773,7 @@ export async function POST(request: NextRequest) {
           ? "Copilot reached its tool-call limit for this turn. Ask a narrower question or continue."
           : proposedActionIds.length
             ? ACTION_ONLY_REPLY
-            : "Copilot could not complete the read-only check. No failed connector result was treated as evidence.");
+            : failure);
 
       try {
         await appendSreMessage(

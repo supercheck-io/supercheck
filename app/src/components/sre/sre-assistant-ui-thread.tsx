@@ -519,13 +519,15 @@ function UserMessage() {
 
 /** What Copilot is doing before any answer text appears; empty once text streams (the text is the progress). */
 /**
- * The banner for a reply that ended without text. A stop shows the interrupted notice and an error has already shown
+ * The banner for a reply that ended without text or was cut off. A stop shows the interrupted notice and an error has already shown
  * its own message (quota, rate limit, replaced reply), so only a lost connection or a reply that simply came back
  * empty get one here.
  */
 export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean }) {
-  if (finish.hasText || finish.isAbort) return null;
-  // The SDK marks a dropped connection as an error too; this replaces the browser's raw "Failed to fetch".
+  if (finish.isAbort) return null;
+  // The SDK marks a dropped connection as an error too; this replaces the browser's raw "Failed to fetch" or "network error".
+  if (finish.isDisconnect && finish.hasText) return "The connection to Copilot was lost, so this answer is not complete. Try again.";
+  if (finish.hasText) return null;
   if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
   if (finish.isError) return null;
   return "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";

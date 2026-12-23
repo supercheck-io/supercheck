@@ -41,6 +41,8 @@ jest.mock("@/lib/services/subscription-service", () => ({
 
 
 jest.mock("ai", () => ({
+  APICallError: jest.requireActual("ai").APICallError,
+  RetryError: jest.requireActual("ai").RetryError,
   convertToModelMessages: jest.fn(async (messages) =>
     messages.map((message: { role: string }) => ({
       role: message.role,
@@ -584,6 +586,48 @@ describe("Copilot assistant-ui chat API", () => {
         attachments: [{ type: "interrupted" }],
       }),
     );
+  });
+
+  describe("with the real AI SDK stream", () => {
+    const real = jest.requireActual<typeof import("ai")>("ai");
+    const { MockLanguageModelV3 } = jest.requireActual<typeof import("ai/test")>("ai/test");
+    const useModel = (doStream: () => Promise<unknown>) =>
+      jest.mocked(streamText).mockImplementation(((options: Parameters<typeof real.streamText>[0]) =>
+        real.streamText({ ...options, tools: undefined, stopWhen: undefined, prepareStep: undefined, maxRetries: 0, onError: () => undefined, model: new MockLanguageModelV3({ doStream: doStream as never }) } as never)) as never);
+    const ask = () => POST(new NextRequest("http://localhost/api/sre/chat/assistant-ui", { method: "POST", body: JSON.stringify({ messages: [userTurn("u1", "Inspect system health")] }) }));
+    const lastSaved = async () => {
+      for (let i = 0; i < 100 && mockAppendSreMessage.mock.calls.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+      return mockAppendSreMessage.mock.calls.at(-1)![0];
+    };
+
+    it("flags a reply as interrupted when the browser stops reading it", async () => {
+      useModel(async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "t" });
+            controller.enqueue({ type: "text-delta", id: "t", delta: "Partial find" });
+          },
+        }),
+      }));
+      const reader = (await ask()).body!.getReader();
+      let seen = "";
+      while (!seen.includes("Partial find")) seen += new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+
+      expect(await lastSaved()).toMatchObject({ role: "assistant", content: "Partial find", attachments: [{ type: "interrupted" }] });
+    });
+
+    it("says the AI service did not answer, without the provider's own message", async () => {
+      useModel(async () => {
+        throw new real.APICallError({ message: "bad key sk-secret", url: "https://ai.example.test", requestBodyValues: {}, statusCode: 401, isRetryable: false });
+      });
+      const body = await (await ask()).text();
+
+      expect(body).toContain("The AI service did not answer");
+      expect(body).not.toContain("sk-secret");
+      expect(await lastSaved()).toMatchObject({ role: "assistant", content: expect.stringContaining("The AI service did not answer") });
+    });
   });
 
   it("stores a stub when nothing was produced before the abort, and survives a failed save", async () => {

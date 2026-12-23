@@ -449,7 +449,8 @@ describe("emptyCopilotReplyError", () => {
     expect(emptyCopilotReplyError({ ...base, isError: true })).toBeNull();
   });
   it("names a lost connection instead of blaming a connector", () => {
-    expect(emptyCopilotReplyError({ ...base, isError: true, isDisconnect: true })).toMatch(/connection to Copilot was lost/);
+    expect(emptyCopilotReplyError({ ...base, isError: true, isDisconnect: true })).toMatch(/connection to Copilot was lost before it answered/);
+    expect(emptyCopilotReplyError({ ...base, hasText: true, isError: true, isDisconnect: true })).toMatch(/this answer is not complete/);
   });
   it("keeps the read-only check message for a reply that came back empty", () => {
     expect(emptyCopilotReplyError(base)).toMatch(/could not complete the read-only check/);
