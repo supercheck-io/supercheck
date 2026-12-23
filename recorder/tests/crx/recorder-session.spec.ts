@@ -37,6 +37,14 @@ test('should have shortcuts the browser assigns', async ({ extensionServiceWorke
     expect(commands.find(c => c.name === name)?.shortcut, name).toBeTruthy();
 });
 
+test('should show every toolbar button at the default side panel width', async ({ page, extensionServiceWorker }) => {
+  const recorderPage = await startFromIcon(extensionServiceWorker, page);
+  await recorderPage.setViewportSize({ width: 360, height: 600 });
+  for (const title of ['Record', 'Assert snapshot', 'Step over (F10)', 'Clear', 'Toggle color mode'])
+    await expect(recorderPage.getByTitle(title, { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(recorderPage.locator('.supercheck-help-button')).toBeInViewport({ ratio: 1 });
+});
+
 test('should keep recording after picking a locator', async ({ page, attachRecorder, recordAction, baseURL }) => {
   const recorderPage = await attachRecorder(page);
   await recordAction(() => page.goto(`${baseURL}/input/textarea.html`));

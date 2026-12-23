@@ -119,6 +119,20 @@
   max-width: 380px !important;
 }
 
+/* The buttons do not fit in one row at this width: replay and view controls get a second one */
+.recorder > .toolbar {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.recorder > .toolbar > .toolbar-separator ~ .toolbar-separator {
+  flex-basis: 100%;
+  height: 0;
+  margin: 0;
+}
+
 /* Portal container - inline in toolbar, MUST participate in flex flow */
 .save-btn-portal {
   display: flex !important;
