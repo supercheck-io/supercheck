@@ -709,6 +709,29 @@ describe("event dedupe key release", () => {
   });
 });
 
+describe("commander_set", () => {
+  const commander = { id: "commander", name: "Cam", email: "cam@example.com" };
+  const input = { ...base, event: "commander_set" as const, assigneeUserId: null, commanderUserId: "commander" };
+
+  it("emails only the new commander and posts nothing to channels", async () => {
+    mockWatchers.mockResolvedValue([{ id: "viewer", name: "Vi", email: "vi@example.com" }]);
+    selectQueue.push([{ ...incident, commanderUserId: "commander" }], [...people, commander]);
+    expect(await notifyIncidentEvent(input)).toBe(true);
+    expect(sendEmailToMultiple).toHaveBeenCalledTimes(1);
+    expect(sendEmailToMultiple.mock.calls[0][0]).toMatchObject({ recipients: ["cam@example.com"], subject: expect.stringContaining("You are now incident commander") });
+    expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing to someone who made themselves commander or who can no longer act", async () => {
+    selectQueue.push([{ ...incident, commanderUserId: "actor" }], people);
+    await notifyIncidentEvent({ ...input, commanderUserId: "actor" });
+    mockAssignable = [];
+    selectQueue.push([{ ...incident, commanderUserId: "commander" }], [...people, commander]);
+    await notifyIncidentEvent(input);
+    expect(sendEmailToMultiple).not.toHaveBeenCalled();
+  });
+});
+
 describe("watchers, policy and fallback", () => {
   const slack = { id: "p9", type: "slack", projectId: "project-1", config: { envelope: { webhookUrl: "https://hooks.slack.com/services/T/B/x" } } };
 

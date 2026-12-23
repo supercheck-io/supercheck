@@ -60,6 +60,7 @@ export type IncidentNotifyEvent =
   | "reopened"
   | "commented"
   | "severity_changed"
+  | "commander_set"
   | "unacknowledged"
   | "escalated";
 
@@ -74,6 +75,8 @@ type IncidentNotifyInput = {
   actorUserId?: string | null;
   /** Assignee for `assigned` / `created`; receives a direct email. */
   assigneeUserId?: string | null;
+  /** The new commander on `commander_set`; the only person that event emails. */
+  commanderUserId?: string | null;
   /** The assignee being replaced on `assigned`; told the incident moved. */
   previousAssigneeUserId?: string | null;
   /** Short, already-safe text (for example an AI confidence label). */
@@ -105,6 +108,7 @@ const EVENT_LABEL: Record<IncidentNotifyEvent, string> = {
   reopened: "reopened",
   commented: "has a new note",
   severity_changed: "changed severity",
+  commander_set: "has a new commander",
   unacknowledged: "is still unacknowledged",
   escalated: "was escalated (still unacknowledged)",
 };
@@ -638,7 +642,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const participantIds =
       input.event === "ai_finding" || input.event === "escalated"
         ? []
-        : [...new Set([ownerId, incident.commanderUserId, input.previousAssigneeUserId, ...policyOwnerIds])].filter(
+        : [...new Set(input.event === "commander_set" ? [input.commanderUserId] : [ownerId, incident.commanderUserId, input.previousAssigneeUserId, ...policyOwnerIds])].filter(
             (id): id is string => Boolean(id) && id !== input.actorUserId,
           );
     // Watchers hear about notes and severity changes; viewers may watch, so they skip the editor check.
@@ -730,6 +734,8 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     }
 
     if (PEOPLE_ONLY_EVENTS.includes(input.event)) return attempted === 0 || sent > 0;
+    // Only the new commander needs to know; channels never carry it.
+    if (input.event === "commander_set") return attempted === 0 || sent > 0;
     if (input.event === "escalated" && !input.targets?.providerIds?.length) {
       const ok = attempted > 0 && sent > 0;
       if (ok) await recordPageTimeline(incident.id, input, [], emailed);
