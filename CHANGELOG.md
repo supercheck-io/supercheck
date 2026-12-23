@@ -19,6 +19,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
 - **Self-hosted K3s version.** New self-hosted installs use K3s 1.37 instead of 1.32, which no longer receives security fixes. Existing installs keep their version: `setup-k3s.sh` warns when it is old, and the self-hosted guide has the upgrade steps.
+- **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
 
 ### Fixed
 
