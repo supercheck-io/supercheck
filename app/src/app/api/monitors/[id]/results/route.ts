@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/utils/db";
 import { monitors, monitorResults } from "@/db/schema";
 import { monitorResultForRead } from "@/lib/monitor-read-config";
-import { eq, desc, and, gte, lt, sql } from "drizzle-orm";
+import { eq, desc, and, gte, lt } from "drizzle-orm";
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
 import { createLogger } from "@/lib/logger/index";
 
@@ -17,7 +17,7 @@ const logger = createLogger({ module: "monitor-results-api" }) as {
 };
 import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { monitorAggregationService } from "@/lib/monitor-aggregation-service";
-import { excludeSupersededSyntheticResults } from "@/lib/monitor-result-filters";
+import { countChecks, excludeSupersededSyntheticResults } from "@/lib/monitor-result-filters";
 import type { MonitoringLocation } from "@/lib/location-service";
 import { buildMonitorResultsDateRange } from "./date-range";
 import { MAX_RESULT_WINDOW } from "@/lib/monitor-results-window";
@@ -147,8 +147,7 @@ export async function GET(
     const offset = (page - 1) * limit;
 
     // Build where condition with optional date and location filters
-    // A late real result replaces its synthetic "missing region" row: list the check once.
-    const conditions = [eq(monitorResults.monitorId, id), excludeSupersededSyntheticResults];
+    const conditions = [eq(monitorResults.monitorId, id)];
 
     if (dateRange) {
       conditions.push(
@@ -165,13 +164,13 @@ export async function GET(
       conditions.push(eq(monitorResults.isUp, false));
     }
 
-    const whereCondition = conditions.length > 1 ? and(...conditions) : conditions[0];
+    const whereCondition = and(...conditions);
 
     // Run count and results queries in parallel for better performance
     const [countResult, results] = await Promise.all([
       // Get total count for pagination metadata
       db
-        .select({ count: sql<number>`count(*)` })
+        .select({ count: countChecks(whereCondition) })
         .from(monitorResults)
         .where(whereCondition),
 
@@ -179,7 +178,8 @@ export async function GET(
       db
         .select()
         .from(monitorResults)
-        .where(whereCondition)
+        // A late real result replaces its synthetic "missing region" row: list the check once.
+        .where(and(whereCondition, excludeSupersededSyntheticResults))
         .orderBy(desc(monitorResults.checkedAt), desc(monitorResults.id))
         .limit(limit)
         .offset(offset),
