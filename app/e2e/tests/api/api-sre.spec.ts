@@ -69,7 +69,7 @@ test.describe('SRE API authenticated contracts @api @sre @critical', () => {
     });
 
     expect(response.status()).toBe(400);
-    expect(await response.json()).toEqual({ error: 'Invalid SRE chat request' });
+    expect(await response.json()).toEqual({ error: 'Enter a question' });
   });
 
   test('integrations returns connectors, bindings, and setup contracts', async ({ request }) => {
