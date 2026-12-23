@@ -326,7 +326,7 @@ supercheck test execute <test-id> --wait
 
 `--offline` skips credentials and server validation. It needs local Playwright and browsers, or `k6` for performance tests. JSON mode emits bounded NDJSON `local.result` records: output, exit code, truncation flag.
 
-Project variables are not available in local runs, with or without `--offline`, so a script that calls `getVariable()`, `getSecret()` or `readFile()` fails with `getVariable is not defined`. Run it with `supercheck test execute <test-id> --wait`, or [read the value from the environment locally](/docs/app/automate/variables#local-runs).
+Project variables are not available in local runs, with or without `--offline`, so a script that calls `getVariable()`, `getSecret()` or `readFile()` fails because these helpers are not defined. Run it with `supercheck test execute <test-id> --wait`, or [read the value from the environment locally](/docs/app/automate/variables#local-runs).
 
 </Accordion>
 </Accordions>
