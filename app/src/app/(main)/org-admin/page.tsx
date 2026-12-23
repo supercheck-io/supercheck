@@ -39,6 +39,7 @@ import {
   Cable,
   MoreHorizontal,
   Trash2,
+  Crown,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -59,6 +60,7 @@ import { SubscriptionTab } from "@/components/org-admin/subscription-tab";
 import { DeleteProjectDialog } from "@/components/org-admin/delete-project-dialog";
 import { useDeletedProjects } from "@/components/org-admin/deleted-projects";
 import { DeleteOrganizationButton } from "@/components/org-admin/delete-organization-button";
+import { TransferOwnershipDialog } from "@/components/org-admin/transfer-ownership-dialog";
 import { MemberAccessDialog } from "@/components/members/MemberAccessDialog";
 import { PrivateAgentsAdminView } from "@/components/sre/private-agents/private-agents-admin-view";
 import { ConnectorAdminView } from "@/components/sre/connectors/connector-admin-view";
@@ -393,6 +395,9 @@ function OrgAdminDashboardContent() {
 
   const [showInviteDialog, setShowInviteDialog] = useState(false);
   const [showDeleteOrgDialog, setShowDeleteOrgDialog] = useState(false);
+  const [showTransferDialog, setShowTransferDialog] = useState(false);
+  // New key per opening: the transfer dialog starts clean each time.
+  const [transferKey, setTransferKey] = useState(0);
   // A new key per opening remounts the delete dialog, so it never shows a stale deletion check.
   const [deleteOrgKey, setDeleteOrgKey] = useState(0);
   const [inviting, setInviting] = useState(false);
@@ -890,7 +895,17 @@ function OrgAdminDashboardContent() {
                     )}
                     {isOrgOwner && (
                       <>
-                        {userCanRenameOrg && <DropdownMenuSeparator />}
+                        <DropdownMenuItem
+                          disabled={membersLoading}
+                          onSelect={() => {
+                            setTransferKey((k) => k + 1);
+                            setShowTransferDialog(true);
+                          }}
+                        >
+                          <Crown className={`mr-2 h-4 w-4 ${ACTION_ICON.settings}`} />
+                          Transfer ownership
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem
                           variant="destructive"
                           onSelect={() => {
@@ -905,6 +920,17 @@ function OrgAdminDashboardContent() {
                     )}
                   </DropdownMenuContent>
                 </DropdownMenu>
+              )}
+              {isOrgOwner && (
+                <TransferOwnershipDialog
+                  key={`transfer-${transferKey}`}
+                  organizationId={orgDetails.id}
+                  organizationName={orgDetails.name}
+                  members={members ?? []}
+                  open={showTransferDialog}
+                  onOpenChange={setShowTransferDialog}
+                  onInvite={openInviteDialog}
+                />
               )}
               {isOrgOwner && (
                 <DeleteOrganizationButton

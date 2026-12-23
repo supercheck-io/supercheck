@@ -242,7 +242,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       .limit(1);
     if (soleOwned) {
       return NextResponse.json(
-        { success: false, error: 'User is the only owner of an organization with other members. Delete the organization first.' },
+        { success: false, error: 'User is the only owner of an organization with other members. Transfer ownership or delete the organization first.' },
         { status: 409 }
       );
     }
