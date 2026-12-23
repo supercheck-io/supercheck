@@ -66,5 +66,12 @@ suite('the test of a synthetic monitor (PostgreSQL)', () => {
       undefined,
     ]);
     expect(found[0]).toMatchObject({ id: tests[0].id, projectId: own.id });
+
+    // A monitor being deleted runs nothing.
+    await db
+      .update(schema.monitors)
+      .set({ deletingAt: new Date() })
+      .where(eq(schema.monitors.id, monitorId));
+    expect(await service.getTestById(tests[0].id, monitorId)).toBeFalsy();
   });
 });

@@ -3426,7 +3426,7 @@ export class MonitorService {
         return {
           status: 'error',
           details: {
-            errorMessage: `Test not found (ID: ${config.testId}). The test may have been deleted.`,
+            errorMessage: `Test not found (ID: ${config.testId}). It may have been deleted, or it is not in this monitor's project.`,
           },
           isUp: false,
           responseTimeMs: Date.now() - startTime,
