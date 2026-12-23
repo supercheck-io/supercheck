@@ -201,7 +201,7 @@ export async function PATCH(
       // Omitted: updateJob falls back to the stored tests, so a legacy job over the new test cap stays editable.
       tests: rawData.tests,
       alertConfig: rawData.alertConfig !== undefined ? rawData.alertConfig : (existingJob.alertConfig || undefined),
-      expectedUpdatedAt: rawData.expectedUpdatedAt ?? (usesStoredValue ? existingJob.updatedAt?.toISOString() : undefined),
+      expectedUpdatedAt: rawData.expectedUpdatedAt !== undefined ? rawData.expectedUpdatedAt : usesStoredValue ? existingJob.updatedAt?.toISOString() ?? null : undefined,
     } as any; // Cast as any to bypass strict UpdateJobData if needed, though structure matches
 
     const result = await updateJob(updateData, {
