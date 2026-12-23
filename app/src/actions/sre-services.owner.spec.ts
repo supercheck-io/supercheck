@@ -16,6 +16,7 @@ jest.mock("@/utils/db", () => ({
   db: {
     query: { sreServices: { findFirst: jest.fn(async () => null) } },
     insert: () => ({ values: (v: unknown) => { mockInsertValues(v); return { returning: async () => [row] }; } }),
+    transaction: (run: (tx: unknown) => unknown) => run(jest.requireMock("@/utils/db").db),
     update: () => ({ set: (v: unknown) => { mockUpdateSet(v); return { where: () => ({ returning: async () => [row] }) }; } }),
   },
 }));

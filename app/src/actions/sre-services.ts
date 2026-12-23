@@ -508,6 +508,29 @@ export async function createSreService(input: z.infer<typeof serviceInputSchema>
   }
 }
 
+/** A deprecated service must not correlate alerts or appear as a live edge on the map. */
+async function retireServiceDependencies(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  organizationId: string,
+  projectId: string,
+  serviceId: string,
+) {
+  await tx
+    .update(sreServiceDependencies)
+    .set({ status: "stale", lastSeenAt: new Date() })
+    .where(
+      and(
+        eq(sreServiceDependencies.organizationId, organizationId),
+        eq(sreServiceDependencies.projectId, projectId),
+        eq(sreServiceDependencies.status, "active"),
+        or(
+          eq(sreServiceDependencies.sourceServiceId, serviceId),
+          eq(sreServiceDependencies.targetServiceId, serviceId),
+        ),
+      ),
+    );
+}
+
 export async function updateSreService(input: z.infer<typeof updateServiceInputSchema>): Promise<ServiceActionResult> {
   try {
     const parsed = updateServiceInputSchema.safeParse(input);
@@ -565,31 +588,39 @@ export async function updateSreService(input: z.infer<typeof updateServiceInputS
       : await ownerRejection(organizationId, project.id, parsed.data.ownerUserId);
     if (ownerError) return ownerError;
 
-    const [service] = await db
-      .update(sreServices)
-      .set({
-        name: parsed.data.name,
-        description: normalizeOptional(parsed.data.description),
-        tier: parsed.data.tier,
-        environment: normalizeOptional(parsed.data.environment),
-        ownerTeam: normalizeOptional(parsed.data.ownerTeam),
-        // undefined leaves the owner as is; null clears it.
-        ownerUserId: parsed.data.ownerUserId,
-        repoUrl: normalizeOptional(parsed.data.repoUrl),
-        otelServiceName: normalizeOptional(parsed.data.otelServiceName),
-        slackChannel: normalizeOptional(parsed.data.slackChannel),
-        status: parsed.data.status,
-        tags: parsed.data.tags,
-        updatedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(sreServices.id, parsed.data.id),
-          eq(sreServices.organizationId, organizationId),
-          eq(sreServices.projectId, project.id)
+    const service = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(sreServices)
+        .set({
+          name: parsed.data.name,
+          description: normalizeOptional(parsed.data.description),
+          tier: parsed.data.tier,
+          environment: normalizeOptional(parsed.data.environment),
+          ownerTeam: normalizeOptional(parsed.data.ownerTeam),
+          // undefined leaves the owner as is; null clears it.
+          ownerUserId: parsed.data.ownerUserId,
+          repoUrl: normalizeOptional(parsed.data.repoUrl),
+          otelServiceName: normalizeOptional(parsed.data.otelServiceName),
+          slackChannel: normalizeOptional(parsed.data.slackChannel),
+          status: parsed.data.status,
+          tags: parsed.data.tags,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(sreServices.id, parsed.data.id),
+            eq(sreServices.organizationId, organizationId),
+            eq(sreServices.projectId, project.id)
+          )
         )
-      )
-      .returning();
+        .returning();
+
+      if (updated?.status === "deprecated") {
+        await retireServiceDependencies(tx, organizationId, project.id, updated.id);
+      }
+
+      return updated;
+    });
 
     await logAuditEvent({
       userId,
@@ -643,20 +674,7 @@ export async function archiveSreService(input: z.infer<typeof archiveServiceInpu
         .returning();
 
       if (archived) {
-        await tx
-          .update(sreServiceDependencies)
-          .set({ status: "stale", lastSeenAt: new Date() })
-          .where(
-            and(
-              eq(sreServiceDependencies.organizationId, organizationId),
-              eq(sreServiceDependencies.projectId, project.id),
-              eq(sreServiceDependencies.status, "active"),
-              or(
-                eq(sreServiceDependencies.sourceServiceId, archived.id),
-                eq(sreServiceDependencies.targetServiceId, archived.id),
-              ),
-            ),
-          );
+        await retireServiceDependencies(tx, organizationId, project.id, archived.id);
       }
 
       return archived;
