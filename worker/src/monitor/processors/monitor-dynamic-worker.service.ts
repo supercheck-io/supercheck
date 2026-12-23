@@ -528,6 +528,8 @@ export class MonitorDynamicWorkerService
       try {
         await this.monitorService.saveMonitorResults(results, {
           rethrow: true,
+          // A location whose check was interrupted has no result and must not count as down.
+          expectedLocations: results.map((result) => result.location),
         });
       } catch (error) {
         // The monitor row is already purged (foreign key violation): terminal, nothing to keep or retry.

@@ -658,10 +658,18 @@ export class MonitorService {
     // Synthetic locations share the organization's execution capacity in legacy mode.
     if (resolvedJobData.type === 'synthetic_test') {
       const results: MonitorExecutionResult[] = [];
+      let interrupted: CheckInterruptedError | undefined;
       for (const location of locations) {
-        const result = await this.executeMonitor(resolvedJobData, location);
-        if (result) results.push(result);
+        try {
+          const result = await this.executeMonitor(resolvedJobData, location);
+          if (result) results.push(result);
+        } catch (error) {
+          // Only this location has no result; the others still count.
+          if (!(error instanceof CheckInterruptedError)) throw error;
+          interrupted = error;
+        }
       }
+      if (interrupted && results.length === 0) throw interrupted;
       return results;
     }
 
@@ -3460,6 +3468,7 @@ export class MonitorService {
         this.logger.error(
           `[${monitorId}] Synthetic monitor missing testId in configuration`,
         );
+        this.resetInterruptedChecks(interruptedKey);
         return {
           status: 'error',
           details: {
@@ -3483,6 +3492,7 @@ export class MonitorService {
         this.logger.error(
           `[${monitorId}] Test ${config.testId} not found in database`,
         );
+        this.resetInterruptedChecks(interruptedKey);
         return {
           status: 'error',
           details: {
@@ -3510,6 +3520,7 @@ export class MonitorService {
         this.logger.error(
           `[${monitorId}] Failed to decode test script: ${getErrorMessage(decodeError)}`,
         );
+        this.resetInterruptedChecks(interruptedKey);
         return {
           status: 'error',
           details: {
@@ -3564,6 +3575,7 @@ export class MonitorService {
           this.logger.error(
             `[${monitorId}] Failed to resolve variables: ${getErrorMessage(varError)}`,
           );
+          this.resetInterruptedChecks(interruptedKey);
           return {
             status: 'error',
             details: {

@@ -4667,6 +4667,47 @@ describe('MonitorService', () => {
         expect(await check(WORKER_INTERRUPTED_ERROR)).toBe('skipped');
       });
 
+      it('starts the count again when a check ends before its test runs', async () => {
+        await check(WORKER_INTERRUPTED_ERROR);
+        await check(WORKER_INTERRUPTED_ERROR);
+        mockDbService.getTestById.mockResolvedValueOnce(null);
+        await runCheck(
+          {
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+            config: { testId: 'test-1' },
+          } as never,
+          'us-east',
+        );
+        expect(await check(WORKER_INTERRUPTED_ERROR)).toBe('skipped');
+      });
+
+      it('keeps the results of the other locations of a single job', async () => {
+        const execute = jest.spyOn(service, 'executeMonitor');
+        const run = () =>
+          service.executeMonitorWithLocations({
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+          } as never);
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          config: null,
+        });
+        jest
+          .spyOn(service['locationService'], 'getEffectiveLocations')
+          .mockReturnValue(['us-east', 'eu-central'] as never);
+        const lost = new CheckInterruptedError('lost');
+        const down = { location: 'eu-central', status: 'down' };
+        execute.mockRejectedValueOnce(lost);
+        execute.mockResolvedValueOnce(down as never);
+        await expect(run()).resolves.toEqual([down]);
+        execute.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost);
+        await expect(run()).rejects.toBe(lost);
+        execute.mockRestore();
+      });
+
       it('does not hold a finished or interrupted check while Redis is down', async () => {
         redis.del.mockReturnValue(new Promise(() => {}));
         expect(await check('ok')).toBe('up');

@@ -443,7 +443,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
 
   it('saves legacy single-queue results inside the job and never re-runs a check whose save failed', async () => {
     const { service } = setup();
-    const results = [{ monitorId: 'm1' }];
+    const results = [{ monitorId: 'm1', location: 'us-east' }];
     const saveMonitorResults = jest
       .fn()
       .mockResolvedValueOnce(undefined)
@@ -463,6 +463,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
     await expect(service['processJob'](job as never)).resolves.toBe(results);
     expect(saveMonitorResults).toHaveBeenCalledWith(results, {
       rethrow: true,
+      expectedLocations: ['us-east'],
     });
     executeMonitorWithLocations.mockClear();
     const failure = service['processJob'](job as never);
