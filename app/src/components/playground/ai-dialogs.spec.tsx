@@ -4,6 +4,8 @@ import { TextEncoder } from "node:util";
 import { AICreateButton } from "./ai-create-button";
 import { AICreateViewer } from "./ai-create-viewer";
 import { AIDiffViewer } from "./ai-diff-viewer";
+import { AIFixButton } from "./ai-fix-button";
+import { AIK6AnalyzeButton } from "@/components/runs/analytics/ai-k6-analyze-button";
 
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
@@ -164,6 +166,57 @@ describe("AI create dialog", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("AI requests refused with a 429", () => {
+  const advice = "You've used all 100 AI credits included in your trial. Subscribe to keep using AI features.";
+  const fallback = "You have used all your AI credits for this period. Upgrade your plan or wait for the next billing cycle.";
+  const originalFetch = globalThis.fetch;
+  const refuse = (body: object) => {
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: false, status: 429, statusText: "Too Many Requests", json: async () => body });
+  };
+  beforeEach(() => jest.mocked(toast.error).mockClear());
+  afterEach(() => { globalThis.fetch = originalFetch; });
+
+  const surfaces = [
+    ["AI create", () => {
+      render(<AICreateButton currentScript="" testType="api" isVisible initialIsOpen onAICreateSuccess={jest.fn()} initialPrompt="Check the API response." />);
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    }],
+    ["AI fix", () => {
+      render(<AIFixButton testId="t1" failedScript="test" testType="browser" isVisible onAIFixSuccess={jest.fn()} onShowGuidance={jest.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: /AI Fix/ }));
+    }],
+  ] as const;
+
+  it.each(surfaces)("%s says what to do when the AI credits are used up", async (_name, start) => {
+    refuse({ reason: "ai_credits_exhausted", message: advice });
+    start();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("AI credits exhausted", { description: advice }));
+  });
+
+  it.each(surfaces)("%s still says what to do when the response carries no message", async (_name, start) => {
+    refuse({ reason: "ai_credits_exhausted" });
+    start();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("AI credits exhausted", { description: fallback }));
+  });
+
+  it.each(surfaces)("%s asks to wait when requests come too fast", async (_name, start) => {
+    refuse({ reason: "rate_limited", message: "Too many" });
+    start();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Rate limit exceeded", { description: expect.stringContaining("Please wait") }));
+  });
+
+  it.each([
+    ["the credit message", { reason: "ai_credits_exhausted", message: advice }, advice],
+    ["a wait message without one", {}, "Too many requests. Please wait before trying again."],
+  ])("k6 comparison analysis shows %s", async (_name, body, shown) => {
+    refuse(body);
+    const run = { runId: "r1" } as never;
+    render(<AIK6AnalyzeButton baselineRun={run} compareRun={run} jobName="Load" />);
+    fireEvent.click(screen.getByRole("button", { name: /AI/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(shown));
   });
 });
 

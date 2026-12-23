@@ -220,6 +220,13 @@ export function AICreateButton({
             });
             return;
           case 429:
+            if (result.reason === "ai_credits_exhausted") {
+              toast.error("AI credits exhausted", {
+                description:
+                  result.message || "You have used all your AI credits for this period. Upgrade your plan or wait for the next billing cycle.",
+              });
+              return;
+            }
             toast.error("Rate limit exceeded", {
               description:
                 "Please wait before making another AI create request.",
