@@ -295,3 +295,61 @@ export async function scrubSecretsFromReportDir(
   };
   await walk(dir);
 }
+
+/**
+ * `text` with every occurrence of a secret replaced by [SECRET]. Occurrences that overlap or touch, of one secret or of
+ * several, are replaced together, so no part of a secret stays visible next to another. Inside an occurrence the secret
+ * is not compared again at every position: a long repetitive one would block the worker's event loop for seconds.
+ */
+export function maskSecrets(text: string, secrets: Iterable<string>): string {
+  const masked = new Uint8Array(text.length);
+  for (const secret of new Set(secrets)) {
+    if (!secret) continue;
+    // borders[i]: how much of the secret's start the text still matches after its first i + 1 characters (KMP).
+    let borders: number[] | undefined;
+    let start = text.indexOf(secret);
+    while (start !== -1) {
+      let end = start + secret.length;
+      masked.fill(1, start, end);
+      borders ??= secretBorders(secret);
+      // Continue inside this occurrence: the next one can start there.
+      let next = end;
+      let matched = borders[secret.length - 1];
+      while (matched > 0 && next < text.length) {
+        while (matched > 0 && secret[matched] !== text[next]) {
+          matched = borders[matched - 1];
+        }
+        if (secret[matched] === text[next]) matched++;
+        next++;
+        if (matched === secret.length) {
+          masked.fill(1, Math.max(end, next - secret.length), next);
+          end = next;
+          matched = borders[matched - 1];
+        }
+      }
+      start = text.indexOf(secret, next);
+    }
+  }
+  let out = '';
+  let from = 0;
+  while (from < text.length) {
+    const start = masked.indexOf(1, from);
+    if (start === -1) break;
+    out += `${text.slice(from, start)}[SECRET]`;
+    const end = masked.indexOf(0, start);
+    from = end === -1 ? text.length : end;
+  }
+  return out + text.slice(from);
+}
+
+function secretBorders(secret: string): number[] {
+  const borders = [0];
+  for (let i = 1, matched = 0; i < secret.length; i++) {
+    while (matched > 0 && secret[matched] !== secret[i]) {
+      matched = borders[matched - 1];
+    }
+    if (secret[matched] === secret[i]) matched++;
+    borders.push(matched);
+  }
+  return borders;
+}

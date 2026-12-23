@@ -25,6 +25,7 @@ import {
 } from '../../common/utils/script-analysis';
 import {
   createSecretStream,
+  maskSecrets,
   secretRedactionVariants,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
@@ -2585,43 +2586,10 @@ export class ExecutionService implements OnModuleDestroy {
       return '';
     }
 
-    const secretValues = Object.values(secrets).filter(
-      (value) => typeof value === 'string' && value.length > 0,
+    return maskSecrets(
+      text,
+      Object.values(secrets).filter((value) => typeof value === 'string'),
     );
-
-    if (secretValues.length === 0) {
-      return text;
-    }
-
-    // Deduplicate and sort longest-first to avoid partial matches
-    const uniqueSecrets = Array.from(new Set(secretValues)).sort(
-      (first, second) => second.length - first.length,
-    );
-
-    try {
-      // The lookahead finds the longest secret at every position, so where secrets overlap all of them are covered.
-      const pattern = new RegExp(
-        `(?=(${uniqueSecrets
-          .map((secret) => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .join('|')}))`,
-        'g',
-      );
-      let redacted = '';
-      let end = 0;
-      for (const match of text.matchAll(pattern)) {
-        if (match.index >= end) {
-          redacted += `${text.slice(end, match.index)}[SECRET]`;
-        }
-        end = Math.max(end, match.index + match[1].length);
-      }
-      return redacted + text.slice(end);
-    } catch {
-      let redacted = text;
-      for (const secret of uniqueSecrets) {
-        redacted = redacted.split(secret).join('[SECRET]');
-      }
-      return redacted;
-    }
   }
 
   private decodeRuntimeSecretsFromEnv(
