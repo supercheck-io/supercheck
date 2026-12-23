@@ -18,7 +18,7 @@ jest.mock("@/utils/db", () => ({
 jest.mock("./send-incident-notifications", () => ({ sendIncidentNotifications: jest.fn() }));
 jest.mock("./send-webhook-notifications", () => ({ sendWebhookNotifications: jest.fn() }));
 jest.mock("./send-slack-notifications", () => ({ sendSlackNotifications: jest.fn() }));
-import { enqueuePendingDeliveries, MAX_DELIVERIES_PER_TICK } from "./delivery-worker";
+import { enqueuePendingDeliveries, MAX_QUEUED_DELIVERIES } from "./delivery-worker";
 
 const name = `delivery_order_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -62,60 +62,59 @@ async function postIncident(count: number) {
   return event.id;
 }
 
-/** Runs one tick and returns what it queued, in the order BullMQ runs it: by priority, then as added. */
-async function tick() {
-  const added: { id: string; priority: number }[] = [];
+const deliveries = schema.statusPageNotificationDeliveries;
+
+/** Runs one tick with `counts` already queued and returns what it added, in the order BullMQ runs it. */
+async function tick(counts: Record<string, number> = {}) {
+  const added: { id: string; priority?: number }[] = [];
   const queue = {
     getJob: async () => undefined,
-    add: async (_name: string, data: { deliveryId: string }, options: { priority?: number }) => void added.push({ id: data.deliveryId, priority: options.priority ?? 0 }),
+    getJobCounts: async () => counts,
+    add: async (_name: string, data: { deliveryId: string }, options: { priority?: number }) => void added.push({ id: data.deliveryId, priority: options.priority }),
   } as unknown as Queue;
   await enqueuePendingDeliveries(queue);
-  const deliveries = schema.statusPageNotificationDeliveries;
   const rows = await mockDatabase.select({ id: deliveries.id, eventId: deliveries.eventId }).from(deliveries).where(inArray(deliveries.id, added.map((job) => job.id)));
   const eventOf = new Map(rows.map((row) => [row.id, row.eventId]));
-  return added.map((job) => ({ ...job, eventId: eventOf.get(job.id)! })).sort((a, b) => a.priority - b.priority);
+  return added.map((job) => ({ ...job, eventId: eventOf.get(job.id)! }));
 }
 
 it("lets a small page go out beside a large one instead of after it", async () => {
-  const large = await postIncident(MAX_DELIVERIES_PER_TICK + 200);
+  const large = await postIncident(MAX_QUEUED_DELIVERIES + 200);
   const small = await postIncident(3);
 
   const first = await tick();
 
-  expect(first).toHaveLength(MAX_DELIVERIES_PER_TICK);
+  expect(first).toHaveLength(MAX_QUEUED_DELIVERIES);
   // Its three subscribers are among the first six sent.
   expect(first.slice(0, 6).filter((job) => job.eventId === small)).toHaveLength(3);
-  // The tick itself has no priority; BullMQ runs it before any delivery only while every delivery has one.
-  expect(first.every((job) => job.priority >= 1)).toBe(true);
+  // One shared priority: behind the tick, which has none, and otherwise first in, first out.
+  expect(new Set(first.map((job) => job.priority))).toEqual(new Set([1]));
 
-  // Nothing was sent yet. The rest of the large page lines up behind what is queued, and a new page still goes first.
+  // The queue stays short, so a page that posts now waits for what is queued and not for the rest of the large page.
+  expect(await tick({ prioritized: MAX_QUEUED_DELIVERIES })).toHaveLength(0);
   const next = await postIncident(1);
-  const second = await tick();
-  expect(second[0]).toMatchObject({ eventId: next, priority: 1 });
-  const rest = second.filter((job) => job.eventId === large);
-  expect(rest).toHaveLength(203);
-  expect(Math.min(...rest.map((job) => job.priority))).toBeGreaterThan(MAX_DELIVERIES_PER_TICK - 3);
+  const second = await tick({ prioritized: 100, waiting: 50 });
+  expect(second[0]).toMatchObject({ eventId: next });
+  expect(second.filter((job) => job.eventId === large)).toHaveLength(203);
 
   // Every delivery was queued exactly once.
-  const all = await mockDatabase.select({ id: schema.statusPageNotificationDeliveries.id }).from(schema.statusPageNotificationDeliveries).where(eq(schema.statusPageNotificationDeliveries.status, "pending"));
+  const all = await mockDatabase.select({ id: deliveries.id }).from(deliveries).where(eq(deliveries.status, "pending"));
   expect(new Set([...first, ...second].map((job) => job.id)).size).toBe(all.length);
   expect(first.length + second.length).toBe(all.length);
 });
 
-it("keeps a delivery's turn while others in its line finish", async () => {
-  const deliveries = schema.statusPageNotificationDeliveries;
+it("picks deliveries quickly before the table statistics know about them", async () => {
   await mockDatabase.delete(deliveries);
-  const large = await postIncident(MAX_DELIVERIES_PER_TICK + 200);
-  const other = await postIncident(MAX_DELIVERIES_PER_TICK / 2);
-  const first = await tick();
-  const sent = first.filter((job) => job.priority <= 400);
-  await mockDatabase.update(deliveries).set({ status: "delivered" }).where(inArray(deliveries.id, sent.map((job) => job.id)));
+  // As in production between incidents: many sent rows, nothing pending.
+  const sent = await postIncident(5000);
+  await tick();
+  await mockDatabase.update(deliveries).set({ status: "delivered" }).where(eq(deliveries.eventId, sent));
+  await client`alter table status_page_notification_deliveries set (autovacuum_enabled = false)`;
+  await client`vacuum analyze status_page_notification_deliveries`;
+  await postIncident(5000);
 
-  const rest = (await tick()).filter((job) => job.eventId === large);
-
-  // The other page's last 100 are still queued; newly queued ones of the large page go behind them.
-  const waiting = first.filter((job) => job.eventId === other && job.priority > 400);
-  expect(waiting).toHaveLength(100);
-  expect(rest).toHaveLength(700);
-  expect(Math.min(...rest.map((job) => job.priority))).toBeGreaterThan(Math.max(...waiting.map((job) => job.priority)));
-});
+  const started = Date.now();
+  expect(await tick()).toHaveLength(MAX_QUEUED_DELIVERIES);
+  // About 1 s, most of it inserting the rows. A query that joins the pending rows to themselves takes longer than this limit.
+  expect(Date.now() - started).toBeLessThan(8000);
+}, 60000);

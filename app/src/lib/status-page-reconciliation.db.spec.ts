@@ -690,7 +690,7 @@ it("persists delivery history and never queues a resolution ahead of an earlier 
         isCreation: status === "investigating",
       });
   }
-  const queue = { add: jest.fn(), getJob: jest.fn(async () => null) };
+  const queue = { add: jest.fn(), getJob: jest.fn(async () => null), getJobCounts: jest.fn(async () => ({})) };
   await enqueuePendingDeliveries(queue as unknown as Queue);
   expect(queue.add).toHaveBeenCalledTimes(1);
   const firstId = queue.add.mock.calls[0][1].deliveryId;
@@ -736,7 +736,7 @@ it("queues every pending delivery in one tick instead of stopping at 100", async
       verifiedAt: new Date(),
     })),
   );
-  const queue = { add: jest.fn(), getJob: jest.fn(async () => null) };
+  const queue = { add: jest.fn(), getJob: jest.fn(async () => null), getJobCounts: jest.fn(async () => ({})) };
   await enqueuePendingDeliveries(queue as unknown as Queue);
   expect(await mockDatabase.query.statusPageNotificationDeliveries.findMany()).toHaveLength(120);
   expect(queue.add).toHaveBeenCalledTimes(120);
@@ -766,7 +766,7 @@ it("does not re-queue rows that a worker already holds, so later backlog rows ad
     )
     .returning();
 
-  const queue = { add: jest.fn(), getJob: jest.fn(async () => null) };
+  const queue = { add: jest.fn(), getJob: jest.fn(async () => null), getJobCounts: jest.fn(async () => ({})) };
   await enqueuePendingDeliveries(queue as unknown as Queue);
   expect(queue.add).toHaveBeenCalledTimes(2);
 
