@@ -207,7 +207,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
       projectId: push.projectId,
       targetId: push.incidentId,
       title: incident.title,
-      body: `${EVENT_BODY[push.event]} in ${incident.projectName}. ${incident.severity.toUpperCase()}, #${incident.number}`,
+      body: `${EVENT_BODY[push.event]} in ${incident.projectName}. Severity ${incident.severity.slice(3)}, #${incident.number}`,
       severity: incident.severity,
     },
     dedupeKey,

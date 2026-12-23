@@ -49,6 +49,7 @@ const UNFILTERED_OK: Record<string, string> = {
   "lib/scheduler/monitor-scheduler.ts": "worker-side check of the loaded record (deletingAt) before scheduling",
   "sre/agents/investigator.ts": "mentions the word in a comment only",
   "app/api/admin/users/[id]/route.ts": "clears createdByUserId of a deleted user on every row",
+  "lib/deletion/user-account.ts": "clears createdByUserId of a deleted user on every row",
   "app/api/test/route.ts": "playground runs have no job",
   "app/api/tests/[id]/execute/route.ts": "playground runs have no job",
   "actions/create-job.ts": "inserts and updates the job it is creating",
@@ -156,6 +157,7 @@ const PENDING_COLUMN_OK: Record<string, string> = {
   "lib/session.ts": "exposes the flag to the client for the banner",
   "app/(main)/layout.tsx": "reads the flag to render the banner",
   "app/api/admin/organizations/route.ts": "super-admin list shows the state",
+  "app/api/mobile/me/route.ts": "feeds orgPendingDeletion of the permissions sent to the phone, from the session's own organization list",
   "app/api/organizations/[id]/route.ts": "the settings update refuses a pending organization in its own UPDATE predicate",
 };
 const PENDING_COLUMN = /\bdeletionRequestedAt\b|\bdeletion_requested_at\b|\bdeletionPurgeAfter\b/;

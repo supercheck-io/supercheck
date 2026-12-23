@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Queue, Worker } from "bullmq";
 
 import { watchConsumer } from "@/lib/consumer-watchdog";
-import { checkReceipts, deliverIncidentPush, type IncidentPush, type SentTicket } from "@/lib/mobile/push-deliver";
-import { sweepMobileAlerts } from "@/lib/mobile/push-sweep";
+import type { IncidentPush, SentTicket } from "@/lib/mobile/push-deliver";
 import { getRedisConnection, queueLogger } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 
@@ -56,6 +55,9 @@ export async function scheduleReceiptCheck(tickets: SentTicket[]): Promise<void>
 }
 
 export async function initializeMobilePush() {
+  if (worker) return;
+  // Loaded by the worker only: whoever queues an alert should not pull in the sign-in and permission code behind these.
+  const [{ checkReceipts, deliverIncidentPush }, { sweepMobileAlerts }] = await Promise.all([import("@/lib/mobile/push-deliver"), import("@/lib/mobile/push-sweep")]);
   if (worker) return;
   const redis = await getRedisConnection();
   const pushQueue = await openQueue();
