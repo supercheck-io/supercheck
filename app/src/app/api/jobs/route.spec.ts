@@ -7,7 +7,6 @@ jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) 
 jest.mock("@/utils/db", () => ({
   db: {
     select: jest.fn(),
-    selectDistinctOn: jest.fn(),
     transaction: jest.fn(),
   },
 }));
@@ -52,7 +51,6 @@ import { GET, POST, PUT } from "./route";
 const { db: mockDb } = jest.requireMock("@/utils/db") as {
   db: {
     select: jest.Mock;
-    selectDistinctOn: jest.Mock;
     transaction: jest.Mock;
   };
 };
@@ -188,44 +186,35 @@ describe("Jobs route regressions", () => {
     // Every query in the route is a chain that is finally awaited; resolve whichever it ends on.
     const chain = (rows: unknown[]) => {
       const node: Record<string, unknown> = {};
-      for (const method of ["from", "where", "orderBy", "limit", "offset", "innerJoin"]) node[method] = jest.fn(() => node);
+      for (const method of ["from", "where", "orderBy", "limit", "offset", "innerJoin", "innerJoinLateral", "as"]) node[method] = jest.fn(() => node);
       node.then = (resolve: (value: unknown[]) => unknown) => resolve(rows);
       return node;
     };
     const encoded = Buffer.from("test('a', async () => {});").toString("base64");
 
-    function mockJobWithTest() {
+    // In call order: count, jobs, the latest-run lookup (two parts), the jobs' tests, the latest runs, tags.
+    function mockJobWithTest(latestRuns: unknown[] = []) {
       mockDb.select
         .mockReturnValueOnce(chain([{ count: 1 }]))
         .mockReturnValueOnce(chain([{ id: "job-1", name: "Nightly", createdAt: new Date() }]))
+        .mockReturnValueOnce(chain([]))
+        .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([{ jobId: "job-1", testId: "t-1", title: "A", type: "browser", script: encoded }]))
+        .mockReturnValueOnce(chain(latestRuns))
         .mockReturnValueOnce(chain([]));
-      mockDb.selectDistinctOn.mockReturnValueOnce(chain([]));
     }
 
-    it("loads one latest run per job with DISTINCT ON, not every run", async () => {
-      mockJobWithTest();
-      await GET(new NextRequest("http://localhost/api/jobs"));
-      expect(mockDb.selectDistinctOn).toHaveBeenCalledTimes(1);
-    });
-
     it("never returns raw infrastructure text as the latest run's error on Cloud", async () => {
-      mockJobWithTest();
       const run = { jobId: "job-1", id: "run-1", startedAt: null, completedAt: null, durationMs: 0, errorDetails: "connect ECONNREFUSED 10.43.0.1:443" };
-      mockDb.selectDistinctOn.mockReset();
-      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "failed", hasReport: false }]));
+      mockJobWithTest([{ ...run, status: "failed", hasReport: false }]);
       const body = await (await GET(new NextRequest("http://localhost/api/jobs"))).json();
       expect(JSON.stringify(body)).not.toContain("10.43.0.1");
       expect(body.data[0].lastRun.errorDetails).toBe(CLOUD_RUN_FAILURE_REASON);
 
       // A blocked run and a run with a report keep their own text.
-      mockJobWithTest();
-      mockDb.selectDistinctOn.mockReset();
-      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "blocked", errorDetails: "Monthly limit reached", hasReport: false }]));
+      mockJobWithTest([{ ...run, status: "blocked", errorDetails: "Monthly limit reached", hasReport: false }]);
       expect((await (await GET(new NextRequest("http://localhost/api/jobs"))).json()).data[0].lastRun.errorDetails).toBe("Monthly limit reached");
-      mockJobWithTest();
-      mockDb.selectDistinctOn.mockReset();
-      mockDb.selectDistinctOn.mockReturnValueOnce(chain([{ ...run, status: "failed", errorDetails: "expect failed", hasReport: true }]));
+      mockJobWithTest([{ ...run, status: "failed", errorDetails: "expect failed", hasReport: true }]);
       expect((await (await GET(new NextRequest("http://localhost/api/jobs"))).json()).data[0].lastRun.errorDetails).toBe("expect failed");
     });
 
