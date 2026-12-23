@@ -22,6 +22,18 @@ test('keeps a line the user changed and adds the updated action', () => {
   expect(mergeRecordedActions(code(goto, edited), [goto, click], [goto, withDialog])).toBe(code(goto, edited, withDialog));
 });
 
+test('does not change a line the user wrote that equals the recorded one', () => {
+  const fill = (text: string) => `  await page.getByLabel('Email').fill('${text}');`;
+  for (const between of [[], ['  // again']]) {
+    const edited = [goto, fill('a'), ...between, fill('a')];
+    expect(mergeRecordedActions(code(...edited), [goto, fill('a')], [goto, fill('ab')])).toBe(code(...edited, fill('ab')));
+  }
+});
+
+test('updates the last of two equal recorded actions', () => {
+  expect(mergeRecordedActions(code(goto, click, click), [goto, click, click], [goto, click, '  // changed'])).toBe(code(goto, click, '  // changed'));
+});
+
 test('removes a line the recording dropped', () => {
   expect(mergeRecordedActions(code(goto, click, '  // note'), [goto, click], [goto])).toBe(code(goto, '  // note'));
 });

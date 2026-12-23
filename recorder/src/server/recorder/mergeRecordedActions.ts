@@ -18,14 +18,16 @@
  *
  * `before` and `after` are the generated lines of the recording before and after the change. The
  * last action can still change after it was written (typing extends a fill, a click gains a dialog
- * handler), so a line that is still in the code as generated is updated in place.
+ * handler), so a line that is still in the code as generated is updated in place, unless the user
+ * wrote the same line as well and it is not clear which one was recorded.
  */
 export function mergeRecordedActions(code: string, before: string[], after: string[]): string {
   for (let i = 0; i < Math.max(before.length, after.length); i++) {
     if (before[i] === after[i])
       continue;
 
-    const start = before[i] === undefined ? -1 : `\n${code}\n`.lastIndexOf(`\n${before[i]}\n`);
+    const isRecorded = before[i] !== undefined && countLine(code, before[i]) <= countLine(before.join('\n'), before[i]);
+    const start = !isRecorded ? -1 : `\n${code}\n`.lastIndexOf(`\n${before[i]}\n`);
     if (start === -1) {
       // A new action, or one whose line the user changed or removed: theirs stays, this one is added.
       if (after[i] !== undefined)
@@ -37,6 +39,13 @@ export function mergeRecordedActions(code: string, before: string[], after: stri
     }
   }
   return code;
+}
+
+function countLine(code: string, text: string) {
+  let count = 0;
+  for (let i = -1; (i = `\n${code}\n`.indexOf(`\n${text}\n`, i + 1)) !== -1;)
+    count++;
+  return count;
 }
 
 function appendToTest(code: string, text: string) {

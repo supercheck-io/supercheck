@@ -153,7 +153,8 @@ async function getCrxApp(incognito: boolean) {
     crxAppPromise = crx.start({ incognito }).then(crxApp => {
       // Close the crxApp on hide so next recording starts fresh
       crxApp.recorder.addListener('hide', () => {
-        closingPromise = closeRecording(crxApp);
+        // hide can come twice, and the second close returns while the first still runs
+        closingPromise = Promise.all([closingPromise, closeRecording(crxApp)]).then(() => {});
       });
 
       crxApp.recorder.addListener('modechanged', async ({ mode }) => {
