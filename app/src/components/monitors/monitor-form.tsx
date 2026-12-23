@@ -1272,13 +1272,19 @@ export function MonitorForm({
       const endpoint = editMode ? `/api/monitors/${id}` : "/api/monitors";
       const method = editMode ? "PUT" : "POST";
 
+      // An omitted severity keeps the stored one, so Auto is sent as null.
+      const alerts = apiData.alertConfig as AlertConfiguration | undefined;
+      const body = editMode && alerts
+        ? { ...apiData, alertConfig: { ...alerts, incidentSeverity: alerts.incidentSeverity ?? null } }
+        : apiData;
+
       const response = await fetch(endpoint, {
         method,
         headers: {
           "Content-Type": "application/json",
           ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
-        body: JSON.stringify(apiData),
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {

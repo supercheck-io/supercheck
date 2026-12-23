@@ -143,6 +143,8 @@ describe("website monitor SSL check while creating", () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.config.enableSslCheck).toBe(true);
       expect(body.alertConfig).toMatchObject({ enabled: true, alertOnSslExpiration: expected });
+      // Auto is sent as null: an omitted severity would keep a stored one.
+      expect(body.alertConfig.incidentSeverity).toBeNull();
     } finally {
       global.fetch = originalFetch;
     }

@@ -53,6 +53,12 @@ describe("normalizeMonitorAlertConfig incidentSeverity", () => {
       error: "incidentSeverity must be one of sev1, sev2, sev3, sev4",
     });
   });
+  it("clears a stored severity with null (Auto) and keeps it when omitted", () => {
+    const stored = { incidentSeverity: "sev1" as const };
+    const cleared = normalizeMonitorAlertConfig({ incidentSeverity: null }, stored);
+    expect(cleared.ok && cleared.value.incidentSeverity).toBeUndefined();
+    expect(normalizeMonitorAlertConfig({}, stored)).toMatchObject({ value: { incidentSeverity: "sev1" } });
+  });
   it("keeps a valid severity and tolerates null or empty", () => {
     expect(normalizeMonitorAlertConfig({ incidentSeverity: "sev2" })).toMatchObject({ ok: true, value: { incidentSeverity: "sev2" } });
     expect(normalizeMonitorAlertConfig({ incidentSeverity: null })).toMatchObject({ ok: true });

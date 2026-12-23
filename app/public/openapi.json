@@ -19471,14 +19471,18 @@
             "description": "Open an incident when this alerts."
           },
           "incidentSeverity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "sev1",
               "sev2",
               "sev3",
-              "sev4"
+              "sev4",
+              null
             ],
-            "description": "Severity of the opened incident. Omit to derive it from the alert."
+            "description": "Severity of the opened incident. Omit it on create, or send null on update, to derive it from the alert (Auto)."
           },
           "autoResolveIncident": {
             "type": "boolean",
@@ -20395,14 +20399,18 @@
             "description": "Open an incident when this alerts."
           },
           "incidentSeverity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "sev1",
               "sev2",
               "sev3",
-              "sev4"
+              "sev4",
+              null
             ],
-            "description": "Severity of the opened incident. Omit to derive it from the alert."
+            "description": "Severity of the opened incident. Omit it on create, or send null on update, to derive it from the alert (Auto)."
           },
           "autoResolveIncident": {
             "type": "boolean",

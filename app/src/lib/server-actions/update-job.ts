@@ -64,7 +64,8 @@ const updateJobSchema = z.object({
       recoveryThreshold: z.number().nullish(),
       customMessage: z.string().max(1000, { message: "Alert message must be at most 1000 characters." }).optional(),
       incidentEnabled: z.boolean().optional(),
-      incidentSeverity: z.enum(["sev1", "sev2", "sev3", "sev4"]).optional(),
+      // null is Auto: it clears a stored severity.
+      incidentSeverity: z.enum(["sev1", "sev2", "sev3", "sev4"]).nullish(),
       autoResolveIncident: z.boolean().optional(),
     })
     .optional(),
@@ -167,7 +168,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
 
     // Fields the request omits keep the stored value (`supercheck pull` strips fields equal to their defaults,
     // so a stored `alertOnFailure: false` must survive); the defaults below apply only when nothing is stored.
-    const supplied = Object.fromEntries(Object.entries(validatedData.alertConfig ?? {}).filter(([, v]) => v != null));
+    const supplied = Object.fromEntries(Object.entries(validatedData.alertConfig ?? {}).filter(([key, v]) => v != null || (key === "incidentSeverity" && v === null)));
     const alertConfig = validatedData.alertConfig
       ? {
           enabled: false,
@@ -361,6 +362,7 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
                   // A null threshold (stored by an older write, or sent now) falls back to 1, as create does.
                   failureThreshold: alertConfig.failureThreshold ?? 1,
                   recoveryThreshold: alertConfig.recoveryThreshold ?? 1,
+                  incidentSeverity: alertConfig.incidentSeverity ?? undefined,
                   notificationProviders: validatedNotificationProviderIds,
                 }
               : null,
