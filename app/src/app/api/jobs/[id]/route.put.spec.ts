@@ -12,6 +12,7 @@ jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/resource-deletion/job", () => ({ deleteJobWithContext: jest.fn() }));
 
+import { db } from "@/utils/db";
 import { PATCH, PUT } from "./route";
 
 it("PUT applies the update to the job in the URL even if the body carries another jobId", async () => {
@@ -41,6 +42,36 @@ it("PUT and PATCH answer 409 with the reason when the new name is taken", async 
   mockUpdateJob.mockResolvedValueOnce(taken);
   const patch = await PATCH(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method: "PATCH", body: JSON.stringify({ name: "x" }) }), { params: Promise.resolve({ id: urlId }) });
   expect(patch.status).toBe(409);
+});
+
+it.each([["PUT", PUT], ["PATCH", PATCH]])("%s keeps the stored schedule, description and alerts when the body omits them", async (method, handler) => {
+  const alertConfig = { enabled: true, notificationProviders: ["n1"], alertOnFailure: true };
+  jest.mocked(db.query.jobs.findFirst).mockResolvedValueOnce({ id: "ok", name: "Old", description: "Stored", cronSchedule: "0 * * * *", alertConfig } as never);
+  mockUpdateJob.mockResolvedValueOnce({ success: true, job: {} });
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  await handler(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method, body: JSON.stringify({ name: "renamed", tests: [{ id: urlId }] }) }), { params: Promise.resolve({ id: urlId }) });
+  const [data, ctx] = mockUpdateJob.mock.calls.at(-1)!;
+  expect(data).toMatchObject({ name: "renamed", description: "Stored", cronSchedule: "0 * * * *", alertConfig, tests: [{ id: urlId }] });
+  expect(ctx.inherited).toEqual({ cronSchedule: true, alertConfig: true, description: true });
+});
+
+it("PUT clears the schedule and description when the body sends empty strings", async () => {
+  jest.mocked(db.query.jobs.findFirst).mockResolvedValueOnce({ id: "ok", name: "Old", description: "Stored", cronSchedule: "0 * * * *" } as never);
+  mockUpdateJob.mockResolvedValueOnce({ success: true, job: {} });
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  await PUT(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method: "PUT", body: JSON.stringify({ description: "", cronSchedule: "" }) }), { params: Promise.resolve({ id: urlId }) });
+  expect(mockUpdateJob.mock.calls.at(-1)![0]).toMatchObject({ name: "Old", description: "", cronSchedule: "" });
+});
+
+it("PUT and PATCH name the reason when alerts are refused", async () => {
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  const error = "At least one notification channel must be selected when alerts are enabled";
+  for (const [method, handler] of [["PUT", PUT], ["PATCH", PATCH]] as const) {
+    mockUpdateJob.mockResolvedValueOnce({ success: false, error });
+    const res = await handler(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method, body: JSON.stringify({ alertConfig: { enabled: true } }) }), { params: Promise.resolve({ id: urlId }) });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(error);
+  }
 });
 
 it("PATCH forwards neither stored tests nor a stored description it was not given", async () => {

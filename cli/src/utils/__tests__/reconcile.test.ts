@@ -241,11 +241,13 @@ describe('reconcile', () => {
     expect(ping[0].action).toBe('no-change')
   })
 
-  it('treats a local empty string as matching an unset status page or requirement field', () => {
+  it('treats a local empty string as matching an unset status page, requirement or job field', () => {
     const page = reconcile([local({ id: 'id-1', type: 'statusPage', definition: { name: 'A', supportUrl: '' } })], [remote({ type: 'statusPage', raw: { name: 'A' } })])
     expect(page[0].action).toBe('no-change')
     const requirement = reconcile([local({ id: 'id-1', type: 'requirement', definition: { title: 'R', description: '' } })], [remote({ type: 'requirement', raw: { title: 'R', description: null } })])
     expect(requirement[0].action).toBe('no-change')
+    const job = reconcile([local({ id: 'id-1', type: 'job', definition: { name: 'J', cronSchedule: '' } })], [remote({ type: 'job', raw: { name: 'J', cronSchedule: null } })])
+    expect(job[0].action).toBe('no-change')
     const clearing = reconcile([local({ id: 'id-1', type: 'statusPage', definition: { name: 'A', supportUrl: '' } })], [remote({ type: 'statusPage', raw: { name: 'A', supportUrl: 'https://x.test/' } })])
     expect(clearing[0].action).toBe('update')
   })

@@ -793,6 +793,7 @@ export async function PUT(request: Request) {
         jobType: jobs.jobType,
         cronSchedule: jobs.cronSchedule,
         description: jobs.description,
+        alertConfig: jobs.alertConfig,
         updatedAt: jobs.updatedAt,
         name: jobs.name,
       })
@@ -903,24 +904,26 @@ export async function PUT(request: Request) {
     // Same path as PATCH/PUT /api/jobs/[id]: validates the cron, reschedules, syncs notifications. A
     // client-supplied status is never written.
     // An omitted cronSchedule keeps the stored one (as PATCH does); an explicit "" or null clears it.
+    // An omitted alertConfig keeps the stored alerts too.
     const scheduleOmitted = jobData.cronSchedule === undefined;
     const effectiveCron = scheduleOmitted ? existingJob[0].cronSchedule : jobData.cronSchedule;
     const descriptionOmitted = jobData.description === undefined;
     const effectiveDescription = descriptionOmitted ? existingJob[0].description ?? "" : jobData.description || "";
+    const alertsOmitted = jobData.alertConfig === undefined;
     const result = await updateJob(
       {
         jobId: targetJobId,
         name: jobData.name,
         description: effectiveDescription,
-        // An inherited schedule/description only applies if the job is unchanged since it was read here.
-        ...((scheduleOmitted || descriptionOmitted) && existingJob[0].updatedAt ? { expectedUpdatedAt: existingJob[0].updatedAt.toISOString() } : {}),
+        // An inherited value only applies if the job is unchanged since it was read here.
+        ...((scheduleOmitted || descriptionOmitted || alertsOmitted) && existingJob[0].updatedAt ? { expectedUpdatedAt: existingJob[0].updatedAt.toISOString() } : {}),
         cronSchedule: effectiveCron || undefined,
         tests: jobData.tests.map((test) => ({ id: test.id })),
         alertConfig: jobData.alertConfig
           ? { ...jobData.alertConfig, notificationProviders: validatedUpdateProviderIds }
-          : undefined,
+          : alertsOmitted ? existingJob[0].alertConfig ?? undefined : undefined,
       },
-      { userId: context.userId, project, organizationId, orgPendingDeletion: context.orgPendingDeletion, inherited: { cronSchedule: scheduleOmitted, description: descriptionOmitted } },
+      { userId: context.userId, project, organizationId, orgPendingDeletion: context.orgPendingDeletion, inherited: { cronSchedule: scheduleOmitted, description: descriptionOmitted, alertConfig: alertsOmitted } },
     );
     if (!result.success) {
       return NextResponse.json(

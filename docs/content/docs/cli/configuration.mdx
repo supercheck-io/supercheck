@@ -227,6 +227,8 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 | `tests` | `string[]` | Test file paths or IDs (1-50) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
 
+Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value unchanged. Set `cronSchedule: ""` to remove the schedule, or `alertConfig: { enabled: false }` to turn alerts off.
+
 </Accordion>
 <Accordion title="monitors[]" id="monitors">
 
