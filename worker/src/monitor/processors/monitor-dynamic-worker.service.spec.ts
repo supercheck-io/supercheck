@@ -12,6 +12,7 @@ jest.mock('bullmq', () => ({
 }));
 jest.mock('../monitor.service', () => ({
   MonitorService: class {},
+  CheckInterruptedError: class extends Error {},
   MonitorAggregationBusyError: class extends Error {
     readonly retryAfterMs = 60000;
   },

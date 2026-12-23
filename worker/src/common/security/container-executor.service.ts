@@ -1229,13 +1229,20 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
       );
-      // Kubernetes also removes the pod when the Job's own deadline passes: a limited run's can come first.
-      const deadlinePassed =
-        Date.now() - jobSubmittedAt >=
-        (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000;
-      const podLost = outcome.podLost && !deadlinePassed;
-      timedOut = outcome.timedOut || (outcome.podLost && deadlinePassed);
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
+      // Kubernetes also stops a started pod when the Job's own deadline passes, which for a limited run can come
+      // first. It is seen gone or killed (137/143); an out-of-memory kill keeps its own reason.
+      const stoppedByDeadline =
+        !killed &&
+        !deletedByShutdown &&
+        hasStartEvidence(startEvidence) &&
+        Date.now() - jobSubmittedAt >=
+          (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 &&
+        (outcome.podLost ||
+          ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
+            outcome.message !== 'OOMKilled'));
+      timedOut = outcome.timedOut || stoppedByDeadline;
+      const podLost = outcome.podLost && !stoppedByDeadline;
       // A cancellation may be requested just before the poller's next look.
       if (podLost && !killed && !deletedByShutdown && options.runId) {
         // Bounded: with Redis down the lookup waits for it instead of failing, and would hold the run open.

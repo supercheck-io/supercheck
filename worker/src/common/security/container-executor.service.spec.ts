@@ -2335,7 +2335,12 @@ describe('ContainerExecutorService', () => {
       },
     );
 
-    const runWithLostPod = async (options: object, onOutcome = () => {}) => {
+    const runWithLostPod = async (
+      options: object,
+      onOutcome: (evidence: {
+        startedAtMs: number | null;
+      }) => object | void = () => {},
+    ) => {
       service['batchApi'] = {
         createNamespacedJob: jest
           .fn()
@@ -2345,10 +2350,12 @@ describe('ContainerExecutorService', () => {
       service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
       service['waitForExecutionOutcome'] = jest
         .fn()
-        .mockImplementation(async () => {
-          onOutcome();
-          return { exitCode: 137, timedOut: false, podLost: true };
-        });
+        .mockImplementation(async (_pod, _workspace, _timeout, evidence) => ({
+          exitCode: 137,
+          timedOut: false,
+          podLost: true,
+          ...onOutcome(evidence),
+        }));
       service['confirmPodNeverStarted'] = jest
         .fn()
         .mockResolvedValue({ neverStarted: false });
@@ -2363,18 +2370,35 @@ describe('ContainerExecutorService', () => {
       });
     };
 
-    it('reports a pod removed by its Job deadline as timed out, not interrupted', async () => {
-      const now = jest.spyOn(Date, 'now');
-      const start = Date.now();
-      now.mockReturnValue(start);
-      const result = await runWithLostPod({ hardDeadlineMs: 20_000 }, () =>
-        now.mockReturnValue(start + 21_000),
-      );
-      now.mockRestore();
-      expect(result).toMatchObject({ timedOut: true, cancelled: false });
-      expect(result.interrupted).toBeUndefined();
-      expect(result.error).toMatch(/^Execution timed out/);
-    });
+    it.each<[string, object, boolean, object]>([
+      ['gone', {}, true, { timedOut: true }],
+      ['killed', { podLost: false, exitCode: 143 }, true, { timedOut: true }],
+      [
+        'out of memory',
+        { podLost: false, message: 'OOMKilled' },
+        true,
+        { timedOut: false, error: 'OOMKilled' },
+      ],
+      ['never started', {}, false, { timedOut: false, interrupted: true }],
+    ])(
+      'classifies a pod that is %s once its Job deadline passed',
+      async (_name, outcome, started, expected) => {
+        const now = jest.spyOn(Date, 'now');
+        const start = 1_800_000_000_000;
+        now.mockReturnValue(start);
+        const result = await runWithLostPod(
+          { hardDeadlineMs: 20_000 },
+          (evidence) => {
+            if (started) evidence.startedAtMs = start + 1_000;
+            now.mockReturnValue(start + 21_000);
+            return outcome;
+          },
+        );
+        now.mockRestore();
+        expect(result).toMatchObject({ cancelled: false, ...expected });
+        if (started) expect(result.interrupted).toBeUndefined();
+      },
+    );
 
     it('does not wait for Redis to tell a cancelled run from a lost one', async () => {
       jest

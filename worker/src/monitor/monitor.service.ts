@@ -657,13 +657,7 @@ export class MonitorService {
     if (resolvedJobData.type === 'synthetic_test') {
       const results: MonitorExecutionResult[] = [];
       for (const location of locations) {
-        const result = await this.executeMonitor(
-          resolvedJobData,
-          location,
-        ).catch((error: unknown) => {
-          if (error instanceof CheckInterruptedError) return null;
-          throw error;
-        });
+        const result = await this.executeMonitor(resolvedJobData, location);
         if (result) results.push(result);
       }
       return results;
@@ -3388,6 +3382,32 @@ export class MonitorService {
     }
   }
 
+  /** Counts this check among the interrupted ones in a row for its location. Unknown counts as the first. */
+  private async countInterruptedCheck(key: string): Promise<number> {
+    let timer: NodeJS.Timeout | undefined;
+    const count = this.redisService
+      .getClient()
+      .multi()
+      .incr(key)
+      .expire(key, INTERRUPTED_CHECKS_TTL_SECONDS)
+      .exec()
+      .then((replies) => Number(replies?.[0]?.[1] ?? 1))
+      .catch(() => 1);
+    // With Redis down a command waits for it instead of failing, and would hold the check.
+    const unknown = new Promise<number>((resolve) => {
+      timer = setTimeout(() => resolve(1), 5_000);
+    });
+    return Promise.race([count, unknown]).finally(() => clearTimeout(timer));
+  }
+
+  /** Not awaited: with Redis down it would hold a finished check until Redis returns. */
+  private resetInterruptedChecks(key: string): void {
+    void this.redisService
+      .getClient()
+      .del(key)
+      .catch(() => undefined);
+  }
+
   /**
    * Execute a synthetic test monitor by running a Playwright test
    * This method bridges the monitoring system with the test execution infrastructure
@@ -3396,21 +3416,6 @@ export class MonitorService {
    * @param config Monitor configuration containing testId and Playwright options
    * @returns Monitor execution result with status, details, and response time
    */
-  /** Counts this check among the interrupted ones in a row for its location. Unknown counts as the first. */
-  private async countInterruptedCheck(key: string): Promise<number> {
-    try {
-      const replies = await this.redisService
-        .getClient()
-        .multi()
-        .incr(key)
-        .expire(key, INTERRUPTED_CHECKS_TTL_SECONDS)
-        .exec();
-      return Number(replies?.[0]?.[1] ?? 1);
-    } catch {
-      return 1;
-    }
-  }
-
   private async executeSyntheticTest(
     monitorId: string,
     config?: MonitorConfig,
@@ -3570,10 +3575,7 @@ export class MonitorService {
         true,
         true,
       ); // Bypass concurrency check and use unique execution IDs for monitor executions
-      await this.redisService
-        .getClient()
-        .del(interruptedKey)
-        .catch(() => undefined);
+      this.resetInterruptedChecks(interruptedKey);
 
       // Use actual test execution time if available, otherwise fall back to total time
       const responseTimeMs =
@@ -3700,10 +3702,11 @@ export class MonitorService {
       // The runner was lost mid-check, which says nothing about the target. Skipped, not retried: the test
       // already ran in part, and the next scheduled check covers it. A check that keeps losing its runner is
       // recorded as an error, so the monitor cannot stay silent.
-      if (
-        getErrorMessage(error) === WORKER_INTERRUPTED_ERROR &&
+      if (getErrorMessage(error) !== WORKER_INTERRUPTED_ERROR)
+        this.resetInterruptedChecks(interruptedKey);
+      else if (
         (await this.countInterruptedCheck(interruptedKey)) <
-          MAX_CONSECUTIVE_INTERRUPTED_CHECKS
+        MAX_CONSECUTIVE_INTERRUPTED_CHECKS
       )
         throw new CheckInterruptedError(WORKER_INTERRUPTED_ERROR);
       const responseTimeMs = Date.now() - startTime;

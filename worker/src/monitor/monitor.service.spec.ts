@@ -4452,51 +4452,114 @@ describe('MonitorService', () => {
       ).resolves.toBeNull();
     });
 
-    it.each<[string, string, number, boolean]>([
-      ['loses its runner', WORKER_INTERRUPTED_ERROR, 1, true],
-      ['loses its runner twice in a row', WORKER_INTERRUPTED_ERROR, 2, true],
-      ['keeps losing its runner', WORKER_INTERRUPTED_ERROR, 3, false],
-      ['crashes', 'spawn failed', 1, false],
-    ])(
-      'handles a synthetic check that %s',
-      async (_name, message, interruptedInARow, skipped) => {
+    describe('a synthetic check that loses its runner', () => {
+      const counts = new Map<string, number>();
+      const check = (outcome: string, location = 'us-east') => {
         mockDbService.getTestById.mockResolvedValue({
           id: 'test-1',
           title: 'Health',
           script: 'test("health", async () => {});',
         });
-        mockExecutionService.runSingleTest.mockRejectedValue(
-          new Error(message),
-        );
         mockDbService.db.query.monitors.findFirst.mockResolvedValue({
           id: 'monitor-1',
           status: 'active',
           organizationId: 'org-1',
         });
-        if (message === WORKER_INTERRUPTED_ERROR)
-          mockRedisService.getClient().multi.mockReturnValueOnce({
-            incr: jest.fn().mockReturnThis(),
-            expire: jest.fn().mockReturnThis(),
-            exec: jest.fn().mockResolvedValue([
-              [null, interruptedInARow],
-              [null, 1],
-            ]),
+        if (outcome === 'ok')
+          mockExecutionService.runSingleTest.mockResolvedValueOnce({
+            success: true,
+            testId: 'run-1',
           });
-        const check = runCheck({
-          monitorId: 'monitor-1',
-          type: 'synthetic_test',
-          target: '',
-          config: { testId: 'test-1' },
-        } as never);
-        if (skipped)
-          await expect(check).rejects.toBeInstanceOf(CheckInterruptedError);
         else
-          await expect(check).resolves.toMatchObject({
-            status: 'error',
-            isUp: false,
-          });
-      },
-    );
+          mockExecutionService.runSingleTest.mockRejectedValueOnce(
+            new Error(outcome),
+          );
+        return runCheck(
+          {
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+            config: { testId: 'test-1' },
+          } as never,
+          location as never,
+        )
+          .then((result) => result?.status)
+          .catch((error: unknown) =>
+            error instanceof CheckInterruptedError ? 'skipped' : 'threw',
+          );
+      };
+      const redis = mockRedisService.getClient();
+      let restore: () => void;
+
+      beforeEach(() => {
+        counts.clear();
+        const multi = redis.multi.getMockImplementation();
+        redis.multi.mockImplementation(() => {
+          let key = '';
+          const chain = {
+            incr: (k: string) => ((key = k), chain),
+            expire: () => chain,
+            exec: () => {
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+              return Promise.resolve([[null, counts.get(key)]]);
+            },
+          };
+          return chain;
+        });
+        redis.del.mockImplementation((key: string) => {
+          counts.delete(key);
+          return Promise.resolve(1);
+        });
+        restore = () => {
+          redis.multi.mockImplementation(multi);
+          redis.del.mockReset().mockResolvedValue(1);
+        };
+      });
+      afterEach(() => restore());
+
+      it('is skipped twice, then recorded as an error until a check completes', async () => {
+        const seen: unknown[] = [];
+        for (const outcome of [
+          ...Array<string>(4).fill(WORKER_INTERRUPTED_ERROR),
+          'ok',
+          WORKER_INTERRUPTED_ERROR,
+        ])
+          seen.push(await check(outcome));
+        expect(seen).toEqual([
+          'skipped',
+          'skipped',
+          'error',
+          'error',
+          'up',
+          'skipped',
+        ]);
+      });
+
+      it('counts each location on its own, and only checks in a row', async () => {
+        await check(WORKER_INTERRUPTED_ERROR);
+        await check(WORKER_INTERRUPTED_ERROR);
+        expect(await check(WORKER_INTERRUPTED_ERROR, 'eu-central')).toBe(
+          'skipped',
+        );
+        expect(await check('spawn failed')).toBe('error');
+        expect(await check(WORKER_INTERRUPTED_ERROR)).toBe('skipped');
+      });
+
+      it('does not hold a finished or interrupted check while Redis is down', async () => {
+        redis.del.mockReturnValue(new Promise(() => {}));
+        expect(await check('ok')).toBe('up');
+        redis.multi.mockReturnValue({
+          incr: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: () => new Promise(() => {}),
+        });
+        jest.useFakeTimers();
+        const interrupted = check(WORKER_INTERRUPTED_ERROR);
+        await jest.advanceTimersByTimeAsync(5_000);
+        jest.useRealTimers();
+        expect(await interrupted).toBe('skipped');
+      });
+    });
 
     it.each([false, true])(
       'preserves the check result when receipt failure is %s',
