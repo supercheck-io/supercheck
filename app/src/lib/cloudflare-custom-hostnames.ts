@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { statusPages } from "@/db/schema";
 import { isCloudHosted } from "@/lib/feature-flags";
@@ -184,9 +184,18 @@ export async function removeCustomHostnameQuietly(hostname: string | null | unde
   }
 }
 
+/** Only a verified page is served on its domain; a released one keeps the hostname in its settings but not its proof. */
+async function isServedHostname(hostname: string): Promise<boolean> {
+  const page = await db.query.statusPages.findFirst({
+    where: and(eq(statusPages.customDomain, hostname), eq(statusPages.customDomainVerified, true)),
+    columns: { id: true },
+  });
+  return !!page;
+}
+
 /**
  * Daily backstop for every best-effort removal and race: deletes custom hostnames that no
- * status page holds, created over an hour ago (a verify in flight registers before it saves).
+ * verified status page serves, created over an hour ago (a verify in flight registers before it saves).
  * The app owns every custom hostname in the status-page zone; never add one by hand there.
  */
 export async function sweepOrphanCustomHostnames(): Promise<number> {
@@ -199,18 +208,20 @@ export async function sweepOrphanCustomHostnames(): Promise<number> {
     for (const entry of batch) {
       const age = entry.created_at ? Date.now() - Date.parse(entry.created_at) : Infinity;
       if (age < SWEEP_GRACE_MS) continue;
-      const holder = await db.query.statusPages.findFirst({
-        where: eq(statusPages.customDomain, entry.hostname),
-        columns: { id: true },
-      });
-      if (!holder) orphans.push(entry);
+      if (!(await isServedHostname(entry.hostname))) orphans.push(entry);
     }
     if (batch.length < PAGE_SIZE) break;
   }
+  let removed = 0;
   for (const entry of orphans) {
+    // Listing a large zone takes a while, so a page may have verified this hostname since.
+    if (await isServedHostname(entry.hostname)) continue;
     await request<unknown>(`/zones/${zoneId}/custom_hostnames/${entry.id}`, { method: "DELETE" });
+    // Verified while the delete was in flight: register it again now, not at the next daily check.
+    if (await isServedHostname(entry.hostname)) await ensureCustomHostname(entry.hostname);
+    else removed++;
   }
-  return orphans.length;
+  return removed;
 }
 
 /** Test-only: forget the cached zone id. */
