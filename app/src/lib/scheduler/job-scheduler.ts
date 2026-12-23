@@ -27,10 +27,15 @@ import {
 } from '@/lib/services/subscription-service';
 import { polarUsageService } from '@/lib/services/polar-usage.service';
 import { getSafeExecutionQueueErrorDetails } from '@/lib/execution-api-responses';
+import { owedJobAlert, withOwedJobAlert } from '@/lib/owed-job-alert';
 import { isDeletingError } from '@/lib/deletion/errors';
 import { schedulerCoversTick } from './scheduler-entries';
 
 const logger = queueLogger;
+
+/** A used-up allowance is a billing state, told by billing emails like a blocked run, not a failing job. */
+const isAllowanceUsedUp = (error: unknown): boolean =>
+  error instanceof ExecutionWorkloadError ? error.status === 402 : error instanceof Error && error.cause !== undefined && isAllowanceUsedUp(error.cause);
 
 /** Job scheduler id (and template job name) of a scheduled job. */
 export const jobSchedulerId = (jobId: string) => `scheduled-job-${jobId}`;
@@ -378,6 +383,7 @@ export async function processScheduledJob(
             executionEngine: isK6Job ? 'k6' : 'playwright',
             cronSchedule: jobRecord.cronSchedule,
             ...(tickKey ? { scheduleTickKey: tickKey } : {}),
+            ...owedJobAlert(),
           },
         }, jobId, tickKey);
         return { success: true };
@@ -442,6 +448,7 @@ export async function processScheduledJob(
           status: 'failed',
           completedAt: new Date(),
           errorDetails: 'Failed to prepare test scripts',
+          metadata: withOwedJobAlert(),
         })
         .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
       return { success: false };
@@ -461,6 +468,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: 'Unable to prepare k6 script for execution',
+            metadata: withOwedJobAlert(),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
@@ -474,6 +482,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: 'k6 jobs require performance tests',
+            metadata: withOwedJobAlert(),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
@@ -488,7 +497,7 @@ export async function processScheduledJob(
         logger.error({ jobId, runId, errorDetails }, 'Scheduled k6 job failed validation');
         await db
           .update(runs)
-          .set({ status: 'failed', completedAt: new Date(), errorDetails })
+          .set({ status: 'failed', completedAt: new Date(), errorDetails, metadata: withOwedJobAlert() })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
       }
@@ -537,6 +546,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
+            ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
@@ -580,6 +590,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
+            ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
@@ -599,6 +610,8 @@ export async function processScheduledJob(
           .set({
             status: 'error',
             errorDetails: 'Failed to process scheduled job',
+            // BullMQ retries the tick as a new run: only the last attempt owes an alert.
+            ...((job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1) ? { metadata: withOwedJobAlert('error') } : {}),
             completedAt: new Date(),
           })
           .where(and(eq(runs.id, insertedRunId), eq(runs.status, 'queued')));
