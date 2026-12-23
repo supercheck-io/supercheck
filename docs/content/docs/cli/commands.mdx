@@ -617,7 +617,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 
 Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
-`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. A number that does not exist in the project fails with `NOT_FOUND` (exit `4`). Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
+`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. A number that does not exist in the project fails with `NOT_FOUND` (exit `4`). Manual triage and investigations need an active trial or paid plan. `sre ask` and `sre brief` need a paid plan; a trial is not enough. `503 feature_disabled` means AI SRE is temporarily unavailable.
 
 ### Incidents
 
