@@ -164,8 +164,9 @@ it("accepts every copy of an event delivered several times at once and records i
   );
   expect(statuses).toEqual([200, 200, 200, 200, 200]);
   expect(await plan()).toEqual(["plus", "active", "sub_1"]);
-  const claims = await client`SELECT event_type FROM webhook_idempotency`;
-  expect(claims.map((claim) => claim.event_type)).toEqual(["subscription.active"]);
+  // "success", not "skipped": no later copy got as far as writing the claim again.
+  const claims = await client`SELECT event_type, result_status FROM webhook_idempotency`;
+  expect(claims.map((claim) => ({ ...claim }))).toEqual([{ event_type: "subscription.active", result_status: "success" }]);
 });
 
 it("follows a subscription from purchase to upgrade, renewal, failed payment, end and a new purchase", async () => {

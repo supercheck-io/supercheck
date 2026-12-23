@@ -49,7 +49,10 @@ suite('alert delivery (PostgreSQL, HTTP, SMTP)', () => {
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
       requests.push({ authorization: request.headers.authorization, body });
-      response.writeHead(replies.shift() ?? 200).end('received');
+      // Echoes the address and credential, as a receiver's error page can.
+      response
+        .writeHead(replies.shift() ?? 200)
+        .end(`${request.url} ${request.headers.authorization}`);
     });
   });
 
