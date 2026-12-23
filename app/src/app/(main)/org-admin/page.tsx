@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useState,
   useEffect,
   Suspense,
@@ -395,6 +396,10 @@ function OrgAdminDashboardContent() {
   const [deleteOrgKey, setDeleteOrgKey] = useState(0);
   const [inviting, setInviting] = useState(false);
   const [showCreateProjectDialog, setShowCreateProjectDialog] = useState(false);
+  // Stable, because the tables rebuild their toolbar when these change: a new function per render replaced the button
+  // while its dialog opened, so focus had nowhere to return to.
+  const openInviteDialog = useCallback(() => setShowInviteDialog(true), []);
+  const openCreateProjectDialog = useCallback(() => setShowCreateProjectDialog(true), []);
   const [showEditProjectDialog, setShowEditProjectDialog] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [updatingProject, setUpdatingProject] = useState(false);
@@ -933,7 +938,7 @@ function OrgAdminDashboardContent() {
               projects={tableProjects}
               onRestoreProject={(project) => void deletedProjects.restore(project)}
               restoringIds={deletedProjects.restoring}
-              onCreateProject={() => setShowCreateProjectDialog(true)}
+              onCreateProject={openCreateProjectDialog}
               onEditProject={handleEditProject}
               onManageLocations={handleManageLocations}
               onManageIncidentPolicy={setPolicyProject}
@@ -1189,7 +1194,7 @@ function OrgAdminDashboardContent() {
                 // Role and project-access changes move the per-project member counts.
                 invalidateProjects();
               }}
-              onInviteMember={() => setShowInviteDialog(true)}
+              onInviteMember={openInviteDialog}
               canInviteMembers={canInviteMembers(
                 normalizeRole(currentUserRole),
               )}
