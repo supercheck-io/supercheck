@@ -117,6 +117,18 @@ describe("notification provider validation", () => {
     expect(normalized.bodyTemplate).toBeUndefined();
   });
 
+  it("stores a Telegram token and chat ID without pasted white space", () => {
+    const pasted = { botToken: " 123456:ABC-def\n", chatId: " -1001 " };
+    expect(() => validateProviderConfig("telegram", pasted)).not.toThrow();
+    expect(normalizeProviderConfig("telegram", pasted)).toEqual({ botToken: "123456:ABC-def", chatId: "-1001" });
+  });
+
+  it("rejects a Telegram token that no alert could be sent with, but only when it is saved", () => {
+    const wrong = { botToken: "my-bot", chatId: "1" };
+    expect(() => validateProviderConfig("telegram", wrong)).toThrow("Telegram bot token must look like");
+    expect(() => validateProviderConfig("telegram", wrong, "send")).not.toThrow();
+  });
+
   it("rejects unsupported webhook presets", () => {
     expect(() =>
       validateProviderConfig("webhook", {

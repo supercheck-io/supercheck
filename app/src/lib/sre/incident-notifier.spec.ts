@@ -377,6 +377,14 @@ it("still posts to channels when the name lookup fails", async () => {
   expect(JSON.parse(fetchPublicEndpoint.mock.calls[0][1].body).text).toBe("Incident resolved: #7 Checkout down");
 });
 
+it("sends to a Telegram channel saved with white space around its token", async () => {
+  selectQueue.push([incident], people, [{ sourceType: "monitor", sourceId: "mon-1" }], [
+    { id: "p1", type: "telegram", projectId: "project-1", config: { envelope: { botToken: " 123:abc\n", chatId: "-100" } } },
+  ]);
+  await notifyIncidentEvent({ ...base, event: "resolved", assigneeUserId: null });
+  expect(fetchPublicEndpoint.mock.calls[0][0]).toBe("https://api.telegram.org/bot123:abc/sendMessage");
+});
+
 it("keeps the incident link when Telegram text is clipped", async () => {
   selectQueue.push([{ ...incident, title: "x".repeat(5000) }], people, [{ sourceType: "monitor", sourceId: "mon-1" }], [
     { id: "p1", type: "telegram", projectId: "project-1", config: { envelope: { botToken: "123:abc", chatId: "-100" } } },
