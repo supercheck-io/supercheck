@@ -225,6 +225,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
         executeMonitor,
         skipDistributedMonitorGroup,
         dropStaleRegion,
+        lostRegionWasFailing: jest.fn().mockResolvedValue(false),
       });
       jest
         .spyOn(service as any, 'assertBrowserCapability')
@@ -252,6 +253,50 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       expect(job.moveToDelayed).not.toHaveBeenCalled();
       expect(job.updateData).toHaveBeenCalledWith(
         expect.objectContaining({ _regionDropped: true }),
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'gives no verdict when the interrupted region was the failing one (cycle: %s)',
+    async (monitorCycle) => {
+      const { service } = setup();
+      const skipDistributedMonitorGroup = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      const dropStaleRegion = jest.fn();
+      const lostRegionWasFailing = jest.fn().mockResolvedValue(true);
+      Object.assign(service['monitorService'], {
+        executeMonitor: jest
+          .fn()
+          .mockRejectedValue(new CheckInterruptedError('lost')),
+        skipDistributedMonitorGroup,
+        dropStaleRegion,
+        lostRegionWasFailing,
+      });
+      jest
+        .spyOn(service as any, 'assertBrowserCapability')
+        .mockResolvedValue(undefined);
+      const job = {
+        name: EXECUTE_MONITOR_JOB_NAME,
+        data: {
+          monitorId: 'm1',
+          executionGroupId: 'g1',
+          executionLocation: 'eu',
+          expectedLocations: ['us', 'eu'],
+          monitorCycle,
+        },
+        updateData: jest.fn().mockResolvedValue(undefined),
+      };
+      expect(await service['processJob'](job as never)).toEqual([]);
+      // Without eu, us alone would read as a recovery.
+      expect(dropStaleRegion).not.toHaveBeenCalled();
+      expect(lostRegionWasFailing).toHaveBeenCalledWith('m1', 'eu');
+      expect(skipDistributedMonitorGroup).toHaveBeenCalledTimes(1);
+      expect(skipDistributedMonitorGroup).toHaveBeenCalledWith(
+        'm1',
+        'g1',
+        monitorCycle,
       );
     },
   );

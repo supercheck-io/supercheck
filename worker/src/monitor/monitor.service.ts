@@ -666,6 +666,8 @@ export class MonitorService {
         } catch (error) {
           // Only this location has no result; the others still count.
           if (!(error instanceof CheckInterruptedError)) throw error;
+          if (await this.lostRegionWasFailing(jobData.monitorId, location))
+            throw error;
           interrupted = error;
         }
       }
@@ -682,6 +684,34 @@ export class MonitorService {
 
     // Filter out null results (paused or deleting monitors)
     return results.filter((r) => r !== null);
+  }
+
+  /**
+   * True when a region whose check was interrupted is one that keeps the monitor down: judging the cycle by the
+   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. Bounded, since
+   * MAX_CONSECUTIVE_INTERRUPTED_CHECKS interruptions in a row are recorded as an error result.
+   */
+  async lostRegionWasFailing(
+    monitorId: string,
+    location: MonitoringLocation,
+  ): Promise<boolean> {
+    try {
+      const monitor = await this.getMonitorById(monitorId);
+      if (monitor?.status !== 'down') return false;
+      const last = await this.dbService.db.query.monitorResults.findFirst({
+        where: and(
+          eq(schema.monitorResults.monitorId, monitorId),
+          eq(schema.monitorResults.location, location),
+        ),
+        orderBy: [desc(schema.monitorResults.checkedAt)],
+      });
+      return last?.isUp === false;
+    } catch (error) {
+      this.logger.warn(
+        `Unable to read the last result of ${monitorId}/${location}: ${getErrorMessage(error)}`,
+      );
+      return true;
+    }
   }
 
   /**
