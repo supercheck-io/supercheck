@@ -737,15 +737,18 @@ describe('NotificationService', () => {
       expect(result.results[0].error).toContain('must use HTTPS');
     });
 
-    it('sends to a Telegram channel saved with white space around its token', async () => {
+    it('sends to a Telegram channel saved with white space around its token and chat ID', async () => {
       const pasted: NotificationProvider = {
         id: 'p-tg',
         type: 'telegram',
-        config: { botToken: ' 123456:ABC-def\n', chatId: 'c' },
+        config: { botToken: ' 123456:ABC-def\n', chatId: ' -100123 ' },
       };
       await service.sendNotificationToMultipleProviders([pasted], basePayload);
       expect(mockFetch.mock.calls[0][0]).toBe(
         'https://api.telegram.org/bot123456:ABC-def/sendMessage',
+      );
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).chat_id).toBe(
+        '-100123',
       );
     });
 
