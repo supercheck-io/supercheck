@@ -736,7 +736,9 @@ export class MonitorAlertService {
     const notificationPayload: NotificationPayload = {
       type: notificationType,
       title: title,
-      message: monitor.alertConfig.customMessage || message,
+      // The custom text describes the failure, so a recovery keeps its own.
+      message:
+        (type === 'failure' && monitor.alertConfig.customMessage) || message,
       targetName: monitor.name,
       targetId: monitor.id,
       severity: severity,

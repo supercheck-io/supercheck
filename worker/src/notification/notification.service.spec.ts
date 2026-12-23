@@ -961,6 +961,36 @@ describe('NotificationService', () => {
       expect(body.payload.details).toBe('Socket \\ reset\nline2');
     });
 
+    it('fills errorMessage from the reason of a down alert, and only there', async () => {
+      const provider: NotificationProvider = {
+        ...webhookProvider,
+        config: {
+          url: 'https://api.example.com/webhook',
+          bodyTemplate: '{"details": "{{errorMessage}}"}',
+        },
+      };
+      const metadata = {
+        ...basePayload.metadata,
+        errorMessage: undefined,
+        reason: 'GET https://u:p@api.example.com/?token=zz failed',
+      };
+      await service.sendNotification(provider, {
+        ...basePayload,
+        type: 'monitor_failure',
+        metadata,
+      });
+      await service.sendNotification(provider, {
+        ...basePayload,
+        type: 'monitor_recovery',
+        metadata,
+      });
+      const details = mockFetch.mock.calls.map(
+        ([, init]) => JSON.parse(init.body).details,
+      );
+      expect(details).toEqual([expect.stringContaining('api.example.com'), '']);
+      expect(details[0]).not.toMatch(/u:p|zz/);
+    });
+
     it('should preserve unknown template variables as-is', async () => {
       const templateProvider: NotificationProvider = {
         ...webhookProvider,

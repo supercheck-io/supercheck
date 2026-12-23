@@ -1206,6 +1206,20 @@ describe('MonitorService', () => {
       expect(result.isUp).toBe(false);
     });
 
+    it('states a certificate failure once, without the advice Node.js gives its operator', async () => {
+      const message =
+        'self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca';
+      const failure = new AxiosError(message, 'DEPTH_ZERO_SELF_SIGNED_CERT');
+      failure.cause = new Error(message);
+      (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
+        throwError(() => failure),
+      );
+      const result = await service['executeHttpRequest']('https://example.com');
+      expect(result.details.errorMessage).toBe(
+        'Code: DEPTH_ZERO_SELF_SIGNED_CERT - self-signed certificate',
+      );
+    });
+
     it('should recognize DNS error code', () => {
       const error = new Error('DNS lookup failed');
       (error as any).code = 'ENOTFOUND';
@@ -5272,6 +5286,50 @@ describe('MonitorService', () => {
         expect.objectContaining({
           currentStatus: 'down',
           reason: 'Monitor is down in 1 location',
+        }),
+      );
+    });
+
+    it('says why a one-location monitor is down', async () => {
+      const monitorWithOneLocation = {
+        ...mockMonitor,
+        status: 'up',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(
+        monitorWithOneLocation,
+      );
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('down');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults(
+        [
+          {
+            ...result('eu-central'),
+            isUp: false,
+            status: 'down',
+            details: { errorMessage: 'Received status code: 500' },
+          },
+        ],
+        { persisted: true },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'down',
+          reason: 'Received status code: 500',
         }),
       );
     });
