@@ -20,7 +20,8 @@ jest.mock("@/utils/db", () => ({
 }));
 
 import { ConnectorPolicyError } from "@/lib/sre/connectors";
-import { connectorSearchErrorMessage, createSreConnector, searchSreConnectorEvidence } from "./sre-connectors";
+import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
+import { ConnectorSourceError, connectorSearchErrorMessage, createSreConnector, searchSreConnectorEvidence } from "./sre-connectors";
 
 const { db } = jest.requireMock("@/utils/db");
 const base = {
@@ -120,5 +121,26 @@ describe("connectorSearchErrorMessage", () => {
 
   it("keeps unknown errors generic", () => {
     expect(connectorSearchErrorMessage(new Error("boom"))).toBe("Failed to search connector evidence");
+  });
+
+  it.each([
+    ["a refused query", new ConnectorQueryRejectedError("request rejected with HTTP 400; check the query syntax for this connector type", 400), "The query failed: request rejected with HTTP 400; check the query syntax for this connector type"],
+    ["refused credentials", new Error("credentials rejected with HTTP 401"), "The query failed: credentials rejected with HTTP 401"],
+    ["a refused connection", Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.9:9090"), { code: "ECONNREFUSED" }) }), "The query failed: Connection refused: nothing is accepting connections at the endpoint host and port (ECONNREFUSED)"],
+    ["a timeout", Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }), "The query failed: Request timed out before the endpoint responded"],
+    ["a code fault", new TypeError("Cannot read properties of undefined"), "Failed to search connector evidence"],
+    ["a fetch failure without a known code", new TypeError("fetch failed"), "Failed to search connector evidence"],
+  ])("explains %s reported by the source", (_name, cause, expected) => {
+    expect(connectorSearchErrorMessage(new ConnectorSourceError(cause))).toBe(expected);
+  });
+
+  it("removes secrets from what the source reported", () => {
+    const message = connectorSearchErrorMessage(new ConnectorSourceError(new Error("request failed for token=sk_live_abcdef1234567890")));
+    expect(message).toContain("The query failed: request failed");
+    expect(message).not.toContain("sk_live_abcdef1234567890");
+  });
+
+  it("explains a query refused before it was sent", () => {
+    expect(connectorSearchErrorMessage(new ConnectorQueryRejectedError("Loki statistics must use a bounded LogQL metric function"))).toBe("The query failed: Loki statistics must use a bounded LogQL metric function");
   });
 });

@@ -78,4 +78,19 @@ describe("searchSreConnectorEvidence", () => {
     );
     expect(mockAudit.mock.calls[0][0].metadata.truncated).toBe(truncated);
   });
+
+  it("passes on why the source refused the query", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSearch.mockRejectedValue(new Error("credentials rejected with HTTP 401"));
+
+    const result = await searchSreConnectorEvidence({
+      id: CONNECTOR_ID,
+      serviceId: SERVICE_ID,
+      query: "severity>=ERROR",
+      timeWindowMinutes: 60,
+      filters: {},
+    });
+
+    expect(result).toEqual({ success: false, error: "The query failed: credentials rejected with HTTP 401" });
+  });
 });

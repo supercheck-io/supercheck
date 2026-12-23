@@ -21,6 +21,8 @@ import {
 } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
+import { describeConnectionError } from "@/lib/sre/connectors/connection-error";
+import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
 import {
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
@@ -1843,7 +1845,9 @@ export async function searchSreConnectorEvidence(
       endpointUrl,
       credential: directConnectorCredential(credential),
     });
-    const rawEvidence = await directConnector.search(params);
+    const rawEvidence = await directConnector.search(params).catch((error: unknown) => {
+      throw new ConnectorSourceError(error);
+    });
     const sanitized = sanitizeConnectorEvidence(
       rawEvidence,
       decision.effectiveLimits,
@@ -1925,10 +1929,25 @@ const POLICY_ERROR_MESSAGES: Record<string, string> = {
   read_only_violation: "This connector is not read-only, so it cannot be searched.",
 };
 
-/** Known policy rejections get a clear message; anything else stays generic. */
+/** What the connected source, not Supercheck, reported while a query ran. */
+export class ConnectorSourceError extends Error {
+  constructor(cause: unknown) {
+    super("Connector source request failed", { cause });
+    this.name = "ConnectorSourceError";
+  }
+}
+
+/** Policy rejections and faults the source reported get a clear message; anything else stays generic. */
 export function connectorSearchErrorMessage(error: unknown): string {
   if (error instanceof ConnectorPolicyError) {
     return POLICY_ERROR_MESSAGES[error.decision.code] ?? error.decision.reason;
+  }
+  const cause = error instanceof ConnectorSourceError ? error.cause : error instanceof ConnectorQueryRejectedError ? error : null;
+  if (cause instanceof Error) {
+    const message = describeConnectionError(cause, cause.message);
+    // Connectors throw plain errors with text meant for people; a TypeError without a network code is a fault in our code.
+    const written = cause.name === "Error" || cause instanceof ConnectorQueryRejectedError;
+    if (message !== cause.message || written) return `The query failed: ${redactConnectorText(message)}`;
   }
   return "Failed to search connector evidence";
 }

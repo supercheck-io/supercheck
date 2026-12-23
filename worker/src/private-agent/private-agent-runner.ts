@@ -2345,6 +2345,19 @@ async function submitResult(
   }
 }
 
+/** fetch only says "fetch failed"; the reason (refused, unknown host, bad certificate) is a code on its cause. */
+function failureText(error: Error): string {
+  let current: unknown = error.cause;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(code)) {
+      return `Could not connect to the endpoint (${code})`;
+    }
+    current = current.cause;
+  }
+  return error.message;
+}
+
 export async function processLeasedJob(
   config: PrivateAgentConfig,
   leased: { job: LeasedJob; leaseToken: string },
@@ -2355,7 +2368,7 @@ export async function processLeasedJob(
   } catch (error) {
     const errorCode =
       error instanceof Error
-        ? clip(error.message, 100, credentialSecrets(leased.job))
+        ? clip(failureText(error), 100, credentialSecrets(leased.job))
         : 'private_agent_job_error';
     await submitResult(config, leased, 'failed', undefined, errorCode);
     console.warn(`Private Agent job failed: ${errorCode}`);
