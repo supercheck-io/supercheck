@@ -501,7 +501,9 @@ export class JobNotificationService {
       const payload: NotificationPayload = {
         type: payloadType,
         title,
-        message: alertConfig.customMessage || message,
+        // The custom message describes a failure, so a success or recovery always states what happened.
+        message:
+          (alertType !== 'job_success' && alertConfig.customMessage) || message,
         targetName: job.name,
         targetId: job.id,
         severity,
