@@ -24,6 +24,19 @@ jest.mock("@/lib/email-service", () => ({
 jest.mock("@/lib/email-renderer", () => ({
   renderOwnershipTransferEmail: async (p: { recipient: string; otherPersonName: string }) => ({ subject: p.recipient, html: p.otherPersonName, text: "t" }),
 }));
+let mockAdminId = "";
+let mockBeforeUserDeletion: () => Promise<unknown> = async () => {};
+jest.mock("@/lib/admin", () => ({ requireAdmin: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getCurrentUser: async () => ({ id: mockAdminId }) }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
+jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: async () => false }));
+jest.mock("@/lib/session-security", () => ({ checkAdminRateLimit: async () => ({ allowed: true }) }));
+jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeUserApiCredentials: jest.fn() }));
+jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
+// The route calls this after its first ownership check and before its transaction.
+jest.mock("@/lib/deletion/organization", () => ({ soleMemberOrganizations: async () => { await mockBeforeUserDeletion(); return []; } }));
+import { NextRequest } from "next/server";
+import { DELETE as deleteUser } from "@/app/api/admin/users/[id]/route";
 import { requireUserAuthContext } from "@/lib/auth-context";
 import { leaveOrganization } from "./leave-organization";
 import { sendOwnershipTransferEmails, transferOwnership } from "./transfer-ownership";
@@ -187,6 +200,43 @@ it("never leaves the organization without an owner when the target leaves at the
     expect((results.find((r) => r.status === "rejected") as PromiseRejectedResult).reason).toMatchObject({ status: expect.any(Number) });
     expect(Object.values(await roles()).filter((role) => role === "org_owner")).toHaveLength(1);
   }
+});
+
+describe("when an administrator deletes the new owner's account at the same moment", () => {
+  const remove = () => deleteUser(new NextRequest(`http://localhost/api/admin/users/${editor}`, { method: "DELETE" }), { params: Promise.resolve({ id: editor }) });
+  beforeEach(() => { mockAdminId = outsider; mockBeforeUserDeletion = async () => {}; });
+
+  it("keeps the account when the transfer lands after the first ownership check", async () => {
+    mockBeforeUserDeletion = () => transfer();
+    const response = await remove();
+    expect(response.status).toBe(409);
+    expect(await roles()).toMatchObject({ [editor]: "org_owner" });
+  });
+
+  it("refuses the transfer when the account is already gone", async () => {
+    expect((await remove()).status).toBe(200);
+    await expect(transfer()).rejects.toMatchObject({ status: 404 });
+    expect(await roles()).toMatchObject({ [owner]: "org_owner" });
+  });
+
+  it("lets exactly one of the two win", async () => {
+    for (let round = 0; round < 5; round++) {
+      await client`DELETE FROM member WHERE organization_id = ${organizationId}`;
+      editor = await addUser(`Editor${round}`);
+      await mockDatabase.insert(schema.member).values([
+        { userId: owner, organizationId, role: "org_owner", createdAt: new Date() },
+        { userId: editor, organizationId, role: "project_editor", createdAt: new Date() },
+      ]);
+      const [transferred, removed] = await Promise.allSettled([transfer(), remove()]);
+      const status = (removed as PromiseFulfilledResult<Response>).value.status;
+      if (transferred.status === "fulfilled") expect(status).toBe(409);
+      else {
+        expect(status).toBe(200);
+        expect(transferred.reason).toMatchObject({ status: 404 });
+      }
+      expect(Object.values(await roles()).filter((role) => role === "org_owner")).toHaveLength(1);
+    }
+  });
 });
 
 describe("emails", () => {

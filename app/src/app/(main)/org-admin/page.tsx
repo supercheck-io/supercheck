@@ -929,7 +929,11 @@ function OrgAdminDashboardContent() {
                   members={members ?? []}
                   open={showTransferDialog}
                   onOpenChange={setShowTransferDialog}
-                  onInvite={openInviteDialog}
+                  onInvite={() => {
+                    // The invitation dialog lives in the Members tab and isn't mounted on the others.
+                    handleTabChange("members");
+                    openInviteDialog();
+                  }}
                 />
               )}
               {isOrgOwner && (
