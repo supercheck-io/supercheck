@@ -1,0 +1,61 @@
+/** @jest-environment node */
+import { alertLine, buildPushMessage, deviceWants, inQuietHours, type AlertContent, type AlertDevice } from "./push-copy";
+
+const device = {
+  id: "d", pushToken: "ExponentPushToken[abcdefghij]", platform: "ios", breakThrough: true, criticalAllowed: false, jobFailures: true, hideDetails: false,
+  quietHours: false, quietStart: 1320, quietEnd: 420, timezone: "Asia/Kolkata", projectLevels: {},
+} as AlertDevice & { pushToken: string };
+const incident: AlertContent = { kind: "incident", event: "created", projectId: "p", targetId: "i", title: "Checkout is down", body: "New incident", severity: "sev1" };
+const minor = { ...incident, severity: "sev3" };
+// 23:30 and 12:30 in Kolkata.
+const night = new Date("2026-12-23T18:00:00Z");
+const noon = new Date("2026-12-23T07:00:00Z");
+
+it("keeps quiet hours in the phone's own time zone, across midnight and all day", () => {
+  const quiet = { ...device, quietHours: true };
+  expect(inQuietHours(quiet, night)).toBe(true);
+  expect(inQuietHours(quiet, noon)).toBe(false);
+  expect(inQuietHours({ ...quiet, timezone: "UTC" }, night)).toBe(false);
+  expect(inQuietHours({ ...quiet, quietStart: 0, quietEnd: 0 }, noon)).toBe(true);
+  expect(inQuietHours({ ...quiet, quietStart: 720, quietEnd: 780 }, noon)).toBe(true);
+  expect(inQuietHours(device, night)).toBe(false);
+});
+
+it("delivers a minor incident silently at night but always rings for SEV1", () => {
+  const quiet = { ...device, quietHours: true };
+  const silent = buildPushMessage(quiet, minor, night);
+  expect(silent).toMatchObject({ interruptionLevel: "passive", channelId: "quiet", priority: "normal" });
+  expect(silent.sound).toBeUndefined();
+  expect(buildPushMessage(quiet, incident, night)).toMatchObject({ interruptionLevel: "time-sensitive", channelId: "urgent", priority: "high", sound: "default" });
+});
+
+it("uses a critical alert only when the phone allows it and the person wants it", () => {
+  expect(buildPushMessage({ ...device, criticalAllowed: true }, incident, noon).interruptionLevel).toBe("critical");
+  expect(buildPushMessage({ ...device, criticalAllowed: true, breakThrough: false }, incident, noon)).toMatchObject({ interruptionLevel: "active", channelId: "alerts" });
+  expect(buildPushMessage({ ...device, criticalAllowed: true }, minor, noon).interruptionLevel).toBe("active");
+});
+
+it("keeps names off the lock screen when asked", () => {
+  const text = JSON.stringify(buildPushMessage({ ...device, hideDetails: true }, incident, noon));
+  expect(text).toContain("An incident needs a look");
+  expect(text).not.toContain("Checkout");
+});
+
+it("follows the project's alert level and the job switch", () => {
+  const level = (value: "all" | "high" | "off") => ({ ...device, projectLevels: { p: value } });
+  const job = { kind: "job" as const, projectId: "p", severity: null };
+  expect(deviceWants(device, minor)).toBe(true);
+  expect(deviceWants(level("high"), minor)).toBe(false);
+  expect(deviceWants(level("high"), incident)).toBe(true);
+  expect(deviceWants(level("off"), incident)).toBe(false);
+  expect(deviceWants(level("high"), job)).toBe(true);
+  expect(deviceWants({ ...device, jobFailures: false }, job)).toBe(false);
+  expect(deviceWants({ ...device, pushToken: null }, incident)).toBe(false);
+});
+
+it("puts text on one line, masks secrets and shortens it", () => {
+  expect(alertLine("API\u0000 is\n\tdown", 50)).toBe("API is down");
+  expect(alertLine("a".repeat(60), 20)).toHaveLength(20);
+  expect(alertLine("Authorization: Bearer example-token-value-for-this-test", 100)).not.toContain("example-token-value");
+  expect(alertLine(null, 10)).toBe("");
+});

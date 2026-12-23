@@ -115,6 +115,15 @@ flowchart LR
 - Webhook destinations use SSRF protection (allowlisted hosts, DNS pinning). Notification delivery is strictly outbound; no inbound callback route exists.
 - Record delivery outcome and safe provider diagnostics without blocking the monitor’s terminal persistence indefinitely.
 
+## Mobile app alerts
+
+- `app/src/lib/mobile/`: `notifyIncidentEvent` queues ids only on `mobile-push`; `push-deliver.ts` decides who and how when it sends, from the incident's state at that moment, the person's project access and the phone's own settings. A failure there never holds up email or chat.
+- `mobile_alerts` has one row per person and event. Its `dedupe_key` makes a retry safe, and `pushed_at` marks what already rang. Rows are the app's Alerts list and are deleted after 7 days.
+- Only events someone must act on ring. Good news (`acknowledged`, `resolved`, `recovered`, `ai_finding`) is listed only.
+- A failed job without an open incident, and a monitor with incidents off, are found by the one-minute sweep in `push-sweep.ts`: a job when it starts to fail, a monitor once per outage.
+- The app must create the Android channels named in `push-client.ts` before a push uses them: an unknown channel hides the notification.
+- `POST /api/monitors/{id}/check` queues one normal check (it counts for status, alerts and incidents), at most one per monitor in 30 seconds.
+
 ## Verify
 
 - Unit-test threshold boundaries, state transitions, deduplication, recovery, and partial/missing region behavior.

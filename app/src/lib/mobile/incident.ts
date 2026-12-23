@@ -1,0 +1,166 @@
+import { and, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
+import {
+  monitorResults,
+  monitors,
+  runs,
+  sreAlertEvents,
+  sreIncidentAlerts,
+  sreIncidents,
+  sreInvestigationRecommendations,
+  sreServices,
+  user,
+} from "@/db/schema";
+import type { AuthContext } from "@/lib/auth-context";
+import { liveMonitor } from "@/lib/deletion/visibility";
+import { loadReportFailures } from "@/lib/mobile/report-failure";
+import { getMobileRun, screenshotUrl } from "@/lib/mobile/run";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
+import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
+import { listIncidentResources } from "@/lib/sre/incident-resources";
+import { getDisplayStatus } from "@/lib/sre/incident-status-display";
+import { describeTimelineEvent } from "@/lib/sre/incident-timeline-format";
+import { newestIncidentTimelineEvents } from "@/lib/sre/incident-timeline-query";
+import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
+import { listOpenLinkedStatusPageIncidents } from "@/lib/status-page-incident-core";
+import { db } from "@/utils/db";
+
+const TIMELINE_LIMIT = 30;
+
+/** The monitor or job whose failure opened the incident. */
+async function incidentTrigger(incidentId: string) {
+  const [alert] = await db
+    .select({ type: sreAlertEvents.sourceType, sourceId: sreAlertEvents.sourceId })
+    .from(sreIncidentAlerts)
+    .innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
+    .where(and(eq(sreIncidentAlerts.incidentId, incidentId), eq(sreIncidentAlerts.role, "trigger")))
+    .orderBy(sreIncidentAlerts.createdAt)
+    .limit(1);
+  return alert ?? null;
+}
+
+/** What the check saw when it failed: the error and, for a browser check, the screenshot. */
+async function monitorEvidence(context: AuthContext, monitorId: string, openedAt: Date) {
+  const [monitor] = await db
+    .select({ id: monitors.id, name: monitors.name, type: monitors.type, status: monitors.status, since: monitors.lastStatusChangeAt, lastCheckAt: monitors.lastCheckAt })
+    .from(monitors)
+    .where(and(eq(monitors.id, monitorId), eq(monitors.projectId, context.project.id), eq(monitors.organizationId, context.organizationId), liveMonitor()))
+    .limit(1);
+  if (!monitor) return null;
+  // The first failures come before the incident opens (the alert threshold), so look back a little, but not at an older outage.
+  const [failed] = await db
+    .select({ at: monitorResults.checkedAt, location: monitorResults.location, error: sql<string | null>`${monitorResults.details}->>'errorMessage'`, executionId: monitorResults.testExecutionId, reportUrl: monitorResults.testReportS3Url })
+    .from(monitorResults)
+    .where(and(eq(monitorResults.monitorId, monitorId), eq(monitorResults.isUp, false), gte(monitorResults.checkedAt, new Date(openedAt.getTime() - 60 * 60_000))))
+    .orderBy(desc(monitorResults.checkedAt))
+    .limit(1);
+  if (!failed) return { monitor, failure: null };
+  const [failure] = await loadReportFailures(failed.reportUrl);
+  return {
+    monitor,
+    failure: {
+      at: failed.at,
+      location: failed.location,
+      message: failure?.message ?? failed.error,
+      testTitle: failure?.title ?? null,
+      screenshotUrl: screenshotUrl(failed.executionId, failure?.screenshot),
+    },
+  };
+}
+
+/** The job's run that failed when the incident opened. */
+async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date) {
+  const [failed] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(
+      eq(runs.jobId, jobId),
+      eq(runs.projectId, context.project.id),
+      inArray(runs.status, ["failed", "error"]),
+      // The run ends just before its incident opens.
+      gte(runs.completedAt, new Date(openedAt.getTime() - 60 * 60_000)),
+    ))
+    .orderBy(desc(runs.completedAt))
+    .limit(1);
+  return failed ? getMobileRun(context, failed.id) : null;
+}
+
+/** Everything the app's incident screen shows, or null when the project has no such incident. */
+export async function getMobileIncident(context: AuthContext, incidentId: string) {
+  const scope = { organizationId: context.organizationId, projectId: context.project.id };
+  const assignee = alias(user, "assignee");
+  const [incident] = await db
+    .select({
+      id: sreIncidents.id,
+      number: sreIncidents.incidentNumber,
+      title: sreIncidents.title,
+      severity: sreIncidents.severity,
+      status: sreIncidents.status,
+      serviceName: sreServices.name,
+      assigneeUserId: sreIncidents.assigneeUserId,
+      assigneeName: assignee.name,
+      acknowledgedAt: sreIncidents.acknowledgedAt,
+      resolvedAt: sreIncidents.resolvedAt,
+      resolutionSummary: sreIncidents.resolutionSummary,
+      rootCause: sreIncidents.rootCauseSummary,
+      confidence: sreIncidents.confidenceScore,
+      createdAt: sreIncidents.createdAt,
+    })
+    .from(sreIncidents)
+    .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
+    .leftJoin(assignee, eq(assignee.id, sreIncidents.assigneeUserId))
+    .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, scope.organizationId), eq(sreIncidents.projectId, scope.projectId)))
+    .limit(1);
+  if (!incident) return null;
+
+  const canUpdate = checkPermissionWithContext("sre_incident", "update", context);
+  const [events, trigger, resources, suggestion, statusPageIncidents, people] = await Promise.all([
+    newestIncidentTimelineEvents(incidentId),
+    incidentTrigger(incidentId),
+    listIncidentResources(scope, incidentId),
+    db
+      .select({ text: sreInvestigationRecommendations.recommendationText })
+      .from(sreInvestigationRecommendations)
+      .where(and(
+        eq(sreInvestigationRecommendations.incidentId, incidentId),
+        isNull(sreInvestigationRecommendations.supersededById),
+        ne(sreInvestigationRecommendations.applicationStatus, "skipped"),
+      ))
+      .orderBy(desc(sreInvestigationRecommendations.createdAt))
+      .limit(1),
+    checkPermissionWithContext("status_page", "view", context) ? listOpenLinkedStatusPageIncidents(scope, incidentId) : [],
+    canUpdate ? listAssignableUsers(scope.organizationId, scope.projectId) : [],
+  ]);
+  const recent = events.slice(-TIMELINE_LIMIT).reverse();
+  const canViewMonitors = checkPermissionWithContext("monitor", "view", context);
+  const sourceId = trigger?.sourceId;
+  const [refs, monitor, run] = await Promise.all([
+    loadTimelineRefs(db, { ...scope, rows: recent }),
+    trigger?.type === "monitor" && sourceId && canViewMonitors ? monitorEvidence(context, sourceId, incident.createdAt) : null,
+    trigger?.type === "job" && sourceId && checkPermissionWithContext("job", "view", context) ? jobEvidence(context, sourceId, incident.createdAt) : null,
+  ]);
+  const actorIds = refs.users;
+  const rootCause = storedRootCause(incident.rootCause);
+  return {
+    incident: {
+      ...incident,
+      displayStatus: getDisplayStatus(incident.status, incident.acknowledgedAt).value,
+      rootCause,
+      // A confidence belongs to a root cause; without one it would describe nothing.
+      confidence: rootCause && incident.confidence != null ? Number(incident.confidence) : null,
+      suggestedFix: suggestion[0]?.text ?? null,
+    },
+    trigger: { monitor: monitor?.monitor ?? null, failure: monitor?.failure ?? null, run },
+    resources,
+    timeline: recent.map((event) => ({
+      id: event.id,
+      at: event.createdAt,
+      actor: event.actorUserId ? (actorIds?.[event.actorUserId] ?? null) : null,
+      ...describeTimelineEvent(event, refs),
+    })),
+    statusPageIncidents,
+    people: people.map(({ id, name }) => ({ id, name })),
+  };
+}

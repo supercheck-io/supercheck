@@ -1,0 +1,459 @@
+/** @jest-environment node */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { eq } from "drizzle-orm";
+import * as schema from "@/db/schema";
+
+let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
+jest.mock("@/utils/db", () => ({
+  get db() {
+    return mockDatabase;
+  },
+}));
+// The real better-auth instance eagerly binds the DB at import time.
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
+jest.mock("@/lib/session", () => ({}));
+jest.mock("@/lib/user-avatar", () => ({ pruneAvatars: jest.fn() }));
+const mockSession = jest.fn();
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: () => mockSession() }));
+const mockSend = jest.fn();
+const mockReceipts = jest.fn();
+jest.mock("@/lib/mobile/push-client", () => ({
+  ...jest.requireActual("@/lib/mobile/push-client"),
+  sendPushMessages: (...args: unknown[]) => mockSend(...args),
+  getPushReceipts: (...args: unknown[]) => mockReceipts(...args),
+}));
+
+import type { AuthContext } from "@/lib/auth-context";
+import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
+import { listDevices, requireMobileDevice, revokeDevice, updateDevice } from "./device";
+import { getMobileHome } from "./home";
+import { getMobileIncident } from "./incident";
+import type { PushMessage } from "./push-client";
+import { checkReceipts, deliverIncidentPush, sendTestPush } from "./push-deliver";
+import { sweepMobileAlerts } from "./push-sweep";
+import { getMobileRun } from "./run";
+import { createMobileCode, exchangeMobileCode } from "./sign-in";
+
+const execFileAsync = promisify(execFile);
+const dbName = `mobile_${randomUUID().replaceAll("-", "")}`;
+let maintenance: ReturnType<typeof postgres>;
+let client: ReturnType<typeof postgres>;
+
+type Org = { id: string; projectId: string };
+let org: Org;
+let other: Org;
+let owner: string;
+let viewer: string;
+let outsider: string;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error("TEST_DATABASE_URL required");
+  maintenance = postgres(process.env.TEST_DATABASE_URL, { max: 1, onnotice: () => {} });
+  await maintenance.unsafe(`CREATE DATABASE "${dbName}"`);
+  const target = new URL(process.env.TEST_DATABASE_URL);
+  target.pathname = `/${dbName}`;
+  const appRoot = path.resolve(__dirname, "../../..");
+  await execFileAsync(process.execPath, [path.join(appRoot, "scripts/db-migrate.js")], {
+    cwd: appRoot,
+    env: { ...process.env, DATABASE_URL: target.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
+    timeout: 90000,
+  });
+  client = postgres(target.toString(), { max: 10, onnotice: () => {} });
+  mockDatabase = drizzle(client, { schema });
+}, 100000);
+
+afterAll(async () => {
+  if (client) await client.end({ timeout: 5 });
+  if (maintenance) {
+    await maintenance.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    await maintenance.end({ timeout: 5 });
+  }
+});
+
+async function addOrg(name: string): Promise<Org> {
+  const [row] = await mockDatabase.insert(schema.organization).values({ name, createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: row.id, name: `${name} project` }).returning();
+  return { id: row.id, projectId: project.id };
+}
+
+async function addUser(name: string, organizationId: string, role: "org_owner" | "project_viewer") {
+  const [row] = await mockDatabase.insert(schema.user).values({ name, email: `${randomUUID()}@example.com` }).returning();
+  await mockDatabase.insert(schema.member).values({ organizationId, userId: row.id, role, createdAt: new Date() });
+  return row.id;
+}
+
+async function addSession(userId: string, values: Partial<typeof schema.session.$inferInsert> = {}) {
+  const [row] = await mockDatabase
+    .insert(schema.session)
+    .values({ userId, token: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000), createdAt: new Date(), updatedAt: new Date(), ...values })
+    .returning();
+  return row;
+}
+
+async function addPhone(userId: string, values: Partial<typeof schema.mobileDevices.$inferInsert> = {}) {
+  const session = await addSession(userId);
+  const [device] = await mockDatabase
+    .insert(schema.mobileDevices)
+    .values({ userId, sessionId: session.id, name: "Phone", platform: "ios", pushToken: `ExponentPushToken[${randomBytes(11).toString("hex")}]`, ...values })
+    .returning();
+  return { device, session };
+}
+
+beforeEach(async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  await client`TRUNCATE organization, "user", verification CASCADE`;
+  org = await addOrg("Shop");
+  other = await addOrg("Other");
+  owner = await addUser("Owner", org.id, "org_owner");
+  viewer = await addUser("Viewer", org.id, "project_viewer");
+  // A viewer sees a project only when assigned to it.
+  await mockDatabase.insert(schema.projectMembers).values({ userId: viewer, projectId: org.projectId, role: "project_viewer" });
+  outsider = await addUser("Outsider", other.id, "org_owner");
+  let ticket = 0;
+  mockSend.mockReset().mockImplementation(async (messages: PushMessage[]) => messages.map(() => ({ ok: true, id: `t${++ticket}` })));
+  mockReceipts.mockReset();
+  mockSession.mockReset();
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+const sentTo = () => mockSend.mock.calls.flatMap(([messages]) => messages as PushMessage[]);
+const contextFor = (scope: Org, userId = owner, userRole = "org_owner") =>
+  ({ userId, organizationId: scope.id, orgPendingDeletion: false, isCliAuth: false, project: { id: scope.projectId, name: "p", organizationId: scope.id, isDefault: true, userRole } }) as AuthContext;
+
+describe("sign-in", () => {
+  const verifier = randomBytes(32).toString("base64url");
+  const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
+  const device = { name: "Pixel", platform: "android" as const };
+  const exchange = (code: string, codeVerifier = verifier, now?: Date) => exchangeMobileCode({ code, codeVerifier, device, ipAddress: null, userAgent: null, now });
+
+  it("gives the phone its own 90-day session, once", async () => {
+    const signedInAt = new Date(Date.now() - 86_400_000);
+    const browser = await addSession(owner, { createdAt: signedInAt, activeProjectId: org.projectId });
+    const code = await createMobileCode({ sessionId: browser.id, codeChallenge });
+    const stored = await mockDatabase.select().from(schema.verification);
+    expect(JSON.stringify(stored)).not.toContain(code);
+
+    const [first, second] = await Promise.all([exchange(code), exchange(code)]);
+    const created = (first ?? second)!;
+    expect([first, second].filter(Boolean)).toHaveLength(1);
+    expect(created.userId).toBe(owner);
+    const [phoneSession] = await mockDatabase.select().from(schema.session).where(eq(schema.session.token, created.token));
+    expect(phoneSession.id).not.toBe(browser.id);
+    expect(phoneSession.activeProjectId).toBe(org.projectId);
+    // An old browser sign-in must not become a fresh one on the phone.
+    expect(phoneSession.createdAt.getTime()).toBe(signedInAt.getTime());
+    expect(Math.round((phoneSession.expiresAt.getTime() - Date.now()) / 86_400_000)).toBe(90);
+  });
+
+  it("refuses a wrong secret and spends the code on it", async () => {
+    const code = await createMobileCode({ sessionId: (await addSession(owner)).id, codeChallenge });
+    expect(await exchange(code, "x".repeat(43))).toBeNull();
+    expect(await exchange(code)).toBeNull();
+    expect(await mockDatabase.select().from(schema.mobileDevices)).toHaveLength(0);
+  });
+
+  it("refuses an expired code, a signed-out or impersonated browser, and a banned person", async () => {
+    const late = await createMobileCode({ sessionId: (await addSession(owner)).id, codeChallenge });
+    expect(await exchange(late, verifier, new Date(Date.now() + 3 * 60_000))).toBeNull();
+
+    const gone = await addSession(owner);
+    const goneCode = await createMobileCode({ sessionId: gone.id, codeChallenge });
+    await mockDatabase.delete(schema.session).where(eq(schema.session.id, gone.id));
+    expect(await exchange(goneCode)).toBeNull();
+
+    const impersonated = await addSession(owner, { impersonatedBy: outsider });
+    expect(await exchange(await createMobileCode({ sessionId: impersonated.id, codeChallenge }))).toBeNull();
+
+    const bannedCode = await createMobileCode({ sessionId: (await addSession(owner)).id, codeChallenge });
+    await mockDatabase.update(schema.user).set({ banned: true }).where(eq(schema.user.id, owner));
+    expect(await exchange(bannedCode)).toBeNull();
+  });
+});
+
+describe("devices", () => {
+  it("accepts only a phone's session", async () => {
+    mockSession.mockResolvedValue(null);
+    expect(await requireMobileDevice()).toMatchObject({ status: 401 });
+    const browser = await addSession(owner);
+    mockSession.mockResolvedValue({ user: { id: owner, name: "Owner", email: "o@example.com" }, session: { token: browser.token } });
+    expect(await requireMobileDevice()).toMatchObject({ status: 403 });
+    const phone = await addPhone(owner);
+    mockSession.mockResolvedValue({ user: { id: owner, name: "Owner", email: "o@example.com" }, session: { token: phone.session.token } });
+    expect(await requireMobileDevice()).toMatchObject({ device: { id: phone.device.id }, user: { id: owner } });
+  });
+
+  it("moves a push token to the phone that registers it last and keeps that phone signed in", async () => {
+    const old = await addPhone(viewer);
+    const current = await addPhone(owner, { pushToken: null });
+    const saved = await updateDevice(current.device, { pushToken: old.device.pushToken, projectLevels: { [org.projectId]: "high" } });
+    expect(saved).toMatchObject({ pushToken: old.device.pushToken, projectLevels: { [org.projectId]: "high" } });
+    const [previous] = await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, old.device.id));
+    expect(previous.pushToken).toBeNull();
+    const [session] = await mockDatabase.select().from(schema.session).where(eq(schema.session.id, current.session.id));
+    expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now() + 89 * 86_400_000);
+  });
+
+  it("lists and signs out only the person's own phones, never showing the token", async () => {
+    const mine = await addPhone(owner);
+    const theirs = await addPhone(viewer);
+    const listed = await listDevices(owner);
+    expect(listed.map((row) => row.id)).toEqual([mine.device.id]);
+    expect(JSON.stringify(listed)).not.toContain("PushToken[");
+    expect(await revokeDevice(owner, theirs.device.id)).toBe(false);
+    expect(await revokeDevice(owner, mine.device.id)).toBe(true);
+    expect(await mockDatabase.select().from(schema.mobileDevices)).toHaveLength(1);
+    expect(await mockDatabase.select().from(schema.session).where(eq(schema.session.id, mine.session.id))).toHaveLength(0);
+  });
+});
+
+async function addIncident(values: Partial<typeof schema.sreIncidents.$inferInsert> = {}) {
+  const [row] = await mockDatabase
+    .insert(schema.sreIncidents)
+    .values({ organizationId: org.id, projectId: org.projectId, incidentNumber: 1, title: "Checkout is down", severity: "sev2", ...values })
+    .returning();
+  return row;
+}
+
+describe("incident alerts", () => {
+  const push = (incidentId: string, event: string, extra = {}) => ({ eventId: randomUUID(), incidentId, organizationId: org.id, projectId: org.projectId, event, ...extra });
+
+  it("reaches members of the project only, once, however often it is retried", async () => {
+    const phone = await addPhone(owner);
+    await addPhone(viewer);
+    await addPhone(outsider);
+    const incident = await addIncident();
+    const sent = await deliverIncidentPush(push(incident.id, "created"));
+    expect(sent).toHaveLength(2);
+    expect(sentTo()[0]).toMatchObject({ title: "Checkout is down", body: "New incident in Shop project. SEV2, #1", categoryId: "incident", data: { kind: "incident", targetId: incident.id } });
+    expect(await deliverIncidentPush(push(incident.id, "created"))).toEqual([]);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const alerts = await mockDatabase.select().from(schema.mobileAlerts);
+    expect(alerts.map((row) => row.userId).sort()).toEqual([owner, viewer].sort());
+    const [device] = await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, phone.device.id));
+    expect(device.lastPushAt).not.toBeNull();
+  });
+
+  it("tries again when the push service was unreachable", async () => {
+    await addPhone(owner);
+    const incident = await addIncident();
+    mockSend.mockRejectedValueOnce(new Error("offline"));
+    const event = push(incident.id, "created");
+    await expect(deliverIncidentPush(event)).rejects.toThrow("offline");
+    expect(await deliverIncidentPush(event)).toHaveLength(1);
+    expect(await mockDatabase.select().from(schema.mobileAlerts)).toHaveLength(1);
+  });
+
+  it("does not reach a phone that was signed out, expired, or whose person was removed", async () => {
+    const signedOut = await addPhone(owner);
+    await mockDatabase.delete(schema.session).where(eq(schema.session.id, signedOut.session.id));
+    const expired = await addPhone(owner);
+    await mockDatabase.update(schema.session).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.session.id, expired.session.id));
+    await addPhone(viewer);
+    await mockDatabase.delete(schema.member).where(eq(schema.member.userId, viewer));
+    expect(await deliverIncidentPush(push((await addIncident()).id, "created"))).toEqual([]);
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("lists without ringing once somebody has the incident, and when it is resolved", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ acknowledgedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "created"));
+    await deliverIncidentPush(push(incident.id, "resolved"));
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await mockDatabase.select().from(schema.mobileAlerts)).toHaveLength(2);
+  });
+
+  it("tells only the new assignee, and never the person who did it", async () => {
+    await addPhone(owner);
+    const phone = await addPhone(viewer);
+    const incident = await addIncident({ acknowledgedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: viewer, actorUserId: owner }));
+    expect(sentTo().map((message) => message.to)).toEqual([phone.device.pushToken]);
+    await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: owner, actorUserId: owner }));
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("rings again for a raised severity only on phones that stayed silent", async () => {
+    await addPhone(owner);
+    const quiet = await addPhone(viewer, { projectLevels: { [org.projectId]: "high" } });
+    const incident = await addIncident({ severity: "sev3" });
+    await deliverIncidentPush(push(incident.id, "created"));
+    expect(sentTo()).toHaveLength(1);
+    await mockDatabase.update(schema.sreIncidents).set({ severity: "sev1" }).where(eq(schema.sreIncidents.id, incident.id));
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo().slice(1).map((message) => message.to)).toEqual([quiet.device.pushToken]);
+  });
+
+  it("forgets a dead token, but not one the phone registered since", async () => {
+    const { device } = await addPhone(owner);
+    const token = async () => (await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, device.id)))[0].pushToken;
+    const [ticket] = await deliverIncidentPush(push((await addIncident()).id, "created"));
+    mockReceipts.mockResolvedValue(new Map([[ticket.ticketId, { ok: false, code: "DeviceNotRegistered", gone: true }]]));
+    await mockDatabase.update(schema.mobileDevices).set({ pushToken: "ExponentPushToken[replacement1]" }).where(eq(schema.mobileDevices.id, device.id));
+    await checkReceipts([ticket]);
+    expect(await token()).toBe("ExponentPushToken[replacement1]");
+    mockSend.mockResolvedValueOnce([{ ok: false, code: "DeviceNotRegistered", gone: true }]);
+    expect(await sendTestPush({ ...device, pushToken: "ExponentPushToken[replacement1]" })).toBe("gone");
+    expect(await token()).toBeNull();
+  });
+});
+
+async function addJob(name = "Nightly", scope = org) {
+  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: scope.id, projectId: scope.projectId, name }).returning();
+  return job;
+}
+async function addRun(jobId: string, status: "passed" | "failed" | "error" | "running", minutesAgo: number, values: Partial<typeof schema.runs.$inferInsert> = {}) {
+  const at = new Date(Date.now() - minutesAgo * 60_000);
+  const [run] = await mockDatabase
+    .insert(schema.runs)
+    .values({ jobId, projectId: org.projectId, status, createdAt: at, startedAt: at, completedAt: status === "running" ? null : at, ...values })
+    .returning();
+  return run;
+}
+async function addMonitor(name: string, values: Partial<typeof schema.monitors.$inferInsert> = {}) {
+  const [monitor] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: org.id, projectId: org.projectId, name, type: "http_request", target: "https://example.com", status: "up", ...values })
+    .returning();
+  return monitor;
+}
+
+describe("failures without an incident", () => {
+  it("tells about a job when it starts to fail, not each time, and not for a cancelled run", async () => {
+    await addPhone(owner);
+    const job = await addJob();
+    await addRun(job.id, "passed", 30);
+    await addRun(job.id, "error", 6, { errorDetails: RUN_CANCELLATION_MARKER });
+    const first = await addRun(job.id, "failed", 5);
+    await addRun(job.id, "failed", 2);
+    await sweepMobileAlerts();
+    await sweepMobileAlerts();
+    expect(sentTo().map((message) => message.data.targetId)).toEqual([first.id]);
+    expect(sentTo()[0]).toMatchObject({ title: "Nightly", body: "Job failed in Shop project" });
+  });
+
+  it("waits a minute, and leaves the job to its incident when one opens", async () => {
+    await addPhone(owner);
+    const job = await addJob();
+    await addRun(job.id, "failed", 0.5);
+    await sweepMobileAlerts();
+    expect(mockSend).not.toHaveBeenCalled();
+    const [event] = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values({ organizationId: org.id, projectId: org.projectId, fingerprintHash: "f", sourceType: "job", sourceId: job.id, title: "Nightly failed", firedAt: new Date() })
+      .returning();
+    const incident = await addIncident();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id });
+    await sweepMobileAlerts(new Date(Date.now() + 2 * 60_000));
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
+  it("follows a monitor's own alert once per outage when incidents are off", async () => {
+    await addPhone(owner);
+    const alertConfig = { enabled: true, incidentEnabled: false } as (typeof schema.monitors.$inferInsert)["alertConfig"];
+    const silent = await addMonitor("API", { status: "down", alertConfig });
+    const withIncident = await addMonitor("Web", { status: "down", alertConfig: { ...alertConfig, incidentEnabled: true } as typeof alertConfig });
+    const outageKey = randomUUID();
+    for (const [monitor, ordinal] of [[silent, 1], [silent, 2], [withIncident, 1]] as const) {
+      await mockDatabase.insert(schema.alertHistory).values({
+        message: "down", type: "monitor_failure", target: monitor.name, targetType: "monitor", projectId: org.projectId, monitorId: monitor.id,
+        outageKey: monitor === silent ? outageKey : randomUUID(), alertOrdinal: ordinal, provider: "email", sentAt: new Date(),
+      });
+    }
+    await sweepMobileAlerts();
+    await sweepMobileAlerts();
+    expect(sentTo().map((message) => message.title)).toEqual(["API"]);
+  });
+
+  it("removes alerts after 7 days", async () => {
+    const row = { userId: owner, projectId: org.projectId, kind: "job" as const, event: "failed", targetId: randomUUID(), title: "t", body: "b" };
+    await mockDatabase.insert(schema.mobileAlerts).values([
+      { ...row, dedupeKey: "old", createdAt: new Date(Date.now() - 8 * 86_400_000) },
+      { ...row, dedupeKey: "new" },
+    ]);
+    await sweepMobileAlerts();
+    expect((await mockDatabase.select().from(schema.mobileAlerts)).map((alert) => alert.dedupeKey)).toEqual(["new"]);
+  });
+});
+
+describe("screens", () => {
+  it("counts each monitor once and lists what needs a look, in this project only", async () => {
+    await addMonitor("Up");
+    const down = await addMonitor("Down", { status: "down", lastStatusChangeAt: new Date() });
+    await addMonitor("Paused", { status: "paused" });
+    await addMonitor("Elsewhere", { organizationId: other.id, projectId: other.projectId, status: "down" });
+    const failing = await addJob("Failing");
+    const recovered = await addJob("Recovered");
+    await addRun(failing.id, "failed", 20);
+    const cancelled = await addRun(failing.id, "error", 10, { errorDetails: RUN_CANCELLATION_MARKER });
+    await addRun(recovered.id, "failed", 20);
+    await addRun(recovered.id, "passed", 10);
+    const incident = await addIncident();
+    const [page] = await mockDatabase
+      .insert(schema.statusPages)
+      .values({ organizationId: org.id, projectId: org.projectId, name: "Shop status", subdomain: randomUUID().slice(0, 12), status: "published" })
+      .returning();
+
+    const home = await getMobileHome(contextFor(org));
+    expect(home.monitors).toMatchObject({ counts: { up: 1, down: 1, paused: 1, planned: 0, pending: 0 }, down: [{ id: down.id }] });
+    expect(home.failedJobs?.map((row) => row.jobName)).toEqual(["Failing"]);
+    expect(home.incidents?.open.map((row) => row.id)).toEqual([incident.id]);
+    expect(home.statusPages).toEqual([{ id: page.id, name: "Shop status", incident: null }]);
+    expect((await getMobileHome(contextFor(other, outsider))).incidents?.open).toEqual([]);
+
+    expect(await getMobileRun(contextFor(org), cancelled.id)).toMatchObject({ status: "cancelled", reason: null, job: { name: "Failing" } });
+    expect(await getMobileRun(contextFor(other, outsider), cancelled.id)).toBeNull();
+  });
+
+  it("shows an incident with the check that failed, and nothing to another organization", async () => {
+    const monitor = await addMonitor("Checkout", { status: "down" });
+    const incident = await addIncident();
+    const [event] = await mockDatabase
+      .insert(schema.sreAlertEvents)
+      .values({ organizationId: org.id, projectId: org.projectId, fingerprintHash: "f", sourceType: "monitor", sourceId: monitor.id, title: "down", firedAt: new Date() })
+      .returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id });
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: new Date(), status: "down", isUp: false, isStatusChange: true, details: { errorMessage: "HTTP 503" } });
+
+    const detail = await getMobileIncident(contextFor(org), incident.id);
+    expect(detail).toMatchObject({ incident: { title: "Checkout is down", suggestedFix: null }, trigger: { monitor: { name: "Checkout" }, failure: { message: "HTTP 503", screenshotUrl: null }, run: null } });
+    expect(detail?.people.map((person) => person.id)).toContain(owner);
+    expect(await getMobileIncident(contextFor(other, outsider), incident.id)).toBeNull();
+  });
+});
+
+describe("deleting an account", () => {
+  const remove = (userId: string, confirmedOrganizationIds: string[] = []) =>
+    deleteUserAccount({ userId, actorUserId: userId, confirmedOrganizationIds, deletedOrganizationIds: [], onOrganizationRequested: async () => {}, audit: async () => {} });
+
+  it("names an organization that would be left without an owner", async () => {
+    expect(await soleOwnedOrganization(owner)).toMatchObject({ id: org.id });
+    expect(await soleOwnedOrganization(viewer)).toBeNull();
+    expect(await soleOwnedOrganization(outsider)).toBeNull();
+  });
+
+  it("deletes the person with their phones and keeps what they made", async () => {
+    await addPhone(viewer);
+    const job = await addJob();
+    await mockDatabase.update(schema.jobs).set({ createdByUserId: viewer }).where(eq(schema.jobs.id, job.id));
+    expect(await remove(viewer)).toEqual({ ok: true });
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, viewer))).toHaveLength(0);
+    expect(await mockDatabase.select().from(schema.mobileDevices)).toHaveLength(0);
+    expect((await mockDatabase.select().from(schema.jobs))[0].createdByUserId).toBeNull();
+  });
+
+  it("asks before an organization goes too, then schedules it", async () => {
+    expect(await remove(outsider)).toMatchObject({ ok: false, reason: "confirm_organizations", organizations: [{ id: other.id }] });
+    expect(await remove(outsider, [other.id])).toEqual({ ok: true });
+    const [row] = await mockDatabase.select().from(schema.organization).where(eq(schema.organization.id, other.id));
+    expect(row).toBeDefined();
+    expect(await mockDatabase.select().from(schema.user).where(eq(schema.user.id, outsider))).toHaveLength(0);
+  });
+});

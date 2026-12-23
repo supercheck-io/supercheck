@@ -42,6 +42,8 @@ jest.mock("@/lib/notification-providers/crypto", () => ({
 }));
 const renderIncidentUpdateEmail = jest.fn();
 jest.mock("@/lib/email-renderer", () => ({ renderIncidentUpdateEmail: (...args: unknown[]) => renderIncidentUpdateEmail(...args) }));
+const mockEnqueuePush = jest.fn();
+jest.mock("@/lib/mobile/push-queue", () => ({ enqueueIncidentPush: (...args: unknown[]) => mockEnqueuePush(...args) }));
 const mockWarn = jest.fn();
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unknown[]) => mockWarn(...a) }) }));
 

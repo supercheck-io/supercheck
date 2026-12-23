@@ -1664,6 +1664,7 @@ export async function closeQueue(): Promise<void> {
     Promise.allSettled([
       import("./status-page-scheduler").then((m) => m.shutdownStatusPageScheduler()),
       import("./sre/incident-renotify").then((m) => m.shutdownIncidentRenotifyScheduler()),
+      import("./mobile/push-queue").then((m) => m.shutdownMobilePush()),
       import("@/sre/lib/background-alert-triage-processor").then((m) => m.shutdownSreAlertTriageProcessor()),
       import("@/sre/lib/background-alert-triage-queue").then((m) => m.closeSreAlertTriageQueue()),
       import("./job-scheduler").then((m) => m.cleanupDataLifecycleService()),

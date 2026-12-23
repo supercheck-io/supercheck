@@ -27,6 +27,7 @@ import { getSreAlertTriageQueue } from "@/sre/lib/background-alert-triage-queue"
 import { getStatusPageQueue } from "@/lib/status-page-scheduler";
 import { DELETION_QUEUE } from "@/lib/deletion/queue";
 import { SETUP_SCAN_QUEUE } from "@/lib/setup/scan";
+import { getMobilePushQueue, MOBILE_PUSH_QUEUE } from "@/lib/mobile/push-queue";
 import { getIncidentRenotifyQueue } from "@/lib/sre/incident-renotify";
 
 import type { NextBullBoardAdapterState } from "@/lib/bull-board/next-adapter";
@@ -182,6 +183,7 @@ const initializeBullBoard = async (): Promise<NextBullBoardAdapterState> => {
       new BullMQAdapter(getIncidentRenotifyQueue() ?? (await boardOnlyQueue("sre-incident-renotify")), {
         displayName: "Incident Re-notify",
       }),
+      new BullMQAdapter(getMobilePushQueue() ?? (await boardOnlyQueue(MOBILE_PUSH_QUEUE)), { displayName: "Mobile Alerts" }),
       new BullMQAdapter(await boardOnlyQueue(DELETION_QUEUE), { displayName: "Deletion Purge" }),
       new BullMQAdapter(await boardOnlyQueue(SETUP_SCAN_QUEUE), { displayName: "Setup Scan" }),
     ],

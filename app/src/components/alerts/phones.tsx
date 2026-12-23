@@ -1,0 +1,124 @@
+"use client";
+
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BellOff, LogOut, Smartphone } from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { TableBadge } from "@/components/ui/table-badge";
+import { formatDistanceToNow } from "@/lib/date-utils";
+
+export interface Phone {
+  id: string;
+  name: string;
+  platform: "ios" | "android";
+  appVersion: string | null;
+  pushEnabled: boolean;
+  lastSeenAt: string;
+  lastPushAt: string | null;
+}
+
+const PHONES_KEY = ["mobile-devices"];
+
+/** The signed-in person's phones with the mobile app. Empty while loading or on failure: the tab is an extra. */
+export function usePhones(): Phone[] {
+  const { data } = useQuery({
+    queryKey: PHONES_KEY,
+    queryFn: async () => {
+      const response = await fetch("/api/mobile/devices");
+      if (!response.ok) throw new Error("Could not load your phones");
+      return ((await response.json()) as { devices: Phone[] }).devices;
+    },
+    staleTime: 60_000,
+  });
+  return data ?? [];
+}
+
+function When({ value }: { value: string }) {
+  const date = new Date(value);
+  return <time dateTime={value} title={date.toLocaleString()}>{formatDistanceToNow(date)}</time>;
+}
+
+export function Phones({ phones }: { phones: Phone[] }) {
+  const queryClient = useQueryClient();
+  const [pending, setPending] = useState<Phone | null>(null);
+  const signOut = useMutation({
+    mutationFn: async (phone: Phone) => {
+      const response = await fetch(`/api/mobile/devices/${phone.id}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error("failed");
+    },
+    onSuccess: (_, phone) => {
+      toast.success(`Signed out ${phone.name}`);
+      setPending(null);
+      return queryClient.invalidateQueries({ queryKey: PHONES_KEY });
+    },
+    onError: () => toast.error("Could not sign the phone out. Try again."),
+  });
+
+  return (
+    <>
+      <p className="mb-3 text-sm text-muted-foreground">
+        Only you see your phones. Choose which projects alert each one in the app, under Settings.
+      </p>
+      <ul className="@container grid gap-3">
+        {phones.map((phone) => (
+          <li key={phone.id} className="flex flex-col gap-4 rounded-lg border bg-card p-4 @md:flex-row @md:items-center">
+            <div className="flex min-w-0 flex-1 items-start gap-3">
+              <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+                <Smartphone className="size-5 text-muted-foreground" />
+              </span>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <p className="truncate font-medium leading-tight" title={phone.name}>{phone.name}</p>
+                  {!phone.pushEnabled && (
+                    <TableBadge tone="warning" compact className="gap-1"><BellOff className="size-3.5" aria-hidden />Alerts off</TableBadge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {phone.platform === "ios" ? "iOS" : "Android"}{phone.appVersion ? `, app ${phone.appVersion}` : ""}
+                </p>
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>Last alert {phone.lastPushAt ? <When value={phone.lastPushAt} /> : "never"}</span>
+                  <span>Last opened <When value={phone.lastSeenAt} /></span>
+                </p>
+                {!phone.pushEnabled && (
+                  <p className="text-xs text-muted-foreground">Open the app on this phone and allow notifications to get alerts.</p>
+                )}
+              </div>
+            </div>
+            <Button variant="outline" size="sm" className="self-start @md:self-center" aria-label={`Sign out ${phone.name}`} onClick={() => setPending(phone)}>
+              <LogOut aria-hidden />
+              Sign out
+            </Button>
+          </li>
+        ))}
+      </ul>
+
+      <AlertDialog open={pending !== null} onOpenChange={(open) => !open && !signOut.isPending && setPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sign out {pending?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>It stops getting alerts straight away. You can sign in on it again later.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={signOut.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={signOut.isPending}
+              onClick={(event) => {
+                event.preventDefault();
+                if (pending) signOut.mutate(pending);
+              }}
+            >
+              {signOut.isPending ? "Signing out…" : "Sign out"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
