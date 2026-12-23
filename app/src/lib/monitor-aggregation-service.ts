@@ -420,7 +420,7 @@ async function cycleShapes(input: {
     ),
     sql` OR `,
   );
-  return db.execute<CycleShape>(sql`
+  const query = sql`
     WITH b AS (
       SELECT ${monitorResults.id} AS id, ${monitorResults.monitorId} AS mid, ${monitorResults.executionGroupId} AS gid,
         ${monitorResults.location} AS location, ${monitorResults.isUp} AS is_up,
@@ -465,7 +465,13 @@ async function cycleShapes(input: {
       (${input.nowIso}::timestamptz < COALESCE(deadline_at, first_at + interval '60 minutes')) AS recent,
       strategy, threshold, expected, to_char(first_at at time zone 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cycles
     FROM g
-    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`);
+    GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
+  // PostgreSQL cannot estimate the JSON lists above and assumes millions of rows, so it would spend about a second
+  // compiling a query that runs in milliseconds. SET LOCAL ends with the transaction, so it is safe with a pooler.
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL jit = off`);
+    return tx.execute<CycleShape>(query);
+  });
 }
 
 /**
