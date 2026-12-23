@@ -18,6 +18,8 @@ jest.mock("@/lib/notification-providers/channel-health", () => ({ loadProviderHe
 const decryptConfig = jest.fn();
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (...a: unknown[]) => decryptConfig(...a) }));
 const logAuditEvent = jest.fn();
+const getServiceHealth = jest.fn();
+jest.mock("@/lib/sre/service-health", () => ({ getServiceHealth: (...a: unknown[]) => getServiceHealth(...a) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => logAuditEvent(...a) }));
 
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -677,14 +679,14 @@ describe("MCP tools", () => {
     queue.push([{ sourceServiceId: id(1), targetServiceId: id(2) }, { sourceServiceId: id(3), targetServiceId: id(1) }]);
     queue.push([{ id: id(2), name: "db" }, { id: id(3), name: "web" }]);
     queue.push([{ ownerRef: "core", role: "primary" }]);
-    queue.push([{ health: "healthy", healthScore: "0.9500", windowEnd: new Date(0) }]);
+    getServiceHealth.mockResolvedValueOnce({ health: "healthy", healthScore: 1, explanation: "2 of 2 linked monitors are up.", activeIncidentCount: 0, firingAlertCount: 0 });
     const res = await handlers.get("get_service")!({ id: id(1) });
     expect(res.structuredContent.service).toMatchObject({
       repoUrl: "https://github.com",
       dependsOn: [{ id: id(2), name: "db" }],
       dependedOnBy: [{ id: id(3), name: "web" }],
       owners: [{ team: "core", role: "primary" }],
-      latestHealth: { health: "healthy", healthScore: 0.95 },
+      latestHealth: { health: "healthy", healthScore: 1, explanation: "2 of 2 linked monitors are up." },
     });
     expect(JSON.stringify(res)).not.toMatch(/secret-chan|t=1/);
   });

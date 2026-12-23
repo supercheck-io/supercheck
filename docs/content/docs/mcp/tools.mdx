@@ -40,7 +40,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `list_status_pages` | status pages | `limit`, `cursor` | `id`, `name`, `status`, `subdomain`, `customDomain`, `customDomainVerified`, `headline` |
 | `get_status_page` | status pages | `id` | The page, its components and their monitor IDs. Never subscribers |
 | `list_services` | services | `limit`, `cursor` | `id`, `name`, `description`, `tier`, `environment`, `ownerTeam`, `tags`, `status` |
-| `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, latest health |
+| `get_service` | services | `id` | The service, dependencies in both directions, owning teams, repository host, current health |
 | `list_deployments` | services | `service`, `environment`, `since`, `limit` | Newest first: `id`, `serviceId`, `service`, `environment`, `version`, `status`, `commitSha`, `commitMessage` (cut at 500 characters), `author`, `url` (scheme and host only), `source`, `deployedAt`, `finishedAt`; `truncated` when more exist |
 | `list_variables` | variables | `limit`, `cursor` | `id`, `key`, `type`, `isSecret`, `description`, `updatedAt`. Never values |
 | `list_incidents` | incidents | `limit`, `cursor`, `status`, `severity`, `assignee`, `number`, `search`, `since` | `id`, `incidentNumber` (also sent as `number`, deprecated), `title`, `severity`, `status`, `statusLabel`, `primaryServiceId`, `primaryServiceName` (`null` when none), `createdAt`, `updatedAt`, `resolvedAt`, `assigneeUserId`, `commanderUserId`, `acknowledgedAt`, `acknowledgedByUserId`, `mitigatedAt` |

@@ -1864,7 +1864,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Service, latest health snapshot, and dependency edges"
+            "description": "Service, current health (`health`, `healthScore`, `explanation` and counts of active incidents and firing alerts), and dependency edges"
           },
           "400": {
             "description": "Invalid service ID."

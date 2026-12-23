@@ -21,7 +21,6 @@ import {
   sreInvestigationRecommendations,
   sreInvestigationRuns,
   sreServiceDependencies,
-  sreServiceHealthSnapshots,
   sreServiceOwners,
   sreServices,
   statusPageComponentMonitors,
@@ -41,6 +40,7 @@ import { assertCan, assertCanView, MCP_ORG_PENDING_REASON, McpAccessDeniedError,
 import { getMcpResourceUrl, MCP_HOW_TO_ENABLE, MCP_OPTIONAL_SCOPES, MCP_READ_SCOPE, UNTRUSTED } from "./config";
 import { MCP_OUTPUT_SCHEMAS } from "./output-schemas";
 import { assertNoNul, McpToolFailure, registerSreTools, type ToolRegistrar } from "./sre-tools";
+import { getServiceHealth } from "@/lib/sre/service-health";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { safeExternalUrl, safeJson, safeTarget, safeText } from "./redact";
@@ -823,7 +823,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     return { services: items.map(serviceDto), nextCursor };
   });
 
-  tool("get_service", "Get one service with dependencies, owning teams and latest health." + UNTRUSTED, "sre_service", { id: idArg }, async ({ id }) => {
+  tool("get_service", "Get one service with dependencies, owning teams and current health." + UNTRUSTED, "sre_service", { id: idArg }, async ({ id }) => {
     const [s] = await db
       .select({ ...serviceColumns, repoUrl: sreServices.repoUrl })
       .from(sreServices)
@@ -849,12 +849,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       .from(sreServiceOwners)
       .where(and(eq(sreServiceOwners.serviceId, s.id), eq(sreServiceOwners.ownerType, "team")))
       .limit(MAX_CHILDREN);
-    const [health] = await db
-      .select({ health: sreServiceHealthSnapshots.health, healthScore: sreServiceHealthSnapshots.healthScore, windowEnd: sreServiceHealthSnapshots.windowEnd })
-      .from(sreServiceHealthSnapshots)
-      .where(and(eq(sreServiceHealthSnapshots.projectId, ctx.projectId), eq(sreServiceHealthSnapshots.serviceId, s.id)))
-      .orderBy(desc(sreServiceHealthSnapshots.windowEnd))
-      .limit(1);
+    const health = await getServiceHealth({ organizationId: ctx.organizationId, projectId: ctx.projectId, serviceId: s.id });
     return {
       service: {
         ...serviceDto(s),
@@ -862,7 +857,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
         dependsOn: edges.filter((e) => e.sourceServiceId === s.id).map((e) => ref(e.targetServiceId)).filter(Boolean),
         dependedOnBy: edges.filter((e) => e.targetServiceId === s.id).map((e) => ref(e.sourceServiceId)).filter(Boolean),
         owners: owners.map((o) => ({ team: safeText(o.ownerRef, 200), role: o.role })),
-        latestHealth: health ? { health: health.health, healthScore: num(health.healthScore), windowEnd: iso(health.windowEnd) } : null,
+        latestHealth: { health: health.health, healthScore: health.healthScore, explanation: health.explanation },
       },
     };
   });

@@ -87,10 +87,8 @@ function detailFixture(
     ],
     health: {
       health: "unknown",
-      score: null,
-      stale: false,
-      calculatedAt: now,
-      explanation: "No fresh health snapshot is available.",
+      healthScore: null,
+      explanation: "Link a monitor to see this service's health.",
       activeIncidentCount: 0,
       firingAlertCount: 0,
     },
@@ -223,9 +221,6 @@ describe("ServiceDetailView", () => {
     expect(
       screen.queryByRole("tab", { name: "Topology" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Health score:", { exact: false }),
-    ).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Dependencies/ }), {
       button: 0,
       ctrlKey: false,
@@ -247,9 +242,7 @@ describe("ServiceDetailView", () => {
         initialDetail={detailFixture({
           health: {
             health: "failing",
-            score: 0,
-            stale: false,
-            calculatedAt: when,
+            healthScore: null,
             explanation: "1 firing alert is linked to this service; at least one is SEV1 or SEV2.",
             activeIncidentCount: 0,
             firingAlertCount: 1,
@@ -272,7 +265,7 @@ describe("ServiceDetailView", () => {
     expect(screen.getByRole("link", { name: /#7.*Checkout down.*Resolved/ })).toHaveAttribute("href", "/incidents/inc-1");
     expect(screen.getByRole("link", { name: /#8.*Checkout slow.*Triggered/ })).toBeInTheDocument();
     expect(screen.getByText("firing")).toBeInTheDocument();
-    // Owner and calculated time are inline rows in the side column, not behind a toggle.
+    // The owner is an inline row in the side column, not behind a toggle.
     expect(screen.getByText("Owner").nextElementSibling).toHaveTextContent("payments");
     expect(screen.getByRole("complementary", { name: "Service overview" })).toBeInTheDocument();
   });
@@ -284,9 +277,7 @@ describe("ServiceDetailView", () => {
         initialDetail={detailFixture({
           health: {
             health: "failing",
-            score: 0,
-            stale: false,
-            calculatedAt: when,
+            healthScore: null,
             explanation: "1 firing alert is linked to this service.",
             activeIncidentCount: 0,
             firingAlertCount: 1,
@@ -306,8 +297,6 @@ describe("ServiceDetailView", () => {
     expect(screen.getByText("production")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About recent incidents" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: /^Recent incidents/ })).not.toHaveTextContent("About");
-    // A live alert overrides health with a placeholder score, so no score row.
-    expect(screen.queryByText("Health score")).not.toBeInTheDocument();
     expect(screen.queryByText("Alert 6")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
     expect(screen.getByText("Alert 6")).toBeInTheDocument();
@@ -376,10 +365,11 @@ describe("ServiceDetailView", () => {
     expect(hint).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows a snapshot health score when no live signal overrides it", () => {
+  it("says how many linked monitors are up", () => {
     const base = detailFixture();
-    render(<ServiceDetailView initialDetail={{ ...base, health: { ...base.health, health: "healthy", score: 0.92 } }} />);
-    expect(screen.getByText("Health score").nextElementSibling).toHaveTextContent("92%");
+    render(<ServiceDetailView initialDetail={{ ...base, health: { ...base.health, health: "degraded", healthScore: 0.5, explanation: "1 of 2 linked monitors are up." } }} />);
+    expect(screen.getByText("degraded")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 linked monitors are up.")).toBeInTheDocument();
   });
 
   it("links only http(s) repository URLs", () => {
