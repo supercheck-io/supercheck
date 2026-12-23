@@ -719,6 +719,7 @@ describe('single Playwright execution outcome', () => {
         [pem, pem],
         [pem, JSON.stringify(pem).slice(1, -1)],
         [pem, encodeURIComponent(pem)],
+        ['a"\nb', 'a\\"\\nb'], // short, JSON-escaped
         [colored, colored],
       ]) {
         const { error } = await run(stdout, secret, shown);

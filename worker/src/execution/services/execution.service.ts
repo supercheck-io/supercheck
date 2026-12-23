@@ -1936,7 +1936,11 @@ export class ExecutionService implements OnModuleDestroy {
     const runSecrets = this.decodeRuntimeSecretsFromEnv(env);
     const secrets = Object.fromEntries(
       [
-        ...Object.values(runSecrets),
+        // The shared variants leave out short secrets; in this short text those are redacted too.
+        ...Object.values(runSecrets).flatMap((value) => [
+          value,
+          JSON.stringify(value).slice(1, -1),
+        ]),
         ...secretRedactionVariants(runSecrets),
       ].entries(),
     );
