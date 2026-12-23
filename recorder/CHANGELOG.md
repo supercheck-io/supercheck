@@ -16,7 +16,7 @@ Notable changes to the Supercheck Recorder browser extension for Chrome and Edge
 - **Replay.** Resume and step work in every recording, not only in the first one after the browser starts.
 - **Starting again.** Starting a recording works the first time when the previous recorder is still open, for example after you closed the recorded tab or canceled debugging. A recording started from Supercheck stays linked to it.
 - **Pick locator.** Picking a locator while recording no longer stops the recording.
-- **Test ID attribute.** The attribute set in the options is used for recorded locators and added to the recorded test.
+- **Test ID attribute.** The attribute set in the options is used for recorded locators from the next recording on, and added to the recorded test.
 - **Failed connection.** Supercheck is told when the extension could not store the connection or the recording, instead of being told that it worked.
 - **Incognito replay.** Replaying a recording in an incognito window works reliably, and assertions are recorded there too.
 

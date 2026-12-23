@@ -40,6 +40,7 @@ export function mergeRecordedActions(code: string, before: string[], after: stri
 }
 
 function appendToTest(code: string, text: string) {
-  const end = code.lastIndexOf('\n});');
+  // the last line that only closes the test callback, however the user formats it
+  const end = code.search(/\n[ \t]*\}[ \t]*\)[ \t]*;?\s*$/);
   return end === -1 ? `${code}\n${text}` : `${code.slice(0, end)}\n${text}${code.slice(end)}`;
 }

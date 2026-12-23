@@ -26,6 +26,11 @@ test('removes a line the recording dropped', () => {
   expect(mergeRecordedActions(code(goto, click, '  // note'), [goto, click], [goto])).toBe(code(goto, '  // note'));
 });
 
+test('adds a new action inside a test that is closed in another style', () => {
+  for (const close of ['})', '  });', '});\n'])
+    expect(mergeRecordedActions(`test('test', async () => {\n${goto}\n${close}`, [goto], [goto, click])).toBe(`test('test', async () => {\n${goto}\n${click}\n${close}`);
+});
+
 test('adds actions at the end when the test has no closing line', () => {
   expect(mergeRecordedActions('// draft', [], [goto])).toBe(`// draft\n${goto}`);
 });

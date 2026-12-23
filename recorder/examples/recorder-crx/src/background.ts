@@ -51,8 +51,8 @@ let isRestarting = false;
 const settingsInitializing = loadSettings().then(s => settings = s).catch(() => {});
 
 addSettingsChangedListener(newSettings => {
+  // A test has one test ID attribute, so a new one applies from the next recording.
   settings = newSettings;
-  setTestIdAttributeName(newSettings.testIdAttributeName);
 });
 
 let allowsIncognitoAccess = false;
@@ -108,9 +108,14 @@ async function closeRecording(crxApp: CrxApplication) {
 
   isAttaching = false;
   // A start requested from Supercheck belongs to the next recording, not to this one.
-  const { recordingContext } = await chrome.storage.session.get<{ recordingContext?: StoredRecordingContext }>('recordingContext');
-  if (!recordingContext?.pendingStart)
-    await chrome.storage.session.remove('recordingContext').catch(() => {});
+  try {
+    const { recordingContext } = await chrome.storage.session.get<{ recordingContext?: StoredRecordingContext }>('recordingContext');
+    if (!recordingContext?.pendingStart)
+      await chrome.storage.session.remove('recordingContext');
+  } catch (error) {
+    // The next recording waits for this cleanup, so it must not fail with it.
+    console.error('[Supercheck] Failed to clear the recording context:', error);
+  }
 }
 
 // The recorder can still be open without a recorded tab (closed, or debugging canceled), or while
@@ -239,8 +244,11 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
       if (activeTab) {
         await chrome.tabs.update(activeTabId, { active: true });
         await chrome.windows.update(activeTab.windowId, { focused: true }).catch(() => {});
-        if (mode)
-          await (await getCrxApp(activeTab.incognito)).recorder.setMode(mode);
+        if (mode) {
+          const { recorder } = await getCrxApp(activeTab.incognito);
+          // Picking a locator must not end a running recording.
+          await recorder.setMode(mode === 'inspecting' && recordingModes.includes(recorder.mode()) ? 'recording-inspecting' : mode);
+        }
         return;
       }
       attachedTabIds.delete(activeTabId);

@@ -397,8 +397,11 @@ class EditedCode {
     this._loaded = true;
     this._loading = true;
     try {
-      const [{ actions, options }] = parse(this.code);
+      const [{ actions, options, testIdAttribute }] = parse(this.code);
       this._actions = actions;
+      // what is recorded next has to match the attribute the test uses
+      if (testIdAttribute)
+        this._recorder._context.selectors().setTestIdAttributeName(testIdAttribute);
       const { deviceName, contextOptions } = { deviceName: '', contextOptions: {}, ...options };
       this._recorder.loadScript({ actions, deviceName, contextOptions: contextOptions as LanguageGeneratorOptions['contextOptions'], text: this.code });
     } catch (error) {

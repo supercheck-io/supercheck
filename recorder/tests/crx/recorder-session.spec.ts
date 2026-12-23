@@ -2,7 +2,7 @@ import type { Page, Worker } from '@playwright/test';
 import { test, expect } from './crxRecorderTest';
 import { editCode, getCode } from './utils';
 
-declare function attach(tab: chrome.tabs.Tab): Promise<void>;
+declare function attach(tab: chrome.tabs.Tab, mode?: 'inspecting'): Promise<void>;
 
 // Starts a recording the way the toolbar icon does, in the popup window: the side panel needs a real click.
 async function startFromIcon(extensionServiceWorker: Worker, page: Page) {
@@ -49,6 +49,46 @@ test('should keep recording after picking a locator', async ({ page, attachRecor
   await expect(recordButton(recorderPage)).toHaveClass(/toggled/);
 });
 
+test('should keep recording after the locator shortcut', async ({ context, page, extensionServiceWorker, baseURL }) => {
+  const tabPromise = context.waitForEvent('page', p => p.url() === 'about:blank');
+  const recorderPage = await startFromIcon(extensionServiceWorker, page);
+  const tab = await tabPromise;
+  await tab.goto(`${baseURL}/input/textarea.html`);
+
+  await extensionServiceWorker.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ url: '*://*/input/textarea.html' });
+    await attach(tab, 'inspecting');
+  });
+  const pickButton = recorderPage.getByTitle('Pick locator', { exact: true });
+  await expect(pickButton).toHaveClass(/toggled/);
+  // injected recorder poll period
+  await tab.waitForTimeout(1000);
+  await tab.locator('textarea').click();
+  await expect(pickButton).not.toHaveClass(/toggled/);
+  await expect(recordButton(recorderPage)).toHaveClass(/toggled/);
+
+  await tab.waitForTimeout(1000);
+  await tab.locator('textarea').click();
+  await expect.poll(() => getCode(recorderPage)).toContain(`page.locator('textarea').click()`);
+});
+
+test('should record test IDs with the attribute the edited test uses', async ({ page, attachRecorder, recordAction, baseURL }) => {
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/empty.html`));
+  await page.setContent(`<button data-qa='buy'>Buy</button>`);
+  await recordAction(() => editCode(recorderPage, `import { test, expect } from '@playwright/test';
+
+test.use({ testIdAttribute: 'data-qa' });
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/empty.html');
+});`));
+  // the code is loaded and the page picks up the attribute
+  await page.waitForTimeout(1500);
+  await recordAction(() => page.locator('button').click());
+  expect(await getCode(recorderPage)).toContain(`page.getByTestId('buy').click()`);
+});
+
 test('should keep edits when the next action is recorded', async ({ page, attachRecorder, recordAction, baseURL }) => {
   const recorderPage = await attachRecorder(page);
   await recordAction(() => page.goto(`${baseURL}/input/textarea.html`));
@@ -93,6 +133,22 @@ test('should start again while the recorder is open without its tab', async ({ c
   const secondRecorder = await startFromIcon(extensionServiceWorker, page);
   await expect(recordButton(secondRecorder)).toHaveClass(/toggled/);
   expect(firstRecorder.isClosed()).toBe(true);
+});
+
+test('should start again after the session storage could not be read', async ({ page, extensionServiceWorker }) => {
+  const firstRecorder = await startFromIcon(extensionServiceWorker, page);
+  await extensionServiceWorker.evaluate(() => {
+    const get = chrome.storage.session.get;
+    chrome.storage.session.get = () => {
+      chrome.storage.session.get = get;
+      return Promise.reject(new Error('storage is not available'));
+    };
+  });
+  await firstRecorder.close();
+  await expect.poll(() => isAttached(extensionServiceWorker)).toBe(false);
+
+  const secondRecorder = await startFromIcon(extensionServiceWorker, page);
+  await expect(recordButton(secondRecorder)).toHaveClass(/toggled/);
 });
 
 test('should keep the link to Supercheck when a recording replaces an open one', async ({ page, extensionServiceWorker }) => {
