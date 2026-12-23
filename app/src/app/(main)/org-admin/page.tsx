@@ -9,6 +9,7 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
+import { ListErrorState } from "@/components/shared/list-states";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { fetchQueryAfterCancel } from "@/lib/fetch-query-after-cancel";
@@ -294,7 +295,7 @@ function OrgAdminDashboardContent() {
     requestedSavedQueries && safeTab === "integrations",
   );
 
-  const { details: orgDetails, isLoading: detailsLoading } = useOrgDetails();
+  const { details: orgDetails, isLoading: detailsLoading, error: detailsError, refetch: refetchDetails } = useOrgDetails();
   const {
     members,
     invitations,
@@ -839,11 +840,7 @@ function OrgAdminDashboardContent() {
   if (!orgDetails) {
     return (
       <div className="flex-1 space-y-4 p-4 pt-6">
-        <div className="flex items-center justify-center h-64">
-          <p className="text-muted-foreground">
-            Failed to load organization dashboard
-          </p>
-        </div>
+        <ListErrorState title="Failed to load organization" error={detailsError} onRetry={() => void refetchDetails()} />
       </div>
     );
   }
