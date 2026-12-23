@@ -47,6 +47,7 @@ export interface TestExecutionResult {
   duration?: string;
   billableMs?: number; // Container run time evidenced by Kubernetes; 0 when no container started
   interrupted?: boolean; // Ended by a worker restart: neither a user cancellation nor a failure to alert on
+  timedOut?: boolean; // Stopped at an execution limit: alerted as a timeout, not a failure
   stdout?: string;
   stderr?: string;
   // Additional properties for notifications
@@ -138,6 +139,7 @@ export interface PlaywrightReport {
   suites?: unknown[];
   projects?: unknown[];
   specs?: unknown[];
+  errors?: Array<{ message?: string }>; // Run-level errors, outside any test
   [key: string]: unknown;
 }
 

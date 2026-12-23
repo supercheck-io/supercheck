@@ -1280,8 +1280,18 @@ describe('k6 requirement coverage after a run', () => {
     ['a pass', passed, { finalStatus: 'passed', passedTests: 1 }],
     [
       'a failed threshold',
-      { ...passed, success: false },
-      { finalStatus: 'failed', passedTests: 0 },
+      {
+        ...passed,
+        success: false,
+        error: '1 threshold crossed',
+        reportUrl: 'https://s3/r',
+      },
+      {
+        finalStatus: 'failed',
+        passedTests: 0,
+        withReason: true,
+        hasReport: true,
+      },
     ],
     [
       'a timeout',

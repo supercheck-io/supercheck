@@ -137,6 +137,7 @@ interface PlaywrightExecutionResult {
   success: boolean;
   cancelled?: boolean;
   interrupted?: boolean;
+  timedOut?: boolean;
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
   started?: boolean;
@@ -921,6 +922,7 @@ export class ExecutionService implements OnModuleDestroy {
     // Container run time once the execution pod has actually started.
     let jobBillableMs = 0;
     let finalError: string | null = null;
+    let timeoutError: string | null = null; // set once the run is known to have reached its limit
     let userCancelled = false;
     let interrupted = false;
     let jobStarted = false;
@@ -1142,6 +1144,7 @@ export class ExecutionService implements OnModuleDestroy {
         // A started run is terminal and recorded as the restart, not a cancellation.
         throw new Error(WORKER_INTERRUPTED_ERROR);
       }
+      if (execResult.timedOut) timeoutError = execResult.error;
 
       // 5. Process result and upload report
       // Removed log - only log errors and final summary
@@ -1227,17 +1230,24 @@ export class ExecutionService implements OnModuleDestroy {
         success: overallSuccess,
         error: overallSuccess ? null : finalError,
         reportUrl: s3Url,
-        // Individual results are less meaningful with a combined report,
-        // but we can pass overall status for now.
-        results: testScripts.map((ts) => ({
-          testId: ts.id,
-          success: overallSuccess,
-          error: overallSuccess ? null : finalError,
-          reportUrl: s3Url, // Link to the combined job report
-        })),
+        results: testScripts.map((ts) => {
+          const status = testStatuses[ts.id];
+          // Playwright marks tests the time limit stopped or never reached as skipped.
+          const success =
+            overallSuccess ||
+            status === 'passed' ||
+            (status === 'skipped' && !execResult.timedOut);
+          return {
+            testId: ts.id,
+            success,
+            error: success ? null : finalError,
+            reportUrl: s3Url, // Link to the combined job report
+          };
+        }),
         timestamp,
         duration: durationStr,
         billableMs: jobBillableMs,
+        timedOut: execResult.timedOut,
         stdout: stdout_log,
         stderr: stderr_log,
       };
@@ -1279,7 +1289,7 @@ export class ExecutionService implements OnModuleDestroy {
       const finalStatus = isCancellation ? 'error' : 'failed';
       const errorDetails = isCancellation
         ? RUN_CANCELLATION_MARKER
-        : errorMessage;
+        : (timeoutError ?? errorMessage);
 
       // Attempt to mark DB with appropriate status
       await this.dbService
@@ -1307,6 +1317,7 @@ export class ExecutionService implements OnModuleDestroy {
         results: [],
         timestamp,
         billableMs: jobBillableMs,
+        ...(timeoutError && !isCancellation ? { timedOut: true } : {}),
         ...(interrupted ? { interrupted: true } : {}),
         stdout: stdout_log,
         stderr: stderr_log + ((error as Error).stack || ''),
@@ -1486,6 +1497,7 @@ export class ExecutionService implements OnModuleDestroy {
 
       // Improve error reporting - but preserve original error for cancellation detection
       let extractedError: string | null = null;
+      let timedOut = execResult.timedOut === true;
       if (!execResult.success) {
         // IMPORTANT: Preserve the original error if it contains exit code info (for cancellation detection)
         if (
@@ -1495,6 +1507,10 @@ export class ExecutionService implements OnModuleDestroy {
             execResult.interrupted)
         ) {
           extractedError = execResult.error;
+        } else if (
+          (extractedError = await this.playwrightTimeout(extractedReportsDir))
+        ) {
+          timedOut = true;
         } else if (
           execResult.stderr &&
           execResult.stderr.trim().length > 0 &&
@@ -1526,6 +1542,7 @@ export class ExecutionService implements OnModuleDestroy {
         success: execResult.success,
         cancelled: execResult.cancelled,
         interrupted: execResult.interrupted,
+        timedOut,
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
         started: execResult.started,
@@ -1555,6 +1572,31 @@ export class ExecutionService implements OnModuleDestroy {
         'utf-8',
       ),
     ) as PlaywrightReport;
+  }
+
+  /**
+   * The error for a run Playwright stopped at its own limit for the whole run (globalTimeout), else null.
+   * Read from the report's run-level errors, never from output a test can print.
+   */
+  private async playwrightTimeout(
+    extractedReportsDir: string,
+  ): Promise<string | null> {
+    const report = await this.loadPlaywrightReport(extractedReportsDir).catch(
+      () => undefined,
+    );
+    // The report may have any shape: a throw here would lose the run's measured time.
+    const errors: unknown = report?.errors;
+    for (const error of (Array.isArray(errors) ? errors : []) as unknown[]) {
+      const message = (error as { message?: unknown } | null)?.message;
+      if (typeof message !== 'string') continue;
+      const seconds = message
+        .slice(0, 500)
+        .match(/Timed out waiting ([\d.]+)s for the .+ to run/)?.[1];
+      // Same text as the container deadline, which the run page and alerts may show on Cloud.
+      if (seconds)
+        return `Execution timed out after ${Math.round(Number(seconds) * 1000)}ms`;
+    }
+    return null;
   }
 
   /**
@@ -1699,6 +1741,7 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<Record<string, 'passed' | 'failed' | 'skipped'>> {
     const known = new Set(testIds);
     const statuses: Record<string, 'passed' | 'failed' | 'skipped'> = {};
+    const unfinished = new Set<string>();
     try {
       const parsed = await report;
       const visit = (node: unknown, file?: string) => {
@@ -1714,6 +1757,12 @@ export class ExecutionService implements OnModuleDestroy {
             if (!test) continue;
             if (statuses[testId] === 'failed') continue;
             const attempts = this.extractPlaywrightAttemptStatuses(test);
+            // Not skipped by the script: the run ended before this test finished or started.
+            const cut =
+              test.status === 'skipped' &&
+              typeof test.expectedStatus === 'string' &&
+              test.expectedStatus !== 'skipped';
+            if (cut) unfinished.add(testId);
             const entry = this.isPlaywrightTestFailure(test)
               ? 'failed'
               : attempts.includes('skipped') && !attempts.includes('passed')
@@ -1735,6 +1784,10 @@ export class ExecutionService implements OnModuleDestroy {
       visit(parsed);
     } catch {
       return {};
+    }
+    // Part of the test never ran to its end, so the parts that passed do not make it a pass.
+    for (const id of unfinished) {
+      if (statuses[id] === 'passed') statuses[id] = 'skipped';
     }
     return statuses;
   }
@@ -2061,6 +2114,7 @@ export class ExecutionService implements OnModuleDestroy {
     success: boolean;
     cancelled?: boolean;
     interrupted?: boolean;
+    timedOut?: boolean;
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
     started?: boolean;
@@ -2170,6 +2224,7 @@ export class ExecutionService implements OnModuleDestroy {
       success: containerResult.success,
       cancelled: containerResult.cancelled,
       interrupted: containerResult.interrupted,
+      timedOut: containerResult.timedOut,
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
       started: containerResult.started,

@@ -233,7 +233,7 @@ k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `star
 <Accordions>
 <Accordion title="Notification contents" id="notification-contents">
 
-Every notification has the job name, project, duration and a report link. A failure adds the failed tests and an error summary. On a timeout the job is stopped and partial results are saved.
+Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on.
 
 </Accordion>
 <Accordion title="Deleting jobs" id="deleting-jobs">

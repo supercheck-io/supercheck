@@ -32,6 +32,7 @@ import {
   K6ExecutionService,
   K6ExecutionTask,
   K6ExecutionResult,
+  k6FailureReason,
 } from './k6-execution.service';
 import { k6DeadlineFromScript } from '../k6-deadline';
 import { S3Service } from '../../execution/services/s3.service';
@@ -98,6 +99,43 @@ jest.mock('../../common/utils/file-search', () => ({
 jest.mock('../../common/utils/k6-output', () => ({
   pruneK6Output: jest.fn().mockResolvedValue(undefined),
 }));
+
+describe('k6FailureReason', () => {
+  const failing = {
+    metrics: {
+      // --summary-export: true means the threshold was crossed.
+      http_req_failed: { value: 1, thresholds: { 'rate<0.01': true } },
+      http_req_duration: { avg: 1, thresholds: { 'p(95)<600': false } },
+      checks: { passes: 3, fails: 2 },
+    },
+  };
+
+  it('names the crossed thresholds and counts the failed checks', () => {
+    expect(k6FailureReason(failing, 99)).toBe(
+      '1 threshold crossed: http_req_failed rate<0.01. 2 checks failed. See the report for details.',
+    );
+  });
+
+  it('gives a reason when only checks failed, which k6 exits 0 for', () => {
+    expect(
+      k6FailureReason({ metrics: { checks: { passes: 1, fails: 1 } } }, 0),
+    ).toBe('1 check failed. See the report for details.');
+  });
+
+  it('reads the { ok } form and shortens a long list', () => {
+    const thresholds = Object.fromEntries(
+      Array.from({ length: 7 }, (_, i) => [`p(9${i})<1`, { ok: false }]),
+    );
+    expect(k6FailureReason({ metrics: { m: { thresholds } } }, 99)).toBe(
+      '7 thresholds crossed: m p(90)<1, m p(91)<1, m p(92)<1, m p(93)<1, m p(94)<1 and 2 more. See the report for details.',
+    );
+  });
+
+  it('leaves passing runs and crashes to their own message', () => {
+    expect(k6FailureReason({ metrics: {} }, 0)).toBeNull();
+    expect(k6FailureReason(failing, 137)).toBeNull();
+  });
+});
 
 describe('K6ExecutionService', () => {
   let service: K6ExecutionService;
