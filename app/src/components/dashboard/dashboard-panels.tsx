@@ -109,7 +109,8 @@ export function NeedsAttentionCard({
           {showIncidents ? (
             <Tabs value={active} onValueChange={(value) => setTab(value as "runs" | "incidents")}>
               <TabsList className="h-7">
-                <TabsTrigger value="runs" className="h-5 px-2 text-xs">Runs</TabsTrigger>
+                {/* Runs is active while incidents load, so picking it is no value change; record it or the panel moves away. */}
+                <TabsTrigger value="runs" onClick={() => setTab("runs")} className="h-5 px-2 text-xs">Runs</TabsTrigger>
                 <TabsTrigger value="incidents" className="h-5 px-2 text-xs">Incidents</TabsTrigger>
               </TabsList>
             </Tabs>
