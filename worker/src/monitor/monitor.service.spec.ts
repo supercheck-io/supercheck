@@ -1163,6 +1163,36 @@ describe('MonitorService', () => {
       expect((error as any).code).toBe('ETIMEDOUT');
     });
 
+    it.each([
+      ['canceled', 'ERR_CANCELED', 1, 'Request timed out after 1 second'],
+      [
+        'timeout of 30000ms exceeded',
+        'ECONNABORTED',
+        30,
+        'Request timed out after 30 seconds',
+      ],
+      // The network gave up before the limit: keep its own reason.
+      [
+        'connect ETIMEDOUT 203.0.113.1:443',
+        'ETIMEDOUT',
+        30,
+        'Code: ETIMEDOUT - connect ETIMEDOUT 203.0.113.1:443',
+      ],
+    ])(
+      'words a timeout for people: %s',
+      async (message, code, limit, shown) => {
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () => throwError(() => new AxiosError(message, code)),
+        );
+        const result = await service['executeHttpRequest'](
+          'https://example.com',
+          { timeoutSeconds: limit },
+        );
+        expect(result.status).toBe('timeout');
+        expect(result.details.errorMessage).toBe(shown);
+      },
+    );
+
     it('reports the wall-clock abort of a slow response as a timeout', async () => {
       const abort = new AxiosError('canceled', 'ERR_CANCELED');
       (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
