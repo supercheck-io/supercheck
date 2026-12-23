@@ -88,7 +88,7 @@ const allAccessLevels = [
     fullLabel: "Project Editor",
     description: "Create & edit in selected projects",
     fullDescription:
-      "Create and edit tests, jobs, monitors in selected projects only. Other active team projects remain read-only. Project selection required.",
+      "Create and edit tests, jobs, monitors in selected projects only. Other projects stay hidden. Project selection required.",
     icon: User,
     color: "text-blue-500",
     bgColor: "bg-blue-500/10",
@@ -100,7 +100,7 @@ const allAccessLevels = [
     fullLabel: "Project Admin",
     description: "Full access to selected projects",
     fullDescription:
-      "Full admin permissions in selected projects only. Other active team projects remain read-only. Project selection required.",
+      "Full admin permissions in selected projects only. Other projects stay hidden. Project selection required.",
     icon: Shield,
     color: "text-amber-500",
     bgColor: "bg-amber-500/10",

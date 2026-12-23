@@ -18,7 +18,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **`job keys delete` asks for confirmation.** Add `--force` in scripts and with `--json`, as for `token revoke`.
 - **Options that had no effect are refused.** These used to be ignored, and now fail with the reason:
   - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
-  - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` without the matching `--repeat`.
+  - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` when they do not fit the `--repeat` value. `maintenance update` without `--repeat` uses the saved one.
 - **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
 
 ### Fixed
