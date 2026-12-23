@@ -63,6 +63,11 @@ Add the linked tests to a [job](/docs/app/automate/jobs) and run it. Coverage up
 
 ## How coverage is calculated
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Requirements workflow diagram" tabIndex={0}>
+<div className="min-w-[50rem]">
+
 ```mermaid
 flowchart LR
     R[Requirement] --> L{Linked tests?}
@@ -80,6 +85,9 @@ flowchart LR
     class X failing
     class M missing
 ```
+
+</div>
+</div>
 
 <Callout type="info">
 Coverage uses each test's own result from the job run. Playground runs do not change coverage, and monitors are not linked to requirements.

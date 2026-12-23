@@ -74,6 +74,11 @@ Never expose PostgreSQL, Redis or S3 publicly. Docker-published ports bypass `uf
 
 ## Set up
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Worker setup diagram" tabIndex={0}>
+<div className="min-w-[48rem]">
+
 ```mermaid
 sequenceDiagram
     accTitle: Additional worker setup
@@ -94,6 +99,9 @@ sequenceDiagram
         App-->>You: Check results
     end
 ```
+
+</div>
+</div>
 
 <Steps>
 <Step>

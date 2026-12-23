@@ -53,7 +53,7 @@ Only the title is required; severity defaults to SEV3. The rest can change later
 | Field | Effect |
 |---|---|
 | **Service** | Its owner becomes the assignee. Without one, you are the assignee. |
-| **Affected monitors** | The next alert from a listed monitor, or from a monitor mapped to a listed service, joins this incident instead of opening a new one, even if the monitor has **Open incidents** turned off. It joins as a related alert, so recovery doesn't resolve the incident. A person declared it, so a person resolves it. Listed under **Affected** in the sidebar and editable until resolved |
+| **Affected monitors** | The next alert from a listed monitor, or from a monitor mapped to a listed service, joins this incident instead of opening a new one, even if the monitor has **Open an incident when this alerts** turned off. Recovery doesn't resolve the incident: a person declared it, so a person resolves it. Listed under **Affected** in the sidebar and editable until resolved |
 | **Commander** | A project editor or admin; gets the incident emails |
 | **Post to a status page** | Also posts a public incident on the chosen components with an impact and a first message (needs status page permission). Subscribers are emailed only with **Notify subscribers** (off by default); if they cannot be notified, for example because the page used up its notifications, nothing is saved and you can declare again without it. If the public post fails, the incident is still created, Activity records the failure and you can post again from the status page's **Status updates** tab |
 
@@ -100,9 +100,16 @@ An edit saved from a stale page is refused with **This incident was changed by s
 
 | Tab | Contents |
 |---|---|
-| **Overview** | **Summary**: an AI paragraph with confidence and the first next step, **Right** / **Wrong** and **View investigation** (or **Run investigation** before any analysis). **Activity**: post updates above the event list. **Draft customer update with AI** fills the box with an editable customer-safe draft. **Also post to status page** publishes the note on every linked open status page incident, optionally moving its public status. It emails subscribers only where that post has notifications on, and needs status page update permission. The feed shows old → new values for edits, severity, status and reassignments, linked alerts, and one line each for **AI triage**, **AI investigation** and **Evidence brief** |
+| **Overview** | **Summary**, an AI paragraph with confidence and the first next step, and **Activity**, the updates and event list |
 | **Investigation** | **Conclusion** (first three next steps, **Show all** for the rest), **Hypotheses** (green, amber or grey: validated, inconclusive, ruled out), **Evidence** with an icon per type, run controls and a collapsed **How it was investigated** log |
 | **Post-mortem** | Shown once the incident is resolved. See [Post-mortem](#post-mortem) |
+
+On **Overview**:
+
+- **Summary** has **Right** / **Wrong** and **View investigation**, or **Run investigation** before any analysis.
+- **Activity** shows old → new values for edits, severity, status and reassignments, linked alerts, and one line each for **AI triage**, **AI investigation** and **Evidence brief**. Post updates above the list.
+- **Draft customer update with AI** fills the update box with an editable, customer-safe draft.
+- **Also post to status page** publishes the note on every linked open status page incident and can move its public status. It emails subscribers only where that post has notifications on, and needs status page update permission.
 
 The right column is the same on every tab: **Properties**, **Alerts** and **Similar incidents** (when matched). **Properties** shows **Time to acknowledge**, **Time to resolve** (or **Open for**), assignee, commander, service, start time, a **Status page** row per linked page with **Post to status page** for another, and **Watch** / **Unwatch**.
 
@@ -116,7 +123,7 @@ If an incident can't be opened, the page says whether it was not found, you lack
 |---|---|
 | **Conclusion** | What changed, the blast radius, the strongest signals and the likely cause |
 | **Confidence** | **High**, **Medium**, **Low** or **Inconclusive**. Only an investigation is rated; an evidence brief or triage summary is labelled as such |
-| **Recommended next steps** | Safe checks to run next. The card shows the first |
+| **Next steps** | Safe checks to run next. The card shows the first. After the incident is resolved, the list is called **Suggested checks** |
 | **Hypotheses** | Ranked explanations, each **Validated**, **Ruled out** or **Inconclusive**, with a rationale and evidence |
 
 **Inconclusive** is a normal result. When evidence doesn't establish a cause, the agent says what is missing and lists safe next checks. A hypothesis is **Validated** only when it cites real evidence from this incident. Runs whose output couldn't be validated show a plain summary without hypotheses or confidence.
@@ -203,7 +210,8 @@ API, CLI and config-as-code details:
 | **Skipped alerts** | An alert from a paused or disabled monitor opens nothing. A delayed retry of an already absorbed alert, arriving after resolution, starts no AI triage and adds nothing |
 | **Deleted source** | Deleting a monitor or job resolves its open incidents, acknowledged ones included: *Resolved automatically: the deleted monitor or job's name was deleted.* |
 | **Safety sweep** | Every minute, Supercheck resolves or re-triages incidents that missed a recovery or triage signal, so a restart leaves none stuck. Hand-made incidents are never touched |
-| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. **Open incident** from delivery history follows the same rules (monitor-down, job failed or timed-out): it joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident. Changing a resolved incident's status in **Edit** also reopens it and clears its acknowledgement, resolution summary, root cause and confidence |
+| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. Changing a resolved incident's status in **Edit** also reopens it, and clears its acknowledgement too |
+| **Open from delivery history** | **Open incident** on a monitor-down, job failed or timed-out alert joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident |
 
 Set per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity** and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
 
@@ -251,7 +259,13 @@ One **Default policy** per project, edited from **Organization → Projects → 
 | **Email the service owners for SEV1 and SEV2** | Also emails the service owners when a SEV1 or SEV2 opens |
 | **Remind if nobody acknowledges** | First after 5 to 1,440 minutes from opening or the latest reopening; **then every** M minutes (off reminds once); **at most** K reminders (2 to 10 when repeating, default 3). To policy channels, assignee and commander. The schedule must finish within two days. Incidents over two days old get none. Off by default |
 | **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
-| **Investigate new incidents automatically** | Off by default: full investigations count toward your allowance. SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage, under the same plan and usage limits as a manual start. Covers only incidents opened after you turn it on, using stored evidence, not live sources. A manual run of another type doesn't block it. A failed run retries on a later trigger, up to three attempts. It is skipped while three runs are in progress in the organization; start it by hand once one finishes. |
+| **Investigate new incidents automatically** | SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage. Off by default, because full investigations count toward your allowance |
+
+**Automatic investigation** covers only incidents opened after you turn it on, and uses stored evidence, not live sources. Plan and usage limits are the same as for a manual start.
+
+- It is skipped while three runs are in progress in the organization. Start it by hand once one finishes.
+- A failed run retries on a later trigger, up to three attempts.
+- A manual run of another type doesn't block it.
 
 Reminders and escalation stop when someone acknowledges or resolves the incident, or lowers its severity (raising it doesn't restart them). A reopen restarts the schedule. They wait during [maintenance windows](/docs/app/monitor#maintenance-windows). An organization sends at most 30 reminders and 30 escalations per hour, separately. The timeline records every reminder, escalation and send that fails everywhere. The CLI reads and changes these settings with `supercheck incident policy get` and `supercheck incident policy set`. MCP `get_incident_policy` reads them.
 
