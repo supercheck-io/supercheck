@@ -216,6 +216,35 @@ it("reads what it needs once per tick, however many components there are, and ke
   expect([...rows.values()].every((row) => row.lastReconciledAt)).toBe(true);
 });
 
+it("keeps going until every due component was looked at, in transactions of a bounded size", async () => {
+  await mockDatabase.insert(schema.statusPageComponents).values(Array.from({ length: 2100 }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}` })));
+  const spy = jest.spyOn(mockDatabase, "transaction");
+  await reconcileStatusPages();
+  expect(spy).toHaveBeenCalledTimes(3);
+  spy.mockRestore();
+  const rows = await mockDatabase.query.statusPageComponents.findMany();
+  expect(rows).toHaveLength(2101);
+  expect(rows.every((row) => row.lastReconciledAt)).toBe(true);
+});
+
+it("finishes the tick when a person reopens the automatic incident during it", async () => {
+  const [other] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: pageId, name: "Other" }).returning();
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  const [earlier] = await mockDatabase.insert(schema.incidents).values({ statusPageId: pageId, sourceComponentId: componentId, name: "Earlier", status: "resolved" }).returning();
+  // The reopen lands after the tick read the open incidents and before it adds its own.
+  await client.unsafe(`CREATE FUNCTION reopen_earlier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    UPDATE incidents SET status = 'investigating' WHERE id = '${earlier.id}'; RETURN NEW; END $$;
+    CREATE TRIGGER reopen_earlier BEFORE INSERT ON incidents FOR EACH ROW EXECUTE FUNCTION reopen_earlier()`);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    await client.unsafe("DROP TRIGGER reopen_earlier ON incidents; DROP FUNCTION reopen_earlier()");
+  }
+  expect(await mockDatabase.query.incidents.findMany()).toEqual([expect.objectContaining({ id: earlier.id, status: "investigating" })]);
+  expect((await mockDatabase.query.statusPageComponents.findFirst({ where: eq(schema.statusPageComponents.id, other.id) }))?.lastReconciledAt).not.toBeNull();
+});
+
 it("opens the automatic incident with the component's impact and notify choice, and resolves it quietly when recovered", async () => {
   await mockDatabase
     .update(schema.statusPageComponents)

@@ -328,17 +328,31 @@ export async function restoreComponentsOfDeletedIncident(tx: Tx, incidentId: str
 
 const COMPONENT_SEVERITY: ComponentStatus[] = ["major_outage", "partial_outage", "degraded_performance", "under_maintenance", "operational"];
 
-/** Components looked at per tick (about once a minute), least recently checked first. */
-const RECONCILE_BATCH_SIZE = 5000;
+/** Components looked at per transaction, least recently checked first. An outage writes several rows for each while they are locked. */
+const RECONCILE_BATCH_SIZE = 1000;
+const MAX_RECONCILE_BATCHES = 5;
+/** No new batch starts after this long, so a slow tick does not hold up the notifications sent after it. */
+const RECONCILE_BUDGET_MS = 10_000;
 
 /** Returns false when another replica holds the reconcile lock (the tick did nothing). */
 export async function reconcileStatusPages(): Promise<boolean> {
+  const startedAt = Date.now();
+  for (let batch = 0; batch < MAX_RECONCILE_BATCHES; batch++) {
+    const reconciled = await reconcileBatch();
+    if (reconciled === null) return batch > 0;
+    if (reconciled < RECONCILE_BATCH_SIZE || Date.now() - startedAt > RECONCILE_BUDGET_MS) break;
+  }
+  return true;
+}
+
+/** Returns how many components it looked at, or null when another replica holds the reconcile lock. */
+async function reconcileBatch(): Promise<number | null> {
   // A transaction lock makes the singleton tick safe across app replicas and retries.
   return db.transaction(async (tx) => {
     const lock = await tx.execute(
       sql`select pg_try_advisory_xact_lock(73194722) as acquired`,
     );
-    if (!lock[0]?.acquired) return false;
+    if (!lock[0]?.acquired) return null;
     // Only rows that are due to start or end; the checks below stay authoritative.
     const dueAt = new Date();
     const scheduled = await tx.query.incidents.findMany({
@@ -563,7 +577,10 @@ export async function reconcileStatusPages(): Promise<boolean> {
             body: messages.autoOutageBody,
             deliverNotifications: component.autoIncidentNotify,
           })
+          // Reopened by a person since the batch was read: that one is open already, and must not fail the batch.
+          .onConflictDoNothing()
           .returning();
+        if (!incident) continue;
         if (page) {
           await linkOpenSreIncident(tx, {
             statusPageIncidentId: incident.id,
@@ -626,7 +643,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
             .values({ incidentId: automatic.id, updateId: update.id });
       }
     }
-    return true;
+    return components.length;
   });
 }
 
