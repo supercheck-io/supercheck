@@ -8,6 +8,7 @@ import {
   MonitorAlertEmail,
   OrganizationDeletionEmail,
   OrganizationInvitationEmail,
+  OwnershipTransferEmail,
   PasswordResetEmail,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
@@ -38,6 +39,8 @@ const templates: Array<[string, React.ReactElement]> = [
   ["usage-notification", <UsageNotificationEmail key="9" organizationName="Acme" notificationType="usage_80_percent" resourceType="k6" usageAmount={800} usageLimit={1000} usagePercentage={80} billingPageUrl="https://app.io/org-admin?tab=subscription" periodEndDate="Tue, 01 Dec 2026 00:00:00 UTC" />],
   ["trial-notification", <TrialNotificationEmail key="10" organizationName="Acme" kind="ending" daysRemaining={1} subscribeUrl="https://app.io/billing" />],
   ["organization-deletion", <OrganizationDeletionEmail key="11" organizationName="Acme" kind="requested" purgeDate={at} settingsUrl="https://app.io/org-admin" />],
+  ["ownership-transfer-new-owner", <OwnershipTransferEmail key="14" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://app.io/org-admin" />],
+  ["ownership-transfer-previous-owner", <OwnershipTransferEmail key="15" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://app.io/org-admin" />],
   ["incident-update", <IncidentUpdateEmail key="12" event="created" incidentNumber={15} title="Checkout failing" severity="sev2" statusLabel="Open" incidentUrl="https://app.io/incidents/i" occurredAt={at} />],
   [
     "monitor-alert",

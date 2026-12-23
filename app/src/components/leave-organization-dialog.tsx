@@ -52,7 +52,7 @@ export function LeaveOrganizationDialog() {
             <AlertDialogTitle>Leave {organization.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {isOwner
-                ? "Organization owners can't leave. You can delete the organization instead."
+                ? "Organization owners can't leave. Transfer ownership or delete the organization first."
                 : "You will lose access to this organization's projects. An administrator will need to invite you again to rejoin."}
             </AlertDialogDescription>
           </AlertDialogHeader>

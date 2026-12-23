@@ -15,6 +15,7 @@
     "getOrganizationDeletion",
     "getProject",
     "cancelOrganizationDeletion",
+    "transferOrganizationOwnership",
     "createProject",
     "addProjectMember",
     "restoreProject",
