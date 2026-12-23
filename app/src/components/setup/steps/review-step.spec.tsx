@@ -93,6 +93,23 @@ describe("ReviewStep", () => {
     expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
   });
 
+  it("hides the warning while creating and shows it again after a run stopped with monitors left", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    monitorPost = ((body: { type: string }) => gate.then(() => ({ ok: true, status: 201, json: async () => ({ id: `m-${body.type}` }) }))) as never;
+    const stopRef = { current: null as (() => Promise<void>) | null };
+    setup({ stopRef, onAddChannel: jest.fn(), ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://a.example.com/", name: "a" }, { url: "https://b.example.com/", name: "b" }] } } }) });
+    expect(screen.getByTestId("setup-no-alerts")).toHaveTextContent("these monitors go");
+    fireEvent.click(screen.getByRole("button", { name: "Create 2 items" }));
+    // Going back to Alerts now would abort the run.
+    await waitFor(() => expect(screen.queryByTestId("setup-no-alerts")).toBeNull());
+    const stopped = stopRef.current!();
+    release();
+    await stopped;
+    await screen.findByRole("button", { name: "Continue creating" });
+    expect(screen.getByTestId("setup-no-alerts")).toHaveTextContent("this monitor goes");
+  });
+
   it("links a created monitor to its page, where the first result shows up", async () => {
     setup({ ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } }) });
     expect(screen.queryByRole("link", { name: "View app.example.com (opens in a new tab)" })).toBeNull();

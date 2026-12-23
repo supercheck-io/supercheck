@@ -193,7 +193,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
   const monitorItems = items.filter((item) => item.step === "monitors");
   // Monitors get their channels when they are created, so this is about the ones still to come.
   const newMonitors = monitorItems.filter((item) => !getCreated()[item.key]).length;
-  const alertsNobody = !started && !completed && savedChannels === 0 && newMonitors > 0;
+  const alertsNobody = !active && !completed && savedChannels === 0 && newMonitors > 0;
   const skippedAlertsWithChannels = skipped.includes("alerts") && savedChannels > 0 && monitorItems.length > 0;
 
   return (
