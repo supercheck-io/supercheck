@@ -1746,6 +1746,33 @@ describe('PlaywrightExecutionProcessor', () => {
         },
       );
 
+      // The service throws this once the container ran, so its text can come from the test or a dependency.
+      it('records a crash after the run as failed even when its text mentions a cancellation', async () => {
+        const message = 'Report upload failed: request was cancelled';
+        mockExecutionService.runSingleTest.mockRejectedValue(
+          new UnrecoverableError(message),
+        );
+        await expect(
+          processor.process(createMockJob(mockTestTask)),
+        ).rejects.toThrow(message);
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          runId,
+          'failed',
+          '0',
+          message,
+        );
+
+        mockExecutionService.runJob.mockRejectedValue(
+          new UnrecoverableError(message),
+        );
+        await expect(
+          processor.process(createMockJob(mockJobTask)),
+        ).rejects.toThrow(message);
+        expect(
+          mockJobNotificationService.handleJobNotifications,
+        ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: false }));
+      });
+
       it('should not treat regular errors as cancellation', async () => {
         mockExecutionService.runSingleTest.mockRejectedValue(
           new Error('Timeout exceeded'),

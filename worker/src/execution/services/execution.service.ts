@@ -25,6 +25,7 @@ import {
 } from '../../common/utils/script-analysis';
 import {
   createSecretStream,
+  secretRedactionVariants,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
@@ -1530,37 +1531,27 @@ export class ExecutionService implements OnModuleDestroy {
           !execResult.stderr.toLowerCase().includes('deprecationwarning')
         ) {
           extractedError = execResult.stderr.trim();
-        } else if (execResult.stdout) {
-          // Look for common Playwright failure summaries in stdout
-          const failureMatch = execResult.stdout.match(/(\d+ failed)/);
-          if (failureMatch) {
-            // Name the first failing test and its error, so `run get` says why without opening the report.
-            const failures = await this.playwrightFailures(
-              extractedReportsDir,
-              runtimeEnvOverrides,
-            );
-            extractedError =
-              failures.length > 1
-                ? `${failureMatch[1]}. Failures: ${failures.join('; ')}. See the report for details.`
-                : failures.length
-                  ? `${failureMatch[1]}. First failure: ${failures[0]}. See the report for details.`
-                  : `${failureMatch[1]}. See the report for details.`;
-          } else {
-            extractedError =
-              'Script execution failed. See the report for details.'; // Fallback if stderr is empty/unhelpful
-          }
         } else {
-          // The runner's output could not be read (its log stream failed), but the report still says what failed.
+          // Name the failing tests and their errors from the report, so `run get` says why without opening it. The
+          // summary line is missing when the runner's output could not be read, or only in part.
+          const summary = execResult.stdout?.match(/(\d+ failed)/)?.[1];
           const failures = await this.playwrightFailures(
             extractedReportsDir,
             runtimeEnvOverrides,
           );
-          extractedError =
+          const reasons = [
+            summary,
             failures.length > 1
-              ? `Failures: ${failures.join('; ')}. See the report for details.`
+              ? `Failures: ${failures.join('; ')}`
               : failures.length
-                ? `First failure: ${failures[0]}. See the report for details.`
-                : 'Script execution failed with no error message.'; // Absolute fallback
+                ? `First failure: ${failures[0]}`
+                : undefined,
+          ].filter(Boolean);
+          extractedError = reasons.length
+            ? `${reasons.join('. ')}. See the report for details.`
+            : execResult.stdout
+              ? 'Script execution failed. See the report for details.'
+              : 'Script execution failed with no error message.';
         }
       }
 
@@ -1939,17 +1930,24 @@ export class ExecutionService implements OnModuleDestroy {
     env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // The run's secrets are redacted before the first line is taken: half of a secret with several lines would no
-    // longer match. ANSI colour codes (ESC [ ... m) go first. Not clipped: callers redact all project secrets again.
-    const secrets = this.decodeRuntimeSecretsFromEnv(env);
+    // The run's secrets, also in encoded or escaped form, are redacted before the first line is taken: half of a secret
+    // with several lines would no longer match. Done before and after the ANSI colour codes (ESC [ ... m) go, since
+    // either the secret or the text around it can contain them. Not clipped: callers redact all project secrets again.
+    const runSecrets = this.decodeRuntimeSecretsFromEnv(env);
+    const secrets = Object.fromEntries(
+      [
+        ...Object.values(runSecrets),
+        ...secretRedactionVariants(runSecrets),
+      ].entries(),
+    );
+    const redact = (text: string) => this.redactSecretsFromText(text, secrets);
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (this.redactSecretsFromText(
-            text
+        ? (redact(
+            redact(text)
               .split(String.fromCharCode(27))
               .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
               .join(''),
-            secrets,
           )
             .split('\n')
             .map((line) => line.trim())
