@@ -872,7 +872,7 @@ export function K6AnalyticsTab({
 
                                     {/* Side-by-side reports view */}
                                     {showReportsView && (
-                                        <div className="grid grid-cols-2 gap-4 h-[600px]">
+                                        <div className="grid grid-cols-1 gap-4 max-sm:auto-rows-[70vh] sm:h-[600px] sm:grid-cols-2">
                                             {/* Left report */}
                                             <div className="flex flex-col border rounded-md overflow-hidden bg-background">
                                                 <div className="flex-1 min-h-0 relative">
