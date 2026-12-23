@@ -202,6 +202,12 @@ export async function checkMonitorApiRateLimit(
 }
 
 /**
+ * Password-reset and verification emails one client IP may trigger per window. Each address keeps its own
+ * limit of 3; this one is wider, so teammates signing up behind one office address are not cut off.
+ */
+export const AUTH_EMAILS_PER_IP = 10;
+
+/**
  * Rate limiting for password reset requests
  * More restrictive than admin operations for security
  */
