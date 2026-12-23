@@ -998,6 +998,11 @@ export class DbService implements OnModuleInit {
         durationMs: 0,
         completedAt: new Date(),
         errorDetails: reason,
+        // Nothing sends the job alert from here, so it is recorded as owed and the stalled-run sweep sends it.
+        metadata: sql`CASE WHEN ${runs.jobId} IS NULL THEN ${runs.metadata} ELSE ${withPendingJobAlert(
+          runs.metadata,
+          sql`jsonb_build_object('finalStatus', 'failed', 'durationSeconds', 0, 'location', ${runs.location}, 'totalTests', 1, 'passedTests', 0, 'withReason', true)`,
+        )} END`,
       })
       .where(
         and(

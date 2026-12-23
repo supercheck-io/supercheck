@@ -3,7 +3,7 @@ import { safeErrorFields } from "@/lib/log-safe-error";
 import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { createOTP } from "@better-auth/utils/otp";
-import { and, eq, isNull, like, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, ne, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { session as sessionTable, twoFactor as twoFactorTable, user as userTable, verification } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -13,6 +13,7 @@ import type { AuthHookContext } from "@/lib/security/login-lockout-hooks";
 import { getRedisConnection } from "@/lib/queue";
 import { TWO_FACTOR_COOKIE } from "./two-factor-gate";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
+import { sessionsHeldBy } from "@/lib/security/user-sessions";
 
 /** Endpoints that change or reveal the second factor. Each needs proof the account holder is present. */
 const SENSITIVE_PATHS = new Set([
@@ -262,8 +263,24 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
 async function revokeOtherSessions(ctx: AuthHookContext, userId: string): Promise<void> {
   const keep = ctx.context.newSession?.session.token;
   if (!keep) return; // No rotated session to keep: never sign the user out of the one they are using.
+  // Through the adapter first: its hooks tell connected OAuth clients that the session ended.
   const sessions = await ctx.context.internalAdapter.listSessions(userId);
   await Promise.all(sessions.filter((s) => s.token !== keep).map((s) => ctx.context.internalAdapter.deleteSession(s.token)));
+  await sweepSessions(userId, keep);
+}
+
+/**
+ * Better Auth finds sessions by user, which misses one the person is using to act as somebody else. A single statement
+ * covers both kinds, so a session that stops acting as somebody else meanwhile cannot fall between two.
+ */
+async function sweepSessions(userId: string, keep?: string): Promise<void> {
+  await db.delete(sessionTable).where(and(sessionsHeldBy(userId), keep ? ne(sessionTable.token, keep) : undefined));
+}
+
+/** Better Auth endpoints that end the caller's own sessions. */
+function endsOwnSessions(ctx: AuthHookContext): boolean {
+  if (ctx.path === "/revoke-sessions" || ctx.path === "/revoke-other-sessions") return true;
+  return ctx.path === "/change-password" && (ctx.body as { revokeOtherSessions?: unknown } | undefined)?.revokeOtherSessions === true;
 }
 
 /** Trusted-device rows skip the second factor for 30 days; remove them whenever the factor or password changes. */
@@ -290,7 +307,7 @@ export async function resetTwoFactor(userId: string): Promise<boolean> {
     // An unfinished setup leaves a row but no factor: remove it, and report that there was nothing to reset.
     if (!updated) return false;
     await revokeTrustedDevices(userId, tx);
-    await tx.delete(sessionTable).where(eq(sessionTable.userId, userId));
+    await tx.delete(sessionTable).where(sessionsHeldBy(userId));
     return true;
   });
 }
@@ -352,6 +369,11 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
     return;
   }
 
+  if (endsOwnSessions(ctx)) {
+    const current = ctx.context.newSession ?? (await getSessionFromCtx(ctx).catch(() => null));
+    const keep = ctx.path === "/revoke-sessions" ? undefined : current?.session.token;
+    if (current) await bestEffort("session cleanup", () => sweepSessions(current.user.id, keep), REVOKE_ATTEMPTS);
+  }
   if (ctx.path === "/change-password") {
     const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
     if (user) await bestEffort("trusted-device cleanup", () => revokeTrustedDevices(user.id), REVOKE_ATTEMPTS);

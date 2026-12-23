@@ -27,10 +27,10 @@ const SRC = path.resolve(__dirname, '..');
 const HELPER = 'db/deletion-visibility';
 const ROOT_TABLES = 'monitors|jobs|runs|k6PerformanceRuns';
 const CHILD_TABLES =
-  'monitorTags|monitorNotificationSettings|jobNotificationSettings|jobTests|monitorResults|alertHistory';
+  'monitorTags|monitorNotificationSettings|jobNotificationSettings|jobTests|monitorResults|alertHistory|monitorIncidentSignals';
 const ALL_TABLES = `${ROOT_TABLES}|${CHILD_TABLES}`;
 const SQL_TABLES =
-  'monitors|jobs|runs|k6_performance_runs|monitor_tags|monitor_notification_settings|job_notification_settings|job_tests|monitor_results|alert_history';
+  'monitors|jobs|runs|k6_performance_runs|monitor_tags|monitor_notification_settings|job_notification_settings|job_tests|monitor_results|alert_history|monitor_incident_signals';
 const QUERIES = new RegExp(
   [
     `\\b(?:${ALL_TABLES})\\s+as\\s+\\w+\\b`,
@@ -67,6 +67,8 @@ const UNFILTERED_OK: Record<string, string> = {
     'decides on the loaded row (monitor.deletingAt) before executing; status writes are by monitor id',
   'monitor/processors/monitor-dynamic-worker.service.ts':
     'reads saved results by monitor id for a cycle the control path already vetted',
+  'monitor-control/incident-signal-outbox.service.ts':
+    'inserts signals of a cycle the control path already vetted; the relay in the app skips monitors being deleted',
   'monitor-control/monitor-cycle.service.ts':
     'decides on loaded rows (monitor.deletingAt) before closing or publishing a cycle',
 };

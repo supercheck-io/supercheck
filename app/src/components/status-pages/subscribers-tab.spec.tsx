@@ -171,6 +171,7 @@ it("labels quarantined rows as Quarantined in the table and CSV export", async (
   const parts: unknown[] = [];
   const RealBlob = global.Blob;
   global.Blob = class extends RealBlob { constructor(p?: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(...(p ?? [])); } } as typeof Blob;
+  const { createObjectURL, revokeObjectURL } = URL;
   URL.createObjectURL = jest.fn(() => "blob:x");
   URL.revokeObjectURL = jest.fn();
   try {
@@ -181,6 +182,7 @@ it("labels quarantined rows as Quarantined in the table and CSV export", async (
     expect(parts.join("")).toContain(",Quarantined,");
   } finally {
     global.Blob = RealBlob;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
   }
 });
 
@@ -196,6 +198,7 @@ it("escapes addresses and URLs in the CSV export", async () => {
   const parts: unknown[] = [];
   const RealBlob = global.Blob;
   global.Blob = class extends RealBlob { constructor(p?: BlobPart[], o?: BlobPropertyBag) { super(p, o); parts.push(...(p ?? [])); } } as typeof Blob;
+  const { createObjectURL, revokeObjectURL } = URL;
   URL.createObjectURL = jest.fn(() => "blob:x");
   URL.revokeObjectURL = jest.fn();
   try {
@@ -206,5 +209,6 @@ it("escapes addresses and URLs in the CSV export", async () => {
     expect(parts.join("")).toContain("'+1+2@example.test,email,");
   } finally {
     global.Blob = RealBlob;
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
   }
 });

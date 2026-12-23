@@ -1,7 +1,8 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { liveMonitor } from '../db/deletion-visibility';
 import * as schema from './schema';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DB_PROVIDER_TOKEN } from './db.constants';
 
 @Injectable()
@@ -34,11 +35,13 @@ export class DbService {
   }
 
   /**
-   * Gets test information by ID for synthetic monitor execution
-   * @param testId The test ID
-   * @returns Test record including script, title, and type
+   * The test a synthetic monitor runs, only while both belong to the same project: its script runs with that
+   * project's variables and secrets, and the monitor's project sees the result.
    */
-  async getTestById(testId: string): Promise<{
+  async getTestById(
+    testId: string,
+    monitorId: string,
+  ): Promise<{
     id: string;
     title: string;
     script: string;
@@ -47,17 +50,27 @@ export class DbService {
     projectId: string | null;
   } | null> {
     try {
-      const test = await this.db.query.tests.findFirst({
-        where: eq(schema.tests.id, testId),
-        columns: {
-          id: true,
-          title: true,
-          script: true,
-          type: true,
-          organizationId: true,
-          projectId: true,
-        },
-      });
+      const [test] = await this.db
+        .select({
+          id: schema.tests.id,
+          title: schema.tests.title,
+          script: schema.tests.script,
+          type: schema.tests.type,
+          organizationId: schema.tests.organizationId,
+          projectId: schema.tests.projectId,
+        })
+        .from(schema.tests)
+        .innerJoin(
+          schema.monitors,
+          and(
+            eq(schema.monitors.id, monitorId),
+            liveMonitor(),
+            sql`${schema.monitors.projectId} IS NOT DISTINCT FROM ${schema.tests.projectId}`,
+            sql`${schema.monitors.organizationId} IS NOT DISTINCT FROM ${schema.tests.organizationId}`,
+          ),
+        )
+        .where(eq(schema.tests.id, testId))
+        .limit(1);
       return test || null;
     } catch (error) {
       this.logger.error(

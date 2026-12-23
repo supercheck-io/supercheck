@@ -58,13 +58,16 @@ async function main() {
 
     // Downgrade the system-level role and invalidate active sessions together
     // so cached auth state cannot keep super_admin access after revocation.
+    // A session used to act as somebody else carries that person's user_id.
     const revokedSessionCount = await sql.begin(async (tx) => {
       await tx`
         UPDATE "user" SET role = 'project_viewer' WHERE id = ${user.id}
       `;
 
       const revokedSessions = await tx`
-        DELETE FROM "session" WHERE user_id = ${user.id} RETURNING id
+        DELETE FROM "session"
+        WHERE user_id = ${user.id} OR impersonated_by = ${user.id}::text
+        RETURNING id
       `;
 
       return revokedSessions.length;

@@ -998,8 +998,10 @@ export class PrometheusConnector extends BaseDirectConnector {
   protected validationRequest() {
     if (!this.endpointUrl)
       throw new Error("Prometheus endpoint URL is required");
+    const now = Math.floor(Date.now() / 1000);
     return fetchJson({
-      url: `${this.endpointUrl}/api/v1/status/runtimeinfo`,
+      // The API every read uses: Mimir, Thanos and other compatible backends have no Prometheus status pages.
+      url: `${this.endpointUrl}/api/v1/query_range?query=${encodeURIComponent("vector(1)")}&start=${now}&end=${now}&step=60`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
     });
@@ -1903,8 +1905,9 @@ export class TempoConnector extends BaseDirectConnector {
 
   protected validationRequest() {
     if (!this.endpointUrl) throw new Error("Tempo endpoint URL is required");
-    return fetchOk({
-      url: `${this.endpointUrl}/ready`,
+    return fetchJson({
+      // The search API that reads use: a gateway or hosted Tempo often does not expose /ready.
+      url: `${this.endpointUrl}/api/search?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
     });
