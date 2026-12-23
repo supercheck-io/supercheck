@@ -561,6 +561,8 @@ async function reconcileBatch(): Promise<number | null> {
         component.autoCreateIncidents &&
         component.showcase &&
         page?.status === "published" &&
+        // Read again: the batch can run for seconds, and an incident on a page unpublished meanwhile would show once it is back.
+        (await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, component.statusPageId)))[0]?.status === "published" &&
         // A failure inside a maintenance window opens no public incident.
         (await anyOutsideMaintenance(tx, liveLinks.filter((association) => ["down", "error", "timeout"].includes(association.monitor.status)).map((association) => association.monitor.id)))
       ) {

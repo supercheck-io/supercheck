@@ -253,6 +253,22 @@ it("finishes the tick when a person reopens the automatic incident during it", a
   expect((await mockDatabase.query.statusPageComponents.findFirst({ where: eq(schema.statusPageComponents.id, other.id) }))?.lastReconciledAt).not.toBeNull();
 });
 
+it("opens no public incident on a page unpublished during the tick", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  // The tick writes the component's new status after it read the pages and before it opens the incident.
+  await client.unsafe(`CREATE FUNCTION unpublish_page() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    UPDATE status_pages SET status = 'draft' WHERE id = '${pageId}'; RETURN NEW; END $$;
+    CREATE TRIGGER unpublish_page BEFORE UPDATE OF status ON status_page_components FOR EACH ROW EXECUTE FUNCTION unpublish_page()`);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    await client.unsafe("DROP TRIGGER unpublish_page ON status_page_components; DROP FUNCTION unpublish_page()");
+  }
+  expect((await mockDatabase.query.statusPages.findFirst())?.status).toBe("draft");
+  expect(await mockDatabase.query.incidents.findMany()).toEqual([]);
+});
+
 it("opens the automatic incident with the component's impact and notify choice, and resolves it quietly when recovered", async () => {
   await mockDatabase
     .update(schema.statusPageComponents)
