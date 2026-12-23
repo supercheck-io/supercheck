@@ -103,8 +103,11 @@ function handleCors(request: NextRequest): NextResponse | null {
     return response;
   }
   
-  // For actual API requests, add CORS headers and pass through
-  const response = NextResponse.next();
+  // For actual API requests, add CORS headers and pass through. Postgres text cannot hold NUL, so a filter or search
+  // with one would end in a 500 in whichever route reads it: refuse it here.
+  const response = request.nextUrl.search.includes("%00")
+    ? NextResponse.json({ error: "Query parameters must not contain NUL characters" }, { status: 400 })
+    : NextResponse.next();
   
   if (allowed && origin) {
     response.headers.set('Access-Control-Allow-Origin', origin);
@@ -313,11 +316,6 @@ export function proxy(request: NextRequest) {
     const response = new NextResponse("Not Found", { status: 404 });
     addSecurityHeaders(response);
     return response;
-  }
-
-  // Postgres text cannot hold NUL, so a filter or search with one would end in a 500 in whichever route reads it.
-  if (pathname.startsWith("/api/") && request.nextUrl.search.includes("%00")) {
-    return NextResponse.json({ error: "Query parameters must not contain NUL characters" }, { status: 400 });
   }
 
   // Handle CORS for API routes first

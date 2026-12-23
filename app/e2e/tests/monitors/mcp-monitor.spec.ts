@@ -55,6 +55,7 @@ test.describe('MCP monitor @monitors', { annotation: { type: ENV_GATED, descript
     await expect(async () => {
       await page.reload();
       await waitForHydration(page);
+      await page.getByTestId('mcp-tools-button').click();
       await expect(page.getByTestId('mcp-tool-list')).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
     for (const tool of STUB_TOOLS) await expect(page.getByTestId('mcp-tool-list')).toContainText(tool.name);
@@ -91,6 +92,7 @@ test.describe('MCP monitor @monitors', { annotation: { type: ENV_GATED, descript
     await expect(async () => {
       await page.reload();
       await waitForHydration(page);
+      await page.getByTestId('mcp-tools-button').click();
       await expect(page.getByTestId('mcp-failure')).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
     await expect(page.getByTestId('mcp-failure')).toContainText('Login failed');
