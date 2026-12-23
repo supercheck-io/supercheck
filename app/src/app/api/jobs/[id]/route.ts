@@ -188,6 +188,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
+    const inherited = { cronSchedule: rawData.cronSchedule === undefined, alertConfig: rawData.alertConfig === undefined, description: rawData.description === undefined };
+    // A stored value sent back only applies if the job is unchanged since it was read here.
+    const usesStoredValue = rawData.name === undefined || Object.values(inherited).some(Boolean);
+
     // Merge updates
     const updateData = {
       jobId,
@@ -197,7 +201,7 @@ export async function PATCH(
       // Omitted: updateJob falls back to the stored tests, so a legacy job over the new test cap stays editable.
       tests: rawData.tests,
       alertConfig: rawData.alertConfig !== undefined ? rawData.alertConfig : (existingJob.alertConfig || undefined),
-      expectedUpdatedAt: rawData.expectedUpdatedAt,
+      expectedUpdatedAt: rawData.expectedUpdatedAt ?? (usesStoredValue ? existingJob.updatedAt?.toISOString() : undefined),
     } as any; // Cast as any to bypass strict UpdateJobData if needed, though structure matches
 
     const result = await updateJob(updateData, {
@@ -205,7 +209,7 @@ export async function PATCH(
       orgPendingDeletion: context.orgPendingDeletion,
       project,
       organizationId,
-      inherited: { cronSchedule: rawData.cronSchedule === undefined, alertConfig: rawData.alertConfig === undefined, description: rawData.description === undefined },
+      inherited,
     });
 
     if (result.success) {
