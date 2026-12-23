@@ -16,3 +16,13 @@ test('every comparison has a dated pricing source, and one outside the pricing t
     for (const row of CAPABILITY_ROWS) assert.ok(names.has(row.name), `${c.slug}: missing row "${row.name}"`);
   }
 });
+
+test('every alternatives page sources each third-party option, and a count in its description matches the list', async () => {
+  const { alternatives } = await import('../src/lib/alternatives.ts');
+  const counts = ['Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+  for (const a of alternatives) {
+    for (const o of a.options) if (o.name !== 'Supercheck') assert.match(o.source ?? '', /^https:\/\//, `${a.slug}: ${o.name} has no source`);
+    const stated = counts.indexOf(a.metaDescription.split(' ')[0]);
+    if (stated >= 0) assert.equal(a.options.length, stated + 3, `${a.slug}: description count`);
+  }
+});
