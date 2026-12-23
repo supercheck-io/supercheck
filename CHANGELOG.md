@@ -19,6 +19,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
 - **Self-hosted K3s version.** New self-hosted installs use K3s 1.37 instead of 1.32, which no longer receives security fixes. Existing installs keep their version: `setup-k3s.sh` warns when it is old, and the self-hosted guide has the upgrade steps.
+- **Faster monitor results and dashboard.** The results list on a monitor page and the dashboard stay fast for monitors with a long history.
+- **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
+- **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
+- **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
 
 ### Fixed
 
@@ -45,6 +49,51 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Runs and dashboard speed.** The Runs list and the dashboard's response times stay fast in projects with a long history of runs and monitor checks.
 - **Self-hosted log size.** Each container in the self-hosted Compose files keeps at most 50 MB of logs, so they can no longer fill the disk.
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
+- **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
+- **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
+- **Incidents from multi-location monitors.** A short outage that ends within a minute now still opens an incident, an acknowledged incident notes when its monitor recovers, and reminders count towards the incident's alerts, also when the monitor only opens incidents.
+- **Incident severity back to Auto.** Changing a monitor's or job's incident **Severity** from a fixed level back to **Auto** is now saved.
+- **Telegram channels.** A Telegram channel whose bot token was pasted with a space now receives alerts, and a token that cannot work is refused when it is saved.
+- **Incident alert count.** An incident no longer shows one alert more than were sent when Supercheck had to recover a missed alert.
+- **Playwright job timeouts.** A Playwright job that reaches its 5 minute limit now sends the **Job timeouts** alert and opens an incident, instead of being reported as an ordinary failure or not at all.
+- **Failure alerts say why.** A failed job's alert now names the first failed test or the crossed k6 thresholds, and counts passed and failed tests correctly.
+- **Reports at the time limit.** A single Playwright test that reaches its 5 minute limit now keeps its report. The extra export time is not charged.
+- **Job updates keep what you leave out.** `supercheck deploy` and `PUT /api/jobs/{id}` no longer turn off a job's alerts or clear its schedule and description when the request leaves them out. Send an empty value to clear one.
+- **Test API.** Creating or updating a test through the API now returns the script as text, as reading it does.
+- **Monitor time range.** The range picked on a monitor's page (24h, 7d or 30d) now stays in the address, so reloading, sharing the link or going back opens the same range.
+- **Editing older monitors.** A monitor saved with an older location rule or a URL that contains credentials can be edited again.
+- **Heartbeat status in the API.** The API and MCP tools show the new status of a heartbeat right after a ping, not a few seconds later.
+- **Deleting a location.** A run that is queued at the moment its location is deleted is no longer lost with the location's queue.
+- **Service health.** A service now shows Healthy, Degraded or Failing from its linked monitors when no incident or alert is open, instead of always Unknown. The API, CLI and MCP show the same.
+- **Deprecated services.** Setting a service to **Deprecated** in Edit now retires its dependencies like Archive does, so its alerts are no longer grouped with neighbouring services.
+- **Linked resource names.** A service keeps showing the name of a linked monitor, job, test, component or k6 run when many newer ones exist, instead of "Unavailable resource".
+- **Incident commander.** Someone made commander of an incident now gets an email.
+- **Incident wording.** Copilot now writes incident numbers as #12 like the rest of the app, the email for a started maintenance says **Under Maintenance** instead of Monitoring, maintenance emails no longer open with a line about an incident, and a note you also posted to a status page says so in **Activity**.
+- **Copilot and resolved incidents.** Copilot no longer offers to acknowledge, assign or resolve an incident that is already resolved.
+- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated for every provider, so a partial result no longer looks complete.
+- **Deleting a Private Agent.** The message for an agent that is still in use now says to delete its connectors, instead of moving them, which is not possible.
+- **Private Agent connector addresses.** A connector with a localhost or cloud metadata address is now refused when you save it, instead of failing when it is used.
+- **Saved query permissions.** Saved queries and alert links now say when your role does not allow a change, instead of showing a general error.
+- **Subscriber messages.** Status page emails, Slack messages, feeds and incident page titles now show the page's public **Headline** instead of its internal **Title**.
+- **Maintenance messages in the page language.** Maintenance reminders and cancellation updates on a status page are now written in the page's language instead of always in English.
+- **Deleting a maintenance window.** Deleting an active window that is on a status page now says to end it first.
+- **Released custom domains.** A custom domain that moved to another status page or was never verified is now cleaned up, and a domain verified during the cleanup is kept.
+- **Subscriber export.** The subscriber CSV export keeps its columns when a webhook URL contains a comma, and spreadsheets no longer read an address as a formula.
+- **Requirements from documents.** Dollar signs in an uploaded document no longer change the text the AI reads.
+- **Tag colors.** Changing only a tag's color, in the API or with `supercheck tag update --color`, no longer undoes a rename made at the same time. The API now accepts a color without a name.
+- **AI credits used up.** AI Create, AI Fix and the k6 comparison analysis now say that the AI credits are used up and what to do next, instead of only asking to wait.
+- **Expired session on a run page.** An open run page now goes to sign in when the session has expired, instead of staying on Running.
+- **Report attachments.** Text and HTML attachments stored in a Playwright report now open as plain text.
+- **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
+- **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
+- **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames and members joining.
+- **Leaving an organization.** The docs and the Leave dialog no longer tell owners to transfer ownership, which Supercheck does not offer.
+- **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
+- **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
+- **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.
+- **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
+- **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
+- **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
 
 ## [1.8.1] - 2026-12-19
 
