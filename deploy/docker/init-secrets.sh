@@ -90,7 +90,7 @@ SIGNUP_ENABLED=true
 ALLOWED_EMAIL_DOMAINS=
 
 # ────────────────────────────────────────────────────────────
-# OPTIONAL: OAuth Provider (GitHub / Google)
+# OPTIONAL: OAuth Provider (GitHub / Google / Apple)
 # ────────────────────────────────────────────────────────────
 # GitHub OAuth (https://github.com/settings/developers)
 # - Homepage URL: http://localhost:3000 (or your domain)
@@ -102,6 +102,13 @@ GITHUB_CLIENT_SECRET=
 # - Redirect URI: http://localhost:3000/api/auth/callback/google
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+
+# Sign in with Apple (https://developer.apple.com/account/resources), needs an HTTPS domain
+# - Return URL: https://your-domain/api/auth/callback/apple
+# APPLE_CLIENT_ID=
+# APPLE_TEAM_ID=
+# APPLE_KEY_ID=
+# APPLE_PRIVATE_KEY=
 
 # ────────────────────────────────────────────────────────────
 # OPTIONAL: Domain Configuration (for HTTPS deployment)

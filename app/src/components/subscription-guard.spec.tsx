@@ -61,6 +61,7 @@ function makeAppConfig(
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,
+    isAppleEnabled: false,
     isSignupEnabled: true,
     allowedEmailDomains: [],
     emailVerification: true,

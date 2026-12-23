@@ -113,6 +113,7 @@ function makeAppConfig(overrides: Partial<ReturnType<typeof useAppConfig>> = {})
     showCommunityLinks: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,
+    isAppleEnabled: false,
     isSignupEnabled: true,
     allowedEmailDomains: [],
     emailVerification: true,

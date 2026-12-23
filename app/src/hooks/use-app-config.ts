@@ -9,6 +9,7 @@ export interface AppConfig {
   authProviders: {
     github: { enabled: boolean };
     google: { enabled: boolean };
+    apple?: { enabled: boolean };
   };
   registration: {
     signupEnabled: boolean;
@@ -40,6 +41,7 @@ const DEFAULT_CONFIG: AppConfig = {
   authProviders: {
     github: { enabled: false },
     google: { enabled: false },
+    apple: { enabled: false },
   },
   registration: {
     signupEnabled: true,
@@ -102,6 +104,7 @@ export function useAppConfig() {
     showCommunityLinks: effectiveConfig.showCommunityLinks ?? false,
     isGithubEnabled: effectiveConfig.authProviders?.github?.enabled ?? false,
     isGoogleEnabled: effectiveConfig.authProviders?.google?.enabled ?? false,
+    isAppleEnabled: effectiveConfig.authProviders?.apple?.enabled ?? false,
     isSignupEnabled: effectiveConfig.registration?.signupEnabled ?? true,
     allowedEmailDomains: effectiveConfig.registration?.allowedEmailDomains ?? [],
     emailVerification: effectiveConfig.registration?.emailVerification ?? true,

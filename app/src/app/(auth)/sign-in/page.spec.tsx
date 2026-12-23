@@ -25,6 +25,7 @@ jest.mock("@/hooks/use-app-config", () => ({
     isSelfHosted: false,
     isGithubEnabled: false,
     isGoogleEnabled: false,
+    isAppleEnabled: false,
     isSignupEnabled: true,
     isFetched: true,
     error: null,
