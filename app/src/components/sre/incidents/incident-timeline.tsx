@@ -247,7 +247,7 @@ export function IncidentTimeline({
                     <div className="min-w-0 flex-1 pt-0.5">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                         <span className="text-sm font-medium">{title}</span>
-                        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
                           {event.actorName ? (
                             <UserCell name={event.actorName} image={event.actorImage} avatarClassName="h-4 w-4" className="text-xs" />
                           ) : (
@@ -255,6 +255,7 @@ export function IncidentTimeline({
                           )}
                           <span aria-hidden="true">·</span>
                           <time
+                            className="shrink-0 whitespace-nowrap"
                             dateTime={new Date(event.createdAt).toISOString()}
                             title={formatTimestamp(event.createdAt)}
                             suppressHydrationWarning

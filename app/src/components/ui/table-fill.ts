@@ -14,7 +14,7 @@ const SECONDARY_COLUMNS = new Set(["createdBy", "createdAt", "triggeredBy"]);
  * Render fill text with `TruncatedTextWithTooltip` (`maxWidth="100%"`) so clipped values open in full.
  */
 export function fillColumnClass<TData>(column: Column<TData, unknown>): string | undefined {
-  if (column.columnDef.meta?.fill) return "max-w-0 min-w-24";
+  if (column.columnDef.meta?.fill) return `max-w-0 ${column.columnDef.meta.fillMinClass ?? "min-w-24"}`;
   if (CONTROL_COLUMNS.has(column.id)) return undefined;
   return SECONDARY_COLUMNS.has(column.id) && !column.columnDef.meta?.keepVisible ? "hidden 2xl:table-cell" : undefined;
 }

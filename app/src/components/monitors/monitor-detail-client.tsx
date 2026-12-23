@@ -1191,7 +1191,7 @@ export function MonitorDetailClient({
         <div className="border rounded-lg p-4 mb-4 shadow-sm bg-card shrink-0" data-testid="monitor-detail-header">
           {/* One line on desktop: the name and target truncate (full text in the title) so the actions never wrap. */}
           <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
               {!isNotificationView && (
                 <Button
                   variant="outline"

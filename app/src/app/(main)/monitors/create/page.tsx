@@ -83,7 +83,7 @@ export default async function CreateMonitorPage({ searchParams }: CreateMonitorP
                     className="block p-4 border rounded-lg hover:border-primary transition-colors"
                   >
                     <div className="flex items-center space-x-3">
-                      {type.icon && <type.icon className={`h-6 w-6 ${type.color}`} />}
+                      {type.icon && <type.icon className={`h-6 w-6 shrink-0 ${type.color}`} />}
                       <div>
                         <h3 className="font-medium">{type.label}</h3>
                         <p className="text-sm text-muted-foreground">{type.description}</p>

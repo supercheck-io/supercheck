@@ -8,6 +8,8 @@ declare module "@tanstack/react-table" {
     fill?: boolean;
     /** Percent of the table width for a fill column, in place of the default share. */
     fillShare?: number;
+    /** Minimum width class of a fill column whose cell holds more than text (an icon, a badge). Default `min-w-24`. */
+    fillMinClass?: string;
     /** Keep a created/created-by column on screens below 2xl, where those columns hide by default. */
     keepVisible?: boolean;
   }

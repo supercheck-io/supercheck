@@ -749,8 +749,8 @@ function SreComposer({
           />
         </div>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-3 border-t pt-2">
-          <div className="min-w-0 flex-1 text-xs text-muted-foreground">
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
+          <div className="flex-auto text-xs text-muted-foreground">
+            <span className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-emerald-700 dark:text-emerald-300">
               <ShieldCheck className="h-3.5 w-3.5" />
               {canProposeActions ? "Asks before changes" : "Read-only"}
             </span>
@@ -781,7 +781,7 @@ function SreComposer({
               </span>
             </div>
           ) : null}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <CopilotChatHelp />
             <ThreadPrimitive.If running>
               <ComposerPrimitive.Cancel asChild>

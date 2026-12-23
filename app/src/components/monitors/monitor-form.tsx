@@ -1519,7 +1519,7 @@ export function MonitorForm({
   return (
     <div className="flex flex-1 flex-col p-4">
       <Card className="flex-1">
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-4">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 space-y-0 pb-4">
           <div>
             <div className="flex items-center gap-2">
               {monitorTypes.map(
@@ -1544,7 +1544,7 @@ export function MonitorForm({
             </CardDescription>
           </div>
           {editMode && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {hasMultipleLocations && type !== "heartbeat" && (
                 <Button
                   type="button"

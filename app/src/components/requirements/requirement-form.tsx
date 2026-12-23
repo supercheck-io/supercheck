@@ -622,7 +622,7 @@ export function RequirementForm({
                                         hideExecutionOrder={true}
                                         entityName="requirement"
                                         headerActions={
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <FormField
                                                     control={form.control}
                                                     name="tags"

@@ -390,7 +390,7 @@ export default function TestSelector({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {headerActions}
           {!hideButton && (
             <Button
@@ -600,7 +600,7 @@ export default function TestSelector({
         open={isSelectTestsDialogOpen}
         onOpenChange={setIsSelectTestsDialogOpen}
       >
-        <DialogContent className="w-full min-w-[1100px]">
+        <DialogContent className="sm:max-w-[min(1100px,calc(100%-2rem))]">
           <DialogHeader>
             <DialogTitle>{dialogTitleText}</DialogTitle>
             <DialogDescription className="flex justify-between items-center">

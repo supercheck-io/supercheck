@@ -790,7 +790,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                       <Link
                         key={incident.id}
                         href={`/incidents/${incident.id}`}
-                        className="group flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        className="group flex flex-col gap-2 px-4 py-2.5 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
                         <div className="min-w-0">
                           <p className="flex min-w-0 items-baseline gap-1.5 text-sm font-medium">
