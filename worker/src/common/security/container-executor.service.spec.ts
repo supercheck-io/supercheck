@@ -2335,6 +2335,56 @@ describe('ContainerExecutorService', () => {
       },
     );
 
+    const runWithLostPod = async (options: object, onOutcome = () => {}) => {
+      service['batchApi'] = {
+        createNamespacedJob: jest
+          .fn()
+          .mockResolvedValue({ metadata: { uid: 'job-uid' } }),
+      } as unknown as NonNullable<(typeof service)['batchApi']>;
+      service['createExecutionSecret'] = jest.fn().mockResolvedValue(undefined);
+      service['waitForExecutionPod'] = jest.fn().mockResolvedValue('pod');
+      service['waitForExecutionOutcome'] = jest
+        .fn()
+        .mockImplementation(async () => {
+          onOutcome();
+          return { exitCode: 137, timedOut: false, podLost: true };
+        });
+      service['confirmPodNeverStarted'] = jest
+        .fn()
+        .mockResolvedValue({ neverStarted: false });
+      service['startLogStreamWithReconnect'] = jest
+        .fn()
+        .mockReturnValue(new AbortController());
+      service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
+      service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+      return service.executeInContainer(null, ['node'], {
+        ...defaultOptions,
+        ...options,
+      });
+    };
+
+    it('reports a pod removed by its Job deadline as timed out, not interrupted', async () => {
+      const now = jest.spyOn(Date, 'now');
+      const start = Date.now();
+      now.mockReturnValue(start);
+      const result = await runWithLostPod({ hardDeadlineMs: 20_000 }, () =>
+        now.mockReturnValue(start + 21_000),
+      );
+      now.mockRestore();
+      expect(result).toMatchObject({ timedOut: true, cancelled: false });
+      expect(result.interrupted).toBeUndefined();
+      expect(result.error).toMatch(/^Execution timed out/);
+    });
+
+    it('does not wait for Redis to tell a cancelled run from a lost one', async () => {
+      jest
+        .spyOn(service['cancellationService'], 'isCancelled')
+        .mockReturnValue(new Promise(() => {}));
+      service['sleep'] = jest.fn().mockResolvedValue(undefined);
+      const result = await runWithLostPod({ runId: 'run-redis-down' });
+      expect(result).toMatchObject({ interrupted: true, cancelled: false });
+    });
+
     it('delegates valid executions to the kubernetes backend', async () => {
       const executeInKubernetes = jest
         .spyOn(service as any, 'executeInKubernetes')

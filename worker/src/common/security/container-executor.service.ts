@@ -228,6 +228,7 @@ export const EXECUTION_POD_WAIT_MS = 120_000;
 
 /** Job activeDeadline is the timeout plus 120s; allow the same grace here. */
 const BILLABLE_DEADLINE_GRACE_MS = 150_000;
+const CANCELLATION_LOOKUP_TIMEOUT_MS = 5_000;
 
 function hasStartEvidence(evidence: ContainerStartEvidence): boolean {
   return (
@@ -1080,6 +1081,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         runtimeSecretName,
       });
 
+      const jobSubmittedAt = Date.now();
       const createdJob = await this.batchApi!.createNamespacedJob({
         namespace: this.executionNamespace,
         body: job,
@@ -1227,18 +1229,28 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
       );
-      timedOut = outcome.timedOut;
+      // Kubernetes also removes the pod when the Job's own deadline passes: a limited run's can come first.
+      const deadlinePassed =
+        Date.now() - jobSubmittedAt >=
+        (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000;
+      const podLost = outcome.podLost && !deadlinePassed;
+      timedOut = outcome.timedOut || (outcome.podLost && deadlinePassed);
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
       // A cancellation may be requested just before the poller's next look.
-      if (outcome.podLost && !killed && !deletedByShutdown && options.runId) {
-        killed = await this.cancellationService
-          .isCancelled(options.runId)
-          .catch(() => false);
+      if (podLost && !killed && !deletedByShutdown && options.runId) {
+        // Bounded: with Redis down the lookup waits for it instead of failing, and would hold the run open.
+        const requested = await Promise.race([
+          this.cancellationService
+            .isCancelled(options.runId)
+            .catch(() => false),
+          this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
+        ]);
+        killed = killed || requested;
       }
       // A pod nobody cancelled was lost with its node, or deleted by shutdown (seen gone or killed first).
       const interrupted =
         !killed &&
-        (outcome.podLost ||
+        (podLost ||
           (deletedByShutdown &&
             (outcome.exitCode === 137 || outcome.exitCode === 143)));
       // The pod stayed unscheduled for the whole run timeout (no node free, or a slow node scale-up):

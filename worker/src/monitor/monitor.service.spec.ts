@@ -320,6 +320,7 @@ import {
   MonitorService,
   MonitorAggregationBusyError,
   AGGREGATION_COMPLETED_TTL_SECONDS,
+  CheckInterruptedError,
 } from './monitor.service';
 import {
   requestPinnedMonitorTarget,
@@ -341,6 +342,7 @@ import { EnhancedValidationService } from '../common/validation/enhanced-validat
 import { CredentialSecurityService } from '../common/security/credential-security.service';
 import { StandardizedErrorHandler } from '../common/errors/standardized-error-handler';
 import { ResourceManagerService } from '../common/resources/resource-manager.service';
+import { WORKER_INTERRUPTED_ERROR } from '../common/security/container-executor.service';
 import { LocationService } from '../common/location/location.service';
 import { RedisService } from '../execution/services/redis.service';
 import { VariableResolverService } from '../common/services/variable-resolver.service';
@@ -4450,12 +4452,14 @@ describe('MonitorService', () => {
       ).resolves.toBeNull();
     });
 
-    it.each([
-      ['lost its runner', 'Interrupted by worker restart', null],
-      ['crashed', 'spawn failed', { status: 'error', isUp: false }],
+    it.each<[string, string, number, boolean]>([
+      ['loses its runner', WORKER_INTERRUPTED_ERROR, 1, true],
+      ['loses its runner twice in a row', WORKER_INTERRUPTED_ERROR, 2, true],
+      ['keeps losing its runner', WORKER_INTERRUPTED_ERROR, 3, false],
+      ['crashes', 'spawn failed', 1, false],
     ])(
       'handles a synthetic check that %s',
-      async (_name, message, expected) => {
+      async (_name, message, interruptedInARow, skipped) => {
         mockDbService.getTestById.mockResolvedValue({
           id: 'test-1',
           title: 'Health',
@@ -4469,15 +4473,28 @@ describe('MonitorService', () => {
           status: 'active',
           organizationId: 'org-1',
         });
-        const result = await runCheck({
+        if (message === WORKER_INTERRUPTED_ERROR)
+          mockRedisService.getClient().multi.mockReturnValueOnce({
+            incr: jest.fn().mockReturnThis(),
+            expire: jest.fn().mockReturnThis(),
+            exec: jest.fn().mockResolvedValue([
+              [null, interruptedInARow],
+              [null, 1],
+            ]),
+          });
+        const check = runCheck({
           monitorId: 'monitor-1',
           type: 'synthetic_test',
           target: '',
           config: { testId: 'test-1' },
         } as never);
-        // Null is a skipped check: no result is stored and nobody is alerted.
-        if (expected === null) expect(result).toBeNull();
-        else expect(result).toMatchObject(expected);
+        if (skipped)
+          await expect(check).rejects.toBeInstanceOf(CheckInterruptedError);
+        else
+          await expect(check).resolves.toMatchObject({
+            status: 'error',
+            isUp: false,
+          });
       },
     );
 

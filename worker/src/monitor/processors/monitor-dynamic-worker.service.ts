@@ -16,6 +16,7 @@ import {
   MonitorService,
   MonitorAggregationBusyError,
   isForeignKeyViolation,
+  CheckInterruptedError,
 } from '../monitor.service';
 import { MonitorJobDataDto } from '../dto/monitor-job.dto';
 import { MonitorExecutionResult } from '../types/monitor-result.type';
@@ -735,6 +736,14 @@ export class MonitorDynamicWorkerService
     try {
       return await execute();
     } catch (error) {
+      if (error instanceof CheckInterruptedError) {
+        this.logger.warn(
+          `Monitor ${job.data.monitorId} check skipped: ${error.message}`,
+        );
+        // Only this region has no result; the others still count.
+        await this.closeSkippedGroup(job, true);
+        return null;
+      }
       if (!(error instanceof ExecutionCapacityError)) throw error;
       if (
         job.data.monitorCycle &&
