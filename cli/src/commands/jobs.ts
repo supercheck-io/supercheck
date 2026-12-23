@@ -11,7 +11,7 @@ import { loadConfig } from '../config/loader.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { logger } from '../utils/logger.js'
 import { getOutputFormat, output, outputDetail, outputMutation, outputPagination } from '../output/formatter.js'
-import { CLIError, ExitCode } from '../utils/errors.js'
+import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { parseIntStrict } from '../utils/number.js'
 import type { PaginatedResponse } from '../api/client.js'
 import { getStoredBaseUrl, requireTriggerKey } from '../auth/store.js'
@@ -535,7 +535,10 @@ jobCommand
       () => triggerClient.post<{ runId: string; message: string }>(
         `/api/jobs/${encodeURIComponent(id)}/trigger`,
       ),
-    )
+    ).catch((error: unknown) => {
+      if (error instanceof ApiRequestError) error.triggerKey = true
+      throw error
+    })
 
     const runId = (data as { runId?: string; data?: { runId?: string } }).runId
       ?? (data as { data?: { runId?: string } }).data?.runId
