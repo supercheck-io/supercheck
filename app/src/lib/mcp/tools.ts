@@ -392,12 +392,28 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   };
 
   tool("list_monitors", "List monitors with current status (targets are stripped of credentials and query strings). Heartbeat monitors add `heartbeat` (state, last ping, next expected ping, grace); the ping URL is never returned." + UNTRUSTED, "monitor", { ...page, status: z.enum(MONITOR_STATUS_VALUES).optional(), search: searchArg("name") }, async ({ limit, cursor, status, search }) => {
-    const rows = await db
+    // A heartbeat is returned with its live status, which can differ from the stored one until the worker handles its newest
+    // ping. The query keeps those heartbeats, and the status that is returned decides.
+    const statusMayDiffer = and(
+      eq(monitors.type, "heartbeat"),
+      or(
+        eq(monitors.status, "pending"),
+        sql`coalesce((${monitors.heartbeatState}->>'pingSeq')::bigint, 0) > coalesce((${monitors.heartbeatState}->>'evaluatedSeq')::bigint, 0)`,
+      ),
+    );
+    const readPage = (after: string | undefined) => db
       .select({ id: monitors.id, name: monitors.name, type: monitors.type, target: monitors.target, status: monitors.status, lastCheckAt: monitors.lastCheckAt, alertConfig: monitors.alertConfig, ...heartbeatColumns })
       .from(monitors)
-      .where(scope(monitors, [liveMonitor(), cursor ? lt(monitors.id, cursor) : undefined, status ? eq(monitors.status, status) : undefined, search ? ilike(monitors.name, likePattern(search)) : undefined]))
+      .where(scope(monitors, [liveMonitor(), after ? lt(monitors.id, after) : undefined, status ? or(eq(monitors.status, status), statusMayDiffer) : undefined, search ? ilike(monitors.name, likePattern(search)) : undefined]))
       .orderBy(desc(monitors.id))
       .limit(limit + 1);
+    let batch = await readPage(cursor);
+    const rows = batch.filter((m) => !status || monitorStatusForRead(m) === status);
+    // Rows were dropped: read on until the page is full or the list ends.
+    while (rows.length <= limit && batch.length > limit) {
+      batch = await readPage(batch[batch.length - 1].id);
+      rows.push(...batch.filter((m) => monitorStatusForRead(m) === status));
+    }
     const { items, nextCursor } = paged(rows, limit);
     return {
       monitors: items.map((m) => ({

@@ -88,6 +88,17 @@ it("shows the run that started last, and a waiting run only while the job has no
   expect(runs.get("Never run")).toBeNull();
 });
 
+it("shows the last started run when many newer runs still wait", async () => {
+  const { id: projectId, organizationId } = await project("Backlog");
+  const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId, projectId, name: "Backlog" }).returning();
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+  const [started] = await mockDatabase.insert(schema.runs).values({ projectId, jobId: job.id, status: "passed", startedAt: at(60), createdAt: at(60) }).returning();
+  await mockDatabase.insert(schema.runs).values(
+    Array.from({ length: 25 }, (_, i) => ({ projectId, jobId: job.id, status: "queued" as const, startedAt: null, createdAt: at(i + 1) })));
+
+  expect((await lastRuns()).get("Backlog")).toEqual(expect.objectContaining({ id: started.id, status: "passed" }));
+});
+
 it("reads a few runs per job from the index, however many runs the jobs have", async () => {
   const { id: projectId, organizationId } = await project("Busy");
   await client.unsafe(`
@@ -111,8 +122,8 @@ it("reads a few runs per job from the index, however many runs the jobs have", a
   const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
   const runReads = nodes(root).filter((node) => node["Relation Name"] === "runs");
   const reportReads = nodes(root).filter((node) => node["Relation Name"] === "reports" && node["Actual Loops"] > 0);
-  expect(runReads.map((node) => node["Index Name"])).toEqual(["runs_job_created_idx"]);
-  // The newest 20 runs of each of the 20 jobs, of the 20,000 they have.
-  expect(runReads[0]["Actual Rows"] * runReads[0]["Actual Loops"]).toBe(400);
+  expect(runReads.map((node) => node["Index Name"])).toEqual(["runs_job_created_idx", "runs_job_created_idx"]);
+  // The newest 20 started runs and the newest run of each of the 20 jobs, of the 20,000 they have.
+  expect(runReads.map((node) => node["Actual Rows"] * node["Actual Loops"])).toEqual([400, 20]);
   expect(reportReads.map((node) => node["Index Name"])).toEqual(["reports_entity_type_id_idx"]);
 });

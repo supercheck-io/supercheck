@@ -14,7 +14,7 @@ import {
   jobNotificationSettings,
   JobType,
 } from "@/db/schema";
-import { desc, eq, inArray, and, asc, sql } from "drizzle-orm";
+import { desc, eq, inArray, and, asc, isNotNull, sql } from "drizzle-orm";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { z } from "zod";
 import { updateJob, JOB_CONFLICT_ERROR, jobNameSchema, jobDescriptionSchema, MAX_JOB_TESTS } from "@/lib/server-actions/update-job";
@@ -39,7 +39,7 @@ import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-/** How many of a job's newest runs are searched for the one that started last. */
+/** How many of a job's newest started runs are searched for the one that started last. */
 const LATEST_RUN_LOOKBACK = 20;
 
 /** A non-numeric or absurdly large value (?limit=abc, ?page=1e20) would otherwise reach Postgres and fail the request with a 500. */
@@ -182,22 +182,23 @@ export async function GET(request: Request) {
 
     const jobIds = jobsResult.map((job) => job.id);
     // Latest by start time; a run still waiting to start counts only while the job has no started one. Runs start in about
-    // the order they were created, so the newest few hold it, and runs_job_created_idx finds those without a sort.
-    const recentRuns = db
-      .select({
-        id: runs.id,
-        status: runs.status,
-        startedAt: runs.startedAt,
-        createdAt: runs.createdAt,
-        completedAt: runs.completedAt,
-        durationMs: runs.durationMs,
-        errorDetails: runs.errorDetails,
-      })
-      .from(runs)
-      .where(eq(runs.jobId, jobs.id))
-      .orderBy(desc(runs.createdAt))
-      .limit(LATEST_RUN_LOOKBACK)
-      .as("recent_runs");
+    // the order they were created, so the newest few started ones hold it, and runs_job_created_idx finds those without a sort.
+    const newestRuns = (count: number, startedOnly: boolean) =>
+      db
+        .select({
+          id: runs.id,
+          status: runs.status,
+          startedAt: runs.startedAt,
+          createdAt: runs.createdAt,
+          completedAt: runs.completedAt,
+          durationMs: runs.durationMs,
+          errorDetails: runs.errorDetails,
+        })
+        .from(runs)
+        .where(and(eq(runs.jobId, jobs.id), startedOnly ? isNotNull(runs.startedAt) : undefined))
+        .orderBy(desc(runs.createdAt))
+        .limit(count);
+    const recentRuns = newestRuns(LATEST_RUN_LOOKBACK, true).unionAll(newestRuns(1, false)).as("recent_runs");
     const latestRun = db
       .select()
       .from(recentRuns)

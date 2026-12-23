@@ -384,7 +384,7 @@ async function sendToProvider(
     case "telegram":
       // Plain text: no parse_mode, so incident titles cannot inject markup.
       await post(`https://api.telegram.org/bot${String(config.botToken).trim()}/sendMessage`, {
-        chat_id: String(config.chatId),
+        chat_id: String(config.chatId).trim(),
         // Clip the body, never the trailing link (Telegram's limit is 4096 characters).
         text: `${clip(`${message.headline}\n${plainText({ ...message, url: "" }).trimEnd()}`, 4000)}\n\n${message.url}`,
         disable_web_page_preview: true,
