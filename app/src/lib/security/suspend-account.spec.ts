@@ -6,6 +6,8 @@ const where = jest.fn().mockReturnValue({ returning });
 jest.mock("@/utils/db", () => ({ db: { transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } }));
 jest.mock("drizzle-orm", () => ({ ...jest.requireActual("drizzle-orm"), eq: (column: unknown, value: unknown) => ({ column, value }) }));
 
+jest.mock("./user-sessions", () => ({ sessionsHeldBy: (userId: string) => ({ sessionsHeldBy: userId }) }));
+
 import { oauthAccessToken, oauthRefreshToken, session, user } from "@/db/schema";
 import { suspendAccount } from "./suspend-account";
 
@@ -26,7 +28,7 @@ describe("suspendAccount", () => {
     expect(set).toHaveBeenCalledWith({ expiresAt: new Date(0) });
     expect(tx.delete).toHaveBeenCalledWith(oauthAccessToken);
     expect(tx.delete).toHaveBeenCalledWith(oauthRefreshToken);
-    expect(where).toHaveBeenCalledWith({ column: session.userId, value: "user-1" });
+    expect(where).toHaveBeenCalledWith({ sessionsHeldBy: "user-1" });
     expect(where).toHaveBeenCalledWith({ column: oauthRefreshToken.userId, value: "user-1" });
   });
 

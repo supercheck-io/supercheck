@@ -1,7 +1,7 @@
-import { and, asc, eq, gte, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, exists, gte, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import { monitorIncidentSignals, monitors } from "@/db/schema";
-import { notInPendingOrganization } from "@/lib/deletion/visibility";
+import { liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { enqueueSreSourceFailure, enqueueSreSourceRecovery } from "@/sre/lib/background-alert-triage-queue";
 import { db } from "@/utils/db";
@@ -31,6 +31,7 @@ export async function relayControlPlaneSignals(now = new Date(), deadline = Infi
       and(
         isNull(monitorIncidentSignals.processedAt),
         gte(monitorIncidentSignals.createdAt, new Date(now.getTime() - SIGNAL_MAX_AGE_MS)),
+        exists(db.select({ id: monitors.id }).from(monitors).where(and(eq(monitors.id, monitorIncidentSignals.monitorId), liveMonitor()))),
         notInPendingOrganization(sql`(select org_m.organization_id from ${monitors} org_m where org_m.id = ${monitorIncidentSignals.monitorId})`),
       ),
     )

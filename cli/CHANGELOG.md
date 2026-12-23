@@ -11,6 +11,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 - **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.
 - **Service names in `maintenance`.** `--service` takes a service name or ID in `maintenance create`, `update` and `list`.
+- **Tab completion.** `supercheck completion bash`, `zsh` or `fish` prints a script that completes commands, options and their fixed values.
 
 ### Changed
 
@@ -20,6 +21,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
   - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
   - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` when they do not fit the `--repeat` value. `maintenance update` without `--repeat` uses the saved one.
 - **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
+- **Clearer errors.** A failed request starts with the server's reason, lists the fields it rejected and suggests a next step where there is one. The JSON output is unchanged.
+- **`diff` and `deploy` list what is not in your config.** Resources that exist only in the project were left out of the plan, which could read "Everything is in sync". They are still kept unless you use `--delete`.
 
 ### Fixed
 

@@ -10,6 +10,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Added
 
+- **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
 
 ### Changed
@@ -23,9 +24,20 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
 - **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
+- **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
 
 ### Fixed
 
+- **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
+- **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.
+- **Alerts for jobs that could not start.** A scheduled job that fails before it runs, for example because no location is available or its scripts cannot be prepared, now sends the job failure alert you set up.
+- **Runs that lose their runner.** A run whose runner is removed before it finishes is now recorded as interrupted instead of cancelled by a user, and a synthetic monitor skips that check instead of counting it as downtime. If it happens three times in a row, the monitor reports an error.
+- **Status page and dashboard loading.** Public status pages and the dashboard load up to a second faster, and a status page stays responsive when many people open it at once.
+- **Subscriber notifications.** Subscribers of a status page no longer wait for a larger page's notifications to finish sending. Incidents posted at the same time take turns.
+- **Status page updates.** Components and automatic incidents follow your monitors sooner when many status pages are in use. Editing a component waits less for the background update.
+- **Stopped Copilot answers.** An answer you stop, or leave by reloading or closing the tab, stays marked as interrupted. It used to look complete after a reload, and Copilot treated it as complete.
+- **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
+- **Queue alerts on self-hosted servers.** The queue alert webhook now also tells you when scheduled work is overdue, or when a running worker has not reached Redis for 5 minutes. Both used to be silent.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
@@ -40,8 +52,13 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Job alerts after a restart.** If a worker stops unexpectedly just after a job run finishes, the run's alert is now sent a few minutes later instead of being lost. In rare cases it can arrive twice.
 - **CloudWatch connector.** AI SRE reads every datapoint in the time window and shows the minimum, maximum and average, with the time of the maximum, so an earlier spike is no longer missed. A result with missing datapoints is marked as incomplete. Update the Private Agent to get this fix there.
 - **Status page maintenance.** A component without monitors no longer goes back to an outage that was resolved while maintenance ran, and no longer stays **Under Maintenance** after overlapping maintenances end or a running window is cancelled.
+- **Synthetic monitors.** A synthetic monitor only runs a test from its own project. If its test is in another project, the check reports that the test was not found.
+- **Monitor URLs in server logs.** Credentials in a monitor's URL are no longer written to the app and worker logs when a check is queued or an SSL check runs.
 - **Copilot replies cut off by a provider error.** When the AI provider fails while Copilot regenerates a reply, the earlier reply stays. A reply that stops halfway is marked as interrupted after a reload, instead of looking finished.
 - **Private Agent connectors.** A search that returns only part of the matching results is now marked as truncated. Update the Private Agent to get this fix.
+- **Connector query errors.** When **Preview data** fails, it now says why, such as a query the source did not accept, refused credentials or an endpoint it could not reach. Searches through a Private Agent name the connection problem too, after you update the Private Agent.
+- **Alerts for jobs that waited but never started.** A job with failure alerts now notifies you when its run is given up after waiting for free capacity, or because its runner could not be reached. It used to fail silently.
+- **k6 reports on phones.** Comparing two k6 reports on a small screen now shows them one below the other.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 - **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
@@ -100,6 +117,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
 - **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
 - **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
+
+### Security
+
+- **Ending sessions.** Suspending an account, resetting a password or second factor, and signing out everywhere now end every session of that person, including one an administrator is using to act as another user.
 
 ## [1.8.1] - 2026-12-19
 

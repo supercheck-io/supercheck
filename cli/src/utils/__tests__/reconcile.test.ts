@@ -320,11 +320,32 @@ describe('formatChangePlan', () => {
     return infoSpy.mock.calls.map((call) => String(call[0]))
   }
 
-  it('prints a sync message when there are no changes', () => {
+  it('prints that nothing will change when there are no changes', () => {
     formatChangePlan([])
 
     expect(headerSpy).toHaveBeenCalledWith('Change Plan')
-    expect(successSpy).toHaveBeenCalledWith('No changes detected. Everything is in sync.')
+    expect(successSpy).toHaveBeenCalledWith('No changes to deploy.')
+  })
+
+  it('names what exists only in the project instead of calling it in sync', () => {
+    const kept: ResourceChange[] = Array.from({ length: 12 }, (_, i) => ({ action: 'delete', type: 'monitor', id: `mon-${i}`, name: `Kept ${i}` }))
+
+    formatChangePlan([{ action: 'no-change', type: 'tag', id: 'tag-1', name: 'Stable tag' }], kept)
+
+    const output = outputLines().join('\n')
+    expect(output).toContain('12 only in the project, not in your config (kept)')
+    expect(output).toContain('monitor/Kept 9 (mon-9)')
+    expect(output).not.toContain('Kept 10')
+    expect(output).toContain('and 2 more')
+    expect(successSpy).toHaveBeenCalledWith('No changes to deploy.')
+  })
+
+  it('names a resource this CLI version cannot put in the config, with the reason', () => {
+    const newer = { type: 'monitor' as const, id: 'mon-new', name: 'Newer', raw: { type: 'quantum_check' } }
+
+    expect(reconcile([], [newer] as never)).toEqual([])
+
+    expect(outputLines().join('\n')).toMatch(/Keeping monitor "Newer" \(mon-new\): .*quantum_check.*not supported by this CLI version/)
   })
 
   it('prints counts and names for each action', () => {

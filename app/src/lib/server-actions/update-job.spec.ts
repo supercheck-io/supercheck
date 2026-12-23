@@ -12,6 +12,7 @@ jest.mock("@/lib/deletion/org-state", () => {
   };
   return new Proxy({}, { get: (_t, key: string) => (key in overrides ? overrides[key] : jest.requireActual("@/lib/deletion/org-state")[key]) });
 });
+import { PgDialect } from "drizzle-orm/pg-core";
 import { updateJob } from "./update-job";
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -323,6 +324,17 @@ describe("input limits and concurrent edits", () => {
     mockJob(null);
     await updateJob({ ...input, expectedUpdatedAt: "2026-01-01T00:00:00.000Z" }, context);
     expect(chunks()).toBeGreaterThan(without);
+  });
+
+  it("rejects a stale update of a job that had never been updated", async () => {
+    mockJob(null);
+    mockWhere.mockClear();
+    mockUpdatedRows.mockReturnValueOnce([]);
+    const result = await updateJob({ ...input, expectedUpdatedAt: null }, context);
+    expect(result).toMatchObject({ success: false, message: expect.stringContaining("changed since you opened it") });
+    const { sql, params } = new PgDialect().sqlToQuery(mockWhere.mock.calls[0][0]);
+    expect(sql).toContain('"updated_at" is null');
+    expect(params).toHaveLength(1);
   });
 });
 

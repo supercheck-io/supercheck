@@ -25,7 +25,7 @@ Usage: `supercheck <group> <command>`. Add `--help` for options.
 | [Maintenance windows](#maintenance-windows) | `maintenance list/get/create/update/end/extend/cancel/delete` |
 | [Status page incidents](#status-page-incidents) | `status-incident create/update/resolve` |
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
-| [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
+| [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor`, `completion` |
 
 Minimum versions (`supercheck --version`):
 
@@ -326,7 +326,7 @@ supercheck test execute <test-id> --wait
 
 `--offline` skips credentials and server validation. It needs local Playwright and browsers, or `k6` for performance tests. JSON mode emits bounded NDJSON `local.result` records: output, exit code, truncation flag.
 
-Project variables are not available in local runs, with or without `--offline`, so a script that calls `getVariable()`, `getSecret()` or `readFile()` fails with `getVariable is not defined`. Run it with `supercheck test execute <test-id> --wait`, or [read the value from the environment locally](/docs/app/automate/variables#local-runs).
+Project variables are not available in local runs, with or without `--offline`, so a script that calls `getVariable()`, `getSecret()` or `readFile()` fails because these helpers are not defined. Run it with `supercheck test execute <test-id> --wait`, or [read the value from the environment locally](/docs/app/automate/variables#local-runs).
 
 </Accordion>
 </Accordions>
@@ -617,7 +617,7 @@ Uses your CLI token's project and your role's permissions. Aliases: `incidents`,
 
 Post-mortem drafts are generated in the dashboard with **Generate post-mortem draft**; the CLI reads and saves sections.
 
-`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. A number that does not exist in the project fails with `NOT_FOUND` (exit `4`). Manual triage and investigations need an active trial or paid plan. `503 feature_disabled` means AI SRE is temporarily unavailable.
+`<ref>` is the number from `incident list` or a UUID. Numbers resolve within the token's project and are not row positions; `incident list --json` shows UUIDs. A number that does not exist in the project fails with `NOT_FOUND` (exit `4`). Manual triage and investigations need an active trial or paid plan. `sre ask` and `sre brief` need a paid plan; a trial is not enough. `503 feature_disabled` means AI SRE is temporarily unavailable.
 
 ### Incidents
 
@@ -745,7 +745,7 @@ supercheck destroy --dry-run
 With resources to remove, `supercheck destroy` needs `--force` to delete or `--dry-run` to preview; otherwise it exits `3` with `CONFIRMATION_REQUIRED`. With none, it prints `No managed resources found on the remote project.` and exits `0`.
 </Callout>
 
-`diff` and `deploy` keep remote resources absent from config. Preview pruning with `diff --delete`, apply with `deploy --delete`. `--force` skips the prompt. Review `supercheck diff` before deploying.
+`diff` and `deploy` keep remote resources absent from config, and list them as "only in the project". Preview pruning with `diff --delete`, apply with `deploy --delete`. `--force` skips the prompt. Review `supercheck diff` before deploying.
 
 <Accordions>
 <Accordion title="Pruning rules (--delete)" id="supercheck-prune">
@@ -793,6 +793,15 @@ Deploy also pushes notification provider config and webhook body templates. Rena
 | `locations` | Execution locations | — |
 | `upgrade` | Upgrade the CLI to the latest release | `--tag <tag>` (default `latest`, or a version), `--package-manager <pm>` (`npm`, `pnpm`, `yarn`, `bun`), `-y, --yes`, `--dry-run` (preview the command) |
 | `doctor` | Check dependencies and config | `--strict`, `--fix` |
+| `completion <shell>` | Print a script that completes commands and options with Tab | `bash`, `zsh` or `fish` |
+
+To turn on completion, run the line for your shell and open a new terminal:
+
+```bash
+echo 'eval "$(supercheck completion bash)"' >> ~/.bashrc
+echo 'eval "$(supercheck completion zsh)"' >> ~/.zshrc
+mkdir -p ~/.config/fish/completions; supercheck completion fish > ~/.config/fish/completions/supercheck.fish
+```
 
 <Accordions>
 <Accordion title="supercheck doctor: checks, --strict and --fix" id="supercheck-doctor">

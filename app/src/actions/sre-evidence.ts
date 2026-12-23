@@ -55,8 +55,8 @@ export async function generateSreEvidenceBrief(input: {
       return await permissionDeniedResult(organizationId, "Insufficient permissions to investigate this incident");
     }
 
-    await subscriptionService.blockUntilSubscribed(organizationId);
-    await subscriptionService.requireValidPolarCustomer(organizationId);
+    await subscriptionService.blockUntilSubscribed(organizationId, { allowTrial: false });
+    await subscriptionService.requireValidPolarCustomer(organizationId, { allowTrial: false });
 
     const rateLimit = await checkSreEvidenceBriefRateLimit(
       userId,

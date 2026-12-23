@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js'
 import { PING_URL_HIDDEN } from '../utils/redact.js'
 import {
   reconcile,
-  formatChangePlan,
+  formatChangePlan, formatKeptRemote,
   type ResourceChange,
 } from '../utils/reconcile.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
@@ -502,6 +502,7 @@ export const deployCommand = new Command('deploy')
       let changes = reconcile(localResources, remoteResources, { deleteMissing: options.delete === true })
 
       // Filter out deletes if --no-delete
+      const keptRemote = options.delete === true ? [] : changes.filter((c) => c.action === 'delete')
       if (options.delete !== true) {
         changes = changes.filter((c) => c.action !== 'delete')
       }
@@ -511,6 +512,7 @@ export const deployCommand = new Command('deploy')
       if (actionable.length === 0) {
         if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
         emit({ status: 'no_change', changes: [] })
+        if (getOutputFormat() !== 'json') formatKeptRemote(keptRemote)
         logger.success('No config changes to deploy. Remote resources absent from config are preserved.')
         return
       }
@@ -519,7 +521,7 @@ export const deployCommand = new Command('deploy')
       // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
       assertReferencesResolvable(changes, state, { test: remoteIdsOf('test'), monitor: remoteIdsOf('monitor') })
       await preflightDeploy(client, actionable, remoteResources.filter((r) => r.type === 'monitor').map((r) => r.id), { dryRun: options.dryRun === true })
-      if (getOutputFormat() !== 'json') formatChangePlan(changes)
+      if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
       const deletions = actionable.filter((change) => change.action === 'delete')
       if (deletions.length > 0) logger.warn(`${deletions.length} remote resource(s) will be deleted, including any created outside this config.`)
 

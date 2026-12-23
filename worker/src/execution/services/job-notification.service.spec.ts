@@ -154,6 +154,23 @@ describe('JobNotificationService', () => {
       expect(sentTo(ctx)).toEqual([{ ids: ['pd'], type: 'job_success' }]);
     });
 
+    it.each([
+      ['passed', 'Job "Checkout smoke test" has completed successfully.'],
+      ['failed', 'Checkout is broken'],
+    ] as const)(
+      'uses the custom message only for a failure (%s)',
+      async (finalStatus, message) => {
+        const ctx = withPaging(true);
+        const job = await ctx.dbService.getJobById();
+        job.alertConfig.customMessage = 'Checkout is broken';
+        await ctx.service.handleJobNotifications({ ...passedRun, finalStatus });
+        const [, payload] =
+          ctx.notificationService.sendNotificationToMultipleProviders.mock
+            .calls[0];
+        expect(payload.message).toBe(message);
+      },
+    );
+
     it('sends no resolve to a paging channel without an open page, even with success alerts on', async () => {
       const ctx = withPaging(true);
       await ctx.service.handleJobNotifications(passedRun);
