@@ -68,6 +68,23 @@ export function isMetadataOrLinkLocalAddress(address: string) {
   return false;
 }
 
+const AGENT_FORBIDDEN_HOSTNAMES = ["localhost", "metadata.google.internal", "metadata.azure.internal"];
+const LOOPBACK_IPV4_NETWORKS = ["127.0.0.0/8", "0.0.0.0/8"].map((network) => new Address4(network));
+
+/**
+ * Endpoints the Private Agent always refuses, as far as the URL alone shows. Names are not resolved here: they
+ * belong to the agent's network, and the agent checks the resolved address itself.
+ */
+function isForbiddenForPrivateAgent(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (AGENT_FORBIDDEN_HOSTNAMES.includes(host) || host.endsWith(".localhost") || isMetadataOrLinkLocalAddress(host)) return true;
+  const family = isIP(host);
+  if (!family) return false;
+  // "::" and "::1" also carry an address in 0.0.0.0/8.
+  const ipv4 = family === 4 ? new Address4(host) : embeddedIpv4(new Address6(host));
+  return Boolean(ipv4 && LOOPBACK_IPV4_NETWORKS.some((network) => ipv4.isHostInSubnet(network)));
+}
+
 export const METADATA_ADDRESS_ERROR =
   "Connector endpoints cannot target cloud metadata or link-local addresses.";
 
@@ -119,6 +136,9 @@ export async function assertEndpointAllowedForExecution(endpointUrl: string | nu
   }
 
   if (usesPrivateAgent) {
+    if (isForbiddenForPrivateAgent(url.hostname)) {
+      throw new Error("Private Agent connector endpoints cannot target localhost or cloud metadata endpoints. Use an address the agent can reach on your network.");
+    }
     return;
   }
 
