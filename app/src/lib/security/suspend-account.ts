@@ -1,6 +1,7 @@
 import { db } from "@/utils/db";
 import { user, session, oauthAccessToken, oauthRefreshToken } from "@/db/schema";
 import { eq } from "drizzle-orm";
+import { sessionsHeldBy } from "./user-sessions";
 
 /** A suspension invalidates interactive sessions and refreshable agent credentials together. Resolves false when no user row matched. */
 export async function suspendAccount(userId: string, reason: string, banExpires: Date | null): Promise<boolean> {
@@ -11,7 +12,7 @@ export async function suspendAccount(userId: string, reason: string, banExpires:
       .where(eq(user.id, userId))
       .returning({ id: user.id });
     if (!banned) return false;
-    await tx.update(session).set({ expiresAt: new Date(0) }).where(eq(session.userId, userId));
+    await tx.update(session).set({ expiresAt: new Date(0) }).where(sessionsHeldBy(userId));
     await tx.delete(oauthAccessToken).where(eq(oauthAccessToken.userId, userId));
     await tx.delete(oauthRefreshToken).where(eq(oauthRefreshToken.userId, userId));
     return true;

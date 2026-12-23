@@ -16,6 +16,7 @@ import {
   MonitorService,
   MonitorAggregationBusyError,
   isForeignKeyViolation,
+  CheckInterruptedError,
 } from '../monitor.service';
 import { MonitorJobDataDto } from '../dto/monitor-job.dto';
 import { MonitorExecutionResult } from '../types/monitor-result.type';
@@ -527,6 +528,8 @@ export class MonitorDynamicWorkerService
       try {
         await this.monitorService.saveMonitorResults(results, {
           rethrow: true,
+          // A location whose check was interrupted has no result and must not count as down.
+          expectedLocations: results.map((result) => result.location),
         });
       } catch (error) {
         // The monitor row is already purged (foreign key violation): terminal, nothing to keep or retry.
@@ -735,6 +738,22 @@ export class MonitorDynamicWorkerService
     try {
       return await execute();
     } catch (error) {
+      if (error instanceof CheckInterruptedError) {
+        this.logger.warn(
+          `Monitor ${job.data.monitorId} check skipped: ${error.message}`,
+        );
+        // Only this region has no result; the others still count, unless it was the failing one: without it they
+        // would read as a recovery, so the cycle then ends without a verdict.
+        const { monitorId, executionLocation } = job.data;
+        const noVerdict =
+          !!executionLocation &&
+          (await this.monitorService.lostRegionWasFailing(
+            monitorId,
+            executionLocation,
+          ));
+        await this.closeSkippedGroup(job, !noVerdict);
+        return null;
+      }
       if (!(error instanceof ExecutionCapacityError)) throw error;
       if (
         job.data.monitorCycle &&

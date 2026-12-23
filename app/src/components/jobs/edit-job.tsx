@@ -335,7 +335,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
         // An omitted severity keeps the stored one, so Auto is sent as null.
         alertConfig: { ...alertConfig, incidentSeverity: alertConfig.incidentSeverity ?? null },
         // Lets the server reject the save if someone else changed the job since it was loaded.
-        expectedUpdatedAt: initialJobData?.updatedAt ?? undefined,
+        expectedUpdatedAt: initialJobData?.updatedAt,
       };
 
       // Submit the job data

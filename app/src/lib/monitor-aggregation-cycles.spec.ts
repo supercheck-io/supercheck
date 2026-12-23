@@ -15,17 +15,24 @@ import {
 
 type Rows = unknown[];
 const queue: Rows[] = [];
-jest.mock("@/utils/db", () => ({
-  db: {
-    execute: jest.fn(() => Promise.resolve(queue.shift() ?? [])),
+jest.mock("@/utils/db", () => {
+  const execute = jest.fn(() => Promise.resolve(queue.shift() ?? []));
+  const db = {
+    execute,
+    // The transaction's own settings (SET LOCAL) are not queries of the test: only what is read goes to `execute`.
+    transaction: jest.fn(async (run: (tx: unknown) => unknown) => {
+      let first = true;
+      return run({ execute: (query: unknown) => (first ? ((first = false), Promise.resolve([])) : (execute as jest.Mock)(query)) });
+    }),
     select: jest.fn(() => {
       const chain: Record<string, unknown> = {};
       for (const key of ["from", "where", "orderBy", "limit", "groupBy"]) chain[key] = () => chain;
       chain.then = (resolve: (rows: Rows) => unknown) => Promise.resolve(queue.shift() ?? []).then(resolve);
       return chain;
     }),
-  },
-}));
+  };
+  return { db };
+});
 
 const majority3: CyclePolicy = { strategy: "majority", threshold: 50, expected: ["a", "b", "c"] };
 const t0 = Date.parse("2026-10-01T10:00:00Z");

@@ -16,6 +16,22 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'Interrupted by worker restart', // WORKER_INTERRUPTED_ERROR
   'Execution capacity stayed full for 30 minutes; the run was not started', // common/capacity-deferral.ts
   'Organization execution capacity stayed occupied; the run was not started', // common/capacity-deferral.ts
+  // Written by the app for a run that never reached a worker (its job-scheduler.ts and capacity-manager.ts).
+  'No worker was available to run this execution; the run was not started',
+  'The queued run payload was lost and the run was discarded',
+  'The queued run could not be read and was discarded',
+  'Failed to queue execution',
+  'Execution queue capacity reached',
+  'Execution queue temporarily unavailable',
+  'Execution capacity service temporarily unavailable',
+  'Agent tests need updated workers, and some workers still run an older version. Try again after the worker update finishes.',
+  'Browser checks are not available in this region.',
+  'Performance tests are not available in this region.',
+  'Failed to prepare test scripts',
+  'Failed to process scheduled job',
+  'Unable to prepare k6 script for execution',
+  'k6 jobs require performance tests',
+  'k6 jobs support exactly one performance test',
 ]);
 const WORKER_FAILURE_PATTERNS = [
   /^Execution timed out after \d+ms$/,

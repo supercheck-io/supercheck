@@ -15,6 +15,7 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/logger/pino-config", () => ({ createLogger: () => ({ info: jest.fn(), error: jest.fn() }) }));
 const mockRevokeTrusted = jest.fn();
 jest.mock("@/lib/auth/two-factor", () => ({ revokeTrustedDevices: (...a: unknown[]) => mockRevokeTrusted(...a) }));
+jest.mock("@/lib/security/user-sessions", () => ({ sessionsHeldBy: jest.fn() }));
 const mockImpersonated = jest.fn();
 jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: () => mockImpersonated() }));
 

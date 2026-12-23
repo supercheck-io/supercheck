@@ -55,6 +55,33 @@ it.each([["PUT", PUT], ["PATCH", PATCH]])("%s keeps the stored schedule, descrip
   expect(ctx.inherited).toEqual({ cronSchedule: true, alertConfig: true, description: true });
 });
 
+it.each([["PUT", PUT], ["PATCH", PATCH]])("%s applies stored values only if the job is unchanged since they were read", async (method, handler) => {
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  const updatedAt = new Date("2026-01-02T03:04:05.678Z");
+  const send = async (body: object) => {
+    jest.mocked(db.query.jobs.findFirst).mockResolvedValueOnce({ id: "ok", name: "Old", updatedAt } as never);
+    mockUpdateJob.mockResolvedValueOnce({ success: true, job: {} });
+    await handler(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method, body: JSON.stringify(body) }), { params: Promise.resolve({ id: urlId }) });
+    return mockUpdateJob.mock.calls.at(-1)![0].expectedUpdatedAt;
+  };
+  expect(await send({ name: "renamed" })).toBe(updatedAt.toISOString());
+  expect(await send({ name: "renamed", expectedUpdatedAt: "2026-01-01T00:00:00.000Z" })).toBe("2026-01-01T00:00:00.000Z");
+  expect(await send({ name: "n", description: "d", cronSchedule: "", alertConfig: { enabled: false } })).toBeUndefined();
+});
+
+it.each([["PUT", PUT], ["PATCH", PATCH]])("%s guards stored values of a job that was never updated", async (method, handler) => {
+  const urlId = "018f0000-0000-7000-8000-000000000001";
+  const send = async (body: object) => {
+    jest.mocked(db.query.jobs.findFirst).mockResolvedValueOnce({ id: "ok", name: "Old", updatedAt: null } as never);
+    mockUpdateJob.mockResolvedValueOnce({ success: true, job: {} });
+    await handler(new NextRequest(`http://localhost/api/jobs/${urlId}`, { method, body: JSON.stringify(body) }), { params: Promise.resolve({ id: urlId }) });
+    return mockUpdateJob.mock.calls.at(-1)![0].expectedUpdatedAt;
+  };
+  expect(await send({ name: "renamed" })).toBeNull();
+  // The null that GET returned, sent back with every field.
+  expect(await send({ name: "n", description: "d", cronSchedule: "", alertConfig: { enabled: false }, expectedUpdatedAt: null })).toBeNull();
+});
+
 it("PUT clears the schedule and description when the body sends empty strings", async () => {
   jest.mocked(db.query.jobs.findFirst).mockResolvedValueOnce({ id: "ok", name: "Old", description: "Stored", cronSchedule: "0 * * * *" } as never);
   mockUpdateJob.mockResolvedValueOnce({ success: true, job: {} });

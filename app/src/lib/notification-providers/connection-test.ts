@@ -365,7 +365,7 @@ export async function testTelegramConnection(config: NotificationProviderConfig)
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        chat_id: typedConfig.chatId,
+        chat_id: String(typedConfig.chatId).trim(),
         text: "Test message from Supercheck - Connection test successful!",
       }),
       signal: AbortSignal.timeout(CONNECTION_TEST_TIMEOUT_MS),
