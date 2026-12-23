@@ -142,6 +142,16 @@ describe("enqueueSreAlertTriageJob", () => {
     }
   });
 
+  it("keys a source failure by its check, also when it carries an earlier alert's time", async () => {
+    mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
+    const failure = { sourceType: "monitor", sourceId: "018f0000-0000-7000-8000-000000000011", type: "monitor_failure", message: "down", firedAt: "2026-01-01T00:00:00.000Z" } as const;
+    await enqueueSreSourceFailure(failure);
+    expect(mockAdd).toHaveBeenLastCalledWith("source-failure", { sourceFailure: failure }, { jobId: `sre-failure-monitor-${failure.sourceId}-${Date.parse(failure.firedAt)}` });
+    const checkedAt = new Date("2026-01-01T00:05:00.000Z");
+    await enqueueSreSourceFailure(failure, checkedAt);
+    expect(mockAdd).toHaveBeenLastCalledWith("source-failure", { sourceFailure: failure }, { jobId: `sre-failure-monitor-${failure.sourceId}-${checkedAt.getTime()}` });
+  });
+
   it("skips non-sent alerts before they reach the background queue", async () => {
     mockIsSreBackgroundAlertTriageEnabled.mockReturnValue(true);
     const alertHistoryId = "018f0000-0000-7000-8000-000000000001";

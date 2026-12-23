@@ -153,15 +153,18 @@ async function addBounded<T>(add: Promise<T>): Promise<T> {
   }
 }
 
-/** Queues a monitor failure for incident tracking. The job id is the worker's own, so a check signalled twice is one job. */
-export async function enqueueSreSourceFailure(failure: SreSourceFailure) {
+/**
+ * Queues a monitor failure for incident tracking. The job id is the worker's own, so a check signalled twice is one job.
+ * `checkedAt` is the check behind the signal when `firedAt` is an earlier alert: each new check can then retry it.
+ */
+export async function enqueueSreSourceFailure(failure: SreSourceFailure, checkedAt = new Date(failure.firedAt)) {
   if (!isSreBackgroundAlertTriageEnabled()) return null;
   const triageQueue = await getSreAlertTriageQueue();
   return addBounded(
     triageQueue.add(
       "source-failure",
       { sourceFailure: failure },
-      { jobId: `sre-failure-${failure.sourceType}-${failure.sourceId}-${Date.parse(failure.firedAt)}` },
+      { jobId: `sre-failure-${failure.sourceType}-${failure.sourceId}-${checkedAt.getTime()}` },
     ),
   );
 }
