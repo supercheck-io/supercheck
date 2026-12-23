@@ -187,6 +187,88 @@ it("drives component health automatically and creates public incidents only when
   ).toBe("operational");
 });
 
+it("reads what it needs once per tick, however many components there are, and keeps each one's own status", async () => {
+  const monitor = (await mockDatabase.query.monitors.findFirst())!;
+  const addComponents = async (count: number) => {
+    const values = Array.from({ length: count }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}` }));
+    const components = await mockDatabase.insert(schema.statusPageComponents).values(values).returning();
+    const monitors = await mockDatabase.insert(schema.monitors)
+      .values(components.map((_, i) => ({ organizationId: monitor.organizationId, projectId: monitor.projectId, name: `M${i}`, type: "http_request" as const, target: "https://example.com", status: i % 2 ? "down" as const : "up" as const })))
+      .returning();
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values(components.map((component, i) => ({ componentId: component.id, monitorId: monitors[i].id })));
+    return components;
+  };
+  const statements = async () => {
+    const original = mockDatabase;
+    const queries: string[] = [];
+    mockDatabase = drizzle(client, { schema, logger: { logQuery: (query) => void queries.push(query) } });
+    await reconcileStatusPages().finally(() => { mockDatabase = original; });
+    // A component whose status changes is still written on its own.
+    return queries.filter((query) => !query.startsWith('update "status_page_components" set "status"')).length;
+  };
+  await addComponents(2);
+  const few = await statements();
+  const many = await addComponents(40);
+  expect(await statements()).toBe(few);
+
+  const rows = new Map((await mockDatabase.query.statusPageComponents.findMany()).map((row) => [row.id, row]));
+  expect(many.map((component) => rows.get(component.id)!.status)).toEqual(many.map((_, i) => (i % 2 ? "major_outage" : "operational")));
+  expect([...rows.values()].every((row) => row.lastReconciledAt)).toBe(true);
+});
+
+it("keeps going until every due component was looked at, in transactions of a bounded size", async () => {
+  await mockDatabase.insert(schema.statusPageComponents).values(Array.from({ length: 2100 }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}` })));
+  const spy = jest.spyOn(mockDatabase, "transaction");
+  await reconcileStatusPages();
+  expect(spy).toHaveBeenCalledTimes(3);
+  spy.mockRestore();
+  const rows = await mockDatabase.query.statusPageComponents.findMany();
+  expect(rows).toHaveLength(2101);
+  expect(rows.every((row) => row.lastReconciledAt)).toBe(true);
+});
+
+it("goes on to the next batch when another component became due while one was read", async () => {
+  await mockDatabase.insert(schema.statusPageComponents).values(Array.from({ length: 1100 }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}`, lastReconciledAt: new Date(Date.now() - 60000 + i) })));
+  // A row never reconciled sorts first, so it takes a place in the second reading of the batch.
+  await tickWithEditAfterListing(() => client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (${randomUUID()}, ${pageId}, 'Late')`);
+  const rows = await mockDatabase.query.statusPageComponents.findMany();
+  expect(rows.filter((row) => !row.lastReconciledAt || row.lastReconciledAt < row.updatedAt!)).toEqual([]);
+});
+
+it("finishes the tick when a person reopens the automatic incident during it", async () => {
+  const [other] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: pageId, name: "Other" }).returning();
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  const [earlier] = await mockDatabase.insert(schema.incidents).values({ statusPageId: pageId, sourceComponentId: componentId, name: "Earlier", status: "resolved" }).returning();
+  // The reopen lands after the tick read the open incidents and before it adds its own.
+  await client.unsafe(`CREATE FUNCTION reopen_earlier() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    UPDATE incidents SET status = 'investigating' WHERE id = '${earlier.id}'; RETURN NEW; END $$;
+    CREATE TRIGGER reopen_earlier BEFORE INSERT ON incidents FOR EACH ROW EXECUTE FUNCTION reopen_earlier()`);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    await client.unsafe("DROP TRIGGER reopen_earlier ON incidents; DROP FUNCTION reopen_earlier()");
+  }
+  expect(await mockDatabase.query.incidents.findMany()).toEqual([expect.objectContaining({ id: earlier.id, status: "investigating" })]);
+  expect((await mockDatabase.query.statusPageComponents.findFirst({ where: eq(schema.statusPageComponents.id, other.id) }))?.lastReconciledAt).not.toBeNull();
+});
+
+it("opens no public incident on a page unpublished during the tick", async () => {
+  await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));
+  await mockDatabase.update(schema.monitors).set({ status: "down", lastCheckAt: new Date() }).where(eq(schema.monitors.id, monitorId));
+  // The tick writes the component's new status after it read the pages and before it opens the incident.
+  await client.unsafe(`CREATE FUNCTION unpublish_page() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    UPDATE status_pages SET status = 'draft' WHERE id = '${pageId}'; RETURN NEW; END $$;
+    CREATE TRIGGER unpublish_page BEFORE UPDATE OF status ON status_page_components FOR EACH ROW EXECUTE FUNCTION unpublish_page()`);
+  try {
+    await reconcileStatusPages();
+  } finally {
+    await client.unsafe("DROP TRIGGER unpublish_page ON status_page_components; DROP FUNCTION unpublish_page()");
+  }
+  expect((await mockDatabase.query.statusPages.findFirst())?.status).toBe("draft");
+  expect(await mockDatabase.query.incidents.findMany()).toEqual([]);
+});
+
 it("opens the automatic incident with the component's impact and notify choice, and resolves it quietly when recovered", async () => {
   await mockDatabase
     .update(schema.statusPageComponents)
