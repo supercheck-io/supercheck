@@ -99,7 +99,7 @@ Save, validate, then run one known-result and one no-result query before relying
 
 Connectors belong to one project. Use **Switch project** in the toolbar to change it. A connector that failed validation shows the reason under its status.
 
-To check what AI SRE can see, choose **Preview data** in the row menu. **Preview connector data** fills in the query for the selected service with a 1-hour window. Results list time, type and message. Select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it.
+To check what AI SRE can see, choose **Preview data** in the row menu. **Preview connector data** fills in the query for the selected service with a 1-hour window. Results list time, type and message. Select a row for the full text, source link and hash. If nothing matches, widen the window to 24 hours when the connector allows it. If the query fails, the message says why, for example a query the source did not accept or refused credentials.
 
 **Delete connector** (row menu) removes the connector for good after you confirm. Its credential, saved queries and alert links go with it, and searches already queued or running through it fail. Evidence already collected stays.
 
