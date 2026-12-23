@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { makeResponse, makeStepProps, PROJECT_ID } from "../test-fixtures";
+import { buildCreateItems } from "../create-runner";
 import { ReviewStep, type ReviewStepProps } from "./review-step";
 
 jest.mock("@/actions/create-component", () => ({ createComponent: jest.fn(async () => ({ success: true, component: { id: "c1" } })) }));
@@ -72,7 +73,7 @@ describe("ReviewStep", () => {
   it("warns before creating monitors that would alert nobody, and leads back to Alerts", () => {
     const onAddChannel = jest.fn();
     setup({ onAddChannel, ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } }) });
-    expect(screen.getByTestId("setup-no-alerts")).toHaveTextContent("No alert channel is saved, so nobody is told when your monitor goes down.");
+    expect(screen.getByTestId("setup-no-alerts")).toHaveTextContent("This setup has no alert channel, so nobody is told when this monitor goes down.");
     fireEvent.click(screen.getByRole("button", { name: "Add a channel" }));
     expect(onAddChannel).toHaveBeenCalledTimes(1);
   });
@@ -85,11 +86,21 @@ describe("ReviewStep", () => {
     expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
   });
 
+  it("warns only about monitors still to be created, as a new channel does not reach the others", () => {
+    const draft = { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } };
+    const [item] = buildCreateItems(draft as never, { skipped: [], features: {} as never, canUpdateProject: true });
+    setup({ ...makeStepProps({ draft }), getCreated: () => ({ [item.key]: "m1" }) });
+    expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
+  });
+
   it("links a created monitor to its page, where the first result shows up", async () => {
     setup({ ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } }) });
-    expect(screen.queryByRole("link", { name: "View app.example.com" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "View app.example.com (opens in a new tab)" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create 1 item" }));
-    expect(await screen.findByRole("link", { name: "View app.example.com" })).toHaveAttribute("href", "/monitors/m1");
+    const link = await screen.findByRole("link", { name: "View app.example.com (opens in a new tab)" });
+    expect(link).toHaveAttribute("href", "/monitors/m1");
+    // In this tab it would stop the run while other items are still being created.
+    expect(link).toHaveAttribute("target", "_blank");
     expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
   });
 
@@ -298,7 +309,7 @@ describe("ReviewStep requirements and services", () => {
     expect(screen.queryByTestId("setup-jobs-link")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Create 2 items" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" })).toBeTruthy());
-    expect(screen.getByRole("link", { name: "Generate test for User can sign in" }).getAttribute("href")).toBe("/playground?scriptType=browser&requirementId=req-1");
+    expect(screen.getByRole("link", { name: "Generate test for User can sign in (opens in a new tab)" }).getAttribute("href")).toBe("/playground?scriptType=browser&requirementId=req-1");
     expect(screen.getByRole("link", { name: "Create a scheduled job or CI key" }).getAttribute("href")).toBe("/jobs/create");
     expect(props.recordCreated).toHaveBeenCalledWith(expect.stringMatching(/^requirement:[0-9a-z]+$/), "req-1");
 // Writes carry the setup project so a tab switch cannot send them to another project.

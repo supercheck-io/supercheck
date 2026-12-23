@@ -191,8 +191,9 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
   const started = Object.keys(results).length > 0;
   const testsCreated = items.some((item) => item.kind === "requirement" && (results[item.key]?.status === "done" || results[item.key]?.status === "adopted"));
   const monitorItems = items.filter((item) => item.step === "monitors");
-  // Monitors get their channels when they are created, so say it while it can still be changed here.
-  const alertsNobody = !started && !completed && savedChannels === 0 && monitorItems.length > 0;
+  // Monitors get their channels when they are created, so this is about the ones still to come.
+  const newMonitors = monitorItems.filter((item) => !getCreated()[item.key]).length;
+  const alertsNobody = !started && !completed && savedChannels === 0 && newMonitors > 0;
   const skippedAlertsWithChannels = skipped.includes("alerts") && savedChannels > 0 && monitorItems.length > 0;
 
   return (
@@ -223,7 +224,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
 
       {alertsNobody ? (
         <Alert variant="warning" data-testid="setup-no-alerts">
-          <p className="text-sm font-semibold">No alert channel is saved, so nobody is told when your monitor{monitorItems.length === 1 ? " goes" : "s go"} down.</p>
+          <p className="text-sm font-semibold">This setup has no alert channel, so nobody is told when {newMonitors === 1 ? "this monitor goes" : "these monitors go"} down.</p>
           {onAddChannel && !readOnly ? (
             <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onAddChannel}>
               Add a channel
@@ -256,14 +257,15 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
                   </TableBadge>
                   {item.kind === "requirement" && (result.status === "done" || result.status === "adopted") && getCreated()[item.key] ? (
                     <Button asChild size="sm" variant="outline">
-                      <Link href={`/playground?scriptType=browser&requirementId=${getCreated()[item.key]}`} aria-label={`Generate test for ${item.label}`}>
+                      <Link href={`/playground?scriptType=browser&requirementId=${getCreated()[item.key]}`} target="_blank" rel="noopener" aria-label={`Generate test for ${item.label} (opens in a new tab)`}>
                         Generate test
                       </Link>
                     </Button>
                   ) : null}
                   {item.step === "monitors" && (result.status === "done" || result.status === "adopted") && getCreated()[item.key] ? (
                     <Button asChild size="sm" variant="outline">
-                      <Link href={`/monitors/${getCreated()[item.key]}`} aria-label={`View ${item.label}`}>
+                      {/* A new tab: leaving this page stops the run and hides what is left to do. */}
+                      <Link href={`/monitors/${getCreated()[item.key]}`} target="_blank" rel="noopener" aria-label={`View ${item.label} (opens in a new tab)`}>
                         View
                       </Link>
                     </Button>

@@ -326,7 +326,11 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
               getCreated={session.getCreated}
               heartbeat={lock.heartbeat}
               onActiveChange={setCreating}
-              onAddChannel={() => goTo("alerts")}
+              onAddChannel={() => {
+                // Asking for a channel takes back an earlier Skip, which would leave the new channel unused.
+                session.patch({ skipped: session.skipped.filter((s) => s !== "alerts") });
+                goTo("alerts");
+              }}
               stopRef={stopCreate}
               completed={session.status === "completed"}
               complete={async () => {

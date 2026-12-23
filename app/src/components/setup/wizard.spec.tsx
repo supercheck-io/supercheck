@@ -82,6 +82,13 @@ describe("step rail", () => {
     expect(screen.getByTestId("setup-step-alerts")).toHaveAttribute("aria-current", "step");
     unmount();
 
+    // Skipped earlier: asking for a channel takes the skip back, or the new channel would not be used.
+    const skipped = renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft, skipped: ["alerts"] }));
+    expect(within(screen.getByTestId("setup-step-alerts")).getByText("Skipped")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    expect(within(screen.getByTestId("setup-step-alerts")).queryByText("Skipped")).toBeNull();
+    skipped.unmount();
+
     renderWizard(makeResponse({}, { status: "in_progress", currentStep: "alerts", draft: { ...draft, alerts: { providerIds: ["00000000-0000-4000-8000-000000000001"] } } }));
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(within(screen.getByTestId("setup-step-alerts")).getByText("(done)")).toBeTruthy();
