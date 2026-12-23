@@ -242,7 +242,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | `job delete <job-id>` | Delete (confirms) | `--force` |
 | `job run` | Run now, ignoring the schedule; `--wait` exits 1 on failure, 5 on timeout | `--id`, `--local`, `--cloud`, `--offline`, `--playwright-config`, `--wait`, `--timeout` (300, cloud only) |
 | `job trigger <job-id>` | Trigger with a trigger key | `--wait`, `--timeout` (300) |
-| `job keys` | List, create, delete trigger keys | `create --name --expires-in <seconds>` (min 60), `delete` |
+| `job keys` | List, create, delete trigger keys | `create --name --expires-in <seconds>` (min 60), `delete` (confirms; `--force` skips) |
 
 ```bash
 supercheck job create --name "Nightly E2E" --tests <test-id> --schedule "0 2 * * *"
@@ -368,7 +368,7 @@ supercheck requirement export --output requirements.csv
 | `monitor results <monitor-id>` | Check history | `--page` (1), `--limit` (20) |
 | `monitor stats <monitor-id>` | Performance stats | — |
 | `monitor create` | Create | `--name` (required), `--url`, `--type`, and the [flag table](#supercheck-monitor-create) |
-| `monitor update <monitor-id>` | Update | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
+| `monitor update <monitor-id>` | Update | `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--cron`, `--timezone`, `--timeout`, `--method`, `--active`, `--port`, `--protocol`, `--test-id`, `--location`, the request, SSL and alert flags, AI endpoint and MCP monitor options, `--dry-run` |
 | `monitor delete <monitor-id>` | Delete (confirms) | `--force` |
 | `monitor heartbeat-url <monitor-id>` | Show or replace the ping URL | `--rotate`, `--force` |
 | `heartbeat ping <url>` | Send one ping; no login | `--start`, `--fail`, `--exit-code` (CLI 0.7.0+) |
@@ -454,7 +454,7 @@ config: {
 | `--incident` / `--no-incident` | all | Open, or do not open, an incident when the monitor alerts |
 | `--incident-severity <sev>` | all | `sev1`, `sev2`, `sev3` or `sev4` |
 
-`monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--dry-run`, the flags above and the type options below. Only passed options change; options that do not fit the monitor are refused.
+`monitor update` takes `--name`, `--url`, `--interval-minutes`, `--every`, `--grace`, `--timeout`, `--method`, `--active` (`true`/`false`), `--port` and `--protocol` (port checks), `--test-id` (synthetic tests: run another test), `--dry-run`, the flags above and the type options below. Only passed options change; options that do not fit the monitor are refused.
 
 - **AI endpoint:** `--model`, `--secret`, `--key-header`, `--prompt`, `--expect`, `--max-tokens`, `--first-token-timeout`, `--warn-first-token-ms`, `--warn-tokens`.
 - **MCP server:** `--secret`, `--header`, `--protocol`, `--require-tool` (replaces the list), `--call-tool` (a different tool starts with no arguments or expected text), `--call-args` (replaces the arguments; no `null` values), `--expect`, `--slow-ms`.
@@ -671,9 +671,9 @@ Monitors keep running; alerts, incidents and reminders are muted and uptime excl
 
 | Command | What it does | Key flags |
 |---|---|---|
-| `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <id>` |
+| `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <name or id>` |
 | `maintenance get <id>` | Show | — |
-| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service`, `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD` (repeating windows), `--status-page` + `--component`, `--notify` |
+| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service` (name or ID), `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD` (repeating windows), `--status-page` + `--component`, `--notify` |
 | `maintenance update <id>` | Change a window; only the flags you pass change | `--title`, `--description`, a scope flag, `--start`, `--duration`, `--timezone`, `--repeat once\|daily\|weekly\|monthly`, `--days`, `--day`, `--until YYYY-MM-DD\|none` |
 | `maintenance end <id>` | End now | — |
 | `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` or `--to <ISO 8601 date-time>`; no offset means local time |

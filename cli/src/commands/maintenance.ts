@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
+import { serviceResolver } from '../utils/services.js'
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const collect = (value: string, previous: string[] = []) => [...previous, value]
@@ -104,11 +105,11 @@ maintenanceCommand.command('list')
   .description('List maintenance windows')
   .addOption(new Option('--state <state>', 'Filter by state').choices(['active', 'scheduled', 'past']))
   .option('--monitor <id>', 'Only windows that cover this monitor')
-  .option('--service <id>', 'Only windows that cover this service')
+  .option('--service <service>', 'Only windows that cover this service (name or UUID)')
   .action(async (options: { state?: string; monitor?: string; service?: string }) => {
     if (options.monitor && !isUuid(options.monitor)) throw new CLIError('--monitor takes a monitor UUID.', ExitCode.ConfigError)
-    if (options.service && !isUuid(options.service)) throw new CLIError('--service takes a service UUID.', ExitCode.ConfigError)
-    const { data } = await withSpinner('Fetching maintenance windows', () => withRouteCheck(() => api().get<{ windows: Record<string, unknown>[] }>('/api/maintenance-windows', { ...(options.state ? { state: options.state } : {}), ...(options.monitor ? { monitorId: options.monitor } : {}), ...(options.service ? { serviceId: options.service } : {}) })))
+    const serviceId = options.service ? await serviceResolver()(options.service) : undefined
+    const { data } = await withSpinner('Fetching maintenance windows', () => withRouteCheck(() => api().get<{ windows: Record<string, unknown>[] }>('/api/maintenance-windows', { ...(options.state ? { state: options.state } : {}), ...(options.monitor ? { monitorId: options.monitor } : {}), ...(serviceId ? { serviceId } : {}) })))
     output(data.windows, { columns })
   })
 
@@ -122,7 +123,7 @@ maintenanceCommand.command('create')
   .requiredOption('--title <title>', 'Title (max 200 characters)')
   .option('--description <text>', 'What is happening')
   .option('--project', 'Cover every monitor in the project')
-  .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
+  .option('--service <service>', 'Cover the monitors mapped to this service, by name or UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
   .requiredOption('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone, or "now"')
   .requiredOption('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
@@ -140,7 +141,7 @@ maintenanceCommand.command('create')
   }) => {
     const scopes = [options.project ? 'project' : null, options.service.length ? 'services' : null, options.monitor.length ? 'monitors' : null].filter(Boolean)
     if (scopes.length !== 1) throw new CLIError('Pick exactly one scope: --project, --service or --monitor.', ExitCode.ConfigError)
-    const bad = [...options.service, ...options.monitor, ...options.component, ...(options.statusPage ? [options.statusPage] : [])].find((value) => !isUuid(value))
+    const bad = [...options.monitor, ...options.component, ...(options.statusPage ? [options.statusPage] : [])].find((value) => !isUuid(value))
     if (bad) throw new CLIError(`"${bad}" is not a UUID.`, ExitCode.ConfigError)
     const start = parseStart(options.start, options.timezone)
     if (options.component.length && !options.statusPage) throw new CLIError('--component needs --status-page.', ExitCode.ConfigError)
@@ -158,7 +159,7 @@ maintenanceCommand.command('create')
       title: options.title,
       ...(options.description ? { description: options.description } : {}),
       scope: scopes[0],
-      targets: { serviceIds: options.service, monitorIds: options.monitor },
+      targets: { serviceIds: [] as string[], monitorIds: options.monitor },
       recurrence: options.repeat ?? 'once',
       timezone: options.timezone,
       ...start,
@@ -169,6 +170,8 @@ maintenanceCommand.command('create')
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),
       notifySubscribers: options.notify === true,
     }
+    // Names are looked up last, so a wrong flag fails without a request.
+    body.targets.serviceIds = await Promise.all(options.service.map(serviceResolver()))
     const { data } = await withSpinner('Scheduling maintenance', () => withRouteCheck(() => api().post<WindowResponse>('/api/maintenance-windows', body, { retries: 0 })))
     logger.success('Maintenance window scheduled')
     if (data.warning === 'status_page_failed') logger.warn('The window was created, but posting it to the status page failed.')
@@ -180,7 +183,7 @@ maintenanceCommand.command('update <id>')
   .option('--title <title>', 'Title (max 200 characters)')
   .option('--description <text>', 'What is happening')
   .option('--project', 'Cover every monitor in the project')
-  .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
+  .option('--service <service>', 'Cover the monitors mapped to this service, by name or UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
   .option('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone')
   .option('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
@@ -196,14 +199,14 @@ maintenanceCommand.command('update <id>')
     requireId(id)
     const scopes = [options.project ? 'project' : null, options.service.length ? 'services' : null, options.monitor.length ? 'monitors' : null].filter(Boolean)
     if (scopes.length > 1) throw new CLIError('Pick one scope: --project, --service or --monitor.', ExitCode.ConfigError)
-    const bad = [...options.service, ...options.monitor].find((value) => !isUuid(value))
+    const bad = options.monitor.find((value) => !isUuid(value))
     if (bad) throw new CLIError(`"${bad}" is not a UUID.`, ExitCode.ConfigError)
     // Without --repeat the stored recurrence decides, and the server checks the rest.
     if (options.repeat) assertRepeatFlags(options)
     const body = {
       ...(options.title !== undefined ? { title: options.title } : {}),
       ...(options.description !== undefined ? { description: options.description } : {}),
-      ...(scopes[0] ? { scope: scopes[0], targets: { serviceIds: options.service, monitorIds: options.monitor } } : {}),
+      ...(scopes[0] ? { scope: scopes[0], targets: { serviceIds: await Promise.all(options.service.map(serviceResolver())), monitorIds: options.monitor } } : {}),
       ...(options.start ? parseStart(options.start, options.timezone ?? rejectNow(options.start)) : {}),
       ...(options.duration ? { durationMinutes: parseWindowLength(options.duration) } : {}),
       ...(options.timezone ? { timezone: options.timezone } : {}),

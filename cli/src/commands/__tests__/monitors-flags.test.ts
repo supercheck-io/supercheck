@@ -188,7 +188,12 @@ describe('flags a monitor type cannot use', () => {
     [{ type: 'port_check', config: {} }, ['--method', 'POST'], '--method applies only to'],
     [{ type: 'http_request', config: { aiEndpoint: { model: 'm' } } }, ['--method', 'GET'], 'always sends POST'],
     [{ type: 'http_request', config: { aiEndpoint: { model: 'm' } } }, ['--prompt', ''], '--prompt cannot be empty'],
-    [{ type: 'port_check', config: {} }, ['--protocol', 'udp'], '--protocol applies only to MCP server monitors'],
+    [{ type: 'website', config: {} }, ['--protocol', 'udp'], '--protocol applies only to port_check and MCP server monitors'],
+    [{ type: 'port_check', config: {} }, ['--protocol', '2026'], '--protocol must be tcp or udp'],
+    [{ type: 'port_check', config: {} }, ['--port', '70000'], '--port'],
+    [{ type: 'website', config: {} }, ['--port', '443'], '--port applies only to port_check'],
+    [{ type: 'website', config: {} }, ['--test-id', ID], '--test-id applies only to synthetic_test'],
+    [{ type: 'synthetic_test', config: {} }, ['--test-id', 'x'], '--test-id must be a valid test UUID'],
     [{ type: 'http_request', config: { method: 'GET' } }, ['--body', 'x'], '--body needs --method'],
     [{ type: 'http_request', config: { method: 'POST' } }, ['--body', 'x', '--method', 'GET'], '--body needs --method'],
   ])('update of %j refuses %j', async (existing, args, message) => {
@@ -206,5 +211,19 @@ describe('flags a monitor type cannot use', () => {
   it('names the limits of --every and --grace as the docs do', async () => {
     await expect(run('create', '--name', 'H', '--type', 'heartbeat', '--every', '32d')).rejects.toThrow(configError('between 1 minute and 31 days'))
     await expect(run('create', '--name', 'H', '--type', 'heartbeat', '--every', '1h', '--grace', '2d')).rejects.toThrow(configError('between 1 minute and 1 day.'))
+  })
+})
+
+describe('monitor update: port and linked test', () => {
+  it('changes the port and protocol of a port check', async () => {
+    mockGet.mockResolvedValue({ data: { type: 'port_check', config: { port: 80, protocol: 'tcp' } } })
+    await run('update', ID, '--port', '53', '--protocol', 'udp')
+    expect(mockPatch.mock.calls[0]![1]).toEqual({ config: { port: 53, protocol: 'udp' } })
+  })
+  it('links another test, with its title and target', async () => {
+    const TEST = '019a0000-0000-7000-8000-0000000000b2'
+    mockGet.mockImplementation(async (path) => ({ data: String(path).startsWith('/api/tests/') ? { id: TEST, title: 'Login' } : { type: 'synthetic_test', config: {} } }))
+    await run('update', ID, '--test-id', TEST)
+    expect(mockPatch.mock.calls[0]![1]).toEqual({ target: TEST, config: { testId: TEST, testTitle: 'Login' } })
   })
 })

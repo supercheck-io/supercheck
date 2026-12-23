@@ -559,6 +559,10 @@ type UpdateCheckOptions = { [K in (typeof UPDATE_CHECK_FLAGS)[number]]?: K exten
 export function buildCheckConfigPatch(options: UpdateCheckOptions, existing: ExistingMonitor): Record<string, unknown> {
   const given = UPDATE_CHECK_FLAGS.filter((key) => options[key] !== undefined)
   if (given.length === 0) return {}
+  if (existing.type === 'port_check' && given.length === 1 && options.protocol !== undefined) {
+    if (!['tcp', 'udp'].includes(options.protocol)) throw new CLIError('--protocol must be tcp or udp for port_check.', ExitCode.ConfigError)
+    return { protocol: options.protocol }
+  }
   if (existing.type === 'mcp_server') {
     const stray = given.find((key) => (AI_PRESET_ONLY as readonly string[]).includes(key) && key !== 'secret' && key !== 'expect')
     if (stray) throw new CLIError(`${flagName(stray)} applies only to AI endpoint monitors.`, ExitCode.ConfigError)
@@ -602,7 +606,7 @@ export function buildCheckConfigPatch(options: UpdateCheckOptions, existing: Exi
   }
   if (!existing.config?.aiEndpoint) {
     const mcpOnly = given.find((key) => !(AI_PRESET_ONLY as readonly string[]).includes(key))
-    if (mcpOnly) throw new CLIError(`${flagName(mcpOnly)} applies only to MCP server monitors.`, ExitCode.ConfigError)
+    if (mcpOnly) throw new CLIError(`${flagName(mcpOnly)} applies only to ${mcpOnly === 'protocol' ? 'port_check and ' : ''}MCP server monitors.`, ExitCode.ConfigError)
     throw new CLIError(`${flagName(given[0])} applies only to AI endpoint and MCP server monitors; this monitor is neither.`, ExitCode.ConfigError)
   }
   const stray = given.find((key) => !(AI_PRESET_ONLY as readonly string[]).includes(key))
@@ -650,7 +654,9 @@ monitorCommand
   .option('--warn-first-token-ms <ms>', 'Warn when the first token is slower than this for 3 checks in a row, 100-60000 ms (AI endpoint)')
   .option('--warn-tokens <n>', 'Warn when a reply uses more than this many tokens (AI endpoint)')
   .option('--header <name>', 'Send the secret in this header instead of as a bearer token (mcp_server)')
-  .option('--protocol <protocol>', 'MCP protocol: auto, 2025 or 2026 (mcp_server)')
+  .option('--test-id <id>', 'Test to run (synthetic_test)')
+  .option('--port <port>', 'Port number, 1-65535 (port_check)')
+  .option('--protocol <protocol>', 'tcp or udp (port_check), or auto, 2025 or 2026 (mcp_server)')
   .option('--require-tool <name>', 'Tool the server must list; repeat for several, replaces the list (mcp_server)', collect)
   .option('--call-tool <name>', 'Call this tool on every check; pick a read-only one (mcp_server)')
   .option('--call-args <json>', 'JSON object of arguments for the tool call, replaces the previous ones (mcp_server)')
@@ -677,13 +683,13 @@ monitorCommand
   .option('--no-incident', 'Do not open incidents for this monitor')
   .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
   .option('--dry-run', 'Show what would be sent without updating')
-  .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+  .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; testId?: string; port?: string; dryRun?: boolean } & UpdateCheckOptions) => {
     if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || options.method !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || options.location !== undefined || options.locationStrategy !== undefined || usesMonitorFlags(options) || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.testId !== undefined || options.port !== undefined || options.url !== undefined || options.method !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || options.location !== undefined || options.locationStrategy !== undefined || usesMonitorFlags(options) || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
@@ -743,6 +749,16 @@ monitorCommand
         ...(options.timezone !== undefined ? { timezone: options.timezone } : {}),
       }
     }
+    if (options.port !== undefined && existing?.type !== 'port_check') throw new CLIError('--port applies only to port_check monitors.', ExitCode.ConfigError)
+    if (options.testId !== undefined && existing?.type !== 'synthetic_test') throw new CLIError('--test-id applies only to synthetic_test monitors.', ExitCode.ConfigError)
+    if (options.port !== undefined) config.port = parseIntStrict(options.port, '--port', { min: 1, max: 65535 })
+    if (options.testId !== undefined) {
+      if (!z.string().guid().safeParse(options.testId).success) throw new CLIError('--test-id must be a valid test UUID.', ExitCode.ConfigError)
+      // As the app does: the target and the stored title follow the linked test.
+      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}`)
+      body.target = options.testId
+      Object.assign(config, { testId: options.testId, ...(test.title ? { testTitle: test.title } : {}) })
+    }
     if (existing) Object.assign(config, buildCheckConfigPatch(options, existing))
     const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined, targetUrl: options.url ?? existing?.target, method: String(config.method ?? existing?.config?.method ?? 'GET').toUpperCase() })
     Object.assign(config, requestConfig)
@@ -762,7 +778,7 @@ monitorCommand
     if (Object.keys(config).length > 0) body.config = config
 
     if (Object.keys(body).length === 0) {
-      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, --location, a request, SSL or alert flag, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
+      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, --port, --protocol, --test-id, --location, a request, SSL or alert flag, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
     }
 
     if (options.dryRun) {

@@ -269,7 +269,12 @@ keysCommand
   .description('Revoke a trigger key')
   .argument('<jobId>', 'Job ID')
   .argument('<keyId>', 'Key ID')
-  .action(async (jobId: string, keyId: string) => {
+  .option('--force', 'Skip confirmation')
+  .action(async (jobId: string, keyId: string, options: { force?: boolean }) => {
+    if (!options.force) {
+      const { confirmPrompt } = await import('../utils/prompt.js')
+      await confirmPrompt(`Revoke trigger key ${keyId}? Anything that triggers the job with it will stop working.`, { default: false })
+    }
     const client = createAuthenticatedClient()
     await withSpinner(
       'Revoking trigger key',

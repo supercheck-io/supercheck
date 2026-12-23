@@ -9,10 +9,13 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Added
 
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
+- **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.
+- **Service names in `maintenance`.** `--service` takes a service name or ID in `maintenance create`, `update` and `list`.
 
 ### Changed
 
 - **`job get` leaves out test scripts.** They were printed Base64-encoded. Add `--include-script` to get them, now as plain text, including with `--json`.
+- **`job keys delete` asks for confirmation.** Add `--force` in scripts and with `--json`, as for `token revoke`.
 - **Options that had no effect are refused.** These used to be ignored, and now fail with the reason:
   - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
   - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` without the matching `--repeat`.

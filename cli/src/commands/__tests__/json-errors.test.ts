@@ -64,6 +64,7 @@ describe('arguments refused before any request', () => {
       env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: 'sck_live_test', SUPERCHECK_URL: 'http://127.0.0.1:9', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
     })
   it.each([
+    [['job', 'keys', 'delete', '019a0000-0000-7000-8000-0000000000a1', '019a0000-0000-7000-8000-0000000000a1'], 'Revoke trigger key 019a0000-0000-7000-8000-0000000000a1?'],
     [['discover', '--root', '/nonexistent-folder'], '--root is not a folder'],
     [['deployments', 'list', '--since', 'yesterday'], '--since: "yesterday" is not an ISO 8601 date-time'],
     [['deployments', 'record', '--service', 'api', '--started-at', '2026-12-01'], '--started-at: "2026-12-01" is not an ISO 8601 date-time'],
