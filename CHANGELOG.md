@@ -23,6 +23,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
 - **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
+- **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
 
 ### Fixed
 
