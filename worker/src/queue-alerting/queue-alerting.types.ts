@@ -13,6 +13,7 @@ export interface QueueMetrics {
   delayed: number;
   paused: number;
   waitingChildren: number;
+  /** When the longest-waiting job was added, or was due if it was scheduled for later. */
   oldestJobTimestamp: number | null;
   averageProcessingTime: number | null;
   failureRate: number;
@@ -41,7 +42,8 @@ export type QueueAlertType =
   | 'WAIT_TIME_HIGH'
   | 'FAILURE_RATE_HIGH'
   | 'PROCESSING_TIME_HIGH'
-  | 'QUEUE_STALLED';
+  | 'QUEUE_STALLED'
+  | 'QUEUE_CHECK_FAILED';
 
 export type AlertSeverity = 'warning' | 'critical';
 

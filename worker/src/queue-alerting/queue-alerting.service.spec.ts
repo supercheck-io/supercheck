@@ -113,6 +113,7 @@ function metricsQueue(
     getJobCounts: jest.fn().mockResolvedValue(counts),
     isPaused: jest.fn().mockResolvedValue(false),
     getJobs: jest.fn().mockResolvedValue([]),
+    toKey: (type: string) => `bull:playwright-global:${type}`,
     getMetrics: jest.fn(
       (type: 'completed' | 'failed', start?: number, end?: number) => {
         const source = type === 'completed' ? completed : failed;
@@ -163,7 +164,9 @@ describe('QueueAlertingService', () => {
   const originalFetch = global.fetch;
 
   function createService(values: Record<string, string> = {}) {
-    return new QueueAlertingService(createConfig(values));
+    const service = new QueueAlertingService(createConfig(values));
+    service['redisClient'] = redisClient as unknown as Redis;
+    return service;
   }
 
   beforeEach(() => {
@@ -174,6 +177,7 @@ describe('QueueAlertingService', () => {
       on: jest.fn(),
       ping: jest.fn().mockResolvedValue('PONG'),
       scan: jest.fn().mockResolvedValue(['0', []]),
+      zrange: jest.fn().mockResolvedValue([]),
       quit: jest.fn().mockResolvedValue('OK'),
       duplicate: jest.fn(() => {
         const connection = {
@@ -193,6 +197,7 @@ describe('QueueAlertingService', () => {
         getJobCounts: jest.fn().mockResolvedValue({}),
         isPaused: jest.fn().mockResolvedValue(false),
         getJobs: jest.fn().mockResolvedValue([]),
+        toKey: (type: string) => `bull:${name}:${type}`,
         getMetrics: jest.fn().mockResolvedValue(NO_METRICS),
         close: jest.fn().mockResolvedValue(undefined),
       };
@@ -313,6 +318,7 @@ describe('QueueAlertingService', () => {
       return expect(names).resolves.toEqual([
         'data-lifecycle-cleanup',
         'data-lifecycle-urgent',
+        'deletion-purge',
         'job-scheduler',
         'k6-eu-central',
         'k6-global',
@@ -351,6 +357,7 @@ describe('QueueAlertingService', () => {
       const oldest = Date.now() - 5 * MINUTE;
       const startedAt = Date.now() - 3 * MINUTE;
       const queue = {
+        toKey: (type: string) => `bull:playwright-global:${type}`,
         getJobCounts: jest.fn().mockResolvedValue({
           waiting: 4,
           active: 2,
@@ -426,6 +433,7 @@ describe('QueueAlertingService', () => {
         prioritized: [20, 2].map((ago) => ({ timestamp: NOW - ago * MINUTE })),
       };
       const queue = {
+        toKey: (type: string) => `bull:q:${type}`,
         getJobCounts: jest.fn().mockResolvedValue({ waiting: 5 }),
         isPaused: jest.fn().mockResolvedValue(false),
         getJobs: jest.fn(
@@ -449,6 +457,31 @@ describe('QueueAlertingService', () => {
         expect.objectContaining({
           alertType: 'WAIT_TIME_HIGH',
           severity: 'critical',
+        }),
+      ]);
+    });
+
+    it('alerts when scheduled jobs are overdue because nothing runs them, and not before they are due', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService();
+      const queue = metricsQueue(null, null, { delayed: 1 });
+      const dueIn = (minutes: number) =>
+        redisClient.zrange.mockResolvedValue([
+          'job',
+          String((NOW + minutes * MINUTE) * 0x1000 + 3),
+        ]);
+
+      dueIn(5);
+      const early = await service['collectQueueMetrics']('q', queue);
+      expect(early.oldestJobTimestamp).toBeNull();
+
+      dueIn(-20);
+      const late = await service['collectQueueMetrics']('q', queue);
+      expect(late.oldestJobTimestamp).toBe(NOW - 20 * MINUTE);
+      expect(service['evaluateThresholds'](late)).toEqual([
+        expect.objectContaining({
+          alertType: 'WAIT_TIME_HIGH',
+          severity: 'warning',
         }),
       ]);
     });
@@ -529,6 +562,7 @@ describe('QueueAlertingService', () => {
   describe('stalledCounter tracking', () => {
     function activeQueue(jobs: () => unknown[]) {
       return {
+        toKey: (type: string) => `bull:q:${type}`,
         getJobCounts: jest.fn().mockResolvedValue({ active: 1 }),
         isPaused: jest.fn().mockResolvedValue(false),
         getJobs: jest.fn((types: string[]) =>
@@ -1165,6 +1199,42 @@ describe('QueueAlertingService', () => {
       await service.onModuleDestroy();
       for (const connection of duplicates)
         expect(connection.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('alerts once when queues cannot be read for 5 minutes, and resolves when they can again', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({ QUEUE_ALERT_WEBHOOK_URL: 'https://ops' });
+      await service['runHealthCheck']();
+      // Redis goes away: ioredis keeps the command waiting for a reconnect.
+      let reconnect: (reply: unknown) => void = () => undefined;
+      redisClient.scan.mockReturnValue(
+        new Promise((resolve) => (reconnect = resolve)),
+      );
+      const hanging = service['runHealthCheck']();
+
+      jest.setSystemTime(NOW + 4 * MINUTE);
+      await service['runHealthCheck']();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      jest.setSystemTime(NOW + 6 * MINUTE);
+      await service['runHealthCheck']();
+      await service['runHealthCheck']();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(service.getActiveAlerts()).toEqual([
+        expect.objectContaining({
+          queueName: 'all queues',
+          alertType: 'QUEUE_CHECK_FAILED',
+          severity: 'critical',
+          message: expect.stringContaining(
+            'No queue could be read for 6.0 minutes',
+          ),
+        }),
+      ]);
+
+      reconnect(['0', []]);
+      await hanging;
+      expect(service.getActiveAlerts()).toEqual([]);
+      expect(service.getAlertHistory()).toHaveLength(1);
     });
 
     it('skips a tick that is already running instead of overlapping health checks', async () => {

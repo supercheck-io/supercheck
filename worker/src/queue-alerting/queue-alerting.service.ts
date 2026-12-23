@@ -11,10 +11,11 @@
  *
  * Alert Types:
  * - QUEUE_DEPTH_HIGH: Queue has too many waiting/delayed jobs (>70% warning, >90% critical)
- * - WAIT_TIME_HIGH: Jobs waiting too long (>15m warning, >45m critical)
+ * - WAIT_TIME_HIGH: Jobs waiting too long, or scheduled jobs overdue because nothing runs them (>15m warning, >45m critical)
  * - FAILURE_RATE_HIGH: High failure percentage (>5% warning, >15% critical)
  * - PROCESSING_TIME_HIGH: Slow processing (>15m warning, >30m critical)
  * - QUEUE_STALLED: An active job ran past its queue's timeout, or BullMQ reported it stalled
+ * - QUEUE_CHECK_FAILED: No queue could be read for 5 minutes, usually because Redis is down
  *
  * Thresholds can be customized via environment variables (see config defaults).
  */
@@ -56,6 +57,7 @@ const STATIC_MONITORED_QUEUES = [
   'status-page-jobs',
   'sre-incident-renotify',
   'sre-alert-triage',
+  'deletion-purge',
 ];
 
 const DYNAMIC_QUEUE_PREFIXES = ['k6-', 'monitor-'];
@@ -66,6 +68,10 @@ const METRICS_MAX_MINUTES = 60;
 // Active jobs read from each end of the active list per check.
 const ACTIVE_JOB_SAMPLE = 5;
 const STALL_GRACE_MS = 5 * MINUTE_MS;
+const CHECK_FAILED_AFTER_MS = 5 * MINUTE_MS;
+const CHECK_FAILED_KEY = 'all queues:QUEUE_CHECK_FAILED';
+// BullMQ scores a delayed job as its due time in ms times this, plus a sequence number.
+const DELAYED_SCORE_FACTOR = 0x1000;
 // Below this many finished jobs a single failure would read as a high rate.
 const MIN_FINISHED_FOR_FAILURE_RATE = 5;
 
@@ -121,6 +127,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private state: QueueAlertingState;
   private checkInterval: NodeJS.Timeout | null = null;
   private healthCheckInProgress = false;
+  private lastQueueReadAt = Date.now();
   // Per queue: last stalledCounter seen for each active job id, and when. BullMQ
   // never resets the counter, so only an increase means a new stall.
   private readonly seenStalledCounters = new Map<
@@ -439,6 +446,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
    * Run health check on all queues
    */
   private async runHealthCheck(): Promise<void> {
+    await this.alertIfQueuesUnreadable();
     if (this.healthCheckInProgress) {
       this.logger.debug('Health check already in progress, skipping this tick');
       return;
@@ -455,6 +463,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         try {
           const metrics = await this.collectQueueMetrics(name, queue);
           this.updateMetricsHistory(name, metrics);
+          this.lastQueueReadAt = Date.now();
 
           const queueAlerts = this.evaluateThresholds(metrics);
           alerts.push(...queueAlerts);
@@ -471,6 +480,49 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.healthCheckInProgress = false;
     }
+  }
+
+  /**
+   * Redis commands wait for a lost connection instead of failing, so a check
+   * hangs through an outage and evaluates nothing. Alert once; the first check
+   * that completes resolves it, because it does not report this alert again.
+   */
+  private async alertIfQueuesUnreadable(): Promise<void> {
+    const silentMs = Date.now() - this.lastQueueReadAt;
+    const limitMs = Math.max(
+      CHECK_FAILED_AFTER_MS,
+      3 * this.config.checkIntervalMs,
+    );
+    if (silentMs < limitMs || this.state.activeAlerts.has(CHECK_FAILED_KEY)) {
+      return;
+    }
+    const alert = this.createAlert(
+      'all queues',
+      'QUEUE_CHECK_FAILED',
+      'critical',
+      `No queue could be read for ${(silentMs / MINUTE_MS).toFixed(1)} minutes. Redis may be down; checks and runs do not start without it.`,
+      silentMs,
+      limitMs,
+      new Date(),
+    );
+    this.state.activeAlerts.set(CHECK_FAILED_KEY, alert);
+    await this.sendAlertNotification(alert);
+  }
+
+  /**
+   * Due time of the most overdue scheduled job, or null when none is late. Only
+   * a running consumer moves due jobs on, so when it is gone they stay here and
+   * the queue looks idle.
+   */
+  private async oldestOverdueAt(queue: Queue): Promise<number | null> {
+    const [, score] = await this.redisClient.zrange(
+      queue.toKey('delayed'),
+      0,
+      0,
+      'WITHSCORES',
+    );
+    const dueAt = Math.floor(Number(score) / DELAYED_SCORE_FACTOR);
+    return score && dueAt < Date.now() ? dueAt : null;
   }
 
   /**
@@ -536,8 +588,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     const waitingJobs = (
       await queue.getJobs(['waiting', 'prioritized'], 0, 0, true)
     ).filter((job) => job?.timestamp);
-    const oldestJobTimestamp = waitingJobs.length
-      ? Math.min(...waitingJobs.map((job) => job.timestamp))
+    const overdueAt = await this.oldestOverdueAt(queue);
+    const waitingSince = waitingJobs.map((job) => job.timestamp);
+    if (overdueAt !== null) waitingSince.push(overdueAt);
+    const oldestJobTimestamp = waitingSince.length
+      ? Math.min(...waitingSince)
       : null;
 
     // Processing-time trend from local samples
