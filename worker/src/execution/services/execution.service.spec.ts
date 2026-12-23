@@ -797,6 +797,74 @@ describe('single Playwright execution outcome', () => {
     expect(result.error).not.toContain('\u001b');
   });
 
+  it('says why from the report when the runner output could not be read', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+      loadPlaywrightReport: () => Promise<unknown>;
+    };
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+      },
+      executeCommandSafely: jest.fn().mockResolvedValue({
+        success: false,
+        stdout: '',
+        stderr: '',
+      }),
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            specs: [
+              {
+                title: 'passes',
+                tests: [
+                  { status: 'expected', results: [{ status: 'passed' }] },
+                ],
+              },
+              {
+                title: 'checkout',
+                tests: [
+                  {
+                    status: 'unexpected',
+                    results: [
+                      {
+                        status: 'failed',
+                        error: {
+                          message:
+                            '\u001b[31mError: expect(received).toBe(expected)\u001b[39m\n\nExpected: 200\nReceived: 500',
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+    const result = await service.executePlaywrightDirectly(
+      { scriptContent: 'test()', fileName: 'a.spec.ts' },
+      '/tmp/reports',
+      false,
+      undefined,
+      'run-1',
+    );
+    expect(result.error).toMatch(
+      /^First failure: checkout: Error: expect\(received\)\.toBe\(expected\)\. See the report for details\.$/,
+    );
+  });
+
   it('lists several failing tests when more than one failed', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (

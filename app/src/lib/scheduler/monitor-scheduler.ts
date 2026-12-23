@@ -134,7 +134,7 @@ export async function processScheduledMonitor(
   } catch (error) {
     if (error instanceof MonitorCycleClosedError) {
       // The cycle already closed (deadline passed while publication kept failing). Publishing now
-      // would discard every result, and a check that was never published says nothing about the monitored service.
+      // would discard every result, and the cycle was either judged from the results it has or never started, which is not downtime.
       logger.warn(
         { monitorId: executionJobData.monitorId, cycleId: error.cycleId },
         'Skipping publication into an already closed monitor cycle',

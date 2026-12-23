@@ -126,6 +126,8 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
   }, [key]);
 
   const { status, patch } = session;
+  // The status is set before it is saved. Kept here because the review step loses its own state when you go Back.
+  const [finishUnsaved, setFinishUnsaved] = useState(false);
   useEffect(() => {
     if (status === "not_started" && !readOnly) patch({ status: "in_progress" });
   }, [status, readOnly, patch]);
@@ -332,10 +334,13 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
                 goTo("alerts");
               }}
               stopRef={stopCreate}
-              completed={session.status === "completed"}
+              completed={session.status === "completed" && !finishUnsaved}
               complete={async () => {
+                setFinishUnsaved(true);
                 session.patch({ status: "completed" });
-                return session.flush();
+                const saved = await session.flush();
+                if (saved) setFinishUnsaved(false);
+                return saved;
               }}
             />
           ) : Body ? (

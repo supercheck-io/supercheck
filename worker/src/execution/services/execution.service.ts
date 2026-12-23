@@ -1547,7 +1547,14 @@ export class ExecutionService implements OnModuleDestroy {
               'Script execution failed. See the report for details.'; // Fallback if stderr is empty/unhelpful
           }
         } else {
-          extractedError = 'Script execution failed with no error message.'; // Absolute fallback
+          // The runner's output could not be read (its log stream failed), but the report still says what failed.
+          const failures = await this.playwrightFailures(extractedReportsDir);
+          extractedError =
+            failures.length > 1
+              ? `Failures: ${failures.join('; ')}. See the report for details.`
+              : failures.length
+                ? `First failure: ${failures[0]}. See the report for details.`
+                : 'Script execution failed with no error message.'; // Absolute fallback
         }
       }
 

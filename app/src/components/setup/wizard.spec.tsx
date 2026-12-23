@@ -365,6 +365,21 @@ describe("lock", () => {
     expect(screen.getByRole("button", { name: "Exit setup" })).toBeEnabled();
   });
 
+  it("does not call setup finished after Back when saving it failed, and finishes on a retry", async () => {
+    const save = putHandler;
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review" }));
+    putHandler = () => ({ status: 500, body: {} });
+    fireEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    expect(await screen.findByText(/Could not save that setup is finished/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    const retry = await screen.findByRole("button", { name: "Finish setup" });
+    expect(screen.queryByText(/Setup is finished/)).toBeNull();
+    putHandler = save;
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Setup is finished/)).toBeTruthy();
+  });
+
   it.each([403, 404])("turns read-only and says why when the lock heartbeat answers %i", async (status) => {
     lockStatus = status;
     renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft: { statusPage: { name: "Acme status" } } }));
