@@ -80,6 +80,26 @@ it("keeps access to a deleted project, with the new role, so restoring it brings
   expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_editor" });
 });
 
+it("keeps a lower role set for the deleted project", async () => {
+  await mockDatabase.update(schema.projectMembers).set({ role: "project_viewer" }).where(eq(schema.projectMembers.projectId, deleted));
+  expect(await change("project_editor", [second])).toBe(200);
+  expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_viewer" });
+});
+
+it("saves when a selected project is restored while the change runs", async () => {
+  // Restores the project right after the kept assignment is updated, before the selected projects are read.
+  await client.unsafe(`
+    CREATE FUNCTION restore_project() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN UPDATE projects SET status = 'active', deleted_at = NULL, purge_after = NULL WHERE id = NEW.project_id; RETURN NEW; END $$;
+    CREATE TRIGGER restore_project AFTER UPDATE ON project_members FOR EACH ROW EXECUTE FUNCTION restore_project();`);
+  try {
+    expect(await change("project_editor", [second, deleted])).toBe(200);
+    expect(await assignments()).toEqual({ [second]: "project_editor", [deleted]: "project_editor" });
+  } finally {
+    await client.unsafe("DROP TRIGGER restore_project ON project_members; DROP FUNCTION restore_project();");
+  }
+});
+
 it("drops every assignment for roles that reach all projects without one", async () => {
   expect(await change("project_viewer")).toBe(200);
   expect(await assignments()).toEqual({});

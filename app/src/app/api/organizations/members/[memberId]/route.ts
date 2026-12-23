@@ -216,8 +216,8 @@ export async function PUT(
         .from(projects)
         .where(eq(projects.organizationId, organizationId));
 
-      // A deleted project can still be restored but can't be selected here, so its assignment is kept with the
-      // new role instead of being dropped. Other roles reach every project without assignments.
+      // A deleted project can still be restored but can't be selected here, so its assignment is kept and follows the
+      // new role, unless it was set lower for that project. Other roles reach every project without assignments.
       const keptProjectIds = requiresProjectAssignments
         ? organizationProjects.filter((project) => project.status === 'deleted').map((project) => project.id)
         : [];
@@ -240,7 +240,8 @@ export async function PUT(
           .where(
             and(
               eq(projectMembers.userId, resolvedParams.memberId),
-              inArray(projectMembers.projectId, keptProjectIds)
+              inArray(projectMembers.projectId, keptProjectIds),
+              eq(projectMembers.role, lockedMember.role)
             )
           );
       }
@@ -269,7 +270,8 @@ export async function PUT(
               projectId: project.id,
               role,
             }))
-          );
+          // A project restored since it was read above still has its kept assignment.
+          ).onConflictDoUpdate({ target: [projectMembers.userId, projectMembers.projectId], set: { role } });
         }
       }
 
