@@ -212,17 +212,35 @@ export async function PUT(
       // Always reset organization-scoped project assignments for this member first.
       // This keeps role/project state deterministic across all transitions.
       const organizationProjects = await tx
-        .select({ id: projects.id })
+        .select({ id: projects.id, status: projects.status })
         .from(projects)
         .where(eq(projects.organizationId, organizationId));
 
-      if (organizationProjects.length > 0) {
+      // A deleted project can still be restored but can't be selected here, so its assignment is kept with the
+      // new role instead of being dropped. Other roles reach every project without assignments.
+      const keptProjectIds = requiresProjectAssignments
+        ? organizationProjects.filter((project) => project.status === 'deleted').map((project) => project.id)
+        : [];
+      const resetProjectIds = organizationProjects.map((project) => project.id).filter((id) => !keptProjectIds.includes(id));
+
+      if (resetProjectIds.length > 0) {
         await tx
           .delete(projectMembers)
           .where(
             and(
               eq(projectMembers.userId, resolvedParams.memberId),
-              inArray(projectMembers.projectId, organizationProjects.map((project) => project.id))
+              inArray(projectMembers.projectId, resetProjectIds)
+            )
+          );
+      }
+      if (keptProjectIds.length > 0) {
+        await tx
+          .update(projectMembers)
+          .set({ role })
+          .where(
+            and(
+              eq(projectMembers.userId, resolvedParams.memberId),
+              inArray(projectMembers.projectId, keptProjectIds)
             )
           );
       }

@@ -7953,7 +7953,7 @@ paths:
                   organization:
                     type: object
         "400":
-          description: Invalid organization name
+          description: Invalid name, slug, logo or metadata
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -14918,14 +14918,22 @@ components:
           type:
             - string
             - "null"
+          maxLength: 100
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+          description: Lowercase letters, numbers and single hyphens. null or an empty
+            string clears it.
         logo:
           type:
             - string
             - "null"
+          format: uri
+          maxLength: 2048
+          description: An https URL. null or an empty string clears it.
         metadata:
           type:
             - object
             - "null"
+          description: Up to 10,000 characters as JSON. null clears it.
     OrganizationInviteRequest:
       type: object
       required:

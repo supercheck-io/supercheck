@@ -651,6 +651,11 @@ describe("plan enforcement for an organization on a free trial", () => {
     expect(result.error).not.toMatch(/plus plan/i);
   });
 
+  it("reports the trial as the current plan, below and at the limit", async () => {
+    for (const used of [1, 5]) expect((await checkMonitorLimit("org-1", used)).currentPlan).toBe("trial");
+    for (const used of [1, 50]) expect((await checkSubscriberLimit("org-1", used)).currentPlan).toBe("trial");
+  });
+
   it("tells a trial to subscribe to Plus rather than suggesting Pro", async () => {
     const result = await checkMonitorLimit("org-1", 5);
     expect(result.upgrade).toBe("plus");

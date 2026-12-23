@@ -30,6 +30,11 @@ function planLabel(plan: { id: string; plan: string }): string {
   return plan.id === "trial" ? "free trial" : `${plan.plan} plan`;
 }
 
+/** The same distinction for API clients: `currentPlan` is "trial" during a free trial, not the plan it borrows limits from. */
+function planName(plan: { id: string; plan: string }): string {
+  return plan.id === "trial" ? "trial" : plan.plan;
+}
+
 /** The plan that lifts the limit: Plus for a trial (which has none yet), Pro for Plus, nothing above that. */
 function upgradeFrom(plan: { id: string; plan: string }): "plus" | "pro" | undefined {
   if (plan.id === "trial") return "plus";
@@ -59,7 +64,7 @@ export async function checkMonitorLimit(
         error: `Monitor limit reached. Your ${planLabel(plan)} allows ${plan.maxMonitors} monitors. Please upgrade to add more.`,
         limit: plan.maxMonitors,
         currentCount,
-        currentPlan: plan.plan,
+        currentPlan: planName(plan),
         upgrade: upgradeFrom(plan),
       };
     }
@@ -69,7 +74,7 @@ export async function checkMonitorLimit(
       limit: plan.maxMonitors,
       currentCount,
       remaining: plan.maxMonitors - currentCount,
-      currentPlan: plan.plan,
+      currentPlan: planName(plan),
     };
   } catch (error) {
     // No active subscription
@@ -405,7 +410,7 @@ export async function checkSubscriberLimit(
         error: `Subscriber limit reached. Your ${planLabel(plan)} allows ${plan.maxStatusPageSubscribers} subscribers per status page. Please upgrade to add more.`,
         limit: plan.maxStatusPageSubscribers,
         currentCount: currentSubscriberCount,
-        currentPlan: plan.plan,
+        currentPlan: planName(plan),
         upgrade: upgradeFrom(plan),
       };
     }
@@ -415,7 +420,7 @@ export async function checkSubscriberLimit(
       limit: plan.maxStatusPageSubscribers,
       currentCount: currentSubscriberCount,
       remaining: plan.maxStatusPageSubscribers - currentSubscriberCount,
-      currentPlan: plan.plan,
+      currentPlan: planName(plan),
     };
   } catch (error) {
     return {
