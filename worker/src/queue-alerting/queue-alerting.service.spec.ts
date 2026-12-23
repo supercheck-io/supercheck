@@ -462,9 +462,13 @@ describe('QueueAlertingService', () => {
     });
 
     it('alerts when scheduled jobs are overdue because nothing runs them, and not before they are due', async () => {
-      jest.useFakeTimers({ now: NOW });
+      jest.useFakeTimers({ now: NOW - 30 * MINUTE });
       const service = createService();
       const queue = metricsQueue(null, null, { delayed: 1 });
+      await service['collectQueueMetrics']('q', queue);
+      // Checks go on every minute, so the queues stayed readable all along.
+      service['lastQueueReadAt'] = NOW - MINUTE;
+      jest.setSystemTime(NOW);
       const dueIn = (minutes: number) =>
         redisClient.zrange.mockResolvedValue([
           'job',
@@ -482,8 +486,34 @@ describe('QueueAlertingService', () => {
         expect.objectContaining({
           alertType: 'WAIT_TIME_HIGH',
           severity: 'warning',
+          message: 'A scheduled job is overdue by 20.0 minutes',
         }),
       ]);
+    });
+
+    it('gives the consumers time to catch up after downtime before calling scheduled jobs overdue', async () => {
+      jest.useFakeTimers({ now: NOW });
+      redisClient.zrange.mockResolvedValue([
+        'job',
+        String((NOW - 60 * MINUTE) * 0x1000),
+      ]);
+      const service = createService();
+      const queue = metricsQueue(null, null, { delayed: 1 });
+      const lateMinutes = async () =>
+        (Date.now() -
+          (await service['collectQueueMetrics']('q', queue))
+            .oldestJobTimestamp!) /
+        MINUTE;
+
+      // The first read of a worker that just started.
+      expect(await lateMinutes()).toBe(0);
+      for (let minute = 1; minute <= 16; minute++) {
+        jest.setSystemTime(NOW + minute * MINUTE);
+        expect(await lateMinutes()).toBe(minute);
+      }
+      // The first read after a Redis outage of 20 minutes.
+      jest.setSystemTime(NOW + 36 * MINUTE);
+      expect(await lateMinutes()).toBe(0);
     });
 
     function serviceWithSamples() {
@@ -1204,6 +1234,8 @@ describe('QueueAlertingService', () => {
     it('alerts once when queues cannot be read for 5 minutes, and resolves when they can again', async () => {
       jest.useFakeTimers({ now: NOW });
       const service = createService({ QUEUE_ALERT_WEBHOOK_URL: 'https://ops' });
+      const queue = metricsQueue(null, null, {});
+      service['queues'].set('playwright-global', queue);
       await service['runHealthCheck']();
       // Redis goes away: ioredis keeps the command waiting for a reconnect.
       let reconnect: (reply: unknown) => void = () => undefined;
@@ -1235,6 +1267,18 @@ describe('QueueAlertingService', () => {
       await hanging;
       expect(service.getActiveAlerts()).toEqual([]);
       expect(service.getAlertHistory()).toHaveLength(1);
+    });
+
+    it('keeps the alert open while a check completes without reading any queue', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({ QUEUE_ALERT_WEBHOOK_URL: 'https://ops' });
+      redisClient.zrange.mockRejectedValue(new Error('NOPERM'));
+      for (let minute = 0; minute <= 10; minute++) {
+        jest.setSystemTime(NOW + minute * MINUTE);
+        await service['runHealthCheck']();
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(service.getActiveAlerts()).toHaveLength(1);
     });
 
     it('skips a tick that is already running instead of overlapping health checks', async () => {

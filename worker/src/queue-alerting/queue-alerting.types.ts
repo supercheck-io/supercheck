@@ -15,6 +15,8 @@ export interface QueueMetrics {
   waitingChildren: number;
   /** When the longest-waiting job was added, or was due if it was scheduled for later. */
   oldestJobTimestamp: number | null;
+  /** Whether that job was scheduled for a time now past. */
+  oldestJobOverdue?: boolean;
   averageProcessingTime: number | null;
   failureRate: number;
   /** processedOn of the oldest sampled active job; null when none are active. */

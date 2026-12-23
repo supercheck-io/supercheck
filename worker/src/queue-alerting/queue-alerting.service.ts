@@ -128,6 +128,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
   private checkInterval: NodeJS.Timeout | null = null;
   private healthCheckInProgress = false;
   private lastQueueReadAt = Date.now();
+  /** Start of the current stretch in which queues could be read. */
+  private queuesReadableSince = 0;
   // Per queue: last stalledCounter seen for each active job id, and when. BullMQ
   // never resets the counter, so only an increase means a new stall.
   private readonly seenStalledCounters = new Map<
@@ -392,6 +394,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
    * Start the monitoring loop
    */
   private startMonitoring(): void {
+    // Startup can wait for Redis; that time is over now.
+    this.lastQueueReadAt = Date.now();
     this.logger.log(
       `Starting queue monitoring with ${this.config.checkIntervalMs}ms interval`,
     );
@@ -463,7 +467,6 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         try {
           const metrics = await this.collectQueueMetrics(name, queue);
           this.updateMetricsHistory(name, metrics);
-          this.lastQueueReadAt = Date.now();
 
           const queueAlerts = this.evaluateThresholds(metrics);
           alerts.push(...queueAlerts);
@@ -484,15 +487,12 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Redis commands wait for a lost connection instead of failing, so a check
-   * hangs through an outage and evaluates nothing. Alert once; the first check
-   * that completes resolves it, because it does not report this alert again.
+   * hangs through an outage and evaluates nothing. Alert once; the next check
+   * that reads a queue resolves it.
    */
   private async alertIfQueuesUnreadable(): Promise<void> {
     const silentMs = Date.now() - this.lastQueueReadAt;
-    const limitMs = Math.max(
-      CHECK_FAILED_AFTER_MS,
-      3 * this.config.checkIntervalMs,
-    );
+    const limitMs = this.unreadableLimitMs();
     if (silentMs < limitMs || this.state.activeAlerts.has(CHECK_FAILED_KEY)) {
       return;
     }
@@ -509,10 +509,26 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     await this.sendAlertNotification(alert);
   }
 
+  private unreadableLimitMs(): number {
+    return Math.max(CHECK_FAILED_AFTER_MS, 3 * this.config.checkIntervalMs);
+  }
+
+  private markQueueRead(): void {
+    const now = Date.now();
+    if (
+      !this.queuesReadableSince ||
+      now - this.lastQueueReadAt >= this.unreadableLimitMs()
+    ) {
+      this.queuesReadableSince = now;
+    }
+    this.lastQueueReadAt = now;
+  }
+
   /**
-   * Due time of the most overdue scheduled job, or null when none is late. Only
-   * a running consumer moves due jobs on, so when it is gone they stay here and
-   * the queue looks idle.
+   * Since when the most overdue scheduled job is late, or null when none is.
+   * Only a running consumer moves due jobs on, so when it is gone they stay here
+   * and the queue looks idle. After a restart or a Redis outage every schedule is
+   * late, so the count starts when queues became readable again.
    */
   private async oldestOverdueAt(queue: Queue): Promise<number | null> {
     const [, score] = await this.redisClient.zrange(
@@ -521,8 +537,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       0,
       'WITHSCORES',
     );
+    this.markQueueRead();
     const dueAt = Math.floor(Number(score) / DELAYED_SCORE_FACTOR);
-    return score && dueAt < Date.now() ? dueAt : null;
+    return score && dueAt < Date.now()
+      ? Math.max(dueAt, this.queuesReadableSince)
+      : null;
   }
 
   /**
@@ -655,6 +674,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       paused: isPaused ? 1 : 0,
       waitingChildren: counts['waiting-children'] || 0,
       oldestJobTimestamp,
+      oldestJobOverdue: overdueAt !== null && overdueAt === oldestJobTimestamp,
       averageProcessingTime,
       failureRate,
       oldestActiveStartedAt,
@@ -718,6 +738,10 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     // Check wait time
     if (metrics.oldestJobTimestamp) {
       const waitTimeMs = now.getTime() - metrics.oldestJobTimestamp;
+      const waited = `${(waitTimeMs / 60000).toFixed(1)} minutes`;
+      const message = metrics.oldestJobOverdue
+        ? `A scheduled job is overdue by ${waited}`
+        : `Oldest job waiting for ${waited}`;
 
       if (waitTimeMs >= this.config.waitTimeCriticalThresholdMs) {
         alerts.push(
@@ -725,7 +749,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
             metrics.name,
             'WAIT_TIME_HIGH',
             'critical',
-            `Oldest job waiting for ${(waitTimeMs / 60000).toFixed(1)} minutes`,
+            message,
             waitTimeMs,
             this.config.waitTimeCriticalThresholdMs,
             now,
@@ -737,7 +761,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
             metrics.name,
             'WAIT_TIME_HIGH',
             'warning',
-            `Oldest job waiting for ${(waitTimeMs / 60000).toFixed(1)} minutes`,
+            message,
             waitTimeMs,
             this.config.waitTimeWarningThresholdMs,
             now,
@@ -880,7 +904,11 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       newAlerts.map((a) => `${a.queueName}:${a.alertType}`),
     );
     for (const [key, activeAlert] of this.state.activeAlerts) {
-      if (!currentAlertKeys.has(key)) {
+      // A check can complete although every queue read failed.
+      const stillUnreadable =
+        key === CHECK_FAILED_KEY &&
+        this.lastQueueReadAt < activeAlert.timestamp.getTime();
+      if (!currentAlertKeys.has(key) && !stillUnreadable) {
         // Alert resolved
         activeAlert.resolved = true;
         activeAlert.resolvedAt = now;
