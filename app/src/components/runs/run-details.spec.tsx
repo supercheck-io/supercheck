@@ -53,6 +53,12 @@ function renderRun(status: string, errorDetails?: string, back?: { href: string;
 
 const cancelButton = () => screen.queryByRole("button", { name: /cancel run/i });
 
+it("names the copy button of the job ID", () => {
+  mockFetch("project_viewer", { ok: true, body: {} });
+  renderRun("passed");
+  expect(screen.getByRole("button", { name: "Copy job ID" })).toBeInTheDocument();
+});
+
 describe("RunDetails cancel run", () => {
   beforeEach(() => {
     jest.clearAllMocks();

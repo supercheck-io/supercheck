@@ -402,7 +402,7 @@ function LocationConfigSectionComponent({
                           <p className="text-sm font-medium text-muted-foreground">
                             Single Location Monitoring
                           </p>
-                          <p className="text-xs text-muted-foreground/80">
+                          <p className="text-xs text-muted-foreground">
                             Select two or more locations to enable aggregation
                             strategies and multi-region reliability. With
                             multiple locations, you can configure how location

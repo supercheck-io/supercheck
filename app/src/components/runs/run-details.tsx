@@ -445,6 +445,7 @@ export function RunDetails({
               <span className="mx-2 text-muted-foreground/30">|</span>
               <Link
                 href="/"
+                aria-label="Home"
                 className="flex items-center gap-1 hover:text-foreground transition-colors text-muted-foreground"
               >
                 <Home className="h-4 w-4" />
@@ -688,6 +689,7 @@ export function RunDetails({
                     variant="ghost"
                     size="icon"
                     className="h-5 w-5 p-0 ml-1"
+                    aria-label="Copy job ID"
                     onClick={() => {
                       navigator.clipboard.writeText(run.jobId ?? "");
                       toast.success("Job ID copied");

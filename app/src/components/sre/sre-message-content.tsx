@@ -504,12 +504,12 @@ function SreInlineChart({ chart }: { chart: ParsedSreChart }) {
                       {source.label}
                     </span>
                     {source.type && (
-                      <span className="shrink-0 text-muted-foreground/70">
+                      <span className="shrink-0 text-muted-foreground">
                         {source.type}
                       </span>
                     )}
                     {source.evidenceIds.length > 0 && (
-                      <span className="shrink-0 text-muted-foreground/70">
+                      <span className="shrink-0 text-muted-foreground">
                         {source.evidenceIds.length} evidence
                       </span>
                     )}

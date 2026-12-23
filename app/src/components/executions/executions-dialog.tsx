@@ -180,7 +180,7 @@ export function ExecutionsDialog({
           <div className="text-muted-foreground mb-2">
             No {activeTab} executions
           </div>
-          <p className="text-xs text-muted-foreground/60">
+          <p className="text-xs text-muted-foreground">
             Jobs{" "}
             {activeTab === "running"
               ? "currently executing"

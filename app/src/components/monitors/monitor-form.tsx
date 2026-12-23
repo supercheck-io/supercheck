@@ -1905,7 +1905,7 @@ export function MonitorForm({
                                 value={dropdownValue}
                                 onValueChange={handleDropdownChange}
                               >
-                                <SelectTrigger className="w-[180px]">
+                                <SelectTrigger className="w-[180px]" aria-label="Expected status code range">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -2204,7 +2204,7 @@ export function MonitorForm({
                                 value={dropdownValue}
                                 onValueChange={handleDropdownChange}
                               >
-                                <SelectTrigger className="w-[180px]">
+                                <SelectTrigger className="w-[180px]" aria-label="Expected status code range">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>

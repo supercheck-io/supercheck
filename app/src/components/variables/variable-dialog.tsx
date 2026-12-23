@@ -415,7 +415,7 @@ export function VariableDialog({
                 onValueChange={(val) => handleTypeChange(val as VariableType)}
                 disabled={isEditing || loading || fetchingData}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
