@@ -13,6 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
+import * as acorn from 'acorn';
+
 /**
  * Applies newly recorded actions to code the user edited by hand, leaving everything else as typed.
  *
@@ -49,7 +52,28 @@ function countLine(code: string, text: string) {
 }
 
 function appendToTest(code: string, text: string) {
-  // the last line that only closes the test callback, however the user formats it
-  const end = code.search(/\n[ \t]*\}[ \t]*\)[ \t]*;?\s*$/);
-  return end === -1 ? `${code}\n${text}` : `${code.slice(0, end)}\n${text}${code.slice(end)}`;
+  const end = findTestEnd(code);
+  if (end === -1)
+    return `${code}\n${text}`;
+  const lineStart = code.slice(0, end).search(/\n[ \t]*$/);
+  return lineStart === -1 ? `${code.slice(0, end)}\n${text}\n${code.slice(end)}` : `${code.slice(0, lineStart)}\n${text}${code.slice(lineStart)}`;
+}
+
+/** Index of the brace that closes the recorded test, which is the first one, as when the code is loaded. */
+function findTestEnd(code: string): number {
+  try {
+    for (const statement of acorn.parse(code, { ecmaVersion: 'latest', sourceType: 'module' }).body) {
+      if (statement.type !== 'ExpressionStatement' || statement.expression.type !== 'CallExpression')
+        continue;
+      const { callee, arguments: args } = statement.expression;
+      const fn = args[args.length - 1];
+      if (callee.type === 'Identifier' && callee.name === 'test' && fn?.type === 'ArrowFunctionExpression' && fn.body.type === 'BlockStatement')
+        return fn.body.end - 1;
+    }
+  } catch {
+    // a draft that is not valid JavaScript yet, or TypeScript
+  }
+  // the first line after the start of the test that only closes it
+  const match = /^test\([\s\S]*?\n(?=\}[ \t]*\))/m.exec(code);
+  return match ? match.index + match[0].length : code.search(/\}[ \t]*\)[ \t]*;?\s*$/);
 }

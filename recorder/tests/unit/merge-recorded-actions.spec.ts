@@ -43,6 +43,24 @@ test('adds a new action inside a test that is closed in another style', () => {
     expect(mergeRecordedActions(`test('test', async () => {\n${goto}\n${close}`, [goto], [goto, click])).toBe(`test('test', async () => {\n${goto}\n${click}\n${close}`);
 });
 
+test('adds a new action inside the test when more code follows it', () => {
+  const trailing = [
+    '\n// checked by the shop team',
+    ' // end of test',
+    `\n\ntest.afterEach(async ({ page }) => {\n  await page.close();\n});`,
+    `\n\ntest('second', async ({ page }) => {\n  await page.goto('https://example.com/two');\n});`,
+    // not JavaScript, so it cannot be parsed
+    `\n\nfunction price(text: string) {\n  return Number(text);\n}`,
+    `\n\ntest.afterEach(async ({ page }: { page: Page }) => {\n  await page.close();\n});`,
+  ];
+  for (const text of trailing)
+    expect(mergeRecordedActions(code(goto) + text, [goto], [goto, click])).toBe(code(goto, click) + text);
+});
+
+test('adds a new action to a test that is closed on its first line', () => {
+  expect(mergeRecordedActions(`test('test', async ({ page }) => {});`, [], [goto])).toBe(`test('test', async ({ page }) => {\n${goto}\n});`);
+});
+
 test('adds actions at the end when the test has no closing line', () => {
   expect(mergeRecordedActions('// draft', [], [goto])).toBe(`// draft\n${goto}`);
 });

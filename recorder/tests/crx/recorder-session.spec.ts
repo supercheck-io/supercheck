@@ -102,11 +102,11 @@ test('should keep edits when the next action is recorded', async ({ page, attach
     `  // the form is ready`,
     `  await expect(page.locator('textarea')).toBeEditable();`,
   ];
-  await editCode(recorderPage, [...lines, '});'].join('\n'));
+  await editCode(recorderPage, [...lines, '});', '// end of the test'].join('\n'));
   await expect(recorderPage.locator('.source-line-error-widget')).toBeVisible();
 
   await recordAction(() => page.locator('textarea').click());
-  expect(await getCode(recorderPage)).toBe([...lines, `  await page.locator('textarea').click();`, '});'].join('\n'));
+  expect(await getCode(recorderPage)).toBe([...lines, `  await page.locator('textarea').click();`, '});', '// end of the test'].join('\n'));
 
   await recordAction(() => page.locator('textarea').press('a'));
   expect(await getCode(recorderPage)).toContain(`  // the form is ready\n`);
