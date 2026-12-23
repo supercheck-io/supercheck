@@ -1424,7 +1424,28 @@ describe('private agent connector execution', () => {
     warn.mockRestore();
   });
 
-  it('says why the endpoint could not be reached', async () => {
+  it.each([
+    [
+      'ECONNREFUSED',
+      new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED 10.0.0.9:9090'), {
+          code: 'ECONNREFUSED',
+        }),
+      }),
+    ],
+    [
+      'ENOTFOUND',
+      Object.assign(new Error('getaddrinfo ENOTFOUND prom.corp.internal'), {
+        code: 'ENOTFOUND',
+      }),
+    ],
+    [
+      null,
+      Object.assign(new Error('ENOENT: no such file, open /var/run/token'), {
+        code: 'ENOENT',
+      }),
+    ],
+  ])('says why the endpoint failed (%s)', async (code, error) => {
     const config = {
       apiUrl: 'https://app.supercheck.io',
       agentId: '018f0000-0000-7000-8000-000000000003',
@@ -1437,13 +1458,9 @@ describe('private agent connector execution', () => {
       leaseWaitMs: 25_000,
       heartbeatIntervalMs: 30_000,
     };
-    const refused = Object.assign(
-      new Error('connect ECONNREFUSED 10.0.0.9:9090'),
-      { code: 'ECONNREFUSED' },
-    );
     const fetchMock = jest
       .fn()
-      .mockRejectedValueOnce(new TypeError('fetch failed', { cause: refused }))
+      .mockRejectedValueOnce(error)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
     global.fetch = fetchMock;
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1452,7 +1469,9 @@ describe('private agent connector execution', () => {
 
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({
       status: 'failed',
-      errorCode: 'Could not connect to the endpoint (ECONNREFUSED)',
+      errorCode: code
+        ? `Connection to the endpoint failed (${code})`
+        : error.message,
     });
     warn.mockRestore();
   });

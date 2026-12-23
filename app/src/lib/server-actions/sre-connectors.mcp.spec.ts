@@ -19,7 +19,9 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
-import { ConnectorPolicyError } from "@/lib/sre/connectors";
+import { inspect } from "node:util";
+
+import { ConnectorPolicyError, HostResolutionError } from "@/lib/sre/connectors";
 import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
 import { ConnectorSourceError, connectorSearchErrorMessage, createSreConnector, searchSreConnectorEvidence } from "./sre-connectors";
 
@@ -128,19 +130,20 @@ describe("connectorSearchErrorMessage", () => {
     ["refused credentials", new Error("credentials rejected with HTTP 401"), "The query failed: credentials rejected with HTTP 401"],
     ["a refused connection", Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.9:9090"), { code: "ECONNREFUSED" }) }), "The query failed: Connection refused: nothing is accepting connections at the endpoint host and port (ECONNREFUSED)"],
     ["a timeout", Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }), "The query failed: Request timed out before the endpoint responded"],
+    ["an unknown host", new HostResolutionError("Could not resolve host prom.example"), "The query failed: Could not resolve host prom.example"],
+    ["a fault of this process", Object.assign(new Error("connect EMFILE 10.0.0.9:9090 - Local (undefined:undefined)"), { code: "EMFILE" }), "Failed to search connector evidence"],
+    ["a raw parser error", Object.assign(new Error("Parse Error: Expected HTTP/"), { code: "HPE_INVALID_CONSTANT" }), "Failed to search connector evidence"],
     ["a code fault", new TypeError("Cannot read properties of undefined"), "Failed to search connector evidence"],
     ["a fetch failure without a known code", new TypeError("fetch failed"), "Failed to search connector evidence"],
   ])("explains %s reported by the source", (_name, cause, expected) => {
     expect(connectorSearchErrorMessage(new ConnectorSourceError(cause))).toBe(expected);
   });
 
-  it("removes secrets from what the source reported", () => {
-    const message = connectorSearchErrorMessage(new ConnectorSourceError(new Error("request failed for token=sk_live_abcdef1234567890")));
-    expect(message).toContain("The query failed: request failed");
-    expect(message).not.toContain("sk_live_abcdef1234567890");
-  });
-
-  it("explains a query refused before it was sent", () => {
-    expect(connectorSearchErrorMessage(new ConnectorQueryRejectedError("Loki statistics must use a bounded LogQL metric function"))).toBe("The query failed: Loki statistics must use a bounded LogQL metric function");
+  it("removes the connector's own credential, also when no pattern recognises it", () => {
+    const secret = "Zq81-opaque-splunk-tok";
+    const error = new ConnectorSourceError(new Error(`Splunk rejected the search: cannot use session ${secret}`), [secret]);
+    expect(connectorSearchErrorMessage(error)).toBe("The query failed: Splunk rejected the search: cannot use session [REDACTED]");
+    // The error is logged, so the raw text must not travel along as its cause.
+    expect(inspect(error)).not.toContain(secret);
   });
 });

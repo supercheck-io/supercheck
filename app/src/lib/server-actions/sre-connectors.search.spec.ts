@@ -2,6 +2,8 @@
 const mockSearch = jest.fn();
 const mockInsertValues = jest.fn();
 const mockAudit = jest.fn();
+const mockAssertEndpoint = jest.fn(async () => undefined);
+const mockCredentialRow = jest.fn(async (): Promise<unknown> => undefined);
 const mockConnector: { search: typeof mockSearch; lastSearchTruncated?: boolean } = { search: mockSearch };
 
 const CONNECTOR_ID = "018f0000-0000-7000-8000-000000000004";
@@ -24,7 +26,8 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({
 }));
 jest.mock("@/lib/sre/connectors", () => ({
   ...jest.requireActual("@/lib/sre/connectors"),
-  assertEndpointAllowedForExecution: jest.fn(async () => undefined),
+  assertEndpointAllowedForExecution: () => mockAssertEndpoint(),
+  decryptConnectorCredential: () => ({ credentialType: "api_key", apiKey: "Zq81-opaque-source-tok" }),
   createDirectConnector: () => mockConnector,
 }));
 jest.mock("@/utils/db", () => ({
@@ -45,7 +48,7 @@ jest.mock("@/utils/db", () => ({
           outputLimits: { maxRows: 100, maxBytes: 1_048_576, maxSeconds: 10 },
         })),
       },
-      externalConnectorCredentials: { findFirst: jest.fn(async () => undefined) },
+      externalConnectorCredentials: { findFirst: () => mockCredentialRow() },
       sreServices: { findFirst: jest.fn(async () => ({ id: SERVICE_ID })) },
     },
     select: () => ({ from: () => ({ where: async () => [] }) }),
@@ -53,6 +56,9 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 
+import { inspect } from "node:util";
+
+import { HostResolutionError } from "@/lib/sre/connectors";
 import { searchSreConnectorEvidence } from "./sre-connectors";
 
 describe("searchSreConnectorEvidence", () => {
@@ -79,18 +85,24 @@ describe("searchSreConnectorEvidence", () => {
     expect(mockAudit.mock.calls[0][0].metadata.truncated).toBe(truncated);
   });
 
-  it("passes on why the source refused the query", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    mockSearch.mockRejectedValue(new Error("credentials rejected with HTTP 401"));
+  const search = () =>
+    searchSreConnectorEvidence({ id: CONNECTOR_ID, serviceId: SERVICE_ID, query: "severity>=ERROR", timeWindowMinutes: 60, filters: {} });
 
-    const result = await searchSreConnectorEvidence({
-      id: CONNECTOR_ID,
-      serviceId: SERVICE_ID,
-      query: "severity>=ERROR",
-      timeWindowMinutes: 60,
-      filters: {},
-    });
+  it("passes on why the source refused the query, without the connector's credential", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {} });
+    mockSearch.mockRejectedValue(new Error("credentials rejected with HTTP 401 for Zq81-opaque-source-tok"));
 
-    expect(result).toEqual({ success: false, error: "The query failed: credentials rejected with HTTP 401" });
+    expect(await search()).toEqual({ success: false, error: "The query failed: credentials rejected with HTTP 401 for [REDACTED]" });
+    expect(inspect(log.mock.calls, { depth: 9 })).not.toContain("Zq81-opaque-source-tok");
+    log.mockRestore();
+  });
+
+  it("says when the endpoint host does not resolve", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockAssertEndpoint.mockRejectedValueOnce(new HostResolutionError("Could not resolve host prom.example"));
+
+    expect(await search()).toEqual({ success: false, error: "The query failed: Could not resolve host prom.example" });
+    log.mockRestore();
   });
 });

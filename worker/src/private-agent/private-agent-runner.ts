@@ -2345,13 +2345,19 @@ async function submitResult(
   }
 }
 
-/** fetch only says "fetch failed"; the reason (refused, unknown host, bad certificate) is a code on its cause. */
+const NETWORK_ERROR_CODE =
+  /^E(?:AI_AGAIN|NOTFOUND|TIMEDOUT|HOSTUNREACH|NETUNREACH|CONN[A-Z]+)$/;
+
+/** fetch only says "fetch failed": the reason (refused, unknown host, bad certificate) is a code on its cause. */
 function failureText(error: Error): string {
-  let current: unknown = error.cause;
-  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     const code = (current as { code?: unknown }).code;
-    if (typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(code)) {
-      return `Could not connect to the endpoint (${code})`;
+    // The error itself can also be a local one, such as a file that cannot be read.
+    const pattern =
+      current === error ? NETWORK_ERROR_CODE : /^[A-Z][A-Z0-9_]+$/;
+    if (typeof code === 'string' && pattern.test(code)) {
+      return `Connection to the endpoint failed (${code})`;
     }
     current = current.cause;
   }
