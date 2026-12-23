@@ -23,7 +23,13 @@ _supercheck() {
   done < <(supercheck completion suggest -- "\${(@)words[2,CURRENT]}" 2>/dev/null)
   if (( \${#items} )); then _describe supercheck items; else _files; fi
 }
-if [ "\${funcstack[1]}" = "_supercheck" ]; then _supercheck "$@"; else compdef _supercheck supercheck; fi
+# At the first prompt .zshrc has finished, so this works before, after or without compinit in it.
+_supercheck_register() {
+  add-zsh-hook -d precmd _supercheck_register
+  (( \${+functions[compdef]} )) || { autoload -Uz compinit && compinit; }
+  compdef _supercheck supercheck
+}
+if [ "\${funcstack[1]}" = "_supercheck" ]; then _supercheck "$@"; else autoload -Uz add-zsh-hook; add-zsh-hook precmd _supercheck_register; fi
 `,
   fish: `# supercheck completion for fish
 function __supercheck_complete
@@ -102,6 +108,6 @@ export const completionCommand = new Command('completion')
 Turn it on:
   bash  echo 'eval "$(supercheck completion bash)"' >> ~/.bashrc
   zsh   echo 'eval "$(supercheck completion zsh)"' >> ~/.zshrc
-  fish  supercheck completion fish > ~/.config/fish/completions/supercheck.fish`)
+  fish  mkdir -p ~/.config/fish/completions; supercheck completion fish > ~/.config/fish/completions/supercheck.fish`)
   .action((shell: keyof typeof SCRIPTS) => logger.output(SCRIPTS[shell].trimEnd()))
 completionCommand.addCommand(suggestCommand, { hidden: true })

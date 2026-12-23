@@ -796,8 +796,8 @@ To turn on completion, run the line for your shell and open a new terminal:
 
 ```bash
 echo 'eval "$(supercheck completion bash)"' >> ~/.bashrc
-echo 'eval "$(supercheck completion zsh)"' >> ~/.zshrc    # after compinit
-supercheck completion fish > ~/.config/fish/completions/supercheck.fish
+echo 'eval "$(supercheck completion zsh)"' >> ~/.zshrc
+mkdir -p ~/.config/fish/completions; supercheck completion fish > ~/.config/fish/completions/supercheck.fish
 ```
 
 <Accordions>

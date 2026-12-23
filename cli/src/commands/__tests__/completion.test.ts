@@ -56,6 +56,18 @@ describe('supercheck completion', () => {
     expect(stdout).toMatch(/^create\tCreate a new monitor/)
   })
 
+  const zsh = spawnSync('zsh', ['--version']).status === 0
+  ;(zsh ? it : it.skip).each<[string, string, string]>([
+    ['without compinit', '', ''],
+    ['before compinit', '', 'autoload -Uz compinit && compinit -D'],
+    ['after compinit', 'autoload -Uz compinit && compinit -D', ''],
+  ])('registers in zsh when its line comes %s', (_name, before, after) => {
+    const { stdout: script } = run('zsh')
+    // The first prompt runs the precmd hooks; -D and the empty home keep compinit from writing or asking anything.
+    const { stdout, stderr } = spawnSync('zsh', ['-f'], { encoding: 'utf8', input: `${before}\n${script}\n${after}\nfor hook in $precmd_functions; do $hook; done\nprint -r -- "$_comps[supercheck] $+functions[compdef] $#precmd_functions"\n`, env: { ...process.env, HOME: '/nonexistent', ZDOTDIR: '/nonexistent' } })
+    expect({ stdout: stdout.trim(), stderr }).toEqual({ stdout: '_supercheck 1 0', stderr: '' })
+  })
+
   it('prints a script bash accepts', () => {
     const { stdout } = run('bash')
     expect(stdout).toContain('complete -o default -F _supercheck supercheck')
