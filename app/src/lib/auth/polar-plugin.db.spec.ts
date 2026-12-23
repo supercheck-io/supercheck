@@ -156,7 +156,7 @@ it.each([
   expect(await plan()).toEqual(noPlan);
 });
 
-it("activates once when the provider delivers the same event several times at once", async () => {
+it("accepts every copy of an event delivered several times at once and records it once", async () => {
   const same = { id: randomUUID(), timestamp: at(-5) };
   const data = subscription();
   const statuses = await Promise.all(
@@ -168,21 +168,28 @@ it("activates once when the provider delivers the same event several times at on
   expect(claims.map((claim) => claim.event_type)).toEqual(["subscription.active"]);
 });
 
-it("follows a subscription from purchase to renewal, failed payment, end and a new purchase", async () => {
+it("follows a subscription from purchase to upgrade, renewal, failed payment, end and a new purchase", async () => {
+  const day = 24 * 60;
+  const firstPeriod = { current_period_start: at(-31 * day), current_period_end: at(-day) };
+  const nextPeriod = { current_period_start: firstPeriod.current_period_end, current_period_end: at(29 * day) };
+  const pro = subscription({ product_id: "prod_pro", product: { id: "prod_pro" }, ...firstPeriod });
   const steps: Array<[string, Record<string, unknown>, unknown[]]> = [
-    ["subscription.active", subscription(), ["plus", "active", "sub_1"]],
-    ["subscription.updated", subscription({ product_id: "prod_pro", product: { id: "prod_pro" }, units: 12 }), ["pro", "active", "sub_1"]],
+    ["subscription.active", subscription(firstPeriod), ["plus", "active", "sub_1"]],
+    ["subscription.updated", pro, ["pro", "active", "sub_1"]],
+    ["subscription.updated", { ...pro, ...nextPeriod }, ["pro", "active", "sub_1"]],
     // A failed payment keeps access while the provider retries it.
-    ["subscription.past_due", subscription({ product_id: "prod_pro", product: { id: "prod_pro" }, status: "past_due" }), ["pro", "past_due", "sub_1"]],
-    ["subscription.revoked", subscription({ product_id: "prod_pro", product: { id: "prod_pro" }, status: "canceled", ended_at: at(0) }), [null, "none", "sub_1"]],
+    ["subscription.past_due", { ...pro, ...nextPeriod, status: "past_due" }, ["pro", "past_due", "sub_1"]],
+    ["subscription.revoked", { ...pro, ...nextPeriod, status: "canceled", ended_at: at(0) }, [null, "none", "sub_1"]],
     ["subscription.active", subscription({ id: "sub_2" }), ["plus", "active", "sub_2"]],
   ];
   for (const [index, [type, data, expected]] of steps.entries()) {
     expect(await deliver(type, data, { timestamp: at(index - 10) })).toBe(200);
     expect(await plan()).toEqual(expected);
+    const [period] = await client`SELECT subscription_ends_at FROM organization`;
+    if (expected[0]) expect(new Date(period.subscription_ends_at).toISOString()).toBe(data.current_period_end);
   }
   // The first purchase, delivered again late, neither replaces the new one nor fails the endpoint.
-  expect(await deliver("subscription.active", subscription(), { timestamp: at(-10) })).toBe(200);
+  expect(await deliver("subscription.active", subscription(firstPeriod), { timestamp: at(-10) })).toBe(200);
   expect(await plan()).toEqual(["plus", "active", "sub_2"]);
 });
 
