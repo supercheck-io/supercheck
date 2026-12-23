@@ -560,6 +560,45 @@ describe('single Playwright execution outcome', () => {
     ).not.toContain(secret.slice(0, 8));
   });
 
+  it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ billableMs: number }>;
+    };
+    const executeCommandSafely = jest
+      .fn()
+      .mockResolvedValue({ success: true, stdout: '', billableMs: 309_000 });
+    Object.assign(service, {
+      logger: { log: jest.fn(), debug: jest.fn() },
+      testExecutionTimeoutMs: 300_000,
+      jobExecutionTimeoutMs: 3_600_000,
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => undefined,
+      },
+      executeCommandSafely,
+    });
+    const run = (isJob: boolean) =>
+      service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        isJob,
+      );
+    const single = await run(false);
+    const job = await run(true);
+    const [first, second] = executeCommandSafely.mock.calls.map(
+      (call: unknown[]) =>
+        call[2] as { timeout: number; env: Record<string, string> },
+    );
+    expect(first.env.PLAYWRIGHT_GLOBAL_TIMEOUT_MS).toBe('300000');
+    expect(first.timeout).toBeGreaterThan(300_000);
+    expect(single.billableMs).toBe(300_000);
+    expect(second.env).not.toHaveProperty('PLAYWRIGHT_GLOBAL_TIMEOUT_MS');
+    expect(second.timeout).toBe(3_600_000);
+    expect(job.billableMs).toBe(309_000);
+  });
+
   it('names up to three failing tests, once each, in report order', async () => {
     const spec = (title: string, projects = 1) => ({
       title,

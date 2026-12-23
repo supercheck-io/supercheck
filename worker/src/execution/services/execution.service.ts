@@ -132,6 +132,9 @@ export function ensureProperTraceConfiguration(
   return testScript;
 }
 
+/** Extra pod time after a single test's own limit, so its report is still written and exported. */
+const REPORT_EXPORT_GRACE_MS = 60_000;
+
 // Interface defining the result from the internal _executePlaywright function
 interface PlaywrightExecutionResult {
   success: boolean;
@@ -1449,7 +1452,13 @@ export class ExecutionService implements OnModuleDestroy {
         // so nothing a test supplies can lift it.
         ...(reservation?.limited
           ? { PLAYWRIGHT_GLOBAL_TIMEOUT_MS: String(reservation.reservedMs) }
-          : {}),
+          : isJob
+            ? {}
+            : {
+                PLAYWRIGHT_GLOBAL_TIMEOUT_MS: String(
+                  this.testExecutionTimeoutMs,
+                ),
+              }),
       };
 
       this.logger.debug(
@@ -1477,7 +1486,7 @@ export class ExecutionService implements OnModuleDestroy {
           ? reservation.reservedMs + LIMITED_RUN_OVERHEAD_MS
           : isJob
             ? this.jobExecutionTimeoutMs
-            : this.testExecutionTimeoutMs,
+            : this.testExecutionTimeoutMs + REPORT_EXPORT_GRACE_MS,
         hardDeadlineMs: reservation?.limited
           ? reservation.reservedMs + LIMITED_RUN_OVERHEAD_MS
           : undefined,
@@ -1550,7 +1559,11 @@ export class ExecutionService implements OnModuleDestroy {
         stdout: execResult.stdout,
         stderr: execResult.stderr,
         executionTimeMs: execResult.executionTimeMs,
-        billableMs: execResult.billableMs ?? 0,
+        // The export grace of a single test is not charged.
+        billableMs:
+          isJob || reservation?.limited
+            ? (execResult.billableMs ?? 0)
+            : Math.min(execResult.billableMs ?? 0, this.testExecutionTimeoutMs),
       };
     } catch (error) {
       return {
