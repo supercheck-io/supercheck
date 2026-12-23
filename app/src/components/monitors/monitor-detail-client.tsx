@@ -82,11 +82,11 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ResponseTimeBarChart } from "@/components/monitors/response-time-line-chart";
 import { PanelState } from "@/components/monitors/panel-state";
 import { AvailabilityBarChart, formatPointTime, type AvailabilityPoint } from "./AvailabilityBarChart";
-import { MONITOR_RANGES, MonitorRangeSwitch } from "./monitor-range-switch";
+import { MONITOR_RANGES, MonitorRangeSwitch, parseMonitorRange } from "./monitor-range-switch";
 import { LocationFilterDropdown } from "./location-filter-dropdown";
 import {
   MonitorStatus as DBMoniotorStatusType,
@@ -161,8 +161,6 @@ export type MonitorWithResults = Monitor & {
 interface MonitorDetailClientProps {
   monitor: MonitorWithResults;
   isNotificationView?: boolean;
-  /** Chart and stat range from `?range=`, read on the server so the first render matches. */
-  initialRange?: MonitorHistoryRange;
 }
 
 /** string, Date or epoch ms to a Date; null when it is none of those or not a valid date. */
@@ -375,7 +373,6 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
 export function MonitorDetailClient({
   monitor: initialMonitor,
   isNotificationView = false,
-  initialRange = "24h",
 }: MonitorDetailClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -404,14 +401,17 @@ export function MonitorDetailClient({
   const resultsPanelRef = useFitPanelRows(fitResults ? setFitRows : undefined, '[data-testid="monitor-result-row"]');
 
   const isHeartbeatMonitor = initialMonitor.type === "heartbeat";
-  const [range, setRange] = useState<MonitorHistoryRange>(initialRange);
-  // The URL keeps the range for reload and sharing; replaceState skips a server render (Next syncs its router to it).
+  // From the address, not a server prop: going back can reuse a page rendered for an earlier range.
+  const searchParams = useSearchParams();
+  const [range, setRange] = useState<MonitorHistoryRange>(() => parseMonitorRange(searchParams.get("range")));
+  // The URL keeps the range for reload and sharing; replaceState skips a server render.
   const changeRange = useCallback((next: MonitorHistoryRange) => {
     setRange(next);
     const url = new URL(window.location.href);
     if (next === "24h") url.searchParams.delete("range");
     else url.searchParams.set("range", next);
-    window.history.replaceState(window.history.state, "", url);
+    // null, not history.state: Next.js skips its own sync when it sees its markers, and its next refresh would restore the old range.
+    window.history.replaceState(null, "", url);
   }, []);
 
   // React Query hooks for data fetching with caching. A heartbeat keeps the 24h/30d stats and its latest pings;
