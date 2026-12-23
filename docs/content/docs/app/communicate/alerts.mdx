@@ -317,6 +317,10 @@ Example with Failure Threshold 3 and Recovery Threshold 2:
 
 Check 4 sends nothing: the next reminder waits for the [alert limiting](#alert-limiting) gap. Check 5 resets the failure counter.
 
+Pick your settings to see how soon you would hear about an outage. The time a check itself takes comes on top:
+
+<AlertTiming kind="checks" />
+
 ### SSL alerts
 
 Turning on **SSL Check** on a website monitor also turns on **Alert on SSL certificate expiration** in the app, which keeps it on while SSL Check is on. The API, CLI and config-as-code set it independently. SSL notices are separate from the up/down result and use the monitor's **Alert in _N_ days** window.
