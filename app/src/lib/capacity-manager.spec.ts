@@ -230,6 +230,18 @@ describe('CapacityManager', () => {
       });
     });
 
+    it('gives the run a reason when it cannot be added to its queue', async () => {
+      const { db } = jest.requireMock('@/utils/db');
+      const set = jest.fn(() => ({ where: jest.fn().mockResolvedValue(undefined) }));
+      db.update.mockReturnValueOnce({ set });
+      const nowhere = { ...queued, type: 'k6', taskData: { location: 'removed' } };
+      await expect(capacityManager['addJobToBullMQ'](nowhere as never, { tier: 'paid', priority: 0 } as never)).rejects.toThrow();
+      const [values] = set.mock.calls[0] as unknown as [{ status: string; errorDetails: SQL; metadata: SQL }];
+      expect(values).toMatchObject({ status: 'failed', metadata: expect.any(SQL) });
+      // Only when it has none yet, so a cancelled run stays cancelled.
+      expect(values.errorDetails.queryChunks).toEqual(expect.arrayContaining([jest.requireActual('@/db/schema').runs.errorDetails, 'Failed to queue execution']));
+    });
+
     describe('a queued job whose payload cannot be read', () => {
       it('is failed and dropped instead of holding the head of the queue forever', async () => {
         mockRedisGet.mockResolvedValue('{"type": not json');

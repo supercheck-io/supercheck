@@ -34,7 +34,8 @@ import { schedulerCoversTick } from './scheduler-entries';
 const logger = queueLogger;
 
 /** A used-up allowance is a billing state, told by billing emails like a blocked run, not a failing job. */
-const isAllowanceUsedUp = (error: unknown) => error instanceof ExecutionWorkloadError && error.status === 402;
+const isAllowanceUsedUp = (error: unknown): boolean =>
+  error instanceof ExecutionWorkloadError ? error.status === 402 : error instanceof Error && error.cause !== undefined && isAllowanceUsedUp(error.cause);
 
 /** Job scheduler id (and template job name) of a scheduled job. */
 export const jobSchedulerId = (jobId: string) => `scheduled-job-${jobId}`;

@@ -209,8 +209,12 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
       throw new Error("boom");
     });
     await processScheduledJob(tick("repeat:h:5"));
+    // The policy can also lapse while the queue is being reserved; that refusal arrives wrapped.
+    const { ExecutionQueueError } = jest.requireActual("@/lib/execution-errors");
+    (addJobToQueue as jest.Mock).mockRejectedValueOnce(new ExecutionQueueError("capacity_unavailable", "x", Object.assign(new Error("x"), { cause: new ExecutionWorkloadError("used up", 402) })));
+    await processScheduledJob(tick("repeat:h:6"));
     const runs = await runsOf();
-    expect(runs.map((r) => r.status)).toEqual(["failed", "failed"]);
+    expect(runs.map((r) => r.status)).toEqual(["failed", "failed", "failed"]);
     for (const run of runs) expect(run.metadata).not.toHaveProperty("pendingJobAlert");
   });
 

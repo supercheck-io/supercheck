@@ -24,6 +24,7 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'Execution queue capacity reached',
   'Execution queue temporarily unavailable',
   'Execution capacity service temporarily unavailable',
+  'Agent tests need updated workers, and some workers still run an older version. Try again after the worker update finishes.',
   'Browser checks are not available in this region.',
   'Performance tests are not available in this region.',
   'Failed to prepare test scripts',
