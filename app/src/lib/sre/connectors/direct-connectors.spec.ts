@@ -786,6 +786,24 @@ describe("direct connectors", () => {
     );
   });
 
+  it("tests a Tempo connector with the search API that reads use, not /ready", async () => {
+    global.fetch = jest.fn(async (url: string) =>
+      url.endsWith("/ready")
+        ? { ok: false, status: 404, text: async () => "" }
+        : { ok: true, status: 200, json: async () => ({ traces: [] }) },
+    ) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "tempo",
+      endpointUrl: "https://tempo.example.com",
+      surfaces: ["traces"],
+      evidenceTypes: ["trace"],
+    });
+
+    expect((await connector.validate()).status).toBe("valid");
+    expect(global.fetch).toHaveBeenCalledWith("https://tempo.example.com/api/search?limit=1", expect.anything());
+  });
+
   it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
     const secret = Buffer.from("VuaCfGcBCdbkQm-e5aOx:ui2lp2axTNmsyakw9tvNnw").toString("base64");

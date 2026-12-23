@@ -1885,7 +1885,8 @@ export class TempoConnector extends BaseDirectConnector {
   protected validationRequest() {
     if (!this.endpointUrl) throw new Error("Tempo endpoint URL is required");
     return fetchOk({
-      url: `${this.endpointUrl}/ready`,
+      // The search API that reads use: a gateway or hosted Tempo often does not expose /ready.
+      url: `${this.endpointUrl}/api/search?limit=1`,
       secret: this.secret(),
       timeoutMs: this.timeoutMs(),
     });
