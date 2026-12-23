@@ -1200,10 +1200,12 @@ export class ExecutionService implements OnModuleDestroy {
 
       // Per-test outcomes let requirement coverage tell tests of one run apart. Best effort:
       // without them readers fall back to the run status.
+      const unfinishedTests = new Set<string>();
       const testStatuses = await this.readJobTestStatuses(
         extractedReportsDir,
         testScripts.map((ts) => ts.id),
         report,
+        unfinishedTests,
       );
       const testRetries = await this.readJobTestRetries(
         extractedReportsDir,
@@ -1235,11 +1237,13 @@ export class ExecutionService implements OnModuleDestroy {
         reportUrl: s3Url,
         results: testScripts.map((ts) => {
           const status = testStatuses[ts.id];
-          // Playwright marks tests the time limit stopped or never reached as skipped.
+          // Playwright also marks tests that it stopped or never reached (time limit, too many failures) as skipped.
           const success =
             overallSuccess ||
             status === 'passed' ||
-            (status === 'skipped' && !execResult.timedOut);
+            (status === 'skipped' &&
+              !execResult.timedOut &&
+              !unfinishedTests.has(ts.id));
           return {
             testId: ts.id,
             success,
@@ -1744,17 +1748,20 @@ export class ExecutionService implements OnModuleDestroy {
     return agent?.tests;
   }
 
-  /** Maps each `NNN-<testId>.spec.ts` in results.json to passed/failed/skipped; {} when the report is unusable. */
+  /**
+   * Maps each `NNN-<testId>.spec.ts` in results.json to passed/failed/skipped; {} when the report is unusable.
+   * `unfinished` collects the tests that the run ended before finishing or starting.
+   */
   private async readJobTestStatuses(
     extractedReportsDir: string,
     testIds: string[],
     report: Promise<PlaywrightReport> = this.loadPlaywrightReport(
       extractedReportsDir,
     ),
+    unfinished = new Set<string>(),
   ): Promise<Record<string, 'passed' | 'failed' | 'skipped'>> {
     const known = new Set(testIds);
     const statuses: Record<string, 'passed' | 'failed' | 'skipped'> = {};
-    const unfinished = new Set<string>();
     try {
       const parsed = await report;
       const visit = (node: unknown, file?: string) => {

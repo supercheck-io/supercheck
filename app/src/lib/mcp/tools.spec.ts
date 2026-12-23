@@ -199,6 +199,30 @@ describe("MCP tools", () => {
     for (const res of [list, one]) expect(JSON.stringify(res)).not.toMatch(/heartbeatToken|hb_|pingSeq|curl\/8|\/api\/heartbeat/);
   });
 
+  it("filters list_monitors by the live status it returns, across pages of rows", async () => {
+    const row = (n: number, over: Record<string, unknown>) => ({
+      id: id(n), name: `m${n}`, type: "heartbeat", target: "", status: "up", enabled: true, frequencyMinutes: 60,
+      lastCheckAt: null, createdAt: null, config: null, alertConfig: null, ...over,
+    });
+    const ping = (lastPingKind: string) => ({ heartbeatState: { lastPingAt: new Date().toISOString(), lastPingKind, pingSeq: 2, evaluatedSeq: 1 } });
+    const failed = row(9, ping("fail"));
+    const recovered = row(8, { status: "down", ...ping("ping") });
+    const down = row(7, { type: "http_request", status: "down" });
+    const older = row(6, { type: "http_request", status: "down" });
+    const list = async (args: Record<string, unknown>) => {
+      const { monitors, nextCursor } = (await handlers.get("list_monitors")!(args)).structuredContent as { monitors: { id: string; status: string }[]; nextCursor: string | null };
+      return { monitors: monitors.map((m) => [m.id, m.status]), nextCursor };
+    };
+
+    // The database returns every heartbeat whose newest ping could change its status; recovered ones are not down.
+    queue.push([failed, recovered, down], [older]);
+    expect(await list({ limit: 2, status: "down" })).toEqual({ monitors: [[id(9), "down"], [id(7), "down"]], nextCursor: id(7) });
+    expect(lastWhere().sql).toMatch(/heartbeat_state/);
+    expect(lastWhere().params).toContain(id(7));
+    queue.push([failed, recovered]);
+    expect(await list({ limit: 2, status: "up" })).toEqual({ monitors: [[id(8), "up"]], nextCursor: null });
+  });
+
   it("answers the live status of a heartbeat whose failure ping the worker has not handled yet", async () => {
     const row = {
       id: id(1), name: "Nightly", description: null, type: "heartbeat", target: "", status: "up", enabled: true, frequencyMinutes: 60,

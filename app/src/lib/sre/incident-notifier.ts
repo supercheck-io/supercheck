@@ -132,7 +132,7 @@ export function buildIncidentUrl(incidentId: string) {
 
 /** Returns true when this incident+event has not been announced recently. Fails open without Redis. */
 function eventKey(input: IncidentNotifyInput) {
-  return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.assigneeUserId ?? ""}`;
+  return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.commanderUserId ?? input.assigneeUserId ?? ""}`;
 }
 
 /** When every provider failed, the event was never announced; free the key so a retry can send. */
@@ -384,7 +384,7 @@ async function sendToProvider(
     case "telegram":
       // Plain text: no parse_mode, so incident titles cannot inject markup.
       await post(`https://api.telegram.org/bot${String(config.botToken).trim()}/sendMessage`, {
-        chat_id: String(config.chatId),
+        chat_id: String(config.chatId).trim(),
         // Clip the body, never the trailing link (Telegram's limit is 4096 characters).
         text: `${clip(`${message.headline}\n${plainText({ ...message, url: "" }).trimEnd()}`, 4000)}\n\n${message.url}`,
         disable_web_page_preview: true,

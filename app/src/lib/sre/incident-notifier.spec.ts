@@ -377,12 +377,13 @@ it("still posts to channels when the name lookup fails", async () => {
   expect(JSON.parse(fetchPublicEndpoint.mock.calls[0][1].body).text).toBe("Incident resolved: #7 Checkout down");
 });
 
-it("sends to a Telegram channel saved with white space around its token", async () => {
+it("sends to a Telegram channel saved with white space around its token and chat ID", async () => {
   selectQueue.push([incident], people, [{ sourceType: "monitor", sourceId: "mon-1" }], [
-    { id: "p1", type: "telegram", projectId: "project-1", config: { envelope: { botToken: " 123:abc\n", chatId: "-100" } } },
+    { id: "p1", type: "telegram", projectId: "project-1", config: { envelope: { botToken: " 123:abc\n", chatId: " -100 " } } },
   ]);
   await notifyIncidentEvent({ ...base, event: "resolved", assigneeUserId: null });
   expect(fetchPublicEndpoint.mock.calls[0][0]).toBe("https://api.telegram.org/bot123:abc/sendMessage");
+  expect(JSON.parse(fetchPublicEndpoint.mock.calls[0][1].body).chat_id).toBe("-100");
 });
 
 it("keeps the incident link when Telegram text is clipped", async () => {
@@ -720,6 +721,18 @@ describe("commander_set", () => {
     expect(sendEmailToMultiple).toHaveBeenCalledTimes(1);
     expect(sendEmailToMultiple.mock.calls[0][0]).toMatchObject({ recipients: ["cam@example.com"], subject: expect.stringContaining("You are now incident commander") });
     expect(fetchPublicEndpoint).not.toHaveBeenCalled();
+  });
+
+  it("emails each commander when the commander changes twice within the dedupe window", async () => {
+    const second = { id: "second", name: "Sam", email: "sam@example.com" };
+    mockAssignable = [...mockAssignable, { id: "second" }];
+    const claimed = new Set<string>();
+    redisSet.mockImplementation(async (key: string) => (claimed.has(key) ? null : (claimed.add(key), "OK")));
+    selectQueue.push([{ ...incident, commanderUserId: "commander" }], [...people, commander]);
+    await notifyIncidentEvent(input);
+    selectQueue.push([{ ...incident, commanderUserId: "second" }], [...people, second]);
+    await notifyIncidentEvent({ ...input, commanderUserId: "second" });
+    expect(sendEmailToMultiple.mock.calls.map(([mail]) => mail.recipients)).toEqual([["cam@example.com"], ["sam@example.com"]]);
   });
 
   it("sends nothing to someone who made themselves commander or who can no longer act", async () => {
