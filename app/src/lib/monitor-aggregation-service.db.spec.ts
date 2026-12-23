@@ -659,7 +659,9 @@ describe("cycle counting for status pages and dashboards", () => {
   it("runs without just-in-time compilation, which costs far more than the query", async () => {
     // auto_explain reports the plan PostgreSQL really used. A cost limit of 0 compiles every query that allows it.
     const plans: string[] = [];
-    const explained = postgres(`${process.env.TEST_DATABASE_URL!.replace(/\/[^/]*$/, "")}/${name}`, {
+    const target = new URL(process.env.TEST_DATABASE_URL!);
+    target.pathname = `/${name}`;
+    const explained = postgres(target.toString(), {
       max: 1,
       onnotice: (notice) => plans.push(String(notice.message)),
     });
