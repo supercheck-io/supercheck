@@ -1270,4 +1270,85 @@ describe("direct connectors", () => {
       expect.anything(),
     );
   });
+
+  describe("marks a cut-off result as truncated", () => {
+    const at = "2026-06-21T10:30:00.000Z";
+    const list = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+    const commit = (index: number) => ({ sha: `sha${index}`, commit: { message: `Deploy ${index}`, committer: { date: at } } });
+    const alarms = (count: number, token = "") =>
+      `<DescribeAlarmsResponse><DescribeAlarmsResult><MetricAlarms>${list(count, (index) => `<member><AlarmName>a${index}</AlarmName></member>`).join("")}</MetricAlarms>${token}</DescribeAlarmsResult></DescribeAlarmsResponse>`;
+    const metric = (count: number) => ({
+      data: { resultType: "matrix", result: [{ metric: { app: "a" }, values: list(count, (index) => [1781000000 + index, "1"]) }] },
+    });
+
+    // `asks` is set where the provider takes a limit: the search must request one more than it keeps.
+    const cases: Array<{
+      type: ConnectorDefinition["type"];
+      endpointUrl?: string;
+      query: string;
+      body: (count: number) => unknown;
+      asks?: RegExp;
+    }> = [
+      { type: "github", query: "repo:acme/checkout", body: (n) => ({ total_count: n, items: list(n, commit) }) },
+      { type: "gitlab", query: "project:12", body: (n) => list(n, (index) => ({ id: `c${index}`, title: `Commit ${index}` })), asks: /per_page=6(&|$)/ },
+      { type: "pagerduty", query: "*", body: (n) => ({ incidents: list(n, (index) => ({ id: `P${index}`, title: `Incident ${index}` })) }) },
+      { type: "prometheus", endpointUrl: "https://prom.example.com", query: "up", body: (n) => ({ data: { result: list(n, (index) => ({ metric: { i: String(index) }, values: [[1781000000, "1"]] })) } }) },
+      { type: "grafana", endpointUrl: "https://grafana.example.com", query: "checkout", body: (n) => list(n, (index) => ({ title: `Board ${index}`, url: `/d/${index}` })), asks: /limit=6(&|$)/ },
+      { type: "kubernetes", endpointUrl: "https://k8s.example.com", query: "*", body: (n) => ({ items: list(n, (index) => ({ metadata: { name: `pod-${index}`, namespace: "prod" } })) }), asks: /limit=6(&|$)/ },
+      { type: "sentry", endpointUrl: "https://sentry.io/api/0/projects/acme/checkout", query: "is:unresolved", body: (n) => list(n, (index) => ({ id: String(index), title: `Issue ${index}` })), asks: /limit=6(&|$)/ },
+      { type: "datadog", query: "service:checkout", body: (n) => ({ events: list(n, (index) => ({ id: index, title: `Event ${index}` })) }) },
+      { type: "loki", endpointUrl: "https://loki.example.com", query: 'sum(count_over_time({app="a"}[5m]))', body: metric },
+      { type: "tempo", endpointUrl: "https://tempo.example.com", query: "{}", body: (n) => ({ traces: list(n, (index) => ({ traceID: `t${index}` })) }), asks: /limit=6(&|$)/ },
+      { type: "aws_cloudwatch", endpointUrl: "https://monitoring.us-east-1.amazonaws.com", query: "*", body: (n) => alarms(n) },
+    ];
+
+    const run = async (testCase: Pick<(typeof cases)[number], "type" | "endpointUrl" | "query">, body: unknown) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
+      }) as unknown as typeof fetch;
+      const connector = createDirectConnector({
+        ...baseDefinition,
+        type: testCase.type,
+        endpointUrl: testCase.endpointUrl,
+        credential: { secret: "secret", apiKey: "key", applicationKey: "app", region: "us-east-1" },
+      });
+      const evidence = await connector.search({ ...params, query: testCase.query, filters: { namespace: "prod" } });
+      return { evidence, truncated: connector.lastSearchTruncated };
+    };
+
+    it.each(cases)("$type: more results than the row limit", async (testCase) => {
+      const cut = await run(testCase, testCase.body(6));
+      expect(cut.evidence).toHaveLength(5);
+      expect(cut.truncated).toBe(true);
+      if (testCase.asks) expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(testCase.asks), expect.anything());
+
+      const complete = await run(testCase, testCase.body(5));
+      expect(complete.evidence).toHaveLength(5);
+      expect(complete.truncated).toBe(false);
+    });
+
+    it.each([
+      ["github", { type: "github", query: "repo:acme/checkout" }, { incomplete_results: true, items: [commit(1)] }],
+      ["pagerduty", { type: "pagerduty", query: "checkout" }, { more: true, incidents: [{ id: "P1", title: "checkout down" }] }],
+      ["kubernetes", { type: "kubernetes", endpointUrl: "https://k8s.example.com", query: "*" }, { metadata: { continue: "next" }, items: [{ metadata: { name: "pod-1" } }] }],
+      ["aws_cloudwatch", { type: "aws_cloudwatch", endpointUrl: "https://monitoring.us-east-1.amazonaws.com", query: "*" }, alarms(1, "<NextToken>next</NextToken>")],
+    ] as const)("%s: the provider says there is more", async (_name, testCase, body) => {
+      expect(await run(testCase, body)).toMatchObject({ evidence: { length: 1 }, truncated: true });
+    });
+
+    it.each([
+      ["loki", "https://loki.example.com", '{app="a"}', { data: { resultType: "streams", result: [{ stream: { app: "a" }, values: list(5, (index) => [`${1781000000 + index}000000000`, `line ${index}`]) }] } }],
+      ["elasticsearch", "https://es.example.com", "error", { hits: { hits: list(5, (index) => ({ _id: String(index), _source: { message: `line ${index}` } })) } }],
+    ] as const)("%s: a full page after an oversized response was retried smaller", async (type, endpointUrl, query, body) => {
+      const tooLarge = Object.assign(new Error("Connector response exceeded 10 bytes"));
+      const ok = { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) };
+      global.fetch = jest.fn().mockRejectedValueOnce(tooLarge).mockResolvedValue(ok) as unknown as typeof fetch;
+      const connector = createDirectConnector({ ...baseDefinition, type, endpointUrl, credential: { secret: "secret" } });
+      expect(await connector.search({ ...params, query })).toHaveLength(5);
+      expect(connector.lastSearchTruncated).toBe(true);
+    });
+  });
 });
