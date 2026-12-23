@@ -1254,6 +1254,40 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
     expect(job.updateData).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
+  it('keeps SQL out of the reason when the result could not be saved', async () => {
+    const save = jest.fn().mockResolvedValue(undefined);
+    const service = new MonitorDynamicWorkerService(
+      { saveDistributedMonitorResult: save } as unknown as MonitorService,
+      new ConfigService(),
+      {} as HeartbeatService,
+      {
+        db: {
+          query: {
+            monitorResults: {
+              findFirst: jest.fn().mockResolvedValue(undefined),
+            },
+          },
+        },
+      } as unknown as DbService,
+    );
+    const job = {
+      data: {
+        monitorId: 'monitor-1',
+        executionGroupId: 'group-1',
+        executionLocation: 'eu',
+        expectedLocations: ['eu'],
+      },
+      attemptsMade: 3,
+      getState: jest.fn().mockResolvedValue('failed'),
+    };
+    await service['handleFinalJobFailure'](
+      job as never,
+      new Error('Failed query: insert into "monitor_results"\nparams: x'),
+    );
+    expect(save.mock.calls[0][0].details.errorMessage).toBe(
+      'Worker execution failed after 3 attempt(s): the result could not be saved',
+    );
+  });
   it('carries the cycle marker into a final failure so it records a hint, never legacy evaluation', async () => {
     const save = jest.fn().mockResolvedValue(undefined);
     const service = new MonitorDynamicWorkerService(

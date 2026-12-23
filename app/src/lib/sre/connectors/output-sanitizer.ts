@@ -57,11 +57,12 @@ const MAX_REDACTION_INPUT_CHARS = 64 * 1024;
 
 const MAX_EVIDENCE_TITLE_CHARS = 200;
 
+/** Also replaces NUL characters, which provider logs can hold and Postgres cannot store. */
 export function redactConnectorText(value: string): string {
   const bounded = value.length > MAX_REDACTION_INPUT_CHARS
       ? `${value.slice(0, MAX_REDACTION_INPUT_CHARS)} [TRUNCATED]`
       : value;
-  return REDACTION_PATTERNS.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), bounded);
+  return REDACTION_PATTERNS.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), bounded.replaceAll("\u0000", "\uFFFD"));
 }
 
 const MIN_EXACT_SECRET_CHARS = 6;

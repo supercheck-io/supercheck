@@ -4,8 +4,9 @@ import { DataPrefetcher } from "./data-prefetcher";
 
 jest.mock("next/navigation", () => ({ usePathname: () => "/tests" }));
 jest.mock("@/hooks/use-project-context", () => ({
-  useProjectContext: () => ({ currentProject: { id: "p1", slug: "p" } }),
+  useProjectContext: () => ({ currentProject: { id: "p1", slug: "p", userRole: mockUserRole } }),
 }));
+let mockUserRole = "project_viewer";
 
 describe("DataPrefetcher", () => {
   const fetchMock = jest.fn((_url: string, _init?: RequestInit) => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }));
@@ -38,6 +39,20 @@ describe("DataPrefetcher", () => {
     // 300ms quiet check + 500ms idle fallback = 800ms, which ends before the cap's own run at 2000ms.
     await act(async () => { jest.advanceTimersByTime(850); });
     expect(listCalls()).toBe(1);
+  });
+
+  it.each([["org_admin", 1], ["project_admin", 0]])("prefetches organization members as %s %i time(s): other roles get a 403", async (role, times) => {
+    mockUserRole = role;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DataPrefetcher />
+      </QueryClientProvider>
+    );
+    await act(async () => { jest.advanceTimersByTime(4000); });
+    const calls = (path: string) => fetchMock.mock.calls.filter(([url]) => String(url) === path).length;
+    expect(calls("/api/runs")).toBe(1);
+    expect(calls("/api/organizations/members")).toBe(times);
+    expect(calls("/api/organizations/current")).toBe(times);
   });
 
   it("cancels the queued idle callback on unmount", async () => {

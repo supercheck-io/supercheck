@@ -34,6 +34,15 @@ describe("proxy custom domain routing", () => {
     );
   });
 
+  it("refuses a NUL character in an API query, which Postgres cannot store", async () => {
+    const { proxy } = await import("./proxy");
+    const send = (path: string) => proxy(new NextRequest(`https://app.supercheck.dev${path}`, { headers: { host: "app.supercheck.dev" } }));
+
+    expect(send("/api/tests?search=a%00b").status).toBe(400);
+    expect(send("/api/tests?search=a%2500b").status).toBe(200);
+    expect(send("/login?next=%00").status).toBe(200);
+  });
+
   it("does not treat the reserved status page namespace as a custom domain", async () => {
     process.env.STATUS_PAGE_DOMAIN = "supercheck.example.com";
 

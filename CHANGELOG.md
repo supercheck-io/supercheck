@@ -98,6 +98,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Subscriber export.** The subscriber CSV export keeps its columns when a webhook URL contains a comma, and spreadsheets no longer read an address as a formula.
 - **Requirements from documents.** Dollar signs in an uploaded document no longer change the text the AI reads.
 - **Tag colors.** Changing only a tag's color, in the API or with `supercheck tag update --color`, no longer undoes a rename made at the same time. The API now accepts a color without a name.
+- **Runs and checks that print binary data.** A test, k6 run or monitor whose output contains a NUL character now gets its result. The run used to stay on Running, and the check was lost or its alert showed a database error. The API now answers a request with a NUL character with a clear message instead of a server error.
+- **Recordings without a name.** Saving a recording under a name of only spaces is refused. It used to create a test without a title.
 - **AI credits used up.** AI Create, AI Fix and the k6 comparison analysis now say that the AI credits are used up and what to do next, instead of only asking to wait.
 - **Expired session on a run page.** An open run page now goes to sign in when the session has expired, instead of staying on Running.
 - **Report attachments.** Text and HTML attachments stored in a Playwright report now open as plain text.

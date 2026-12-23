@@ -71,6 +71,18 @@ describe('deploy heartbeat monitors', () => {
     expect(stderr.mock.calls.flat().join('')).toContain(`supercheck monitor heartbeat-url ${M1}`)
   })
 
+  it('an update that lists locations without `enabled`, as pull writes them, keeps the selection on', async () => {
+    localId = M1
+    const config = { ...definition.config, locationConfig: { strategy: 'all', locations: ['eu-central', 'us-east'] } }
+    remote = [{ id: M1, type: 'monitor', name: definition.name, raw: { ...definition, frequencyMinutes: 99, config } }]
+    const original = definition.config
+    Object.assign(definition, { config })
+    try {
+      await deployCommand.parseAsync(['node', 'deploy', '--force'])
+    } finally { Object.assign(definition, { config: original }) }
+    expect(put).toHaveBeenCalledWith(`/api/monitors/${M1}`, expect.objectContaining({ config: { ...original, locationConfig: { enabled: true, strategy: 'all', locations: ['eu-central', 'us-east'] } } }))
+  })
+
   it('an update that drops an enabled warning sends it as false, so the next diff is clean', async () => {
     localId = M1
     remote = [{ id: M1, type: 'monitor', name: definition.name, raw: { ...definition, alertConfig: { enabled: true, warnings: { heartbeat_late: true } } } }]

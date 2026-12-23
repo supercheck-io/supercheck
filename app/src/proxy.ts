@@ -315,6 +315,11 @@ export function proxy(request: NextRequest) {
     return response;
   }
 
+  // Postgres text cannot hold NUL, so a filter or search with one would end in a 500 in whichever route reads it.
+  if (pathname.startsWith("/api/") && request.nextUrl.search.includes("%00")) {
+    return NextResponse.json({ error: "Query parameters must not contain NUL characters" }, { status: 400 });
+  }
+
   // Handle CORS for API routes first
   // This was migrated from middleware.ts as Next.js 16 requires single proxy file
   const corsResponse = handleCors(request);

@@ -49,7 +49,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const originError = requireSessionSameOrigin(request, authCtx.isCliAuth);
     if (originError) return originError;
 
-    const read = await readJsonBody(request, undefined, { rejectNul: true });
+    const read = await readJsonBody(request);
     if (read instanceof NextResponse) return read;
     const parsed = bodySchema.safeParse(read.body);
     if (!parsed.success) {

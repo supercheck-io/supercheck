@@ -982,7 +982,7 @@ export class MonitorDynamicWorkerService
           checkedAt: new Date(),
           isUp: false,
           details: {
-            errorMessage: `Worker execution failed after ${job.attemptsMade} attempt(s): ${error.message}`,
+            errorMessage: `Worker execution failed after ${job.attemptsMade} attempt(s): ${error.message.startsWith('Failed query:') ? 'the result could not be saved' : error.message}`,
             // Outside the one-real-row-per-region index, so a late real result from a stalled worker still lands.
             workerFailure: true,
           },

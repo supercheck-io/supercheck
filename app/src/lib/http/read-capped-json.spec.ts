@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { NextResponse } from "next/server";
-import { DEFAULT_MAX_JSON_BODY_BYTES, readJsonBody } from "./read-capped-json";
+import { DEFAULT_MAX_JSON_BODY_BYTES, readCappedJson, readJsonBody } from "./read-capped-json";
 import { declaredOversizeRequest, jsonRequest, streamedOversizeRequest } from "@/lib/security/request-hardening.spec-helpers";
 
 describe("readJsonBody", () => {
@@ -29,14 +29,18 @@ describe("readJsonBody", () => {
     expect(res).toEqual({ body: { a: 1 } });
   });
 
-  it("answers 400 for a NUL character in any string or key when asked, which Postgres cannot store", async () => {
+  it("answers 400 for a NUL character in any string or key, which Postgres cannot store", async () => {
     for (const body of ['{"title":"a\\u0000b"}', '{"nested":{"list":["ok","\\u0000"]}}', '{"a\\u0000":1}']) {
-      const refused = (await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024, { rejectNul: true })) as NextResponse;
+      const refused = (await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024)) as NextResponse;
       expect(refused.status).toBe(400);
       expect((await refused.json()).error).toBe("Text fields must not contain NUL characters");
-      expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024)).toHaveProperty("body");
     }
-    expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body: '{"title":"plain"}' }), 1024, { rejectNul: true })).toEqual({ body: { title: "plain" } });
+    expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body: '{"title":"plain"}' }), 1024)).toEqual({ body: { title: "plain" } });
+  });
+
+  it("replaces NUL characters instead when the route asks for that", async () => {
+    const request = new Request("http://localhost/x", { method: "POST", body: '{"evidence":[{"summary":"a\\u0000b"}]}' });
+    expect(await readCappedJson(request, 1024, { nul: "replace" })).toEqual({ tooLarge: false, data: { evidence: [{ summary: "a\uFFFDb" }] } });
   });
 
   it("answers 400 with a clear message for a body that is valid JSON but not an object", async () => {
