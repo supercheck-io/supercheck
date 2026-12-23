@@ -10,7 +10,7 @@ const incident: Record<string, unknown> = {
   createdAt: new Date(),
 };
 const maintenanceWindow: { cancelledAt: Date | null } = { cancelledAt: null };
-const statusPage: Record<string, unknown> = { id: "page-1", status: "published", name: "Acme", subdomain: "acme", language: "en", allowEmailSubscribers: true };
+const statusPage: Record<string, unknown> = { id: "page-1", status: "published", name: "Acme internal", headline: "Acme Status", subdomain: "acme", language: "en", allowEmailSubscribers: true };
 
 jest.mock("@/utils/db", () => ({
   db: {

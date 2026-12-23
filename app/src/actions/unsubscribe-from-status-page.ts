@@ -9,6 +9,7 @@ import { headers } from "next/headers";
 import { createHash } from "node:crypto";
 import { getClientIP } from "@/lib/session-security";
 import { apiKeyRateLimiter } from "@/lib/api-key-rate-limiter";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 const UNSUBSCRIBE_WINDOW_SECONDS = 600;
 // One-click POSTs arrive from shared mailbox-provider egress IPs, so leave room for a large send.
@@ -144,7 +145,7 @@ export async function getSubscriberByToken(token: string) {
         purgeAt: true,
       },
       with: {
-        statusPage: { columns: { name: true, language: true } },
+        statusPage: { columns: { name: true, headline: true, language: true } },
       },
     });
 
@@ -152,7 +153,14 @@ export async function getSubscriberByToken(token: string) {
       return { success: false, subscriber: null };
     }
 
-    return { success: true, subscriber };
+    const { statusPage, ...rest } = subscriber;
+    return {
+      success: true,
+      subscriber: {
+        ...rest,
+        statusPage: statusPage && { name: publicStatusPageName(statusPage), language: statusPage.language },
+      },
+    };
   } catch (error) {
     console.error("Error fetching subscriber:", error);
     return { success: false, subscriber: null };

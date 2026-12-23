@@ -86,3 +86,14 @@ it("writes the event labels in the page language", async () => {
   expect(text).toContain("Auswirkung: Schwer\\nStatus: Wird untersucht");
   expect(text).toContain("SUMMARY:[SCHWER] Outage");
 });
+
+it("names the calendar by the public headline, never the internal title", async () => {
+  const { db } = jest.requireMock("@/utils/db");
+  db.query.statusPages.findFirst.mockResolvedValueOnce({ id: "p", name: "Acme internal", headline: "Acme Status", subdomain: "s", customDomain: null, customDomainVerified: false, status: "published", allowRssFeed: true, pageDescription: null });
+  const res = await GET({} as never, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) });
+  const text = (await res.text()).replace(/\r\n /g, "");
+  expect(db.query.statusPages.findFirst.mock.calls.at(-1)[0].columns.headline).toBe(true);
+  expect(text).toContain("X-WR-CALNAME:Acme Status - Status Updates");
+  expect(text).toContain("X-WR-CALDESC:Incidents and maintenance for Acme Status");
+  expect(text).not.toContain("Acme internal");
+});

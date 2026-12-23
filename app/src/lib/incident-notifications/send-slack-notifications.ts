@@ -15,6 +15,7 @@ import {
 } from "@/lib/slack-delivery.service";
 import { getPublicStatusPageUrl } from "@/lib/domain-utils";
 import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Send Slack notifications to all verified Slack subscribers
@@ -171,7 +172,7 @@ export async function sendSlackNotifications(
       ).toISOString(),
       ...(update ? { incident_update_id: update.id } : {}),
       statusPageId,
-      statusPageName: statusPage.name,
+      statusPageName: publicStatusPageName(statusPage),
       statusPageUrl,
       incident: {
         id: incident.id,

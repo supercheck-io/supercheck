@@ -56,7 +56,7 @@ beforeAll(async () => {
   mockDb = drizzle(client, { schema });
   // Pre-migration shape of the table (only the columns this test touches).
   await client.unsafe(`
-    CREATE TABLE status_pages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name varchar DEFAULT 'p', language varchar DEFAULT 'en', organization_id uuid);
+    CREATE TABLE status_pages (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name varchar DEFAULT 'p', headline varchar, language varchar DEFAULT 'en', organization_id uuid);
     CREATE TABLE status_page_subscribers (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       status_page_id uuid NOT NULL REFERENCES status_pages(id),

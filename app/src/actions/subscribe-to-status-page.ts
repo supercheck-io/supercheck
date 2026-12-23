@@ -27,6 +27,7 @@ import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verif
 import { checkSubscriberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
 import { emailAppUrl } from "@/emails/base-layout";
+import { publicStatusPageName, type PublicNameFields } from "@/lib/status-pages/public-name";
 
 const subscribeSchema = z.union([
   // Email subscription
@@ -610,7 +611,7 @@ async function handleEmailSubscription(
       // Send verification email
       const emailResult = await sendVerificationEmail({
         email: data.email as string,
-        statusPageName: statusPage.name as string,
+        statusPageName: publicStatusPageName(statusPage as PublicNameFields),
         verificationToken: newVerificationToken,
         subdomain: statusPage.subdomain as string,
         language: (statusPage.language as string) ?? "en",
@@ -692,7 +693,7 @@ async function handleEmailSubscription(
       // Send verification email
       const emailResult = await sendVerificationEmail({
         email: data.email as string,
-        statusPageName: statusPage.name as string,
+        statusPageName: publicStatusPageName(statusPage as PublicNameFields),
         verificationToken: newVerificationToken,
         subdomain: statusPage.subdomain as string,
         language: (statusPage.language as string) ?? "en",
@@ -772,7 +773,7 @@ async function handleEmailSubscription(
   // Send verification email
   const emailResult = await sendVerificationEmail({
     email: data.email as string,
-    statusPageName: statusPage.name as string,
+    statusPageName: publicStatusPageName(statusPage as PublicNameFields),
     verificationToken,
     subdomain: statusPage.subdomain as string,
     language: (statusPage.language as string) ?? "en",
@@ -1049,7 +1050,7 @@ async function handleSlackSubscription(
         return { success: false, message: "This Slack webhook was submitted recently. Please try again in a few minutes." };
       }
 
-      const posted = await postSlackVerification(endpoint, statusPage.name as string, token);
+      const posted = await postSlackVerification(endpoint, publicStatusPageName(statusPage as PublicNameFields), token);
       if (!posted.success) {
         // Put the row back as it was (unless a newer request rotated it): an unsubscribed row must keep its purge
         // date, or its webhook URL is stored forever, and the old updatedAt lets a retry past the resend cooldown.
@@ -1109,7 +1110,7 @@ async function handleSlackSubscription(
     // Revalidate the public page
     revalidatePath(`/status/${statusPage.id as string}`);
 
-    const posted = await postSlackVerification(endpoint, statusPage.name as string, verificationToken);
+    const posted = await postSlackVerification(endpoint, publicStatusPageName(statusPage as PublicNameFields), verificationToken);
     if (!posted.success) {
       // Drop the unusable row so a corrected retry is not held by the resubmit cooldown.
       await db.delete(statusPageSubscribers).where(eq(statusPageSubscribers.id, subscriber.id));
