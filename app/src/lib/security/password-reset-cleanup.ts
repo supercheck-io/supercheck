@@ -8,6 +8,7 @@ import {
   oauthAccessToken,
   oauthConsent,
   oauthRefreshToken,
+  session,
   verification,
 } from "@/db/schema";
 
@@ -46,11 +47,13 @@ export async function revokeUserApiCredentials(tx: Tx, userId: string): Promise<
  * a new refresh token row stamped with the time of the refresh and keeps no link to the one it replaced, so a
  * thief who refreshes a stolen token after the reset would hold a chain that looks newer than the reset.
  *
- * Sessions are revoked separately by Better Auth (`revokeSessionsOnPasswordReset`).
+ * Better Auth ends the user's own sessions (`revokeSessionsOnPasswordReset`). It matches by user, so a session the
+ * person was using to act as somebody else is ended here.
  */
 async function revokeOnce(userId: string): Promise<void> {
   await db.transaction(async (tx) => {
     await revokeUserApiCredentials(tx, userId);
+    await tx.delete(session).where(eq(session.impersonatedBy, userId));
     await tx
       .delete(verification)
       .where(and(like(verification.identifier, "reset-password:%"), eq(verification.value, userId)));

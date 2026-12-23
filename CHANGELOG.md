@@ -96,6 +96,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
 
+### Security
+
+- **Ending sessions.** Suspending an account, resetting a password or second factor, and signing out everywhere now end every session of that person, including one an administrator is using to act as another user.
+
 ## [1.8.1] - 2026-12-19
 
 This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.

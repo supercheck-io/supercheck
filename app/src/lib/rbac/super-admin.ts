@@ -14,6 +14,7 @@ import { auth } from "@/utils/auth";
 import { Role } from "./permissions";
 import { normalizeRole } from "./role-normalizer";
 import { hasSuperAdminPower } from "./super-admin-power";
+import { sessionsHeldBy } from "@/lib/security/user-sessions";
 
 async function loadIsSuperAdmin(userId: string): Promise<boolean> {
   try {
@@ -270,11 +271,10 @@ async function invalidateUserSessions(
     // Note: Better Auth doesn't provide a bulk session revocation API by userId,
     // so we use direct database access for this admin operation
     const { db } = await import("@/utils/db");
-    const { eq } = await import("drizzle-orm");
 
     const deletedSessions = await db
       .delete(session)
-      .where(eq(session.userId, userId))
+      .where(sessionsHeldBy(userId))
       .returning({ id: session.id });
 
     // Log session invalidation
