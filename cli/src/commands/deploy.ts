@@ -8,7 +8,7 @@ import { logger } from '../utils/logger.js'
 import { PING_URL_HIDDEN } from '../utils/redact.js'
 import {
   reconcile,
-  formatChangePlan,
+  formatChangePlan, formatKeptRemote,
   type ResourceChange,
 } from '../utils/reconcile.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
@@ -512,6 +512,7 @@ export const deployCommand = new Command('deploy')
       if (actionable.length === 0) {
         if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
         emit({ status: 'no_change', changes: [] })
+        if (getOutputFormat() !== 'json') formatKeptRemote(keptRemote)
         logger.success('No config changes to deploy. Remote resources absent from config are preserved.')
         return
       }

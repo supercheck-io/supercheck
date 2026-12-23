@@ -153,7 +153,9 @@ export function reconcile(
   for (const r of candidates) {
     const reason = kept.get(r)
     if (reason !== undefined) {
-      if (options.deleteMissing) logger.warn(`Keeping ${r.type} "${r.name}" (${r.id}): ${reason}`)
+      const line = `Keeping ${r.type} "${r.name}" (${r.id}): ${reason}`
+      if (options.deleteMissing) logger.warn(line)
+      else logger.info(pc.gray(line))
       continue
     }
     changes.push({ action: 'delete', type: r.type, id: r.id, name: r.name, remote: r })
@@ -300,6 +302,15 @@ function stripMaskedConfigFields(
 
 const MAX_KEPT_SHOWN = 10
 
+/** Lists what exists only in the project and is left alone. */
+export function formatKeptRemote(keptRemote: ResourceChange[]): void {
+  if (keptRemote.length === 0) return
+  logger.info(pc.gray(`  ? ${keptRemote.length} only in the project, not in your config (kept)`))
+  for (const c of keptRemote.slice(0, MAX_KEPT_SHOWN)) logger.info(pc.gray(`    ? ${c.type}/${c.name} (${c.id})`))
+  if (keptRemote.length > MAX_KEPT_SHOWN) logger.info(pc.gray(`    … and ${keptRemote.length - MAX_KEPT_SHOWN} more`))
+  logger.info(pc.gray('    To manage them here, run `supercheck pull` (replaces local config edits). `--delete` removes them from the project.'))
+}
+
 /**
  * Format a change plan for display in the terminal. `keptRemote` lists what exists only in the project and is left alone.
  */
@@ -343,12 +354,7 @@ export function formatChangePlan(changes: ResourceChange[], keptRemote: Resource
     logger.info(pc.gray(`  = ${unchanged.length} unchanged`))
   }
 
-  if (keptRemote.length > 0) {
-    logger.info(pc.gray(`  ? ${keptRemote.length} only in the project, not in your config (kept)`))
-    for (const c of keptRemote.slice(0, MAX_KEPT_SHOWN)) logger.info(pc.gray(`    ? ${c.type}/${c.name} (${c.id})`))
-    if (keptRemote.length > MAX_KEPT_SHOWN) logger.info(pc.gray(`    … and ${keptRemote.length - MAX_KEPT_SHOWN} more`))
-    logger.info(pc.gray('    To manage them here, run `supercheck pull` (replaces local config edits). `--delete` removes them from the project.'))
-  }
+  formatKeptRemote(keptRemote)
 
   const notes = changes.flatMap((c) => (c.notes ?? []).map((n) => `${c.type}/${c.name}: ${n}`))
   if (notes.length > 0) {
@@ -359,7 +365,7 @@ export function formatChangePlan(changes: ResourceChange[], keptRemote: Resource
 
   const totalChanges = creates.length + updates.length + deletes.length
   if (totalChanges === 0) {
-    logger.success(keptRemote.length > 0 ? 'No changes to deploy.' : 'No changes detected. Everything is in sync.')
+    logger.success('No changes to deploy.')
   } else {
     logger.info(`${pc.bold(String(totalChanges))} change(s) detected.`)
   }

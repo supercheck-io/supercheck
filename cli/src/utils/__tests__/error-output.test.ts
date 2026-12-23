@@ -41,6 +41,12 @@ describe('describeApiError', () => {
     expect(describeApiError(failed(status, body), true)).toMatchObject({ message, lines })
   })
 
+  it('keeps server text from driving the terminal, and keeps facts it did not print', () => {
+    const { message, lines } = describeApiError(failed(409, { error: 'Used by \u001b[2JNightly\nrun', code: 1042, details: 'one\ntwo\u0007' }), true)
+    expect(message).toBe('Used by  [2JNightly run')
+    expect(lines).toEqual(['one\ntwo ', '{\n  "code": 1042\n}'])
+  })
+
   it('suggests the next step', () => {
     expect(describeApiError(failed(403, { error: 'Insufficient permissions' }), true).hint).toBe('Next: `supercheck whoami` (Check the role and project of the current credential)')
     delete process.env.SUPERCHECK_TOKEN
