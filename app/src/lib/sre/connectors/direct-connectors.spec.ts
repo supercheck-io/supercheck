@@ -130,10 +130,10 @@ describe("direct connectors", () => {
   });
 
   it("tests a Prometheus connector with a query, which compatible backends without status pages answer", async () => {
-    // Mimir serves the query API only; its other paths answer 404.
+    // Only the range query that reads use is allowed; every other path answers 404.
     global.fetch = jest.fn(async (input: string) => {
       const url = new URL(input);
-      const ok = url.pathname === "/prometheus/api/v1/query" && url.searchParams.get("query") === "vector(1)";
+      const ok = url.pathname === "/prometheus/api/v1/query_range" && url.searchParams.get("query") === "vector(1)" && url.searchParams.get("start") === url.searchParams.get("end");
       return { ok, status: ok ? 200 : 404, json: async () => ({ status: "success" }) };
     }) as unknown as typeof fetch;
     const connector = createDirectConnector({
@@ -802,6 +802,19 @@ describe("direct connectors", () => {
 
     expect((await connector.validate()).status).toBe("valid");
     expect(global.fetch).toHaveBeenCalledWith("https://tempo.example.com/api/search?limit=1", expect.anything());
+  });
+
+  it("refuses a Tempo endpoint that answers with a web page", async () => {
+    global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html></html>") })) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "tempo",
+      endpointUrl: "https://tempo.example.com",
+      surfaces: ["traces"],
+      evidenceTypes: ["trace"],
+    });
+
+    expect((await connector.validate()).status).not.toBe("valid");
   });
 
   it("authenticates to Elasticsearch with the ApiKey scheme for an API key", async () => {
