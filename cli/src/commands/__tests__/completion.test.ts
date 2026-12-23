@@ -28,6 +28,10 @@ describe('suggest', () => {
     [['run', 'list', '--status', 'p'], ['passed']],
     [['run', 'list', '--status', 'failed', '--li'], ['--limit']],
     [['run', 'list', '--status=failed', '--conf'], ['--config']],
+    [['run', 'list', '--status=pa'], ['--status=passed']],
+    [['run', 'list', '--config=./a'], []],
+    // Bash splits the words at `=`.
+    [['run', 'list', '--status', '=', 'pa'], ['passed']],
     [['shell', 'z'], ['zsh']],
     // Nothing to offer: the shell completes files.
     [['run', 'list', '--config', ''], []],

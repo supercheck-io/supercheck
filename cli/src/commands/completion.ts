@@ -59,7 +59,7 @@ export function suggest(program: Command, words: string[]): Suggestion[] {
   let valueOf: ReturnType<typeof help.visibleOptions>[number] | undefined
   const inherited = [...help.visibleOptions(program)]
   for (const word of words.slice(0, -1)) {
-    if (valueOf) { valueOf = undefined; continue }
+    if (valueOf) { if (word !== '=') valueOf = undefined; continue }
     if (word.startsWith('-')) {
       if (word.includes('=')) continue
       const option = [...command.options, ...program.options].find((entry) => entry.long === word || entry.short === word)
@@ -77,6 +77,11 @@ export function suggest(program: Command, words: string[]): Suggestion[] {
   const first = (text: string) => text.split('\n')[0].trim()
   const matching = (items: Suggestion[]) => items.filter((item) => item.value.startsWith(current))
   if (valueOf) return matching((valueOf.argChoices ?? []).map((value) => ({ value, description: first(valueOf.description) })))
+  const attached = /^(--[^=]+=)(.*)$/s.exec(current)
+  if (attached) {
+    const option = [...command.options, ...program.options].find((entry) => `${entry.long}=` === attached[1])
+    return matching((option?.argChoices ?? []).map((value) => ({ value: attached[1] + value, description: first(option!.description) })))
+  }
   if (current.startsWith('-')) {
     const options = command === program ? inherited : [...help.visibleOptions(command), ...inherited]
     const seen = new Set<string>()
