@@ -9,6 +9,7 @@ import {
 import { and, eq, desc, or, sql } from "drizzle-orm";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { fetchFromS3 } from "@/lib/s3-proxy";
+import { guardReportDocument } from "@/lib/report-document-guard";
 import { notFound } from "next/navigation";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
@@ -25,6 +26,7 @@ import {
 
 const DEFAULT_REPORT_ASSET_MAX_RETRIES = 2;
 const DEFAULT_REPORT_ASSET_RETRY_DELAY_MS = 250;
+const OPAQUE_DOCUMENT_CSP = "sandbox allow-scripts allow-downloads; frame-ancestors 'self'";
 const INLINE_ATTACHMENT_TYPES = new Set([
   "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp",
   "video/webm", "video/mp4", "video/ogg",
@@ -447,13 +449,17 @@ export async function GET(request: Request) {
       .replace(/\/report\/report\//g, "/report/")
       .replace(/\/*$/, "");
 
+    const isReportIndex = /^(?:report\/)?index\.html$/.test(targetFile);
+
     try {
       // Retry transient S3 misses and apply trace/data fallback when needed.
       const s3Response = await fetchReportAssetWithRecovery(
         bucket,
         s3Key,
-        request.headers.get("range") ?? undefined
+        // The report document is rewritten below, so it is always read whole.
+        isReportIndex ? undefined : request.headers.get("range") ?? undefined
       );
+      let body = s3Response.body;
 
       // Convert Response to NextResponse
       const headers = new Headers(s3Response.headers);
@@ -521,14 +527,20 @@ export async function GET(request: Request) {
             request.headers.get("sec-fetch-site") === "same-origin"
           ))
       ) {
-        headers.set(
-          "Content-Security-Policy",
-          "sandbox allow-scripts allow-downloads; frame-ancestors 'self'"
-        );
+        headers.set("Content-Security-Policy", OPAQUE_DOCUMENT_CSP);
+      } else if (isReportIndex && s3Response.ok && s3Response.body) {
+        // Text attachments stored in the report open as plain text.
+        const document = await guardReportDocument(s3Response.body);
+        body = document.body;
+        // The guard changes the bytes, so the stored length and validator no longer apply.
+        headers.delete("Content-Length");
+        headers.delete("ETag");
+        headers.delete("Accept-Ranges");
+        if (!document.guarded) headers.set("Content-Security-Policy", OPAQUE_DOCUMENT_CSP);
       }
       headers.append("Vary", "Sec-Fetch-Dest, Sec-Fetch-Site");
 
-      return new NextResponse(s3Response.body, {
+      return new NextResponse(body, {
         status: s3Response.status,
         headers,
       });
