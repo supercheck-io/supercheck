@@ -8,6 +8,7 @@ import {
   heartbeatSchedule,
   heartbeatSummary,
   HEARTBEAT_MAX_GRACE_MINUTES,
+  monitorStatusForRead,
 } from "./state";
 
 const CREATED = "2026-01-01T00:00:00.000Z";
@@ -77,6 +78,22 @@ describe("heartbeatDisplayState (B20)", () => {
     ["up, past the shifted time", { heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", deadlineShiftMs: 1_800_000 } }, "2026-01-01T11:30:01Z", "late"],
   ])("%s", (_label, overrides, now, expected) => {
     expect(heartbeatDisplayState(monitor(overrides), at(now))).toBe(expected);
+  });
+});
+
+describe("monitorStatusForRead", () => {
+  const ping = (lastPingKind: "ping" | "fail", evaluatedSeq: number) => ({ heartbeatState: { lastPingAt: "2026-01-01T10:00:00.000Z", lastPingKind, pingSeq: 5, evaluatedSeq } });
+  it.each([
+    ["up, /fail not yet swept", { status: "up", ...ping("fail", 4) }, "2026-01-01T10:01:00Z", "down"],
+    ["down, recovery ping not yet swept", { status: "down", ...ping("ping", 4) }, "2026-01-01T10:01:00Z", "up"],
+    ["pending, first ping not yet swept", { status: "pending" }, "2026-01-01T10:01:00Z", "up"],
+    ["late is still up", { status: "up" }, "2026-01-01T11:05:00Z", "up"],
+    ["never pinged", { status: "pending", heartbeatState: null }, "2026-01-01T10:01:00Z", "pending"],
+    ["paused", { status: "paused", ...ping("fail", 4) }, "2026-01-01T10:01:00Z", "paused"],
+    ["disabled keeps its stored status", { status: "up", enabled: false, ...ping("fail", 4) }, "2026-01-01T10:01:00Z", "up"],
+    ["another monitor type", { type: "http_request", status: "error", ...ping("fail", 4) }, "2026-01-01T10:01:00Z", "error"],
+  ])("%s", (_label, overrides, now, expected) => {
+    expect(monitorStatusForRead(monitor(overrides), at(now))).toBe(expected);
   });
 });
 

@@ -197,6 +197,20 @@ describe("MCP tools", () => {
     for (const res of [list, one]) expect(JSON.stringify(res)).not.toMatch(/heartbeatToken|hb_|pingSeq|curl\/8|\/api\/heartbeat/);
   });
 
+  it("answers the live status of a heartbeat whose failure ping the worker has not handled yet", async () => {
+    const row = {
+      id: id(1), name: "Nightly", description: null, type: "heartbeat", target: "", status: "up", enabled: true, frequencyMinutes: 60,
+      lastCheckAt: null, createdAt: null, config: null, alertConfig: null,
+      heartbeatState: { lastPingAt: new Date().toISOString(), lastPingKind: "fail", pingSeq: 2, evaluatedSeq: 1 },
+    };
+    queue.push([row]);
+    const list = await handlers.get("list_monitors")!({ limit: 5 });
+    expect((list.structuredContent.monitors as unknown[])[0]).toMatchObject({ status: "down", heartbeat: { state: "down" } });
+    queue.push([row]);
+    const one = await handlers.get("get_monitor")!({ id: id(1) });
+    expect(one.structuredContent.monitor).toMatchObject({ status: "down", heartbeat: { state: "down" } });
+  });
+
   it("other monitor types carry no heartbeat field", async () => {
     queue.push([{ id: id(1), name: "m", type: "http_request", target: "https://example.com", status: "up", lastCheckAt: null, enabled: true, frequencyMinutes: 5, config: null, heartbeatState: null, createdAt: null }]);
     const res = await handlers.get("list_monitors")!({ limit: 5 });
