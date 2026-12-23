@@ -122,7 +122,6 @@
     "@tanstack/react-virtual": "^3.14.22",
     "@types/async": "^3.2.26",
     "@types/express": "^5.0.6",
-    "@types/jsdom": "^21.1.7",
     "@types/nodemailer": "^8.0.2",
     "@visx/axis": "^3.12.0",
     "@visx/grid": "^3.12.0",
@@ -136,7 +135,7 @@
     "ai": "^6.0.5",
     "antd": "^5.24.8",
     "async": "^3.2.6",
-    "better-auth": "^1.7.13",
+    "better-auth": "^1.7.31",
     "bullmq": "^5.81.6",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -199,6 +198,7 @@
     "@testing-library/react": "^16.3.3",
     "@types/d3-geo": "^3.1.1",
     "@types/jest": "^30.0.0",
+    "@types/jsdom": "^21.1.7",
     "@types/mssql": "^9.1.7",
     "@types/node": "^20",
     "@types/pg": "^8.23.1",
@@ -253,6 +253,7 @@
     "postcss": "8.5.23",
     "ws": "8.23.1",
     "axios": "^1.20.0",
+    "domutils": "4.1.2",
     "engine.io": "^6.6.10",
     "sharp": "0.35.5",
     "source-map-js": "1.2.2",
@@ -260,6 +261,7 @@
     "fast-copy@^3.0.0": "3.1.0",
     "@azure/msal-node": "7.1.1",
     "glob": "14.0.7",
-    "@react-email/render": "$@react-email/render"
+    "@react-email/render": "$@react-email/render",
+    "parse5@^8.0.0": "8.1.1"
   }
 }
