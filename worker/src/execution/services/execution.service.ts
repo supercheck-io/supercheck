@@ -1930,13 +1930,14 @@ export class ExecutionService implements OnModuleDestroy {
     env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // Redacted before the first line is taken: half of a secret with several lines would no longer match. ANSI colour
-    // codes (ESC [ ... m) are removed from the text first, so each form of a secret is matched without them too.
-    const plain = (text: string) =>
-      text
-        .split(String.fromCharCode(27))
-        .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
-        .join('');
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match. ANSI codes
+    // (ESC [ ... letter, or a lone ESC) are removed from the text first, so each form of a secret is matched without
+    // them too.
+    const ansi = new RegExp(
+      `${String.fromCharCode(27)}(?:\\[[0-?]*[ -/]*[@-~])?`,
+      'g',
+    );
+    const plain = (text: string) => text.replace(ansi, '');
     const forms = secretRedactionVariants(
       withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
       1,
@@ -2598,13 +2599,22 @@ export class ExecutionService implements OnModuleDestroy {
     );
 
     try {
+      // The lookahead finds the longest secret at every position, so where secrets overlap all of them are covered.
       const pattern = new RegExp(
-        uniqueSecrets
+        `(?=(${uniqueSecrets
           .map((secret) => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .join('|'),
+          .join('|')}))`,
         'g',
       );
-      return text.replace(pattern, '[SECRET]');
+      let redacted = '';
+      let end = 0;
+      for (const match of text.matchAll(pattern)) {
+        if (match.index >= end) {
+          redacted += `${text.slice(end, match.index)}[SECRET]`;
+        }
+        end = Math.max(end, match.index + match[1].length);
+      }
+      return redacted + text.slice(end);
     } catch {
       let redacted = text;
       for (const secret of uniqueSecrets) {

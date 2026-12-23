@@ -729,14 +729,21 @@ describe('single Playwright execution outcome', () => {
         // Colour codes inside the secret, and inside its text only (SHORT is part of the code).
         [colored, colored],
         ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
+        ['alpha-token\nomega', 'alpha\u001b[2K-to\u001b[?25lken\nomega'],
+        // Starts inside another secret (SHORT), which must not hide its beginning.
+        ['1-private\nomega', '31-private\nomega'],
       ]) {
         const { error } = await run(stdout, secret, shown);
-        expect(error).toContain('login: Error: got [SECRET] back');
+        expect(error).toBe(
+          `${stdout.startsWith('1 failed') ? '1 failed. ' : ''}First failure: login: Error: got [SECRET] back. See the report for details.`,
+        );
       }
     // The variable that carries all secrets, URL-encoded.
     expect(blobOf(pem)).toMatch(/=$/);
     const { error } = await run('', pem, encodeURIComponent(blobOf(pem)));
-    expect(error).toContain('login: Error: got [SECRET] back');
+    expect(error).toBe(
+      'First failure: login: Error: got [SECRET] back. See the report for details.',
+    );
   });
 
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
