@@ -483,8 +483,8 @@ async function extractWithAI(
   // Step 4: Sanitize input using security service to prevent prompt injection
   const sanitizedText = AISecurityService.escapeForPrompt(truncatedText);
 
-  // Step 5: Build prompt with XML delimiter protection
-  const prompt = EXTRACTION_PROMPT.replace("{DOCUMENT_TEXT}", sanitizedText);
+  // Step 5: Build prompt with XML delimiter protection. A replacer function keeps $& and $' in the document literal.
+  const prompt = EXTRACTION_PROMPT.replace("{DOCUMENT_TEXT}", () => sanitizedText);
 
   // Step 6: Make AI request with proper error handling
   const startTime = Date.now();
