@@ -64,4 +64,13 @@ describe("getSreServices incidents in the last 30 days", () => {
     expect(now - since).toBeGreaterThanOrEqual(30 * 24 * 60 * 60 * 1000 - 1000);
     expect(now - since).toBeLessThan(30 * 24 * 60 * 60 * 1000 + 5000);
   });
+
+  it("adds the name of the person who owns a service", async () => {
+    mockSelect
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ orderBy: async () => [{ ...serviceRow("s1"), ownerUserId: "u7" }, serviceRow("s2")] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: () => ({ groupBy: async () => [] }) }) })
+      .mockReturnValueOnce({ from: () => ({ where: async () => [{ id: "u7", name: "Pat Lab" }] }) });
+    const result = await getSreServices("p1");
+    expect(result.success && result.services.map((s) => s.ownerName)).toEqual(["Pat Lab", null]);
+  });
 });

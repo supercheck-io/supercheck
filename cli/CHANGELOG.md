@@ -13,9 +13,15 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Changed
 
 - **`job get` leaves out test scripts.** They were printed Base64-encoded. Add `--include-script` to get them, now as plain text, including with `--json`.
+- **Options that had no effect are refused.** These used to be ignored, and now fail with the reason:
+  - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
+  - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` without the matching `--repeat`.
+- **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601 with a time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
 
 ### Fixed
 
+- **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
+- **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
 - **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
 - **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.

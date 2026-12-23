@@ -101,6 +101,12 @@ function detailFixture(
 }
 
 describe("ServiceDetailView", () => {
+  it("shows the owner team and the person who owns the service", () => {
+    const { service } = detailFixture();
+    render(<ServiceDetailView initialDetail={detailFixture({ service: { ...service, ownerName: "Pat Lab" } })} />);
+    expect(screen.getByText("payments, Pat Lab")).toBeInTheDocument();
+  });
+
   it("names each dependency row action and opens the editor from the pencil", async () => {
     const now = new Date("2026-07-10T12:00:00Z");
     const initial = detailFixture({

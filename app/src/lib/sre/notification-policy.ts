@@ -145,7 +145,7 @@ export async function saveNotificationPolicy(
     return { success: false, error: "Set the first reminder before repeating it" };
   }
   if (data.renotifyRepeatMinutes !== null && data.renotifyMax < 2) {
-    return { success: false, error: "Repeating needs at most 2 or more reminders" };
+    return { success: false, error: "Repeating needs 2 or more reminders in total" };
   }
   if (
     data.renotifyUnackedMinutes !== null &&

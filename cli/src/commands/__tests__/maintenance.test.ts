@@ -87,6 +87,25 @@ describe('maintenance CLI', () => {
     expect(mockWarn).toHaveBeenCalled()
   })
 
+  it.each([
+    [['--days', 'mon'], '--days needs --repeat weekly'],
+    [['--repeat', 'daily', '--days', 'mon'], '--days needs --repeat weekly'],
+    [['--repeat', 'weekly', '--days', 'mon', '--day', '3'], '--day needs --repeat monthly'],
+    [['--until', '2027-01-31'], '--until needs --repeat'],
+    [['--duration', '4m'], '--duration must be between 5 minutes and 7 days'],
+    [['--duration', '8d'], '--duration must be between 5 minutes and 7 days'],
+  ])('refuses %j instead of ignoring it', async (args, message) => {
+    await expect(run('create', '--title', 'W', '--project', '--start', '2027-01-01 02:00', '--duration', '1h', '--timezone', 'UTC', ...args)).rejects.toThrow(message)
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('refuses an update whose --repeat does not use --days, --day or --until, and a zero extension', async () => {
+    await expect(run('update', id(1), '--repeat', 'once', '--until', '2027-01-31')).rejects.toThrow('--until needs --repeat')
+    await expect(run('extend', id(1), '--by', '0m')).rejects.toThrow('--by must be at least 1 minute')
+    expect(mockPatch).not.toHaveBeenCalled()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
   it('posts a repeating window to a status page', async () => {
     mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
     await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'daily', '--status-page', id(3), '--component', id(4), '--notify')

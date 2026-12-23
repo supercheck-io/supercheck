@@ -429,7 +429,7 @@ export function MemberAccessDialog({
           {/* Project Selection - only for editor/admin roles */}
           {requiresProjectSelection && (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">Selected projects receive editor or admin permissions. All other active projects in this team remain visible with read-only access.</p>
+              <p className="text-sm text-muted-foreground">Selected projects receive editor or admin permissions. Other projects stay hidden from this member.</p>
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-medium flex items-center gap-2">
                   <FolderOpen className="h-4 w-4 text-muted-foreground" />

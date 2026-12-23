@@ -21,6 +21,7 @@ import {
   statusPageComponents,
   statusPages,
   tests,
+  user,
   type SreDeploymentSource,
   type SreDeploymentStatus,
 } from "@/db/schema";
@@ -117,6 +118,8 @@ export type SreServiceListItem = {
   environment: string | null;
   ownerTeam: string | null;
   ownerUserId: string | null;
+  /** Name of the person in ownerUserId, for display. */
+  ownerName?: string | null;
   repoUrl: string | null;
   otelServiceName: string | null;
   slackChannel: string | null;
@@ -290,6 +293,18 @@ function normalizeService(row: typeof sreServices.$inferSelect): SreServiceListI
   };
 }
 
+/** Adds each owner's name with one query, and none when no service has a person as owner. */
+async function withOwnerNames(services: SreServiceListItem[]): Promise<SreServiceListItem[]> {
+  const ids = [...new Set(services.flatMap((service) => service.ownerUserId ?? []))];
+  if (!ids.length) return services;
+  const people = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids));
+  const names = new Map(people.map((person) => [person.id, person.name]));
+  return services.map((service) => ({
+    ...service,
+    ownerName: service.ownerUserId ? names.get(service.ownerUserId) ?? null : null,
+  }));
+}
+
 // The owner must be an org member who can act on this project's incidents (editor or above).
 async function ownerRejection(organizationId: string, projectId: string, ownerUserId: string | null | undefined) {
   if (!ownerUserId) return null;
@@ -360,7 +375,7 @@ export async function getSreServices(expectedProjectId?: string): Promise<{
 
     return {
       success: true,
-      services: services.map((service) => ({ ...normalizeService(service), incidents30d: totals.get(service.id) ?? 0 })),
+      services: (await withOwnerNames(services.map(normalizeService))).map((service) => ({ ...service, incidents30d: totals.get(service.id) ?? 0 })),
     };
   } catch (error) {
     logger.error({ error }, "Failed to fetch SRE services");
@@ -491,7 +506,7 @@ export async function createSreService(input: z.infer<typeof serviceInputSchema>
 
     revalidatePath("/org-admin");
     revalidatePath("/services");
-    return { success: true, service: normalizeService(service), message: "Service created" };
+    return { success: true, service: (await withOwnerNames([normalizeService(service)]))[0], message: "Service created" };
   } catch (error) {
     logger.error({ error }, "Failed to create SRE service");
     return { success: false, error: "Failed to create service" };
@@ -624,7 +639,7 @@ export async function updateSreService(input: z.infer<typeof updateServiceInputS
 
     revalidatePath("/org-admin");
     revalidatePath("/services");
-    return { success: true, service: normalizeService(service), message: "Service updated" };
+    return { success: true, service: (await withOwnerNames([normalizeService(service)]))[0], message: "Service updated" };
   } catch (error) {
     logger.error({ error }, "Failed to update SRE service");
     return { success: false, error: "Failed to update service" };
@@ -686,7 +701,7 @@ export async function archiveSreService(input: z.infer<typeof archiveServiceInpu
 
     revalidatePath("/org-admin");
     revalidatePath("/services");
-    return { success: true, service: normalizeService(service), message: "Service archived" };
+    return { success: true, service: (await withOwnerNames([normalizeService(service)]))[0], message: "Service archived" };
   } catch (error) {
     logger.error({ error }, "Failed to archive SRE service");
     return { success: false, error: "Failed to archive service" };
@@ -1006,7 +1021,7 @@ export async function getSreServiceDetail(input: { id: string }): Promise<
     return {
       success: true,
       detail: {
-        service: normalizeService(service),
+        service: (await withOwnerNames([normalizeService(service)]))[0],
         services: serviceRows,
         dependencies,
         resources,

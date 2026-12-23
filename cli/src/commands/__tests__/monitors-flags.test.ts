@@ -160,3 +160,51 @@ describe('monitor create and update with the flags', () => {
     await expect(run('update', ID, '--ssl-alert', '--alerts')).rejects.toThrow(/only to website monitors/)
   })
 })
+
+describe('flags a monitor type cannot use', () => {
+  const update = (existing: unknown, ...args: string[]) => {
+    mockGet.mockResolvedValue({ data: existing })
+    return run('update', ID, ...args)
+  }
+
+  it.each([
+    [['--type', 'synthetic_test', '--test-id', ID, '--url', 'https://example.com'], '--url is not used by synthetic_test'],
+    [['--type', 'ping_host', '--url', 'example.com', '--method', 'POST'], '--method applies only to'],
+    [['--type', 'heartbeat', '--every', '1h', '--timeout', '10'], '--timeout does not apply to heartbeat'],
+    [['--type', 'heartbeat', '--every', '1h', '--method', 'GET'], '--method applies only to'],
+    [['--url', 'https://example.com', '--test-id', ID], '--test-id applies only to'],
+    [['--url', 'https://example.com', '--body', 'x'], '--body needs --method'],
+    [['--url', 'https://example.com', '--method', 'HEAD', '--body', 'x'], '--body needs --method'],
+    [['--url', 'https://example.com', '--preset', 'ai-endpoint', '--model', 'm', '--prompt', ' '], '--prompt cannot be empty'],
+  ])('create refuses %j', async (args, message) => {
+    await expect(run('create', '--name', 'M', ...args)).rejects.toThrow(configError(message))
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ type: 'synthetic_test', config: { testId: ID } }, ['--url', 'https://example.com'], '--url is not used by synthetic_test'],
+    [{ type: 'heartbeat', config: {} }, ['--url', 'https://example.com'], '--url is not used by heartbeat'],
+    [{ type: 'heartbeat', config: {} }, ['--timeout', '10'], '--timeout does not apply to heartbeat'],
+    [{ type: 'port_check', config: {} }, ['--method', 'POST'], '--method applies only to'],
+    [{ type: 'http_request', config: { aiEndpoint: { model: 'm' } } }, ['--method', 'GET'], 'always sends POST'],
+    [{ type: 'http_request', config: { aiEndpoint: { model: 'm' } } }, ['--prompt', ''], '--prompt cannot be empty'],
+    [{ type: 'port_check', config: {} }, ['--protocol', 'udp'], '--protocol applies only to MCP server monitors'],
+    [{ type: 'http_request', config: { method: 'GET' } }, ['--body', 'x'], '--body needs --method'],
+    [{ type: 'http_request', config: { method: 'POST' } }, ['--body', 'x', '--method', 'GET'], '--body needs --method'],
+  ])('update of %j refuses %j', async (existing, args, message) => {
+    await expect(update(existing, ...args)).rejects.toThrow(configError(message))
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
+  it('update keeps accepting a body for the stored or given method, and an empty body to clear it', async () => {
+    await update({ type: 'http_request', config: { method: 'PUT' } }, '--body', 'x')
+    await update({ type: 'http_request', config: { method: 'GET' } }, '--body', 'x', '--method', 'patch')
+    await update({ type: 'http_request', config: { method: 'GET' } }, '--body', '')
+    expect(mockPatch.mock.calls.map(([, body]) => (body as { config: unknown }).config)).toEqual([{ body: 'x' }, { method: 'PATCH', body: 'x' }, { body: '' }])
+  })
+
+  it('names the limits of --every and --grace as the docs do', async () => {
+    await expect(run('create', '--name', 'H', '--type', 'heartbeat', '--every', '32d')).rejects.toThrow(configError('between 1 minute and 31 days'))
+    await expect(run('create', '--name', 'H', '--type', 'heartbeat', '--every', '1h', '--grace', '2d')).rejects.toThrow(configError('between 1 minute and 1 day.'))
+  })
+})
