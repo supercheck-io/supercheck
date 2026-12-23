@@ -14,6 +14,7 @@ import { STALE_RUN_AFTER_MS, failStaleSreInvestigationRunsForIncident, failStale
 import { enqueueSreAlertTriageJob, enqueueSreSourceFailure } from "@/sre/lib/background-alert-triage-queue";
 import { isMonitorInMaintenance, monitorInMaintenanceSql } from "@/lib/maintenance/predicate";
 import { db } from "@/utils/db";
+import { failureSignalInFlight, relayControlPlaneSignals } from "./control-plane-signal-relay";
 
 const logger = createLogger({ module: "sre-incident-sweep" }) as {
   warn: (data: unknown, message?: string) => void;
@@ -33,7 +34,7 @@ const RECOVERY_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 const RETRIAGE_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
 // Alerts older than the grace are past the worker's own enqueue retries (seconds); older than the window are left
-// alone. Short on purpose: a worker that cannot reach the queue (monitor-control) relies on this sweep for every alert.
+// alone. Short on purpose: a worker that cannot reach the queue (monitor-control) relies on this sweep for every alert row.
 const MISSED_ALERT_GRACE_MS = 60 * 1000;
 const MISSED_ALERT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
 // Per project, so one noisy project cannot crowd out the rest.
@@ -71,6 +72,11 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Incident recovery reconcile failed");
       return 0;
     });
+    // Before the unsignalled failures, which leave a failure queued here to its own job.
+    const relayed = await relayControlPlaneSignals(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
+      logger.error({ error }, "Control-plane signal relay failed");
+      return 0;
+    });
     const retriaged = await retriageStaleRuns(now, Date.now() + TICK_BUDGET_MS / 2).catch((error) => {
       logger.error({ error }, "Incident re-triage failed");
       return 0;
@@ -84,7 +90,7 @@ export async function sweepSreIncidents(now = new Date()) {
       logger.error({ error }, "Unsignalled failure sweep failed");
       return 0;
     });
-    return { failedStale, reconciled, retriaged, requeued, signalled };
+    return { failedStale, reconciled, retriaged, requeued, relayed, signalled };
   });
 }
 
@@ -149,6 +155,8 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
         openAutomaticIncident(monitors.alertConfig, "monitor", now),
         liveMonitor(),
         eq(monitors.status, "up"),
+        // Resolving first would leave a reminder that is on its way uncounted; the recovery signal follows it.
+        not(failureSignalInFlight(now)),
       ),
     )
     .groupBy(monitors.id)
@@ -368,8 +376,8 @@ export async function requeueMissedAlerts(now = new Date(), deadline = Infinity,
 
 /**
  * Opens the incident of a monitor whose failure the worker counted as alerted (its first alert window is used) but that
- * has no incident for the current outage. Monitor cycles close in a process with no queue access, so this is how
- * their failures (with or without channels) reach incidents; it also recovers a lost worker enqueue. The worker counts
+ * has no incident for the current outage: a lost worker enqueue, or a control plane that predates its outbox
+ * (relayControlPlaneSignals). It also refreshes the incident of a long outage daily. The worker counts
  * a failure only once it is past the threshold, outside maintenance and with failure alerts or incidents on, so no
  * threshold logic is repeated here. firedAt is the latest check: the same job id as the worker's own signal for it.
  * When this tick also requeued an alert of the same outage, the signal carries that alert's time instead, so the
@@ -407,8 +415,8 @@ export async function openUnsignalledFailures(
         notInPendingOrganization(monitors.organizationId),
         isNotNull(monitors.lastCheckAt),
         // Leaves the regional worker time to deliver its own signal for the same check first. Not needed when that is
-        // past: a multi-location cycle closes in the control plane, which never signals, and an earlier check of this
-        // outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
+        // past: a multi-location cycle closes in the control plane, whose signal went first (relayControlPlaneSignals), and an
+        // earlier check of this outage already counted an alert. Without this, a monitor whose checks land just before each tick never opens.
         sql`(${monitors.lastCheckAt} < ${graceCutoff}::timestamptz
           or ${isMultiLocationMonitor}
           or exists (select 1 from ${monitorResults} r where r.monitor_id = ${monitors.id}
@@ -432,10 +440,13 @@ export async function openUnsignalledFailures(
             where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
         // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
         // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
-        // outage's incident inside the recovery reconcile's window, since no other signal reaches it from the control plane.
+        // outage's incident inside the recovery reconcile's window, since the control plane sends at most three failures per outage.
         sql`not exists (${outageIncidents}
           and i.status <> 'resolved' and coalesce(i.last_alert_at, i.created_at) >= ${refreshBefore}::timestamptz)`,
         sql`(exists (${outageIncidents} and i.status <> 'resolved') or not exists (${outageIncidents} and i.status = 'resolved'))`,
+        // The control plane's own signal for this outage is on its way: a second one for a later check would count one
+        // alert twice.
+        not(failureSignalInFlight(now, monitors.lastStatusChangeAt)),
       ),
     )
     .orderBy(sql`random()`)

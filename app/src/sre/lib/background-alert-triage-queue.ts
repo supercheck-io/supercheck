@@ -25,7 +25,13 @@ export type SreSourceFailure = {
   firedAt: string;
 };
 
-export type SreAlertTriageQueueJob = z.infer<typeof enqueueSchema> | { sourceFailure: SreSourceFailure };
+/** A monitor that came back up; same shape as the worker's source-recovery job. */
+export type SreSourceRecovery = { sourceType: "monitor"; sourceId: string; recoveredAt: string };
+
+export type SreAlertTriageQueueJob =
+  | z.infer<typeof enqueueSchema>
+  | { sourceFailure: SreSourceFailure }
+  | { sourceRecovery: SreSourceRecovery };
 
 let queue: Queue<SreAlertTriageQueueJob> | null = null;
 
@@ -137,7 +143,7 @@ export async function enqueueSreAlertTriageJob(input: SreAlertTriageQueueJob) {
 
 /**
  * While Redis is disconnected an add waits in the client's offline queue forever, which would hold the incident
- * sweep's transaction and lock. Both adds use fixed job ids, so one that times out and lands later is a no-op.
+ * sweep's transaction and lock. All adds use fixed job ids, so one that times out and lands later is a no-op.
  */
 async function addBounded<T>(add: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -165,6 +171,19 @@ export async function enqueueSreSourceFailure(failure: SreSourceFailure, checked
       "source-failure",
       { sourceFailure: failure },
       { jobId: `sre-failure-${failure.sourceType}-${failure.sourceId}-${checkedAt.getTime()}` },
+    ),
+  );
+}
+
+/** Queues a monitor recovery so its incidents resolve, or note it. The job id is the worker's own, as above. */
+export async function enqueueSreSourceRecovery(recovery: SreSourceRecovery) {
+  if (!isSreBackgroundAlertTriageEnabled()) return null;
+  const triageQueue = await getSreAlertTriageQueue();
+  return addBounded(
+    triageQueue.add(
+      "source-recovery",
+      { sourceRecovery: recovery },
+      { jobId: `sre-recovery-${recovery.sourceType}-${recovery.sourceId}-${Date.parse(recovery.recoveredAt)}` },
     ),
   );
 }
