@@ -3417,7 +3417,7 @@ export class MonitorService {
 
       // 2. Fetch test from database
       const testId = config.testId;
-      const test = await this.dbService.getTestById(testId);
+      const test = await this.dbService.getTestById(testId, monitorId);
 
       if (!test) {
         this.logger.error(
