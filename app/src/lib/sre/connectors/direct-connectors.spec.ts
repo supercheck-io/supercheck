@@ -129,6 +129,24 @@ describe("direct connectors", () => {
     expect(evidence[0].title).toBe("Current deploy");
   });
 
+  it("tests a Prometheus connector with a query, which compatible backends without status pages answer", async () => {
+    // Mimir serves the query API only; its other paths answer 404.
+    global.fetch = jest.fn(async (input: string) => {
+      const url = new URL(input);
+      const ok = url.pathname === "/prometheus/api/v1/query" && url.searchParams.get("query") === "vector(1)";
+      return { ok, status: ok ? 200 : 404, json: async () => ({ status: "success" }) };
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({
+      ...baseDefinition,
+      type: "prometheus",
+      endpointUrl: "https://mimir.example.com/prometheus",
+      surfaces: ["metrics"],
+      evidenceTypes: ["metric"],
+    });
+
+    await expect(connector.validate()).resolves.toMatchObject({ status: "valid" });
+  });
+
   it("normalizes Prometheus query_range results into metric evidence", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
