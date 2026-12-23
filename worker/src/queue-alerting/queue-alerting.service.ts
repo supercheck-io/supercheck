@@ -592,7 +592,8 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
 
     return {
       name,
-      waiting: counts.waiting || 0,
+      // Jobs with a priority wait in their own set.
+      waiting: (counts.waiting || 0) + (counts.prioritized || 0),
       active: counts.active || 0,
       completed: counts.completed || 0,
       failed: counts.failed || 0,

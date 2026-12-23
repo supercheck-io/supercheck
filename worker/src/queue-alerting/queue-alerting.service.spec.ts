@@ -352,7 +352,8 @@ describe('QueueAlertingService', () => {
       const startedAt = Date.now() - 3 * MINUTE;
       const queue = {
         getJobCounts: jest.fn().mockResolvedValue({
-          waiting: 4,
+          waiting: 3,
+          prioritized: 1,
           active: 2,
           completed: 10,
           failed: 1,
