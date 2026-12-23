@@ -267,7 +267,8 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
             {steps.map((stepKey, i) => {
               const m = STEP_META[stepKey] as StepMeta;
               const skippedStep = session.skipped.includes(stepKey);
-              const done = !skippedStep && completedSteps.includes(stepKey);
+              // Continue without saving a channel leaves nobody to alert, so that is not done.
+              const done = !skippedStep && completedSteps.includes(stepKey) && (stepKey !== "alerts" || Boolean(session.draft.alerts?.providerIds?.length));
               const current = i === index;
               return (
                 <li key={stepKey}>
@@ -325,6 +326,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
               getCreated={session.getCreated}
               heartbeat={lock.heartbeat}
               onActiveChange={setCreating}
+              onAddChannel={() => goTo("alerts")}
               stopRef={stopCreate}
               completed={session.status === "completed"}
               complete={async () => {

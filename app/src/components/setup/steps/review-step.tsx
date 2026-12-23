@@ -44,6 +44,8 @@ export interface ReviewStepProps extends StepProps {
   heartbeat?: () => Promise<boolean>;
   /** Reports whether items are being created, so the Leave dialog can say so. */
   onActiveChange?: (active: boolean) => void;
+  /** Opens the Alerts step. */
+  onAddChannel?: () => void;
   /** Filled with a function that cancels the run and resolves once the in-flight item has settled. */
   stopRef?: MutableRefObject<(() => Promise<void>) | null>;
 }
@@ -74,7 +76,7 @@ const STATUS_LABEL: Record<ItemResult["status"], string> = {
   failed: "Failed",
 };
 
-export function ReviewStep({ response, features, permissions, draft, skipped, readOnly, waitSeconds = 0, recordCreated, getCreated, complete, completed, heartbeat, onActiveChange, stopRef }: ReviewStepProps) {
+export function ReviewStep({ response, features, permissions, draft, skipped, readOnly, waitSeconds = 0, recordCreated, getCreated, complete, completed, heartbeat, onActiveChange, onAddChannel, stopRef }: ReviewStepProps) {
   const items = useMemo(
     () => buildCreateItems(draft, { skipped, features, canUpdateProject: permissions.canUpdateProject, canCreateTests: permissions.canCreateTests, canCreateServices: permissions.canCreateServices, minIntervalMinutes: response.minIntervalMinutes }),
     [draft, skipped, features, permissions.canUpdateProject, permissions.canCreateTests, permissions.canCreateServices, response.minIntervalMinutes],
@@ -188,7 +190,10 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
   const pings = items.filter((item) => results[item.key]?.pingUrl);
   const started = Object.keys(results).length > 0;
   const testsCreated = items.some((item) => item.kind === "requirement" && (results[item.key]?.status === "done" || results[item.key]?.status === "adopted"));
-  const skippedAlertsWithChannels = skipped.includes("alerts") && savedChannels > 0 && items.some((item) => item.step === "monitors");
+  const monitorItems = items.filter((item) => item.step === "monitors");
+  // Monitors get their channels when they are created, so say it while it can still be changed here.
+  const alertsNobody = !started && !completed && savedChannels === 0 && monitorItems.length > 0;
+  const skippedAlertsWithChannels = skipped.includes("alerts") && savedChannels > 0 && monitorItems.length > 0;
 
   return (
     <div className="space-y-4" data-testid="setup-review">
@@ -213,6 +218,17 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
       {skippedAlertsWithChannels ? (
         <Alert variant="info" data-testid="setup-skipped-alerts">
           Monitors will be created without alerts because you skipped Alerts. The channel{savedChannels === 1 ? "" : "s"} you saved stay in the project.
+        </Alert>
+      ) : null}
+
+      {alertsNobody ? (
+        <Alert variant="warning" data-testid="setup-no-alerts">
+          <p className="text-sm font-semibold">No alert channel is saved, so nobody is told when your monitor{monitorItems.length === 1 ? " goes" : "s go"} down.</p>
+          {onAddChannel && !readOnly ? (
+            <Button type="button" size="sm" variant="outline" className="mt-2" onClick={onAddChannel}>
+              Add a channel
+            </Button>
+          ) : null}
         </Alert>
       ) : null}
 
@@ -242,6 +258,13 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
                     <Button asChild size="sm" variant="outline">
                       <Link href={`/playground?scriptType=browser&requirementId=${getCreated()[item.key]}`} aria-label={`Generate test for ${item.label}`}>
                         Generate test
+                      </Link>
+                    </Button>
+                  ) : null}
+                  {item.step === "monitors" && (result.status === "done" || result.status === "adopted") && getCreated()[item.key] ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/monitors/${getCreated()[item.key]}`} aria-label={`View ${item.label}`}>
+                        View
                       </Link>
                     </Button>
                   ) : null}

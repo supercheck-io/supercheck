@@ -69,6 +69,30 @@ function setup(over: Partial<ReviewStepProps> = {}) {
 }
 
 describe("ReviewStep", () => {
+  it("warns before creating monitors that would alert nobody, and leads back to Alerts", () => {
+    const onAddChannel = jest.fn();
+    setup({ onAddChannel, ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } }) });
+    expect(screen.getByTestId("setup-no-alerts")).toHaveTextContent("No alert channel is saved, so nobody is told when your monitor goes down.");
+    fireEvent.click(screen.getByRole("button", { name: "Add a channel" }));
+    expect(onAddChannel).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not warn when a channel is saved or no monitor is created", () => {
+    const { unmount } = setup();
+    expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
+    unmount();
+    setup({ ...makeStepProps({ draft: { statusPage: { name: "Acme status", publish: true } } }) });
+    expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
+  });
+
+  it("links a created monitor to its page, where the first result shows up", async () => {
+    setup({ ...makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } }) });
+    expect(screen.queryByRole("link", { name: "View app.example.com" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create 1 item" }));
+    expect(await screen.findByRole("link", { name: "View app.example.com" })).toHaveAttribute("href", "/monitors/m1");
+    expect(screen.queryByTestId("setup-no-alerts")).toBeNull();
+  });
+
   it("cancels the run via stopRef and on unmount, creating nothing more", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
