@@ -124,6 +124,52 @@ export function sanitizeResponseHeaders(
   return sanitizeHeaders(plain) as Record<string, string>;
 }
 
+const HEADER_CUT_MARK = '... [TRUNCATED]';
+
+/**
+ * Keeps the headers stored with a check within `maxLength` characters, names and values together. The longest values
+ * are cut first, so short headers stay whole; names that do not fit are left out. Call it after scrubbing secrets: a
+ * secret cut in the middle would no longer be recognised.
+ */
+export function limitResponseHeaders(
+  headers: Record<string, string> | undefined,
+  maxLength: number = MEMORY_LIMITS.MAX_STORED_RESPONSE_HEADERS_LENGTH,
+): Record<string, string> | undefined {
+  if (!headers) return undefined;
+  const mark = HEADER_CUT_MARK.length;
+  let room = maxLength;
+  const kept: Array<[string, string]> = [];
+  for (const [name, value] of Object.entries(headers)) {
+    const text = String(value);
+    // Every kept header needs room for its name and at least a cut mark.
+    const least = name.length + Math.min(text.length, mark);
+    if (least > room) continue;
+    room -= least;
+    kept.push([name, text]);
+  }
+  // Share the rest: a value that needs less than an equal share leaves its remainder to the longer ones.
+  const extras = kept
+    .map(([, text]) => Math.max(0, text.length - mark))
+    .sort((a, b) => a - b);
+  let share = Infinity;
+  for (const [index, extra] of extras.entries()) {
+    const equal = Math.floor(room / (extras.length - index));
+    if (extra > equal) {
+      share = equal;
+      break;
+    }
+    room -= extra;
+  }
+  return Object.fromEntries(
+    kept.map(([name, text]) => [
+      name,
+      text.length - mark > share
+        ? text.slice(0, share) + HEADER_CUT_MARK
+        : text,
+    ]),
+  );
+}
+
 /**
  * Safely extracts error message from unknown error
  * Prevents sensitive information from leaking through error messages

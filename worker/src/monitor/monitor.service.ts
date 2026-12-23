@@ -69,6 +69,7 @@ import {
   validatePortCheckTarget,
   isExpectedStatus,
   sanitizeResponseBody,
+  limitResponseHeaders,
   sanitizeResponseHeaders,
   getErrorMessage,
 } from '../common/validation';
@@ -2129,6 +2130,8 @@ export class MonitorService {
     );
     if (resolvedSecretForms.length)
       details = scrubSecrets(details, resolvedSecretForms);
+    if (details.responseHeaders)
+      details.responseHeaders = limitResponseHeaders(details.responseHeaders);
     return { status, details, responseTimeMs, isUp, networkError };
   }
 
