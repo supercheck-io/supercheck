@@ -477,7 +477,7 @@ describe("changing the second factor", () => {
         const { userId, jar } = await signedUp();
         return { userId, act: () => call("/revoke-sessions", {}, jar) };
       }],
-      ["revoking other sessions", async () => {
+      ["revoking other sessions, which keeps the current one", async () => {
         const { userId, jar } = await signedUp();
         return { userId, act: () => call("/revoke-other-sessions", {}, jar) };
       }],
@@ -485,7 +485,7 @@ describe("changing the second factor", () => {
         const { userId, jar } = await signedUp();
         return { userId, act: () => call("/change-password", { currentPassword: password, newPassword: "another-long-password-1", revokeOtherSessions: true }, jar) };
       }],
-    ])("ends when %s", async (_name, prepare) => {
+    ])("ends when %s", async (name, prepare) => {
       const { userId, act } = await prepare();
       const { userId: customerId } = await signedUp();
       await sessionJar(customerId, { impersonatedBy: userId });
@@ -494,6 +494,7 @@ describe("changing the second factor", () => {
       const left = await sessionsOf(customerId);
       expect(left).toHaveLength(1);
       expect(left[0].impersonatedBy).toBeNull(); // The other person stays signed in.
+      expect(await sessionsOf(userId)).toHaveLength(name === "revoking all sessions" ? 0 : 1);
     });
 
     it("stays when a password change does not ask to sign out elsewhere, or fails", async () => {

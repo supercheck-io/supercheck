@@ -263,11 +263,21 @@ export async function twoFactorBefore(ctx: AuthHookContext): Promise<void> {
 async function revokeOtherSessions(ctx: AuthHookContext, userId: string): Promise<void> {
   const keep = ctx.context.newSession?.session.token;
   if (!keep) return; // No rotated session to keep: never sign the user out of the one they are using.
-  // One statement, so a session that stops acting as somebody else meanwhile cannot fall between two.
-  await db.delete(sessionTable).where(and(sessionsHeldBy(userId), ne(sessionTable.token, keep)));
+  // Through the adapter first: its hooks tell connected OAuth clients that the session ended.
+  const sessions = await ctx.context.internalAdapter.listSessions(userId);
+  await Promise.all(sessions.filter((s) => s.token !== keep).map((s) => ctx.context.internalAdapter.deleteSession(s.token)));
+  await sweepSessions(userId, keep);
 }
 
-/** Better Auth endpoints that end the caller's sessions. They match by user, which misses one used to act as somebody else. */
+/**
+ * Better Auth finds sessions by user, which misses one the person is using to act as somebody else. A single statement
+ * covers both kinds, so a session that stops acting as somebody else meanwhile cannot fall between two.
+ */
+async function sweepSessions(userId: string, keep?: string): Promise<void> {
+  await db.delete(sessionTable).where(and(sessionsHeldBy(userId), keep ? ne(sessionTable.token, keep) : undefined));
+}
+
+/** Better Auth endpoints that end the caller's own sessions. */
 function endsOwnSessions(ctx: AuthHookContext): boolean {
   if (ctx.path === "/revoke-sessions" || ctx.path === "/revoke-other-sessions") return true;
   return ctx.path === "/change-password" && (ctx.body as { revokeOtherSessions?: unknown } | undefined)?.revokeOtherSessions === true;
@@ -360,10 +370,9 @@ export async function twoFactorAfter(ctx: AuthHookContext): Promise<void> {
   }
 
   if (endsOwnSessions(ctx)) {
-    const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
-    if (user) {
-      await bestEffort("session cleanup", async () => void (await db.delete(sessionTable).where(eq(sessionTable.impersonatedBy, user.id))), REVOKE_ATTEMPTS);
-    }
+    const current = ctx.context.newSession ?? (await getSessionFromCtx(ctx).catch(() => null));
+    const keep = ctx.path === "/revoke-sessions" ? undefined : current?.session.token;
+    if (current) await bestEffort("session cleanup", () => sweepSessions(current.user.id, keep), REVOKE_ATTEMPTS);
   }
   if (ctx.path === "/change-password") {
     const user = ctx.context.newSession?.user ?? (await getSessionFromCtx(ctx).catch(() => null))?.user;
