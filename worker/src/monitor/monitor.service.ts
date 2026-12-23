@@ -3477,7 +3477,7 @@ export class MonitorService {
 
       // 2. Fetch test from database
       const testId = config.testId;
-      const test = await this.dbService.getTestById(testId);
+      const test = await this.dbService.getTestById(testId, monitorId);
 
       if (!test) {
         this.logger.error(
@@ -3486,7 +3486,7 @@ export class MonitorService {
         return {
           status: 'error',
           details: {
-            errorMessage: `Test not found (ID: ${config.testId}). The test may have been deleted.`,
+            errorMessage: `Test not found (ID: ${config.testId}). It may have been deleted, or it is not in this monitor's project.`,
           },
           isUp: false,
           responseTimeMs: Date.now() - startTime,
