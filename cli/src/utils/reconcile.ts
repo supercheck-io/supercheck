@@ -298,10 +298,12 @@ function stripMaskedConfigFields(
   return [localConfig, remoteConfig]
 }
 
+const MAX_KEPT_SHOWN = 10
+
 /**
- * Format a change plan for display in the terminal.
+ * Format a change plan for display in the terminal. `keptRemote` lists what exists only in the project and is left alone.
  */
-export function formatChangePlan(changes: ResourceChange[]): void {
+export function formatChangePlan(changes: ResourceChange[], keptRemote: ResourceChange[] = []): void {
   const creates = changes.filter((c) => c.action === 'create')
   const updates = changes.filter((c) => c.action === 'update')
   const deletes = changes.filter((c) => c.action === 'delete')
@@ -341,6 +343,13 @@ export function formatChangePlan(changes: ResourceChange[]): void {
     logger.info(pc.gray(`  = ${unchanged.length} unchanged`))
   }
 
+  if (keptRemote.length > 0) {
+    logger.info(pc.gray(`  ? ${keptRemote.length} only in the project, not in your config (kept)`))
+    for (const c of keptRemote.slice(0, MAX_KEPT_SHOWN)) logger.info(pc.gray(`    ? ${c.type}/${c.name} (${c.id})`))
+    if (keptRemote.length > MAX_KEPT_SHOWN) logger.info(pc.gray(`    … and ${keptRemote.length - MAX_KEPT_SHOWN} more`))
+    logger.info(pc.gray('    To manage them here, run `supercheck pull` (replaces local config edits). `--delete` removes them from the project.'))
+  }
+
   const notes = changes.flatMap((c) => (c.notes ?? []).map((n) => `${c.type}/${c.name}: ${n}`))
   if (notes.length > 0) {
     for (const n of notes) logger.info(pc.gray(`  note: ${n}`))
@@ -350,7 +359,7 @@ export function formatChangePlan(changes: ResourceChange[]): void {
 
   const totalChanges = creates.length + updates.length + deletes.length
   if (totalChanges === 0) {
-    logger.success('No changes detected. Everything is in sync.')
+    logger.success(keptRemote.length > 0 ? 'No changes to deploy.' : 'No changes detected. Everything is in sync.')
   } else {
     logger.info(`${pc.bold(String(totalChanges))} change(s) detected.`)
   }

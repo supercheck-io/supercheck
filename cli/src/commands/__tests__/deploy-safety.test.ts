@@ -37,9 +37,9 @@ describe('deletion opt-in', () => {
     await deployCommand.parseAsync(['node', 'deploy', '--force', '--no-delete'])
     expect(remove).not.toHaveBeenCalled()
     await diffCommand.parseAsync(['node', 'diff'])
-    expect(plan).toHaveBeenLastCalledWith([])
+    expect(plan).toHaveBeenLastCalledWith([], [expect.objectContaining({ action: 'delete' })])
     await diffCommand.parseAsync(['node', 'diff', '--delete'])
-    expect(plan).toHaveBeenLastCalledWith([expect.objectContaining({ action: 'delete' })])
+    expect(plan).toHaveBeenLastCalledWith([expect.objectContaining({ action: 'delete' })], [])
   })
 })
 
