@@ -36,7 +36,7 @@ it("shows ownership guidance without a destructive action for an owner", () => {
   render(<LeaveOrganizationDialog />);
   fireEvent.click(screen.getByRole("button", { name: "Leave" }));
   const dialog = screen.getByRole("alertdialog");
-  expect(within(dialog).getByText(/must transfer ownership or delete/)).toBeInTheDocument();
+  expect(within(dialog).getByText("Organization owners can't leave. You can delete the organization instead.")).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: "Leave organization" })).not.toBeInTheDocument();
 });
 it("keeps the dialog and displays a server error without reloading", async () => {

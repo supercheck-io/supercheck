@@ -229,7 +229,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     const userId = resolvedParams.id;
 
     // Deleting the only owner of an organization that still has other members would
-    // leave it with nobody able to manage it. Require an ownership transfer first.
+    // leave it with nobody able to manage it. Refuse until that organization is deleted.
     const [soleOwned] = await db
       .select({ organizationId: member.organizationId })
       .from(member)
@@ -242,7 +242,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       .limit(1);
     if (soleOwned) {
       return NextResponse.json(
-        { success: false, error: 'User is the only owner of an organization with other members. Transfer ownership first.' },
+        { success: false, error: 'User is the only owner of an organization with other members. Delete the organization first.' },
         { status: 409 }
       );
     }

@@ -33,7 +33,7 @@ export async function leaveOrganization(expectedOrganizationId: string) {
       .for("update");
     if (!membership) throw new LeaveOrganizationError("Organization membership not found", 404);
     if (membership.role === "org_owner") {
-      throw new LeaveOrganizationError("Organization owners must transfer ownership or delete the organization before leaving", 403);
+      throw new LeaveOrganizationError("Organization owners can't leave. You can delete the organization instead.", 403);
     }
     const orgProjects = await tx.select({ id: projects.id }).from(projects)
       .where(eq(projects.organizationId, organizationId));
