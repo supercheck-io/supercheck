@@ -105,7 +105,7 @@ Use the bug, feature, or docs issue forms for new reports. Pull requests follow 
 | `recorder/` | Apache-2.0 browser recorder extension built on Playwright CRX |
 | `docs/` | User-facing documentation and the marketing site (Fumadocs) |
 | `tools/` | Cloudflare Worker behind the free tools at supercheck.io/tools |
-| `mobile/` | iPhone and Android app (Expo, React Native) |
+| `mobile/` | iPhone and Android app for Supercheck Cloud (Expo, React Native) |
 | `deploy/` | Docker Compose and self-hosted installation files |
 
 The Supercheck CLI is published as [`@supercheck/cli`](https://www.npmjs.com/package/@supercheck/cli). File CLI and recorder bugs against this repository. CLI command docs live in `docs/content/docs/cli/`.

@@ -9,6 +9,7 @@ import { db } from "@/utils/db";
 /**
  * Sign-in for the mobile app: the browser signs the person in (so GitHub, Google, two-factor and captcha all work as
  * on the web), then hands the app a single-use code bound to a secret only the app knows (PKCE, RFC 7636).
+ * The app is for Supercheck Cloud: a self-hosted server refuses this sign-in, so it never has a phone to alert.
  */
 export const MOBILE_REDIRECT_URI = "supercheck://auth";
 const CODE_TTL_MS = 2 * 60 * 1000;

@@ -3,6 +3,7 @@ import { Queue, Worker } from "bullmq";
 
 import { watchConsumer } from "@/lib/consumer-watchdog";
 import type { IncidentPush, SentTicket } from "@/lib/mobile/push-deliver";
+import { isCloudHosted } from "@/lib/feature-flags";
 import { getRedisConnection, queueLogger } from "@/lib/queue";
 import { withRedisDeadline } from "@/lib/security/redis-deadline";
 
@@ -24,6 +25,7 @@ async function openQueue() {
 
 /** Puts an incident event in line for people's phones. Never throws: phones must not hold up email and chat. */
 export async function enqueueIncidentPush(push: Omit<IncidentPush, "eventId">): Promise<void> {
+  if (!isCloudHosted()) return;
   try {
     const data: IncidentPush = { ...push, eventId: randomUUID() };
     const pushQueue = await openQueue();
@@ -55,7 +57,7 @@ export async function scheduleReceiptCheck(tickets: SentTicket[]): Promise<void>
 }
 
 export async function initializeMobilePush() {
-  if (worker) return;
+  if (worker || !isCloudHosted()) return;
   // Loaded by the worker only: whoever queues an alert should not pull in the sign-in and permission code behind these.
   const [{ checkReceipts, deliverIncidentPush }, { sweepMobileAlerts }] = await Promise.all([import("@/lib/mobile/push-deliver"), import("@/lib/mobile/push-sweep")]);
   if (worker) return;

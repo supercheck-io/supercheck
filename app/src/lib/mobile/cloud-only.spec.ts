@@ -1,0 +1,60 @@
+/** @jest-environment node */
+import { NextRequest } from "next/server";
+
+const mockQueue = jest.fn();
+const mockWorker = jest.fn();
+jest.mock("bullmq", () => ({
+  Queue: jest.fn((...args: unknown[]) => mockQueue(...args)),
+  Worker: jest.fn((...args: unknown[]) => mockWorker(...args)),
+}));
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ duplicate: jest.fn() })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
+jest.mock("@/lib/security/redis-deadline", () => ({ withRedisDeadline: (_redis: unknown, run: () => unknown) => run() }));
+jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
+jest.mock("@/lib/mobile/push-deliver", () => ({}));
+jest.mock("@/lib/mobile/push-sweep", () => ({}));
+jest.mock("@/utils/db", () => ({ db: {} }));
+jest.mock("@/utils/auth", () => ({ auth: {} }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+jest.mock("@/lib/rbac/middleware", () => ({ isImpersonatedSession: jest.fn() }));
+jest.mock("@/lib/session-cache", () => ({ getCachedAuthSession: jest.fn(async () => null) }));
+jest.mock("@/lib/auth/device-auth-rate-limit", () => ({ allowDeviceAuthRequest: jest.fn(async () => true) }));
+
+import { POST as authorize } from "@/app/api/mobile/auth/authorize/route";
+import { POST as token } from "@/app/api/mobile/auth/token/route";
+import { enqueueIncidentPush, initializeMobilePush } from "./push-queue";
+
+const saved = process.env.SELF_HOSTED;
+const add = jest.fn();
+const push = { incidentId: "i", organizationId: "o", projectId: "p", event: "created" } as Parameters<typeof enqueueIncidentPush>[0];
+const request = (path: string) =>
+  new NextRequest(`https://app.example.com/api/mobile/auth/${path}`, { method: "POST", headers: { origin: "https://app.example.com", host: "app.example.com" }, body: "{}" });
+
+beforeEach(() => {
+  mockQueue.mockReset().mockImplementation(() => ({ on: jest.fn(), add, upsertJobScheduler: jest.fn() }));
+  mockWorker.mockReset().mockImplementation(() => ({ on: jest.fn() }));
+  add.mockReset();
+});
+afterEach(() => {
+  if (saved === undefined) delete process.env.SELF_HOSTED;
+  else process.env.SELF_HOSTED = saved;
+});
+
+it("keeps the mobile app off on a self-hosted server", async () => {
+  process.env.SELF_HOSTED = "true";
+  expect((await authorize(request("authorize"))).status).toBe(404);
+  expect((await token(request("token"))).status).toBe(404);
+  await initializeMobilePush();
+  await enqueueIncidentPush(push);
+  expect(mockQueue).not.toHaveBeenCalled();
+  expect(mockWorker).not.toHaveBeenCalled();
+});
+
+it("keeps it on for Supercheck Cloud", async () => {
+  delete process.env.SELF_HOSTED;
+  expect((await authorize(request("authorize"))).status).toBe(401);
+  expect((await token(request("token"))).status).toBe(400);
+  await initializeMobilePush();
+  await enqueueIncidentPush(push);
+  expect(mockWorker).toHaveBeenCalledTimes(1);
+  expect(add).toHaveBeenCalledWith("incident", expect.objectContaining({ incidentId: "i" }), expect.anything());
+});

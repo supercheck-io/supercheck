@@ -214,7 +214,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 | [`worker/`](worker/) | NestJS orchestration and execution worker | AGPL-3.0-only |
 | [`cli/`](cli/) | `@supercheck/cli` source and documentation | Apache-2.0 |
 | [`recorder/`](recorder/) | Browser recorder based on Playwright CRX | Apache-2.0 |
-| [`mobile/`](mobile/) | iPhone and Android app (not in the stores yet) | AGPL-3.0-only |
+| [`mobile/`](mobile/) | iPhone and Android app for Supercheck Cloud (not in the stores yet) | AGPL-3.0-only |
 | [`docs/`](docs/) | Product and deployment documentation | AGPL-3.0-only |
 | [`deploy/`](deploy/) | Docker Compose deployment assets | AGPL-3.0-only |
 

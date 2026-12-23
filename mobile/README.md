@@ -2,7 +2,7 @@
 
 A native app for the person who gets the alert: see what is wrong, take the incident, check again, tell customers, resolve. Setting up monitors, tests and jobs stays on the web. Built with [Expo](https://docs.expo.dev/) SDK 58 and React Native.
 
-The app is not in the App Store or Google Play yet.
+The app is for Supercheck Cloud. A self-hosted server (`SELF_HOSTED=true`) turns off its sign-in and alerts. It is not in the App Store or Google Play yet.
 
 ## Run it
 
@@ -11,7 +11,7 @@ npm ci
 EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:3000 npm run ios      # or: npm run android
 ```
 
-`EXPO_PUBLIC_SERVER_URL` is the Supercheck server to use, by an address the phone can reach; without it the app uses Supercheck Cloud. The app contains native modules, so use a development build as above, not Expo Go. `npm run ios` needs Xcode and `npm run android` needs Android Studio.
+`EXPO_PUBLIC_SERVER_URL` is the development server to use, by an address the phone can reach. Start that server with `SELF_HOSTED=false`, or it refuses the app. Without the variable the app uses Supercheck Cloud. The app contains native modules, so use a development build as above, not Expo Go. `npm run ios` needs Xcode and `npm run android` needs Android Studio.
 
 `npm run web` opens the screens in a browser for quick layout work. There are no alerts, Face ID or keychain there, and a browser cannot call a server on another origin unless you put both behind one address.
 
@@ -48,7 +48,7 @@ Builds and store uploads are made by the maintainers with [EAS](https://docs.exp
 | `EAS_PROJECT_ID` | The EAS project. Needed for push alerts |
 | `CRITICAL_ALERTS` | `1` once Apple has granted the Critical Alerts entitlement. Without the grant such a build cannot be signed |
 | `GOOGLE_SERVICES_JSON` | Path to the Firebase file, needed for push alerts on Android |
-| `EXPO_PUBLIC_SERVER_URL` | Another server than Supercheck Cloud |
+| `EXPO_PUBLIC_SERVER_URL` | A development or staging server instead of Supercheck Cloud |
 
 Signing keys and the Firebase file never belong in this repository.
 

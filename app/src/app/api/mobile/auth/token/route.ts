@@ -4,6 +4,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { allowDeviceAuthRequest } from "@/lib/auth/device-auth-rate-limit";
 import { deviceJson } from "@/lib/auth/device-http";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { isCloudHosted } from "@/lib/feature-flags";
 import { createLogger } from "@/lib/logger/pino-config";
 import { CODE_CHALLENGE, CODE_VERIFIER, deviceInfoSchema, exchangeMobileCode, signSessionToken } from "@/lib/mobile/sign-in";
 import { getClientIP } from "@/lib/session-security";
@@ -13,6 +14,7 @@ const logger = createLogger({ module: "mobile-auth" });
 
 /** POST /api/mobile/auth/token: the app trades the code from the browser, plus its secret, for its own session. */
 export async function POST(request: NextRequest) {
+  if (!isCloudHosted()) return deviceJson({ error: "not_found" }, 404);
   const ip = getClientIP(request.headers);
   // Without a trustworthy client IP everyone shares one bucket; keep that one generous.
   if (!(await allowDeviceAuthRequest([{ scope: "mobile-token-ip", subject: ip, max: ip === "unknown" ? 600 : 30 }]))) {
