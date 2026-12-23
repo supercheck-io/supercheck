@@ -213,8 +213,11 @@ export async function PUT(
     const rawBody: unknown = read.body;
     const { name, color } = rawBody as Record<string, any>;
 
-
-    if (!name || typeof name !== 'string') {
+    // Only the fields sent are written, so a colour change cannot undo a concurrent rename.
+    if (name === undefined && !color) {
+      return NextResponse.json({ error: 'Tag name or color is required' }, { status: 400 });
+    }
+    if (name !== undefined && (!name || typeof name !== 'string')) {
       return NextResponse.json({ error: 'Tag name is required' }, { status: 400 });
     }
 
@@ -234,7 +237,7 @@ export async function PUT(
     }
 
     // Same rules as create, checked only on a rename so older tags outside them (or legacy case-twins) can still change color.
-    if (name.trim() !== existingTag[0].name) {
+    if (name !== undefined && name.trim() !== existingTag[0].name) {
       const nameError = tagNameError(name.trim());
       if (nameError) return NextResponse.json({ error: nameError }, { status: 400 });
 
@@ -265,8 +268,8 @@ export async function PUT(
     const [updatedTag] = await db
       .update(tags)
       .set({
-        name: name.trim(),
-        color: color || existingTag[0].color,
+        ...(name !== undefined && { name: name.trim() }),
+        ...(color && { color }),
         updatedAt: new Date(),
       })
       .where(eq(tags.id, tagId))

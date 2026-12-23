@@ -231,28 +231,45 @@ describe('read-only and operational commands', () => {
       expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: 'tag-1', name: 'smoke2', action: 'updated' }))
     })
 
-    it('keeps the current name on a colour-only update', async () => {
-      mockGet.mockResolvedValueOnce({ data: [{ id: 'tag-1', name: 'smoke', color: '#111111' }] })
-      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'smoke', color: '#00ff00' } })
+    it('sends only the colour on a colour-only update, so a concurrent rename is kept', async () => {
+      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'renamed', color: '#00ff00' } })
 
       await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', '#00ff00'])
 
-      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'smoke', color: '#00ff00' })
+      expect(mockGet).not.toHaveBeenCalled()
+      expect(mockPut).toHaveBeenCalledTimes(1)
+      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { color: '#00ff00' })
     })
 
-    it('matches the tag ID case-insensitively on a colour-only update', async () => {
-      mockGet.mockResolvedValueOnce({ data: [{ id: '019a0000-0000-7000-8000-00000000000a', name: 'smoke' }] })
-      mockPut.mockResolvedValueOnce({ data: { name: 'smoke', color: '#00ff00' } })
+    describe('colour-only update on a server that needs the name', () => {
+      const needsName = () => new ApiRequestError('API request failed: PUT /api/tags/tag-1 → 400', 400, { error: 'Tag name is required' })
 
-      await tagCommand.parseAsync(['node', 'tag', 'update', '019A0000-0000-7000-8000-00000000000A', '--color', '#00ff00'])
+      it('sends the current name, even a short legacy one, matching the tag ID case-insensitively', async () => {
+        mockPut.mockRejectedValueOnce(needsName()).mockResolvedValueOnce({ data: { name: 'ai', color: '#00ff00' } })
+        mockGet.mockResolvedValueOnce({ data: [{ id: '019a0000-0000-7000-8000-00000000000a', name: 'ai' }] })
 
-      expect(mockPut).toHaveBeenLastCalledWith('/api/tags/019A0000-0000-7000-8000-00000000000A', { name: 'smoke', color: '#00ff00' })
+        await tagCommand.parseAsync(['node', 'tag', 'update', '019A0000-0000-7000-8000-00000000000A', '--color', '#00ff00'])
+
+        expect(mockPut).toHaveBeenLastCalledWith('/api/tags/019A0000-0000-7000-8000-00000000000A', { name: 'ai', color: '#00ff00' })
+        expect(mockOutputMutation).toHaveBeenCalledWith(expect.objectContaining({ id: '019a0000-0000-7000-8000-00000000000a', action: 'updated' }))
+      })
+
+      it('reports an unknown tag', async () => {
+        mockPut.mockRejectedValueOnce(needsName())
+        mockGet.mockResolvedValueOnce({ data: [] })
+        await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-9', '--color', '#00ff00'])).rejects.toMatchObject({ statusCode: 404 })
+        expect(mockPut).toHaveBeenCalledTimes(1)
+      })
+
+      it('does not retry any other refusal', async () => {
+        mockPut.mockRejectedValueOnce(new ApiRequestError('bad colour', 400, { error: 'Tag color must be a hex color like #3B82F6' }))
+        await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', '#00ff00'])).rejects.toMatchObject({ statusCode: 400 })
+        expect(mockGet).not.toHaveBeenCalled()
+      })
     })
 
-    it('rejects a tag update with nothing to change or an unknown tag', async () => {
+    it('rejects a tag update with nothing to change', async () => {
       await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1'])).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
-      mockGet.mockResolvedValueOnce({ data: [] })
-      await expect(tagCommand.parseAsync(['node', 'tag', 'update', 'tag-9', '--color', '#00ff00'])).rejects.toMatchObject({ statusCode: 404 })
       expect(mockPut).not.toHaveBeenCalled()
     })
 
@@ -311,15 +328,6 @@ describe('read-only and operational commands', () => {
       }
       expect(mockPost).not.toHaveBeenCalled()
       expect(mockPut).not.toHaveBeenCalled()
-    })
-
-    it('keeps a legacy short name on a colour-only update', async () => {
-      mockGet.mockResolvedValueOnce({ data: [{ id: 'tag-1', name: 'ai', color: '#111111' }] })
-      mockPut.mockResolvedValueOnce({ data: { id: 'tag-1', name: 'ai', color: '#00ff00' } })
-
-      await tagCommand.parseAsync(['node', 'tag', 'update', 'tag-1', '--color', '#00ff00'])
-
-      expect(mockPut).toHaveBeenCalledWith('/api/tags/tag-1', { name: 'ai', color: '#00ff00' })
     })
 
     it('rejects tag names that are too long', async () => {
