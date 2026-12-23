@@ -58,10 +58,10 @@ beforeEach(() => {
     const path = url.replace("https://app.supercheck.io", "");
     if (options.method !== "GET") {
       sent.push({ method: options.method, path, body: options.body ? JSON.parse(options.body) : undefined });
-      return { ok: true, status: 200, json: async () => ({ success: true, runId: "r2" }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, runId: "r2" }) };
     }
     const body = answers[path];
-    return { ok: body !== undefined, status: body === undefined ? 404 : 200, json: async () => body ?? { error: "Not found" } };
+    return { ok: body !== undefined, status: body === undefined ? 404 : 200, text: async () => JSON.stringify(body ?? { error: "Not found" }) };
   });
 });
 

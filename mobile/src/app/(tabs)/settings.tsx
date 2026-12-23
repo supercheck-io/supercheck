@@ -116,7 +116,7 @@ export default function SettingsScreen() {
             <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
             <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
-            <SwitchRow title="Hide details on the lock screen" detail="Shows the severity, not what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
+            <SwitchRow title="Hide details on the lock screen" detail="Says that something needs a look, not what" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>
 
           {me.data.projects.length ? (

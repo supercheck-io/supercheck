@@ -1,6 +1,6 @@
 ---
 name: supercheck-mobile
-description: Work on the Supercheck iPhone and Android app (mobile/, Expo and React Native) or the server parts only it uses, such as phone sign-in, app/api/mobile routes, push alerts to phones, Critical Alerts, quiet hours, or the phones list under Account.
+description: Work on the Supercheck iPhone and Android app (mobile/, Expo and React Native) or the server parts only it uses, such as phone sign-in, app/api/mobile routes, push alerts to phones, Critical Alerts, quiet hours, or the My phones tab under Notifications.
 ---
 
 # Supercheck mobile app

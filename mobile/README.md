@@ -35,7 +35,7 @@ npm run bundle   # what CI builds: the JavaScript for both systems
 | `src/lib/notifications.ts` | Permission, Android channels, and registering the phone |
 | `src/lib/notification-actions.ts` | **Acknowledge** on a notification, also when the app is closed |
 
-- **Sign-in** happens in the system browser on the server's own page, so every sign-in method and two-factor works. The app gets a one-time code, protected with PKCE, and swaps it for a session of its own. The session is kept in the keychain or keystore, never in a backup, and can be ended from the web under **Account**.
+- **Sign-in** happens in the system browser on the server's own page, so every sign-in method and two-factor works. The app gets a one-time code, protected with PKCE, and swaps it for a session of its own. The session is kept in the keychain or keystore, never in a backup, and can be ended from the web under **Notifications**, **My phones**.
 - **The server decides.** Screens hide what a role may not do, but every request is checked again on the server.
 - **Alerts** are sent by the Supercheck server through [Expo's push service](https://docs.expo.dev/push-notifications/overview/). They carry a short title, a short text and ids, never credentials.
 

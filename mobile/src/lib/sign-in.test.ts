@@ -27,7 +27,7 @@ it("proves with PKCE that the code came back to the app that asked for it", asyn
     challenge = params.get("code_challenge")!;
     return { type: "success", url: `supercheck://auth?code=one-time&state=${params.get("state")}` };
   });
-  fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ cookie: { name: "s", value: "v" }, deviceId: "d", expiresAt: "" }) });
+  fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify({ cookie: { name: "s", value: "v" }, deviceId: "d", expiresAt: "" }) });
   await expect(signIn()).resolves.toBe(true);
   const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
   expect(sent).toMatchObject({ code: "one-time", device: { name: "Maya's iPhone", platform: "ios", appVersion: "1.0.0" } });

@@ -3,7 +3,7 @@ import { endSession, getSession, setPreferences, startSession } from "@/lib/sess
 
 const fetchMock = globalThis.fetch as unknown as jest.Mock;
 const session = { cookie: { name: "session_token", value: "abc" }, deviceId: "device" };
-const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+const answer = (status: number, body: unknown) => ({ ok: status < 400, status, text: async () => JSON.stringify(body) });
 
 beforeEach(async () => {
   fetchMock.mockReset();
@@ -17,7 +17,7 @@ it("sends the session, the project and the origin to our own server only", async
   await api("/api/x", { method: "POST", body: { a: 1 } });
   const [url, options] = fetchMock.mock.calls[0];
   expect(url).toBe("https://app.supercheck.io/api/x");
-  expect(options).toMatchObject({ method: "POST", credentials: "omit", body: '{"a":1}' });
+  expect(options).toMatchObject({ method: "POST", credentials: "omit", redirect: "error", body: '{"a":1}' });
   expect(options.headers).toMatchObject({ Cookie: "session_token=abc", Origin: "https://app.supercheck.io", "x-project-id": "p1" });
   await api("/api/x", { projectId: "p2" });
   expect(fetchMock.mock.calls[1][1].headers["x-project-id"]).toBe("p2");
@@ -26,8 +26,10 @@ it("sends the session, the project and the origin to our own server only", async
 it("tells a refusal from a lost connection", async () => {
   fetchMock.mockResolvedValueOnce(answer(409, { error: "Resume it first.", code: "PAUSED" }));
   await expect(api("/api/x")).rejects.toMatchObject({ message: "Resume it first.", status: 409, code: "PAUSED" });
-  fetchMock.mockResolvedValueOnce({ ok: false, status: 502, json: async () => Promise.reject(new Error("not JSON")) });
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 502, text: async () => "<html>Bad gateway</html>" });
   await expect(api("/api/x")).rejects.toBeInstanceOf(ApiError);
+  fetchMock.mockResolvedValueOnce({ ok: true, status: 200, text: async () => Promise.reject(new Error("connection lost")) });
+  await expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
   fetchMock.mockRejectedValueOnce(new TypeError("Network request failed"));
   await expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
   expect(getSession()).toEqual(session);
@@ -48,11 +50,15 @@ it("signs out when the server no longer accepts the session, but not a session s
   expect(getSession()).toEqual(newer);
 });
 
-it("gives up on a server that does not answer", async () => {
+it("gives up on a server that does not answer, or stops halfway", async () => {
   jest.useFakeTimers();
-  fetchMock.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
-  const request = expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
-  jest.advanceTimersByTime(20_000);
-  await request;
+  const never = (signal: AbortSignal) => new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  fetchMock.mockImplementationOnce((_url, { signal }) => never(signal));
+  fetchMock.mockImplementationOnce(async (_url, { signal }) => ({ ok: true, status: 200, text: () => never(signal) }));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const request = expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
+    await jest.advanceTimersByTimeAsync(20_000);
+    await request;
+  }
   jest.useRealTimers();
 });
