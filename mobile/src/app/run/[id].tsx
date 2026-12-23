@@ -39,11 +39,11 @@ export default function RunScreen() {
     });
 
   const footer = !run ? null : live && can.cancelRuns ? (
-    <Button label="Cancel run" icon={Square} onPress={() => setAsking(true)} style={styles.fill} />
+    <Button label="Cancel run" icon={Square} onPress={() => setAsking(true)} share />
   ) : run.latestRunId ? (
-    <Button label="Open latest run" onPress={() => router.replace({ pathname: "/run/[id]", params: { id: run.latestRunId! } })} style={styles.fill} />
+    <Button label="Open latest run" onPress={() => router.replace({ pathname: "/run/[id]", params: { id: run.latestRunId! } })} share />
   ) : !live && can.runJobs && run.job?.testIds.length ? (
-    <Button primary label="Run job again" icon={RotateCcw} busy={start.isPending} onPress={runAgain} style={styles.fill} />
+    <Button primary label="Run job again" icon={RotateCcw} busy={start.isPending} onPress={runAgain} share />
   ) : null;
 
   return (
@@ -117,7 +117,6 @@ export default function RunScreen() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginVertical: 12 },
   failure: { gap: 12, marginBottom: 16 },
   reason: { borderRadius: 14, padding: 14, gap: 4 },

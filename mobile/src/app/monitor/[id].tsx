@@ -57,11 +57,11 @@ export default function MonitorScreen() {
   };
 
   const footer = !monitor || !can.updateMonitors ? null : state === "paused" ? (
-    <Button primary label="Resume" icon={Play} busy={setPaused.isPending} onPress={() => void change(false)} style={styles.fill} />
+    <Button primary label="Resume" icon={Play} busy={setPaused.isPending} onPress={() => void change(false)} share />
   ) : (
     <>
-      {heartbeat ? null : <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} style={styles.fill} />}
-      <Button label="Pause" icon={Pause} onPress={() => setAsking(true)} style={styles.fill} />
+      {heartbeat ? null : <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share />}
+      <Button label="Pause" icon={Pause} onPress={() => setAsking(true)} share />
     </>
   );
 
@@ -118,7 +118,6 @@ export default function MonitorScreen() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
   badges: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 12, marginBottom: 18 },
   waiting: { paddingVertical: 28, textAlign: "center" },
 });

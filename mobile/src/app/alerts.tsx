@@ -43,6 +43,7 @@ export default function AlertsScreen() {
                   first={index === 0}
                   title={alert.title}
                   detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
+                  lines={4}
                   left={icon(alert)}
                   onPress={() => open(alert)}
                 />

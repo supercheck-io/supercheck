@@ -61,12 +61,12 @@ export default function IncidentScreen() {
               onError: toast.failed,
             })
           }
-          style={styles.fill}
+          share
         />
       ) : null}
-      {next === "check" ? <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} style={styles.fill} /> : null}
-      {next === "resolve" ? <Button primary label="Resolve" onPress={() => setSheet("resolve")} style={styles.fill} /> : null}
-      {canPost ? <Button label="Post update" onPress={() => setSheet("post")} style={styles.fill} /> : null}
+      {next === "check" ? <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share /> : null}
+      {next === "resolve" ? <Button primary label="Resolve" onPress={() => setSheet("resolve")} share /> : null}
+      {canPost ? <Button label="Post update" onPress={() => setSheet("post")} share /> : null}
     </>
   ) : null;
 

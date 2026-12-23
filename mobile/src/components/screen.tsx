@@ -99,5 +99,5 @@ const styles = StyleSheet.create({
   loading: { paddingVertical: 90 },
   retry: { marginTop: 14, minWidth: 160 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, paddingHorizontal: 18, alignItems: "center" },
-  actions: { flexDirection: "row", gap: 10, width: "100%", maxWidth: 680 },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 10, width: "100%", maxWidth: 680 },
 });

@@ -71,7 +71,7 @@ export default function SettingsScreen() {
       {device && me.data ? (
         <>
           <List>
-            {health ? <Row first title={health.title} detail={health.text} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
+            {health ? <Row first title={health.title} detail={health.text} lines={4} left={<Dot color={health.ok ? "success" : "warning"} />} /> : null}
             {fixable ? <Row title={phone.permission === "ask" ? "Allow alerts" : "Open the phone's settings"} onPress={() => void fix()} /> : null}
             <Row first={!health} title="Send a test alert" detail="Arrives in a few seconds" left={<BellRing size={20} color={colors.text} />} disabled={test.isPending || phone?.permission !== "granted"} onPress={() => test.mutate()} />
             <Row title="Alerts late or missing?" left={<CircleHelp size={20} color={colors.text} />} onPress={() => setSheet("help")} />
@@ -83,7 +83,7 @@ export default function SettingsScreen() {
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
             <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
             {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
-            <SwitchRow title="Hide details on the lock screen" detail="Says that something needs a look, not what" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
+            <SwitchRow title="Hide details on the lock screen" detail="Alerts do not say what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>
 
           {me.data.projects.length ? (

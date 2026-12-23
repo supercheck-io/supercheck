@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View, type StyleProp, type TextProps, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, useWindowDimensions, View, type StyleProp, type TextProps, type ViewStyle } from "react-native";
 
 import { ChevronRight } from "@/components/icons";
 import type { Tone } from "@/lib/labels";
@@ -32,18 +32,22 @@ export type RowProps = {
   danger?: boolean;
   disabled?: boolean;
   selected?: boolean;
+  /** Lines of `detail` before it is cut off. */
+  lines?: number;
   /** Spoken instead of the title and detail, when `right` holds something a screen reader has to say. */
   label?: string;
 };
 
-export function Row({ title, detail, left, right, onPress, first, danger, disabled, selected, label }: RowProps) {
+export function Row({ title, detail, left, right, onPress, first, danger, disabled, selected, lines = 2, label }: RowProps) {
   const colors = useColors();
+  // Large text needs more lines for the same words.
+  const extra = useWindowDimensions().fontScale > 1.3 ? 2 : 0;
   const content = (
     <>
       {left ? <View style={styles.rowIcon}>{left}</View> : null}
       <View style={styles.fill}>
-        <Txt kind="strong" numberOfLines={2} color={danger ? "failureText" : "text"}>{title}</Txt>
-        {detail ? <Txt kind="small" color="mutedText" numberOfLines={2}>{detail}</Txt> : null}
+        <Txt kind="strong" numberOfLines={2 + extra} color={danger ? "failureText" : "text"}>{title}</Txt>
+        {detail ? <Txt kind="small" color="mutedText" numberOfLines={lines + extra}>{detail}</Txt> : null}
       </View>
       {right === undefined && onPress ? <ChevronRight size={18} color={colors.mutedText} /> : right}
     </>
@@ -89,10 +93,11 @@ export function SwitchRow({ title, detail, value, onChange, first, disabled }: {
   );
 }
 
-type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon?: Icon; busy?: boolean; disabled?: boolean; danger?: boolean; style?: StyleProp<ViewStyle> };
+type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon?: Icon; busy?: boolean; disabled?: boolean; danger?: boolean; /** Shares a row with other buttons, or takes a row of its own when the text is large. */ share?: boolean; style?: StyleProp<ViewStyle> };
 
-export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, style }: ButtonProps) {
+export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, share, style }: ButtonProps) {
   const colors = useColors();
+  const { fontScale } = useWindowDimensions();
   const color = primary ? colors.onPrimary : danger ? colors.failureText : colors.text;
   return (
     <Pressable
@@ -101,10 +106,10 @@ export function Button({ label, onPress, primary, icon: IconComponent, busy, dis
       accessibilityState={{ busy, disabled: disabled || busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, (pressed || disabled || busy) && styles.dim, style]}
+      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, share && { flexGrow: 1, flexShrink: 1, flexBasis: 120 * fontScale }, (pressed || disabled || busy) && styles.dim, style]}
     >
       {busy ? <ActivityIndicator size="small" color={color} /> : IconComponent ? <IconComponent size={18} color={color} /> : null}
-      <Txt kind="strong" numberOfLines={1} style={{ color, flexShrink: 1 }}>{label}</Txt>
+      <Txt kind="strong" numberOfLines={2} style={{ color, flexShrink: 1, textAlign: "center" }}>{label}</Txt>
     </Pressable>
   );
 }
@@ -118,8 +123,14 @@ export function IconButton({ label, icon: IconComponent, onPress }: { label: str
   );
 }
 
+/** The largest text in a row of options, so that short words still fit. */
+const SEGMENT_SCALE = 1.4;
+
 export function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
   const colors = useColors();
+  const textScale = Math.min(useWindowDimensions().fontScale, SEGMENT_SCALE);
+  // Many options go on a second row when the text is large.
+  const basis = options.length > 3 ? 52 * textScale : 0;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={[styles.segments, { backgroundColor: colors.secondary }]}>
       {options.map(([key, text]) => {
@@ -134,9 +145,9 @@ export function Segments<T extends string>({ label, options, value, onChange }: 
             onPress={() => onChange(key)}
             // With the frame around it, the full height of a touch target.
             hitSlop={{ top: 3, bottom: 3 }}
-            style={[styles.segment, selected && { backgroundColor: colors.selected }]}
+            style={[styles.segment, { flexBasis: basis }, selected && { backgroundColor: colors.selected }]}
           >
-            <Txt kind="badge" numberOfLines={1} color={selected ? "text" : "mutedText"} maxFontSizeMultiplier={1.4}>{text}</Txt>
+            <Txt kind="badge" numberOfLines={1} color={selected ? "text" : "mutedText"} maxFontSizeMultiplier={SEGMENT_SCALE}>{text}</Txt>
           </Pressable>
         );
       })}
@@ -207,8 +218,8 @@ export const styles = StyleSheet.create({
   dim: { opacity: 0.6 },
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 50, paddingHorizontal: 10, paddingVertical: 10, borderRadius: Platform.OS === "android" ? 25 : 13 },
   iconButton: { width: TOUCH, height: TOUCH, alignItems: "center", justifyContent: "center" },
-  segments: { flexDirection: "row", borderRadius: 10, padding: 3 },
-  segment: { flex: 1, minHeight: TOUCH - 6, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
+  segments: { flexDirection: "row", flexWrap: "wrap", borderRadius: 10, padding: 3 },
+  segment: { flexGrow: 1, flexShrink: 1, minHeight: TOUCH - 6, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
   badge: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   facts: { marginTop: 16 },

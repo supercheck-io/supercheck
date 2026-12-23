@@ -106,7 +106,7 @@ export default function HomeScreen() {
                     style={[styles.count, index > 0 && { borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 12 }]}
                   >
                     <Txt style={styles.number} color={state === "down" && count ? "failureText" : "text"} maxFontSizeMultiplier={1.4}>{count}</Txt>
-                    <Txt kind="badge" color="mutedText" maxFontSizeMultiplier={1.4}>{label}</Txt>
+                    <Txt kind="badge" color="mutedText" numberOfLines={1} maxFontSizeMultiplier={1.25}>{label}</Txt>
                   </Pressable>
                 );
               })}

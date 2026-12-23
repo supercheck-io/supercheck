@@ -26,7 +26,7 @@ export default function SignInScreen() {
         <View style={styles.words}>
           <Image source={require("../../assets/logo.png")} style={styles.logo} accessibilityIgnoresInvertColors accessibilityLabel="Supercheck" />
           <Txt kind="page" accessibilityRole="header">Know first when something breaks</Txt>
-          <Txt color="mutedText">Sign in with your Supercheck account.</Txt>
+          <Txt color="mutedText">Sign in with your Supercheck Cloud account.</Txt>
         </View>
         {problem ? (
           <View accessibilityLiveRegion="polite" style={[styles.problem, { backgroundColor: colors.warningWash }]}>
