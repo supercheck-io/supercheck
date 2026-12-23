@@ -25,7 +25,7 @@ function chain(result: unknown[]) {
 const executor = {
   select: jest.fn(() => chain(selectQueue.shift() ?? [])),
   update: jest.fn(() => chain(updateQueue.shift() ?? [])),
-  insert: jest.fn(() => chain([])),
+  insert: jest.fn(() => chain([{ id: "event-1" }])),
   // The organization lock.
   execute: jest.fn(async () => []),
   // Savepoint: runs against the same mock.
@@ -46,6 +46,8 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedVa
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-watchers", () => ({ watchIncident: jest.fn().mockResolvedValue(undefined) }));
 
+import { PgDialect } from "drizzle-orm/pg-core";
+
 import { logAuditEvent } from "@/lib/audit-logger";
 import { sreIncidents } from "@/db/schema";
 
@@ -58,6 +60,7 @@ import {
   applySourceRecovery,
   getDefaultAssigneeId,
   getSourceRecoveredAt,
+  markIncidentUpdatePosted,
   reopenRecentlyAutoResolved,
   resolveIncident,
   unassignRevokedUser,
@@ -140,12 +143,39 @@ describe("assignIncident", () => {
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 
-  it("records commander changes separately and does not email them as assignees", async () => {
+  it("records commander changes separately and emails the new commander, not as an assignee", async () => {
     selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: null }], [{ id: assignee }]);
     updateQueue.push([ref]);
     await assignIncident(actor, incidentId, assignee, "commander");
     expect(inserts[0]).toMatchObject({ eventData: { state: "commander_changed" } });
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_commander_set" }));
+    expect(notifyIncidentEvent).toHaveBeenCalledTimes(1);
+    expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commander_set", commanderUserId: assignee, actorUserId: actor.userId }));
+  });
+
+  it("announces every commander change on its own, also when the first commander returns within minutes", async () => {
+    const [alice, bob] = ["0198a000-0000-7000-8000-00000000000a", "0198a000-0000-7000-8000-00000000000b"];
+    const now = jest.spyOn(Date, "now");
+    try {
+      for (const [minute, [previous, next]] of [[null, alice], [alice, bob], [bob, alice]].entries()) {
+        now.mockReturnValue(1_767_225_600_000 + minute * 60_000);
+        selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: previous }], [{ id: next }]);
+        updateQueue.push([ref]);
+        await assignIncident(actor, incidentId, next, "commander");
+      }
+    } finally {
+      now.mockRestore();
+    }
+    const calls = (notifyIncidentEvent as jest.Mock).mock.calls.map(([arg]) => arg);
+    expect(calls.map((call) => call.commanderUserId)).toEqual([alice, bob, alice]);
+    // The notifier sends one message per discriminator, so equal ones would drop the last email.
+    expect(new Set(calls.map((call) => call.dedupeDiscriminator)).size).toBe(3);
+  });
+
+  it("emails nobody when the commander is cleared", async () => {
+    selectQueue.push([{ current: assignee }]);
+    updateQueue.push([ref]);
+    expect(await assignIncident(actor, incidentId, null, "commander")).toMatchObject({ ok: true, changed: true });
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
   });
 });
@@ -270,11 +300,23 @@ describe("addIncidentUpdate", () => {
     selectQueue.push([]);
     expect(await addIncidentUpdate(actor, incidentId, "hi")).toMatchObject({ ok: false, code: "not_found" });
     selectQueue.push([ref]);
-    expect(await addIncidentUpdate(actor, incidentId, " Checking logs ")).toMatchObject({ ok: true });
+    expect(await addIncidentUpdate(actor, incidentId, " Checking logs ")).toMatchObject({ ok: true, eventId: "event-1" });
     expect(inserts[0]).toMatchObject({ eventType: "comment", eventData: { text: "Checking logs" } });
     // The commenter follows the incident, and watchers are told about the note.
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, actor.userId);
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commented", detail: "Checking logs", actorUserId: actor.userId }));
+  });
+});
+
+describe("markIncidentUpdatePosted", () => {
+  it("adds the flag to the stored note without replacing its text", async () => {
+    await markIncidentUpdatePosted("event-1");
+    const node = executor.update.mock.results.at(-1)!.value;
+    const { eventData } = node.set.mock.calls[0][0];
+    const query = new PgDialect().sqlToQuery(eventData);
+    expect(query.sql).toContain("||");
+    expect(query.params).toEqual([JSON.stringify({ postedToStatusPage: true })]);
+    expect(new PgDialect().sqlToQuery(node.where.mock.calls[0][0]).params).toEqual(["event-1"]);
   });
 });
 

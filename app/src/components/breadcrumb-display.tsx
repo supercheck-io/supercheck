@@ -43,7 +43,8 @@ export function BreadcrumbDisplay() {
               <BreadcrumbItem
                 className={cn(
                   isHome ? "shrink-0" : "min-w-0",
-                  isLast && "flex-1",
+                  // On a phone the parents give way first, so the current page keeps room for a readable name.
+                  isLast && "flex-1 max-sm:min-w-14",
                 )}
               >
                 {item.isCurrentPage ? (

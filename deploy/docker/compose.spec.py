@@ -59,6 +59,19 @@ class ComposeTests(unittest.TestCase):
                 worker = json.loads(result.stdout)['services']['worker']
                 self.assertEqual(worker['environment']['CANCELLED_QUEUED_RECOVERY_ENABLED'], 'false')
 
+    def test_remote_worker_forwards_redis_tls_settings(self):
+        for enabled, reject in (('', ''), ('true', 'false')):
+            with self.subTest(enabled=enabled):
+                env = {key: value for key, value in os.environ.items() if key != 'COMPOSE_PROFILES'}
+                env.update(REDIS_TLS_ENABLED=enabled, REDIS_TLS_REJECT_UNAUTHORIZED=reject)
+                result = subprocess.run(
+                    ['docker', 'compose', '--env-file', '/dev/null', '-f', 'docker-compose-worker.yml',
+                     'config', '--format', 'json'],
+                    cwd=DEPLOY, env=env, text=True, capture_output=True, check=True, timeout=30)
+                worker = json.loads(result.stdout)['services']['worker']['environment']
+                self.assertEqual(worker.get('REDIS_TLS_ENABLED'), enabled or 'false')
+                self.assertEqual(worker.get('REDIS_TLS_REJECT_UNAUTHORIZED'), reject or 'true')
+
     def test_monitor_control_receives_only_the_environment_it_reads(self):
         forbidden = ('BETTER_AUTH_SECRET', 'AWS_SECRET_ACCESS_KEY', 'AWS_ACCESS_KEY_ID',
                      'REDIS_PASSWORD', 'REDIS_URL', 'OPENAI_API_KEY', 'GITHUB_CLIENT_SECRET')

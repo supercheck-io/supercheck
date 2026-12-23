@@ -390,7 +390,7 @@ export default function TestSelector({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {headerActions}
           {!hideButton && (
             <Button
@@ -422,7 +422,7 @@ export default function TestSelector({
             className={cn(
               "py-1.5 px-4 text-sm font-normal",
               required
-                ? "text-red-500 border-red-900/50 bg-red-900/10 hover:bg-red-900/20"
+                ? "border-failure/30 bg-failure/10 text-failure"
                 : "text-muted-foreground"
             )}
           >
@@ -600,7 +600,7 @@ export default function TestSelector({
         open={isSelectTestsDialogOpen}
         onOpenChange={setIsSelectTestsDialogOpen}
       >
-        <DialogContent className="w-full min-w-[1100px]">
+        <DialogContent className="sm:max-w-[min(1100px,calc(100%-2rem))]">
           <DialogHeader>
             <DialogTitle>{dialogTitleText}</DialogTitle>
             <DialogDescription className="flex justify-between items-center">
@@ -718,6 +718,7 @@ export default function TestSelector({
                             >
                               <Label className="flex items-center cursor-pointer">
                                 <RadioGroupItem
+                                  aria-label={`Select ${test.name}`}
                                   value={test.id}
                                   checked={!!testSelections[test.id]}
                                   onClick={(e) => e.stopPropagation()}
@@ -732,6 +733,7 @@ export default function TestSelector({
                                 handleTestSelection(test.id, checked as boolean)
                               }
                               className="border-blue-600"
+                              aria-label={`Select ${test.name}`}
                               onClick={(e) => e.stopPropagation()}
                             />
                           )}

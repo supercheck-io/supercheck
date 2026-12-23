@@ -72,7 +72,7 @@ export function AIK6AnalyzeButton({
                 if (response.status === 401) {
                     toast.error("Authentication required. Please log in and try again.");
                 } else if (response.status === 429) {
-                    toast.error("Too many requests. Please wait before trying again.");
+                    toast.error(errorData.message || "Too many requests. Please wait before trying again.");
                 } else {
                     toast.error(errorMessage);
                 }

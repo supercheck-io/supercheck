@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -51,9 +52,15 @@ jest.mock("@/components/admin/cli-tokens-table", () => ({
 jest.mock("@/components/org-admin/members-table", () => ({
   MembersTable: () => null,
 }));
+function ToolbarStandIn({ onCreateProject }: { onCreateProject: () => void }) {
+  const [shown, setShown] = useState({ callback: onCreateProject, version: 0 });
+  if (shown.callback !== onCreateProject) setShown({ callback: onCreateProject, version: shown.version + 1 });
+  return <button key={shown.version} type="button" onClick={onCreateProject}>Open create</button>;
+}
 jest.mock("@/components/org-admin/projects-table", () => ({
   ProjectsTable: ({ onCreateProject }: { onCreateProject: () => void }) => (
-    <button type="button" onClick={onCreateProject}>Open create</button>
+    // Like the real table, whose toolbar is rebuilt when the callback changes.
+    <ToolbarStandIn onCreateProject={onCreateProject} />
   ),
 }));
 jest.mock("@/components/org-admin/project-locations-dialog", () => ({
@@ -125,4 +132,14 @@ it("does not open setup when creation fails", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Create and set up" }));
   await waitFor(() => expect(mockFetch).toHaveBeenCalledWith("/api/projects", expect.anything()));
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("returns focus to Create Project when its dialog is dismissed", async () => {
+  renderPage();
+  const opener = await screen.findByRole("button", { name: "Open create" });
+  opener.focus();
+  fireEvent.click(opener);
+  fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(opener).toHaveFocus();
 });

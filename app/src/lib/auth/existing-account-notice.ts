@@ -4,7 +4,7 @@ import { renderExistingAccountEmail } from "@/lib/email-renderer";
 import { eq } from "drizzle-orm";
 import { db } from "@/utils/db";
 import { invitation } from "@/db/schema";
-import { checkEmailVerificationRateLimit, checkExistingAccountNoticeRateLimit, getClientIP } from "@/lib/session-security";
+import { AUTH_EMAILS_PER_IP, checkEmailVerificationRateLimit, checkExistingAccountNoticeRateLimit, getClientIP } from "@/lib/session-security";
 import { parseInviteToken } from "@/lib/validations/auth";
 
 // Configured origin only: a request's own URL follows the Host header and must not end up in a link.
@@ -41,7 +41,7 @@ export async function sendExistingAccountNotice(
   try {
     // IP first: a limited IP must not burn the address's single slot.
     const clientIP = request ? getClientIP(request.headers) : "unknown";
-    if (clientIP !== "unknown" && !(await checkEmailVerificationRateLimit(clientIP)).allowed) return;
+    if (clientIP !== "unknown" && !(await checkEmailVerificationRateLimit(clientIP, AUTH_EMAILS_PER_IP)).allowed) return;
     if (!(await checkExistingAccountNoticeRateLimit(user.email)).allowed) return;
 
     const inviteToken = await inviteTokenFor(user.email, request?.headers.get("x-invite-token"));

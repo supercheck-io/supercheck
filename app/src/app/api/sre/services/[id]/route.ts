@@ -2,7 +2,8 @@ import { and, desc, eq, or } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { sreServiceDependencies, sreServiceHealthSnapshots, sreServices } from "@/db/schema";
+import { sreServiceDependencies, sreServices } from "@/db/schema";
+import { getServiceHealth } from "@/lib/sre/service-health";
 import { db } from "@/utils/db";
 import { requireSreApiPermissions } from "../../_auth";
 
@@ -26,10 +27,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   if (!service) return NextResponse.json({ error: "Service not found" }, { status: 404 });
 
   const [health, dependencies] = await Promise.all([
-    db.query.sreServiceHealthSnapshots.findFirst({
-      where: and(eq(sreServiceHealthSnapshots.serviceId, service.id), eq(sreServiceHealthSnapshots.projectId, auth.context.project.id)),
-      orderBy: [desc(sreServiceHealthSnapshots.windowEnd)],
-    }),
+    getServiceHealth({ organizationId: auth.context.organizationId, projectId: auth.context.project.id, serviceId: service.id }),
     db.select().from(sreServiceDependencies).where(and(
       eq(sreServiceDependencies.organizationId, auth.context.organizationId),
       eq(sreServiceDependencies.projectId, auth.context.project.id),
@@ -37,5 +35,5 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     )).orderBy(desc(sreServiceDependencies.lastSeenAt)).limit(200),
   ]);
 
-  return NextResponse.json({ success: true, service, health: health ?? null, dependencies });
+  return NextResponse.json({ success: true, service, health, dependencies });
 }

@@ -227,6 +227,8 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 | `tests` | `string[]` | Test file paths or IDs (1-50) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnSuccess`, `alertOnTimeout`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below). Jobs have no recovery alert: `alertOnRecovery` is ignored (use `alertOnSuccess`) |
 
+Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value unchanged. Set `cronSchedule: ""` to remove the schedule, or `alertConfig: { enabled: false }` to turn alerts off.
+
 </Accordion>
 <Accordion title="monitors[]" id="monitors">
 
@@ -240,7 +242,7 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
 | `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds`, `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
-| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage`, `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
+| `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor. Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
 Jobs have no `tags` field; a config containing one fails validation.

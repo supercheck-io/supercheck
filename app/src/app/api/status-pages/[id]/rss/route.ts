@@ -15,6 +15,7 @@ import { statusPages, incidents } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizePublicStatusPageId } from "@/lib/public-status-page-id";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 /**
  * Escape XML special characters
@@ -102,6 +103,7 @@ export async function GET(
     const statusPageUrl = getPublicStatusPageUrl({ subdomain: statusPage.subdomain, customDomain: statusPage.customDomain, customDomainVerified: statusPage.customDomainVerified, appUrl: baseUrl, statusPageDomain: getEffectiveStatusPageDomain() });
     // The feed is read from the host the page is served on, so its self link must name that host.
     const rssUrl = `${new URL(statusPageUrl).origin}/api/status-pages/${statusPageId}/rss`;
+    const pageName = publicStatusPageName(statusPage);
     const t = getTranslations(statusPage.language ?? "en");
 
     // Build RSS feed XML
@@ -119,9 +121,9 @@ export async function GET(
     const rssFeed = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${escapeXml(statusPage.name)} - Status Updates</title>
+    <title>${escapeXml(pageName)} - Status Updates</title>
     <link>${escapeXml(statusPageUrl)}</link>
-    <description>${escapeXml(statusPage.pageDescription || `Real-time status updates for ${statusPage.name}`)}</description>
+    <description>${escapeXml(statusPage.pageDescription || `Real-time status updates for ${pageName}`)}</description>
     <language>${escapeXml(getLocaleForLanguage(statusPage.language))}</language>
     <lastBuildDate>${toRFC822(new Date())}</lastBuildDate>
     <atom:link href="${escapeXml(rssUrl)}" rel="self" type="application/rss+xml" />

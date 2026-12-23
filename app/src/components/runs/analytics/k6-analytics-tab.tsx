@@ -706,8 +706,8 @@ export function K6AnalyticsTab({
             {/* Run Comparison - Dialog controlled by parent */}
             {canCompare && (
                 <Dialog open={isComparing} onOpenChange={setIsComparing}>
-                    <DialogContent className="min-w-7xl overflow-hidden">
-                        <DialogHeader className="flex flex-row items-start justify-between gap-4">
+                    <DialogContent className="sm:max-w-[min(80rem,calc(100%-2rem))]">
+                        <DialogHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
                             <div>
                                 <DialogTitle className="flex items-center gap-2">
                                     <ArrowRightLeft className="h-4 w-4 text-muted-foreground shrink-0" />
@@ -765,9 +765,9 @@ export function K6AnalyticsTab({
                                 </div>
                             )}
                         </DialogHeader>
-                        <div className="space-y-4">
+                        <div className="min-w-0 space-y-4">
                             {/* Run selectors */}
-                            <div className="grid grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                                 <div className="space-y-1.5">
                                     <label className="text-xs font-medium text-muted-foreground">Baseline (Left)</label>
                                     <Select value={leftRunId ?? ""} onValueChange={setLeftRunId}>

@@ -205,6 +205,7 @@ describe('MonitorCycleService.notifyCycle runs the MCP and AI warning evaluation
       missing: string[],
       expected: string[],
       upCount: number,
+      failed: Array<{ location: string; details?: object }> = [],
     ) =>
       (
         service as unknown as {
@@ -216,14 +217,21 @@ describe('MonitorCycleService.notifyCycle runs the MCP and AI warning evaluation
             },
             expected: string[],
             upCount: number,
+            failed: Array<{ location: string; details?: object }>,
           ): string;
         }
       ).buildReason(
         { status, missing, closedBy: 'deadline' },
         expected,
         upCount,
+        failed,
       );
+    const eu = [{ location: 'eu', details: { errorMessage: 'Timed out' } }];
 
+    expect(reason('down', [], ['eu'], 0, eu)).toBe('Timed out');
+    expect(reason('down', ['us'], ['eu', 'us'], 0, eu)).toBe(
+      'Monitor is down in 2/2 locations (no results from us). eu: Timed out',
+    );
     expect(reason('down', [], ['eu'], 0)).toBe('Monitor is down in 1 location');
     expect(reason('up', [], ['eu'], 1)).toBe('Monitor has recovered');
     expect(reason('down', ['us'], ['eu', 'us'], 1)).toBe(

@@ -372,6 +372,15 @@ describe("maintenance reminders", () => {
     expect(await events(post.id)).toHaveLength(3);
   });
 
+  it("writes the reminder in the page's language", async () => {
+    const { post, start } = await notifying();
+    await client`UPDATE status_pages SET language = 'de' WHERE id = (SELECT status_page_id FROM incidents WHERE id = ${post.id})`;
+    expect(await sendMaintenanceReminders(new Date(start.getTime() - 30 * MIN))).toBe(1);
+    const updates = await client`SELECT body FROM incident_updates WHERE incident_id = ${post.id} ORDER BY created_at DESC LIMIT 1`;
+    await client`UPDATE status_pages SET language = 'en' WHERE id = (SELECT status_page_id FROM incidents WHERE id = ${post.id})`;
+    expect(updates[0]!.body).toBe("Erinnerung: Die geplante Wartung beginnt in 30 Minuten.");
+  });
+
   it("sends only the nearest reminder after downtime", async () => {
     const { post, start } = await notifying();
     expect(await sendMaintenanceReminders(new Date(start.getTime() - 20 * MIN))).toBe(1);

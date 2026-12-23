@@ -16,6 +16,7 @@ import {
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext, type ProjectAuthContext, type ProjectContext } from "@/lib/project-context";
+import { permissionDeniedResult } from "@/lib/deletion/org-state";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import {
   SRE_INTEGRATION_CORRELATION_STRATEGIES,
@@ -98,7 +99,7 @@ function formatValidationErrors(error: z.ZodError) {
   ) as Record<string, string[]>;
 }
 
-function assertCanViewBindings(
+function canViewBindings(
   userId: string,
   organizationId: string,
   orgPendingDeletion: boolean,
@@ -117,12 +118,10 @@ function assertCanViewBindings(
     project,
   });
 
-  if (!canViewConnectors || !canViewNotifications) {
-    throw new Error("Insufficient permissions to view SRE integration bindings");
-  }
+  return canViewConnectors && canViewNotifications;
 }
 
-function assertCanConfigureBindings(
+function canConfigureBindings(
   userId: string,
   organizationId: string,
   orgPendingDeletion: boolean,
@@ -139,9 +138,7 @@ function assertCanConfigureBindings(
     { userId, organizationId, orgPendingDeletion, project },
   );
 
-  if (!canConfigureConnectors || !canUpdateNotifications) {
-    throw new Error("Insufficient permissions to configure SRE integration bindings");
-  }
+  return canConfigureConnectors && canUpdateNotifications;
 }
 
 async function getBindingListItems(
@@ -320,7 +317,9 @@ export async function getSreIntegrationBindings(requestContext?: ProjectAuthCont
 > {
   try {
     const { userId, organizationId, orgPendingDeletion, project } = requestContext ?? await requireProjectContext();
-    assertCanViewBindings(userId, organizationId, orgPendingDeletion, project);
+    if (!canViewBindings(userId, organizationId, orgPendingDeletion, project)) {
+      return { success: false, error: "Insufficient permissions to view alert links", bindings: [] };
+    }
 
     const bindings = await getBindingListItems(organizationId, project.id);
     return { success: true, bindings };
@@ -346,7 +345,9 @@ export async function getSreIntegrationBindingSetupOptions(requestContext?: Proj
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = requestContext ?? await requireProjectContext();
-    assertCanViewBindings(userId, organizationId, orgPendingDeletion, project);
+    if (!canViewBindings(userId, organizationId, orgPendingDeletion, project)) {
+      return { success: false, error: "Insufficient permissions to view alert links", options: emptyOptions };
+    }
 
     const [providerRows, connectorRows, serviceRows] = await Promise.all([
       db
@@ -454,7 +455,9 @@ export async function createSreIntegrationBinding(
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    assertCanConfigureBindings(userId, organizationId, orgPendingDeletion, project);
+    if (!canConfigureBindings(userId, organizationId, orgPendingDeletion, project)) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to manage alert links");
+    }
 
     const [provider] = await db
       .select({
@@ -635,7 +638,9 @@ export async function disableSreIntegrationBinding(
 
   try {
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
-    assertCanConfigureBindings(userId, organizationId, orgPendingDeletion, project);
+    if (!canConfigureBindings(userId, organizationId, orgPendingDeletion, project)) {
+      return await permissionDeniedResult(organizationId, "Insufficient permissions to manage alert links");
+    }
 
     const [updated] = await db
       .update(sreIntegrationBindings)

@@ -432,6 +432,30 @@ describe('JobNotificationService', () => {
       }
     });
 
+    it('keeps the test failure of a run that has a report on Cloud', async () => {
+      const previous = process.env.SELF_HOSTED;
+      delete process.env.SELF_HOSTED;
+      try {
+        const { service, notificationService } = createService();
+        const errorMessage = '1 failed. First failure: Checkout: expected 200';
+        await service.handleJobNotifications({
+          ...(params as object),
+          errorMessage,
+          hasReport: true,
+        } as never);
+        expect(
+          notificationService.sendNotificationToMultipleProviders,
+        ).toHaveBeenCalledWith(
+          expect.any(Array),
+          expect.objectContaining({
+            metadata: expect.objectContaining({ errorMessage }),
+          }),
+        );
+      } finally {
+        if (previous !== undefined) process.env.SELF_HOSTED = previous;
+      }
+    });
+
     // [prior failed runs, alerts sent, failure after which the last one went out, notifies]
     it.each([
       [0, 0, undefined, false],

@@ -172,9 +172,12 @@ export async function GET(request: Request) {
       const total = Number(countResult[0]?.count || 0);
 
       const totalPages = Math.ceil(total / limit);
-      const tagsByMonitor = await loadMonitorTags(monitorsList.map((m) => m.id));
-      const creatorOf = await loadCreators(monitorsList.map((m) => m.createdByUserId));
-      const inMaintenance = await monitorsInMaintenance(monitorsList.map((m) => m.id), new Date());
+      const monitorIds = monitorsList.map((m) => m.id);
+      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+        loadMonitorTags(monitorIds),
+        loadCreators(monitorsList.map((m) => m.createdByUserId)),
+        monitorsInMaintenance(monitorIds, new Date()),
+      ]);
 
       return NextResponse.json({
         data: monitorsList.map((monitor) => ({
@@ -204,9 +207,12 @@ export async function GET(request: Request) {
         .where(whereCondition)
         .orderBy(desc(monitors.id))
         .limit(DEFAULT_LIMIT);
-      const tagsByMonitor = await loadMonitorTags(monitorsList.map((m) => m.id));
-      const creatorOf = await loadCreators(monitorsList.map((m) => m.createdByUserId));
-      const inMaintenance = await monitorsInMaintenance(monitorsList.map((m) => m.id), new Date());
+      const monitorIds = monitorsList.map((m) => m.id);
+      const [tagsByMonitor, creatorOf, inMaintenance] = await Promise.all([
+        loadMonitorTags(monitorIds),
+        loadCreators(monitorsList.map((m) => m.createdByUserId)),
+        monitorsInMaintenance(monitorIds, new Date()),
+      ]);
 
       // Return standardized response format for React Query hooks
       return NextResponse.json({
@@ -810,7 +816,8 @@ export async function PUT(req: NextRequest) {
       target: updateData.target ?? monitorData[0].target,
       config: updateData.config ?? monitorData[0].config,
       incomingConfig: updateData.config,
-      incomingTarget: updateData.target,
+      // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
+      incomingTarget: updateData.target === monitorData[0].target ? undefined : updateData.target,
       storedConfig: monitorData[0].config,
       storedTarget: monitorData[0].type === "website" ? monitorData[0].target : undefined,
     });

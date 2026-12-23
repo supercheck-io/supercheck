@@ -369,6 +369,42 @@ describe("authoritative Polar subscription reconciliation", () => {
     await reconcilePolarSubscriptions(jest.fn());
     expect(db.query.organization.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100 }));
   });
+  describe("when a lookup in a scheduled pass times out", () => {
+    const timeout = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    const pass = async (answers: Array<() => unknown>, assertOwned = jest.fn()) => {
+      jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-1" }] as never);
+      const errorSpy = jest.spyOn(logger, "error").mockReset().mockImplementation(() => undefined as never);
+      const lookups = jest.fn(async () => answers.shift()!());
+      global.fetch = jest.fn(async (url: string) => url.includes("/v1/subscriptions/?status=")
+        ? { ok: true, json: async () => ({ items: [] }) } : lookups()) as never;
+      await reconcilePolarSubscriptions(assertOwned);
+      return { errorSpy, lookups };
+    };
+    const fail = () => { throw timeout(); };
+
+    it("tries once more and reports nothing when that works", async () => {
+      const assertOwned = jest.fn();
+      const { errorSpy, lookups } = await pass([fail, () => ({ ok: true, json: async () => snapshot })], assertOwned);
+      expect(lookups).toHaveBeenCalledTimes(2);
+      expect(assertOwned).toHaveBeenCalledTimes(2);
+      expect(subscriptionService.updateSubscription).toHaveBeenCalledTimes(1);
+      expect(errorSpy).not.toHaveBeenCalled();
+    });
+
+    it("reports a second timeout instead of trying again", async () => {
+      const { errorSpy, lookups } = await pass([fail, fail]);
+      expect(lookups).toHaveBeenCalledTimes(2);
+      expect(errorSpy).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "org-1" }), expect.stringContaining("Polar subscription reconciliation failed"));
+    });
+
+    it("does not retry once the pass is out of time", async () => {
+      const start = Date.now();
+      const now = jest.spyOn(Date, "now").mockReturnValue(start);
+      const { lookups } = await pass([() => { now.mockReturnValue(start + 15_000); throw timeout(); }]);
+      now.mockRestore();
+      expect(lookups).toHaveBeenCalledTimes(1);
+    });
+  });
   it("ends the pass when Polar rate-limits instead of failing every remaining org", async () => {
     jest.mocked(db.query.organization.findMany).mockResolvedValueOnce([{ id: "org-a" }, { id: "org-b" }, { id: "org-c" }] as never);
     jest.spyOn(logger, "error").mockImplementation(() => undefined as never);

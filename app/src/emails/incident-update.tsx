@@ -6,6 +6,7 @@ import { BaseLayout, DetailsTable, EmailButton, formatEmailTime, StatusBadge, ty
 export type IncidentUpdateEvent =
   | "created"
   | "assigned"
+  | "commander_set"
   | "acknowledged"
   | "ai_finding"
   | "resolved"
@@ -48,6 +49,7 @@ export const INCIDENT_EVENT_COLOR: Record<IncidentUpdateEvent, string> = {
   created: PALETTE.failure,
   reopened: PALETTE.failure,
   assigned: PALETTE.info,
+  commander_set: PALETTE.info,
   acknowledged: PALETTE.info,
   ai_finding: PALETTE.info,
   resolved: PALETTE.success,
@@ -75,6 +77,8 @@ export function incidentUpdateHeadline(
       return assigneeName
         ? `Incident assigned to ${assigneeName}`
         : "Incident assigned";
+    case "commander_set":
+      return "You are now incident commander";
     case "acknowledged":
       return `Incident acknowledged${by}`;
     case "ai_finding":
@@ -133,6 +137,7 @@ export function incidentUpdateSubject(
 export const INCIDENT_EVENT_MESSAGE: Record<IncidentUpdateEvent, string> = {
   created: "Supercheck opened an incident. Review the evidence, assign an owner and start the investigation.",
   assigned: "The incident has a new owner.",
+  commander_set: "You were made commander of this incident.",
   acknowledged: "Someone is working on this incident.",
   ai_finding: "The AI investigation added a finding. Review its evidence before acting on it.",
   resolved: "This incident is resolved. Reopen it if the problem comes back.",

@@ -1864,7 +1864,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Service, latest health snapshot, and dependency edges"
+            "description": "Service, current health (`health`, `healthScore`, `explanation` and counts of active incidents and firing alerts), and dependency edges"
           },
           "400": {
             "description": "Invalid service ID."
@@ -3781,7 +3781,7 @@
       "put": {
         "operationId": "updateJobByBodyId",
         "summary": "Update a job (collection PUT)",
-        "description": "Compatibility update that requires `id` in the JSON body. Prefer `PATCH /api/jobs/{id}` or `PUT /api/jobs/{id}` for new integrations. The job must belong to the current project. `name` and a non-empty `tests` list are required and replace the stored ones. Omit `cronSchedule` or `description` to keep the stored value; send `\"\"` to clear it. `jobType` cannot change. The caller needs `job:update`.",
+        "description": "Compatibility update that requires `id` in the JSON body. Prefer `PATCH /api/jobs/{id}` or `PUT /api/jobs/{id}` for new integrations. The job must belong to the current project. `name` and a non-empty `tests` list are required and replace the stored ones. Omit `cronSchedule` or `description` to keep the stored value; send `\"\"` to clear it. Omit `alertConfig` to keep the stored alerts. `jobType` cannot change. The caller needs `job:update`.",
         "tags": [
           "Jobs"
         ],
@@ -9191,7 +9191,7 @@
       "put": {
         "operationId": "updateTag",
         "summary": "Update a tag",
-        "description": "Rename a tag or change its color. The change applies wherever the tag is used.",
+        "description": "Rename a tag, change its color or both. Send only the fields you want to change. The change applies wherever the tag is used.",
         "tags": [
           "Tags"
         ],
@@ -9201,9 +9201,6 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "name"
-                ],
                 "properties": {
                   "name": {
                     "type": "string"
@@ -9231,7 +9228,7 @@
             }
           },
           "400": {
-            "description": "Tag name is missing, or a new name breaks the create rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), or a changed color is not a `#RRGGBB` hex value"
+            "description": "Neither a name nor a color was sent, or a new name breaks the create rules (3 to 20 characters of letters, numbers, underscores and hyphens, no spaces), or a changed color is not a `#RRGGBB` hex value"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -13673,7 +13670,7 @@
         ],
         "summary": "Leave the current organization",
         "operationId": "leaveOrganization",
-        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, and records member_left in the audit log. Owners must transfer ownership or delete the organization. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
+        "description": "Leave the active organization as a non-owner using an interactive browser session and a same-origin request. Removes the caller's membership and project assignments, clears this organization's selected context from all their sessions, and records member_left in the audit log. Owners cannot leave; they can delete the organization instead. Project-scoped CLI tokens receive 403. The supplied organization ID must match the active organization resolved from the session; stale confirmations receive 409.",
         "security": [
           {
             "sessionCookie": []
@@ -19474,14 +19471,18 @@
             "description": "Open an incident when this alerts."
           },
           "incidentSeverity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "sev1",
               "sev2",
               "sev3",
-              "sev4"
+              "sev4",
+              null
             ],
-            "description": "Severity of the opened incident. Omit to derive it from the alert."
+            "description": "Severity of the opened incident. Omit it on create, or send null on update, to derive it from the alert (Auto)."
           },
           "autoResolveIncident": {
             "type": "boolean",
@@ -20398,14 +20399,18 @@
             "description": "Open an incident when this alerts."
           },
           "incidentSeverity": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "enum": [
               "sev1",
               "sev2",
               "sev3",
-              "sev4"
+              "sev4",
+              null
             ],
-            "description": "Severity of the opened incident. Omit to derive it from the alert."
+            "description": "Severity of the opened incident. Omit it on create, or send null on update, to derive it from the alert (Auto)."
           },
           "autoResolveIncident": {
             "type": "boolean",
@@ -20456,6 +20461,7 @@
           },
           "responseHeaders": {
             "type": "object",
+            "description": "Limited to about 1,024 characters. The longest values are cut and end with `... [TRUNCATED]`.",
             "additionalProperties": {
               "type": "string"
             }

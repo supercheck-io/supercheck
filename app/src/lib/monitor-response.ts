@@ -1,6 +1,6 @@
 import { getTableColumns, sql } from "drizzle-orm";
 import { monitors } from "@/db/schema";
-import { heartbeatSummary } from "@/lib/heartbeat/state";
+import { heartbeatSummary, monitorStatusForRead } from "@/lib/heartbeat/state";
 
 /**
  * Excludes the heartbeat token columns from a relational query (`db.query.monitors.find*({ columns })`).
@@ -23,7 +23,7 @@ type MonitorRowLike = Parameters<typeof heartbeatSummary>[0] & {
 
 /**
  * A monitor as API and MCP readers see it: never the token columns or the raw runtime state, plus the
- * read-only `heartbeat` summary (undefined for other types, so it is dropped from JSON).
+ * read-only `heartbeat` summary (undefined for other types, so it is dropped from JSON), with `status` in step with it.
  */
 export function monitorForResponse<T extends MonitorRowLike>(monitor: T) {
   // rawPurgedBefore is cleanup's internal watermark, not part of the API.
@@ -34,7 +34,7 @@ export function monitorForResponse<T extends MonitorRowLike>(monitor: T) {
     rawPurgedBefore: _rawPurgedBefore,
     ...rest
   } = monitor;
-  return { ...rest, heartbeat: heartbeatSummary(monitor) };
+  return { ...rest, status: monitorStatusForRead(monitor), heartbeat: heartbeatSummary(monitor) };
 }
 
 /**

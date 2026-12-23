@@ -27,7 +27,7 @@ describe("notifyStatusPageClosed", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.SECRET_ENCRYPTION_KEY = "k";
-    mockDb.query.statusPages.findFirst.mockResolvedValue({ name: "Acme <Status>" });
+    mockDb.query.statusPages.findFirst.mockResolvedValue({ name: "Acme internal", headline: "Acme <Status>" });
     mockDb.query.statusPageSubscribers.findMany.mockResolvedValue([
       { id: "1", mode: "email", email: "a@example.com" },
       { id: "2", mode: "slack", endpoint: "https://hooks.slack.com/services/T/B/x" },
@@ -40,6 +40,7 @@ describe("notifyStatusPageClosed", () => {
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: "a@example.com",
+      subject: "Acme <Status> is no longer published",
       text: expect.stringContaining("/status/unsubscribe/signed-token"),
       html: expect.stringContaining("Acme &lt;Status&gt;"),
     }));

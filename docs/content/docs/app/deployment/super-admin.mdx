@@ -35,13 +35,13 @@ Revoking resets the user's system role and invalidates their sessions; organizat
 
 ## Overview
 
-The dashboard shows all organizations, users and queue status.
+The overview counts users, organizations, projects, jobs, tests, monitors and runs across the installation.
 
 ![Super Admin Overview](/screenshots/super-admin-overview.webp)
 
 ## Organizations
 
-View and manage every organization, with member counts, project counts and status.
+View every organization with its owner, member count and project count.
 
 ![Organizations](/screenshots/super-admin-organizations.webp)
 
@@ -82,7 +82,7 @@ Fill in the fields below and select **Create Location**.
 | **Code** | Yes | Must match the worker's `WORKER_LOCATION` (such as `worker-pool`). Lowercase, 2–50 characters, letters, digits and hyphens only, no consecutive hyphens. Reserved codes (`global`, `all`, `default`, `none`, `any`, `local`, `job-scheduler`, `scheduler`) are blocked |
 | **Name** | Yes | Display name, such as "Worker Pool" |
 | **Region** | No | Descriptive label for administrators |
-| **Default location** | No | Makes it the default k6 job execution location |
+| **Default location** | No | Runs monitors and k6 tests and jobs that have no location selected |
 | **Browser execution (Playwright)** | No | Allows synthetic (Playwright) monitors in this location. Off for new locations |
 | **Performance tests (k6)** | No | Allows k6 tests pinned to this location. Off for new locations |
 | **Enabled** | No | Makes the location available for new checks and runs. On by default. A disabled location cannot be the default |
@@ -110,7 +110,7 @@ An enabled location always runs HTTP, SSL, ping, port, MCP and AI endpoint monit
 
 A location becomes **Active** when it is enabled and a matching worker connects. Deploy a worker with the matching `WORKER_LOCATION` to bring it online. See [Self-hosted deployment](/docs/app/deployment/self-hosted) for setup.
 
-Only one location can be the default for k6 **job** executions; choosing a new default clears the previous one. Organization admins can restrict which locations a project may use.
+Only one location can be the default; choosing a new default clears the previous one. Organization admins can restrict which locations a project may use.
 
 ## User management
 

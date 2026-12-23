@@ -29,6 +29,7 @@ import type {
 } from '../db/schema';
 import type { z } from 'zod';
 import { and, desc, eq, sql } from 'drizzle-orm';
+import { monitorDownReason } from './monitor-down-reason';
 import { MonitorAlertService } from './services/monitor-alert.service';
 import { ValidationService } from '../common/validation/validation.service';
 import {
@@ -68,6 +69,7 @@ import {
   validatePortCheckTarget,
   isExpectedStatus,
   sanitizeResponseBody,
+  limitResponseHeaders,
   sanitizeResponseHeaders,
   getErrorMessage,
 } from '../common/validation';
@@ -824,9 +826,11 @@ export class MonitorService {
       : '';
     const reason =
       currentStatus === 'down'
-        ? locationCount === 1
-          ? `Monitor is down in 1 location${missingNote}${skippedNote}`
-          : `Monitor is down in ${downCount}/${locationCount} locations${missingNote}${skippedNote}`
+        ? monitorDownReason(
+            results.filter((result) => !result.isUp),
+            { down: downCount, total: locationCount },
+            `${missingNote}${skippedNote}`,
+          )
         : locationCount === 1
           ? 'Monitor has recovered'
           : `Monitor has recovered (${upCount}/${locationCount} locations up)`;
@@ -1996,12 +2000,21 @@ export class MonitorService {
         if (error.code) errorParts.push(`Code: ${error.code}`);
         if (error.message && error.message !== 'Error')
           errorParts.push(error.message);
-        if (error.cause && error.cause instanceof Error) {
+        if (
+          error.cause instanceof Error &&
+          error.cause.message !== error.message
+        ) {
           errorParts.push(`Cause: ${error.cause.message}`);
         }
         const detailedError =
           errorParts.length > 0
-            ? errorParts.join(' - ')
+            ? errorParts
+                .join(' - ')
+                // Node's advice to whoever runs the process means nothing to the monitor's owner.
+                .replace(
+                  /; if the root CA is installed locally, [^-]*--use-system-ca/g,
+                  '',
+                )
             : 'Unknown network error';
 
         this.logger.warn(
@@ -2022,6 +2035,14 @@ export class MonitorService {
         ) {
           status = 'timeout';
           isUp = false;
+          // Axios words its own time limit as "canceled" (the wall-clock abort) or "timeout of 5000ms exceeded".
+          if (
+            error.code === 'ERR_CANCELED' ||
+            /^timeout of \d+ms exceeded$/.test(error.message)
+          ) {
+            const seconds = timeout / 1000;
+            details.errorMessage = `Request timed out after ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`;
+          }
           // Keep the actual measured time, don't override with timeout value
           // responseTimeMs already calculated above from startTime
         } else if (
@@ -2109,6 +2130,8 @@ export class MonitorService {
     );
     if (resolvedSecretForms.length)
       details = scrubSecrets(details, resolvedSecretForms);
+    if (details.responseHeaders)
+      details.responseHeaders = limitResponseHeaders(details.responseHeaders);
     return { status, details, responseTimeMs, isUp, networkError };
   }
 

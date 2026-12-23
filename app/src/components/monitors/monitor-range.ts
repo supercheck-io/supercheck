@@ -1,6 +1,5 @@
 import type { MonitorHistoryRange } from "@/hooks/use-monitor-details";
 
-// No "use client": the detail page (a Server Component) parses ?range= with this.
 export const MONITOR_RANGES: { value: MonitorHistoryRange; short: string; label: string }[] = [
   { value: "24h", short: "24h", label: "Last 24 hours" },
   { value: "7d", short: "7d", label: "Last 7 days" },

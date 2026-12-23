@@ -121,6 +121,16 @@ describe("monitor PUT write boundary", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s saves an edit that sends a legacy target back unchanged, but not another target with credentials", async (method, handler) => {
+    const target = "https://user:pass@example.com/";
+    findFirst.mockResolvedValue({ ...stored, target });
+    expect((await call(handler, method, { name: "Renamed", target })).status).toBe(200);
+    expect(payload()).toMatchObject({ name: "Renamed" });
+    set.mockClear();
+    expect((await call(handler, method, { target: "https://user:other@example.com/" })).status).toBe(400);
+    expect(set).not.toHaveBeenCalled();
+  });
+
   it("keeps worker-owned config keys when a patch nulls or forges them", async () => {
     findFirst.mockResolvedValue({
       ...stored,

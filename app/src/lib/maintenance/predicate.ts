@@ -8,17 +8,18 @@ type Executor = Pick<typeof db, "execute">;
  * SQL that is true while a maintenance window, or a status-page scheduled maintenance, covers the monitor whose id
  * `monitorId` names at `at`. Windows match on their stored current occurrence only and never after its end. Same
  * rule as worker/src/monitor/maintenance.ts: keep them in step.
- * `monitorId` must not reference an outer table aliased `m`, `w`, `t`, `r`, `scm`, `ic` or `i`: inner aliases would shadow it.
+ * `at` is a Date, or SQL for a timestamptz when each outer row has its own time.
+ * `monitorId` and `at` must not reference an outer table aliased `m`, `w`, `t`, `r`, `scm`, `ic` or `i`: inner aliases would shadow it.
  */
-export function monitorInMaintenanceSql(monitorId: SQL, at: Date): SQL {
-  const iso = at.toISOString();
+export function monitorInMaintenanceSql(monitorId: SQL, at: Date | SQL): SQL {
+  const instant = at instanceof Date ? sql`${at.toISOString()}::timestamptz` : at;
   return sql`(
     EXISTS (
       SELECT 1 FROM maintenance_windows w
       JOIN monitors m ON m.project_id = w.project_id AND m.organization_id = w.organization_id
       WHERE m.id = ${monitorId}
         AND w.cancelled_at IS NULL
-        AND w.occurrence_starts_at <= ${iso}::timestamptz AND w.occurrence_ends_at > ${iso}::timestamptz
+        AND w.occurrence_starts_at <= ${instant} AND w.occurrence_ends_at > ${instant}
         AND (
           w.scope = 'project'
           OR EXISTS (SELECT 1 FROM maintenance_window_targets t
@@ -33,7 +34,7 @@ export function monitorInMaintenanceSql(monitorId: SQL, at: Date): SQL {
       JOIN incident_components ic ON ic.component_id = scm.component_id
       JOIN incidents i ON i.id = ic.incident_id
       WHERE scm.monitor_id = ${monitorId} AND i.status <> 'resolved'
-        AND i.scheduled_for <= ${iso}::timestamptz AND i.scheduled_until > ${iso}::timestamptz
+        AND i.scheduled_for <= ${instant} AND i.scheduled_until > ${instant}
     )
   )`;
 }

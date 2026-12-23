@@ -150,7 +150,7 @@ function StepIndicator({ currentStep }: { currentStep: number }) {
     ];
 
     return (
-        <div className="flex items-center justify-center gap-2 py-4">
+        <div className="flex items-center justify-center gap-1 py-4 sm:gap-2">
             {steps.map((step, index) => {
                 const Icon = step.icon;
                 const isActive = index === currentStep;
@@ -183,7 +183,7 @@ function StepIndicator({ currentStep }: { currentStep: number }) {
                         {index < steps.length - 1 && (
                             <div
                                 className={cn(
-                                    "w-12 h-0.5 mx-2 mt-[-1rem] transition-colors duration-300",
+                                    "w-5 h-0.5 mx-1 mt-[-1rem] sm:w-12 sm:mx-2 transition-colors duration-300",
                                     isCompleted ? "bg-success" : "bg-muted"
                                 )}
                             />
@@ -402,7 +402,7 @@ export function UploadDocumentDialog({
 
     return (
         <Dialog open={open} onOpenChange={handleClose}>
-            <DialogContent className="max-w-5xl max-h-[90vh] min-w-4xl overflow-hidden flex flex-col">
+            <DialogContent className="sm:max-w-[min(56rem,calc(100%-2rem))] max-h-[90vh] overflow-hidden flex flex-col">
                 <DialogHeader className="pb-2">
                     <DialogTitle className="flex items-center gap-2 text-xl">
                         <Sparkles className="h-6 w-6 text-ai" />

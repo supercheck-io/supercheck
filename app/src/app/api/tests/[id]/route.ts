@@ -264,7 +264,7 @@ export async function PUT(
       .returning()
       .catch(rethrowNameConflict("test", body.title ?? existingTest.title));
 
-    return NextResponse.json(updatedTest);
+    return NextResponse.json({ ...updatedTest, script: decodeStoredTestScript(updatedTest.script) });
   } catch (error) {
     if (error instanceof NameConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });

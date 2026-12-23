@@ -19,15 +19,15 @@ jest.mock("@/components/breadcrumb-context", () => ({
 jest.mock("@/hooks/use-app-config", () => ({
   useAppConfig: () => ({ isCloudHosted: true }),
 }));
+const mockRefetchDetails = jest.fn();
+const loadedOrgDetails = { details: { id: "org-1", name: "Test organization" }, isLoading: false, error: null, refetch: mockRefetchDetails };
+let mockOrgDetails: Omit<typeof loadedOrgDetails, "details" | "error"> & { details: { id: string; name: string } | null; error: Error | null } = loadedOrgDetails;
 let mockProjectId = "project-1";
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: mockProjectId }),
 }));
 jest.mock("@/hooks/use-organization", () => ({
-  useOrgDetails: () => ({
-    details: { id: "org-1", name: "Test organization" },
-    isLoading: false,
-  }),
+  useOrgDetails: () => mockOrgDetails,
   useOrgMembers: () => ({
     members: [],
     invitations: [],
@@ -97,6 +97,7 @@ function renderPage() {
 
 beforeEach(() => {
   mockProjectId = "project-1";
+  mockOrgDetails = loadedOrgDetails;
   mockReplace.mockClear();
   mockFetch.mockReset();
   mockSearchParams = new URLSearchParams("tab=integrations");
@@ -225,4 +226,12 @@ it("reloads integrations when the project changes", async () => {
 
   await waitFor(() => expect(integrationCalls()).toBe(2));
   await screen.findByText("Connector management");
+});
+
+it("says why the organization did not load and offers a retry", () => {
+  mockOrgDetails = { ...loadedOrgDetails, details: null, error: new Error("Internal server error") };
+  renderPage();
+  expect(screen.getByRole("alert")).toHaveTextContent("Internal server error");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(mockRefetchDetails).toHaveBeenCalledTimes(1);
 });

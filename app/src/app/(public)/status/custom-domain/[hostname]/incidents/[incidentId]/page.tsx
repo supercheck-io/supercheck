@@ -9,6 +9,7 @@ import { notFound } from "next/navigation";
 import { Metadata } from "next";
 import { cache } from "react";
 import { headers } from "next/headers";
+import { publicStatusPageName } from "@/lib/status-pages/public-name";
 
 // Resolve custom-domain incident detail routes at request time so recently
 // verified or published pages do not serve stale cached 404s.
@@ -55,7 +56,7 @@ export async function generateMetadata({
   }
 
   return {
-    title: `${result.incident.name} - ${statusPage.name}`,
+    title: `${result.incident.name} - ${publicStatusPageName(statusPage)}`,
     description: result.incident.body || undefined,
   };
 }

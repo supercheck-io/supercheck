@@ -17,9 +17,11 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Fixed
 
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
+- **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
 - **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
+- **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
 
 ## [0.9.0] - 2026-12-19
 

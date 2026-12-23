@@ -8,7 +8,7 @@ import { IncidentExample } from "../../components/landing/incident-example";
 import { CopyCommand, HeroVideo } from "../../components/landing/interactive";
 import { CheckList, IconChip, Screenshot, SectionHeading, SolutionCards, primaryButton, textLink, type Area } from "../../components/landing/ui";
 import { SiteFooter } from "../../components/site-footer";
-import { toolGroups } from "../../components/landing/tool-logos";
+import { tools } from "../../components/landing/tool-logos";
 import { ToolsBand } from "../../components/tools/tools-band";
 import { GITHUB_URL, LINKEDIN_URL, SIGN_UP_URL, YOUTUBE_URL } from "../../lib/site-nav";
 import { OG_IMAGE, versioned } from "../../lib/assets";
@@ -105,12 +105,6 @@ const products = [
   },
 ];
 
-const proof = [
-  { title: "Read the code", body: "The core is open source under AGPLv3.", href: GITHUB_URL },
-  { title: "Changelog", body: "Every release, with its date and what changed.", href: "/changelog" },
-  { title: "Security", body: "How runs are isolated, and how to report a problem.", href: "/security" },
-];
-
 const configExample = `import { defineConfig } from '@supercheck/cli'
 
 export default defineConfig({
@@ -204,18 +198,17 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* Proof: only things a visitor can open and check */}
-        <section aria-labelledby="proof-heading" className="border-t border-fd-border">
-          <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]">
-            <h2 id="proof-heading" className="text-lg font-semibold tracking-tight">Check it yourself</h2>
-            <ul className="grid gap-5 sm:grid-cols-3 sm:gap-8">
-              {proof.map((item) => (
-                <li key={item.href}>
-                  <Link href={item.href} className={textLink}>
-                    {item.title}
-                    <ArrowRight className="size-3.5" aria-hidden="true" />
-                  </Link>
-                  <p className="mt-0.5 text-sm text-fd-muted-foreground">{item.body}</p>
+        {/* Works with */}
+        <section aria-labelledby="works-with-heading" className="border-t border-fd-border">
+          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+            <h2 id="works-with-heading" className="text-center text-sm text-fd-muted-foreground">
+              Works with the tools you already use
+            </h2>
+            <ul className="mx-auto mt-6 grid w-fit grid-cols-2 gap-x-10 gap-y-5 sm:grid-cols-3 sm:gap-x-14 lg:grid-cols-6">
+              {tools.map((tool) => (
+                <li key={tool.name} className="flex items-center gap-2 whitespace-nowrap text-sm font-medium text-fd-foreground/80">
+                  {tool.mark}
+                  {tool.name}
                 </li>
               ))}
             </ul>
@@ -278,30 +271,6 @@ export default async function HomePage() {
         </section>
 
         <ToolsBand />
-
-        {/* Works with */}
-        <section aria-labelledby="works-with-heading" className="border-t border-fd-border">
-          <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-            <h2 id="works-with-heading" className="text-sm text-fd-muted-foreground">
-              Works with the tools you already use
-            </h2>
-            <div className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-[auto_auto_1fr_auto]">
-              {toolGroups.map((group) => (
-                <div key={group.title}>
-                  <h3 className="text-xs font-medium text-fd-muted-foreground">{group.title}</h3>
-                  <ul className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-3">
-                    {group.tools.map((tool) => (
-                      <li key={tool.name} className="flex items-center gap-2 text-sm font-medium text-fd-foreground/80">
-                        {tool.mark}
-                        {tool.name}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
 
         {/* As code */}
         <section className="border-t border-fd-border">

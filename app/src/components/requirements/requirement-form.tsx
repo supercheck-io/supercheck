@@ -513,7 +513,7 @@ export function RequirementForm({
                                                                 {...field}
                                                                 value={field.value ?? ""}
                                                                 placeholder="Detailed description of the requirement..."
-                                                                className="min-h-[120px] text-muted-foreground"
+                                                                className="min-h-[120px]"
                                                                 disabled={isSubmitting}
                                                             />
                                                         </FormControl>
@@ -622,7 +622,7 @@ export function RequirementForm({
                                         hideExecutionOrder={true}
                                         entityName="requirement"
                                         headerActions={
-                                            <div className="flex items-center gap-2">
+                                            <div className="flex flex-wrap items-center gap-2">
                                                 <FormField
                                                     control={form.control}
                                                     name="tags"
@@ -665,7 +665,7 @@ export function RequirementForm({
                                                                 disabled={isSubmitting}
                                                             >
                                                                 <FormControl>
-                                                                    <SelectTrigger className="h-9">
+                                                                    <SelectTrigger className="h-9" aria-label="Priority">
                                                                         <SelectValue placeholder="Priority" />
                                                                     </SelectTrigger>
                                                                 </FormControl>

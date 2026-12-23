@@ -1,3 +1,4 @@
+import { SUPPORTED_LANGUAGES } from "./status-page-translations";
 import {
   formatSystemMessage,
   getSystemMessages,
@@ -39,5 +40,13 @@ describe("status page system messages", () => {
 
   it("leaves unknown placeholders untouched", () => {
     expect(formatSystemMessage("Hello {missing}", {})).toBe("Hello {missing}");
+  });
+
+  it("has its own maintenance reminder and cancellation text in every language", () => {
+    const languages = SUPPORTED_LANGUAGES.map((language) => language.code);
+    const all = languages.map((code) => getSystemMessages(code));
+    expect(new Set(all.map((m) => m.maintenanceReminderBody)).size).toBe(languages.length);
+    expect(new Set(all.map((m) => m.maintenanceCancelledBody)).size).toBe(languages.length);
+    for (const m of all) expect(m.maintenanceReminderBody).toContain("{time}");
   });
 });

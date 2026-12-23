@@ -4,6 +4,7 @@ import {
   redactTargetUrl,
   redactUrlsInText,
   sanitizeHeaders,
+  limitResponseHeaders,
   sanitizeResponseHeaders,
   getErrorMessage,
   sanitizeLogData,
@@ -531,5 +532,50 @@ describe('redactTargetUrl', () => {
   it('leaves clean URLs and non-URL targets unchanged', () => {
     expect(redactTargetUrl('https://h.com/x?q=2')).toBe('https://h.com/x?q=2');
     expect(redactTargetUrl('db.internal:5432')).toBe('db.internal:5432');
+  });
+
+  describe('limitResponseHeaders', () => {
+    const size = (headers: Record<string, string>) =>
+      Object.entries(headers).reduce((n, [k, v]) => n + k.length + v.length, 0);
+
+    it('leaves headers within the limit as they are', () => {
+      const headers = { 'content-type': 'text/html', etag: 'x'.repeat(900) };
+      expect(limitResponseHeaders(headers)).toEqual(headers);
+      expect(limitResponseHeaders(undefined)).toBeUndefined();
+    });
+
+    it('cuts the longest values and keeps short headers whole', () => {
+      const limited = limitResponseHeaders({
+        'content-security-policy': 'a'.repeat(5000),
+        server: 'nginx',
+        'permissions-policy': 'b'.repeat(3000),
+        'cache-control': 'max-age=60',
+      })!;
+      expect(limited.server).toBe('nginx');
+      expect(limited['cache-control']).toBe('max-age=60');
+      expect(limited['content-security-policy']).toMatch(
+        /^a{400,}\.\.\. \[TRUNCATED\]$/,
+      );
+      expect(limited['permissions-policy']).toMatch(
+        /^b{400,}\.\.\. \[TRUNCATED\]$/,
+      );
+      expect(size(limited)).toBeLessThanOrEqual(1024);
+      expect(size(limited)).toBeGreaterThan(1000);
+    });
+
+    it('stays within the limit with very many headers or a very long name', () => {
+      const many = Object.fromEntries(
+        Array.from({ length: 500 }, (_, i) => [
+          `x-header-${i}`,
+          'v'.repeat(50),
+        ]),
+      );
+      const limited = limitResponseHeaders({
+        ['n'.repeat(2000)]: 'v',
+        ...many,
+      })!;
+      expect(size(limited)).toBeLessThanOrEqual(1024);
+      expect(limited['x-header-0']).toMatch(/\[TRUNCATED\]$/);
+    });
   });
 });

@@ -8,7 +8,13 @@ icon: Rocket
 
 ## Run the setup
 
+<p className="text-sm">Scroll horizontally on smaller screens to view all steps.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Project setup steps diagram" tabIndex={0}>
+<div className="min-w-[72rem]">
+
 ```mermaid
+%%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
     A[Welcome: pick a focus] --> B[Your app]
     B --> C[Alerts]
@@ -20,7 +26,10 @@ flowchart LR
     F --> G[Top bar: Setup guide]
 ```
 
-![Project setup](/screenshots/project-setup.webp)
+</div>
+</div>
+
+![Project setup welcome step, where you choose what you will mostly do](/screenshots/project-setup.webp)
 
 <Steps>
 <Step>
@@ -52,8 +61,6 @@ flowchart LR
 ## Focus and sidebar
 
 **Review and create** is always last. Use **Change focus** in the user menu to switch.
-
-![Choose what you will mostly do](/screenshots/project-setup-welcome.webp)
 
 | Focus | Steps start with |
 |---|---|

@@ -3,8 +3,8 @@
 import { useLayoutEffect, useState } from "react";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
-  PopoverTrigger,
 } from "@/components/ui/popover";
 
 interface TruncatedTextWithTooltipProps {
@@ -48,12 +48,13 @@ export function TruncatedTextWithTooltip({
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
-      <PopoverTrigger asChild>
+      <PopoverAnchor asChild>
         <div
           ref={setElement}
           className={`cursor-pointer truncate ${className}`}
           style={{ maxWidth }}
-          // Clipped text is a tab stop so keyboard users can open the full text too.
+          // Clipped text is a tab stop so keyboard users can open the full text too. It is an anchor, not a trigger or a
+          // button: a click belongs to the row or link around it.
           tabIndex={0}
           onMouseEnter={() => setIsOpen(true)}
           onMouseLeave={() => setIsOpen(false)}
@@ -62,7 +63,7 @@ export function TruncatedTextWithTooltip({
         >
           {text}
         </div>
-      </PopoverTrigger>
+      </PopoverAnchor>
       <PopoverContent
         className="flex justify-center items-center w-auto max-w-[500px] min-w-0"
         // Focus stays on the trigger: moving it into the content would blur the trigger and close the popover.

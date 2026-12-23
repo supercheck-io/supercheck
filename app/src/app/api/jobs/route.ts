@@ -14,7 +14,7 @@ import {
   jobNotificationSettings,
   JobType,
 } from "@/db/schema";
-import { desc, eq, inArray, and, asc, sql } from "drizzle-orm";
+import { desc, eq, inArray, and, asc, isNotNull, sql } from "drizzle-orm";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { z } from "zod";
 import { updateJob, JOB_CONFLICT_ERROR, jobNameSchema, jobDescriptionSchema, MAX_JOB_TESTS } from "@/lib/server-actions/update-job";
@@ -38,6 +38,10 @@ import { runHasReportSql } from "@/lib/run-report";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+
+/** How many of a job's newest started runs are searched for the one that started last. */
+const LATEST_RUN_LOOKBACK = 20;
+
 /** A non-numeric or absurdly large value (?limit=abc, ?page=1e20) would otherwise reach Postgres and fail the request with a 500. */
 function integerParam(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
@@ -177,6 +181,30 @@ export async function GET(request: Request) {
     }
 
     const jobIds = jobsResult.map((job) => job.id);
+    // Latest by start time; a run still waiting to start counts only while the job has no started one. Runs start in about
+    // the order they were created, so the newest few started ones hold it, and runs_job_created_idx finds those without a sort.
+    const newestRuns = (count: number, startedOnly: boolean) =>
+      db
+        .select({
+          id: runs.id,
+          status: runs.status,
+          startedAt: runs.startedAt,
+          createdAt: runs.createdAt,
+          completedAt: runs.completedAt,
+          durationMs: runs.durationMs,
+          errorDetails: runs.errorDetails,
+        })
+        .from(runs)
+        .where(and(eq(runs.jobId, jobs.id), startedOnly ? isNotNull(runs.startedAt) : undefined))
+        .orderBy(desc(runs.createdAt))
+        .limit(count);
+    const recentRuns = newestRuns(LATEST_RUN_LOOKBACK, true).unionAll(newestRuns(1, false)).as("recent_runs");
+    const latestRun = db
+      .select()
+      .from(recentRuns)
+      .orderBy(sql`${recentRuns.startedAt} desc nulls last`, desc(recentRuns.createdAt))
+      .limit(1)
+      .as("latest_run");
 
     // PERFORMANCE: Run independent queries in parallel
     // Query 2 (tests) and Query 4 (last runs) both depend only on jobIds
@@ -200,28 +228,29 @@ export async function GET(request: Request) {
         .where(inArray(jobTests.jobId, jobIds))
         .orderBy(asc(jobTests.orderPosition)),
 
-      // Query 4: latest run per job. DISTINCT ON keeps one row per job however many runs it has.
+      // Query 4: latest run per job, looked up job by job: a few reads of runs_job_created_idx each, however many runs it has.
       db
-        .selectDistinctOn([runs.jobId], {
-          jobId: runs.jobId,
-          id: runs.id,
-          status: runs.status,
-          startedAt: runs.startedAt,
-          completedAt: runs.completedAt,
-          durationMs: runs.durationMs,
-          errorDetails: runs.errorDetails,
-          hasReport: runHasReportSql(),
+        .select({
+          jobId: jobs.id,
+          id: latestRun.id,
+          status: latestRun.status,
+          startedAt: latestRun.startedAt,
+          completedAt: latestRun.completedAt,
+          durationMs: latestRun.durationMs,
+          errorDetails: latestRun.errorDetails,
+          // Out here it runs once per job; inside the lookup the planner expects every run and reads all reports.
+          hasReport: runHasReportSql(latestRun.id),
         })
-        .from(runs)
-        .where(inArray(runs.jobId, jobIds))
-        .orderBy(runs.jobId, sql`${runs.startedAt} desc nulls last`),
+        .from(jobs)
+        .innerJoinLateral(latestRun, sql`true`)
+        .where(inArray(jobs.id, jobIds)),
     ]);
 
     // Query 3: Batch fetch all tags for all tests (depends on Query 2 results)
     const allTestIds = [...new Set(allJobTests.map((t) => t.testId))];
-    const allTestTags =
+    const [allTestTags, creatorOf] = await Promise.all([
       allTestIds.length > 0
-        ? await db
+        ? db
             .select({
               testId: testTags.testId,
               tagId: tags.id,
@@ -231,7 +260,9 @@ export async function GET(request: Request) {
             .from(testTags)
             .innerJoin(tags, eq(testTags.tagId, tags.id))
             .where(inArray(testTags.testId, allTestIds))
-        : [];
+        : [],
+      loadCreators(jobsResult.map((job) => job.createdByUserId)),
+    ]);
 
     // Build lookup maps for O(1) access
     // Map: jobId -> tests[]
@@ -268,7 +299,6 @@ export async function GET(request: Request) {
     });
 
     // Assemble the final result using the lookup maps
-    const creatorOf = await loadCreators(jobsResult.map((job) => job.createdByUserId));
     const jobsWithTests = jobsResult.map((job) => {
       const testsForJob = jobTestsMap.get(job.id) || [];
       const lastRun = lastRunMap.get(job.id) || null;
@@ -792,6 +822,7 @@ export async function PUT(request: Request) {
         jobType: jobs.jobType,
         cronSchedule: jobs.cronSchedule,
         description: jobs.description,
+        alertConfig: jobs.alertConfig,
         updatedAt: jobs.updatedAt,
         name: jobs.name,
       })
@@ -902,24 +933,26 @@ export async function PUT(request: Request) {
     // Same path as PATCH/PUT /api/jobs/[id]: validates the cron, reschedules, syncs notifications. A
     // client-supplied status is never written.
     // An omitted cronSchedule keeps the stored one (as PATCH does); an explicit "" or null clears it.
+    // An omitted alertConfig keeps the stored alerts too.
     const scheduleOmitted = jobData.cronSchedule === undefined;
     const effectiveCron = scheduleOmitted ? existingJob[0].cronSchedule : jobData.cronSchedule;
     const descriptionOmitted = jobData.description === undefined;
     const effectiveDescription = descriptionOmitted ? existingJob[0].description ?? "" : jobData.description || "";
+    const alertsOmitted = jobData.alertConfig === undefined;
     const result = await updateJob(
       {
         jobId: targetJobId,
         name: jobData.name,
         description: effectiveDescription,
-        // An inherited schedule/description only applies if the job is unchanged since it was read here.
-        ...((scheduleOmitted || descriptionOmitted) && existingJob[0].updatedAt ? { expectedUpdatedAt: existingJob[0].updatedAt.toISOString() } : {}),
+        // An inherited value only applies if the job is unchanged since it was read here.
+        ...((scheduleOmitted || descriptionOmitted || alertsOmitted) && existingJob[0].updatedAt ? { expectedUpdatedAt: existingJob[0].updatedAt.toISOString() } : {}),
         cronSchedule: effectiveCron || undefined,
         tests: jobData.tests.map((test) => ({ id: test.id })),
         alertConfig: jobData.alertConfig
           ? { ...jobData.alertConfig, notificationProviders: validatedUpdateProviderIds }
-          : undefined,
+          : alertsOmitted ? existingJob[0].alertConfig ?? undefined : undefined,
       },
-      { userId: context.userId, project, organizationId, orgPendingDeletion: context.orgPendingDeletion, inherited: { cronSchedule: scheduleOmitted, description: descriptionOmitted } },
+      { userId: context.userId, project, organizationId, orgPendingDeletion: context.orgPendingDeletion, inherited: { cronSchedule: scheduleOmitted, description: descriptionOmitted, alertConfig: alertsOmitted } },
     );
     if (!result.success) {
       return NextResponse.json(

@@ -30,6 +30,9 @@ npm run typecheck && npm run lint && npm test
 
 # E2E suite (from app/e2e/)
 npx tsc --noEmit -p tsconfig.json
+
+# Free tools API (from tools/)
+npm run typecheck && npm test
 ```
 
 Fix the root cause of any failure; never silence it with `eslint-disable`, `@ts-ignore`, `any`, or by skipping tests. In Claude Code, `/check` runs the always-on checks above for changed packages (not `test:db`).
@@ -101,7 +104,11 @@ Full contributor walkthrough: CONTRIBUTING.md, "Run the app and worker from sour
 ## Testing
 
 - Unit tests are colocated `*.spec.ts(x)` (Jest, React Testing Library). DB-backed tests are `*.db.spec.ts` and run only via `npm run test:db`.
-- E2E (Playwright, `app/e2e/`): authentication runs once in `tests/auth.setup.ts`; reuse its storage state. Create the records a test needs in `beforeAll` (via `e2e/utils/test-data.ts`) and remove them in `afterAll`. Before interacting after navigation, call `waitForHydration(page)` (`e2e/utils/hydration.ts`) instead of fixed sleeps. Click text columns in table rows, not the first column (it may hold action buttons). Rules: `app/e2e/COVERAGE.md`.
+- E2E (Playwright, `app/e2e/`; rules in `app/e2e/COVERAGE.md`):
+  - Authentication runs once in `tests/auth.setup.ts`; reuse its storage state.
+  - Create the records a test needs in `beforeAll` (via `e2e/utils/test-data.ts`) and remove them in `afterAll`.
+  - After navigation, call `waitForHydration(page)` (`e2e/utils/hydration.ts`) before interacting instead of fixed sleeps.
+  - Click text columns in table rows, not the first column (it may hold action buttons).
 
 ## Test coverage for new and changed behavior
 
@@ -117,7 +124,7 @@ Whenever you add or change functionality, check its test coverage before declari
 
 - `process.env.SELF_HOSTED === "true"` gates self-hosted behavior; test both modes when behavior differs.
 - `AI_PROVIDER` selects the AI provider (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Google Vertex AI, AWS Bedrock, OpenRouter, DeepSeek); see `app/src/lib/ai/`.
-- `DATABASE_URL` and `REDIS_URL` configure Postgres and Redis.
+- `DATABASE_URL` configures Postgres; `REDIS_HOST`, `REDIS_PORT` and `REDIS_PASSWORD` configure Redis. There is no `REDIS_URL`.
 
 ## Critical gotchas
 
@@ -150,4 +157,12 @@ Never include a public Supercheck PR link in an ops PR or an ops PR link in a pu
 
 ## PR review completion
 
-After creating or updating a PR, wait for all configured AI reviews and required CI to finish on the exact latest PR head. Inspect top-level summaries, submitted reviews (including folded nits), and every inline thread, including outdated or unresolved threads. Verify each finding against current source; fix valid findings with a minimal change and appropriate tests, and explain findings that are declined or stale. After every push, repeat the wait and full review audit until no valid findings remain and final CI passes. If a review is skipped, unconfigured, or unavailable, report that explicitly and never describe it as complete; identify it as a remaining gate when required by the repository or task. Report the exact head and any remaining gates. Never merge or deploy without authorization.
+After creating or updating a PR:
+
+1. Wait for all configured AI reviews and required CI to finish on the exact latest PR head.
+2. Inspect top-level summaries, submitted reviews (including folded nits), and every inline thread, including outdated or unresolved ones.
+3. Verify each finding against current source. Fix valid findings with a minimal change and appropriate tests, and explain findings that are declined or stale.
+4. After every push, repeat the wait and full review audit until no valid findings remain and final CI passes.
+5. Report the exact head and any remaining gates. If a review is skipped, unconfigured, or unavailable, say so and never describe it as complete; it is a remaining gate when the repository or task requires it.
+
+Never merge or deploy without authorization.

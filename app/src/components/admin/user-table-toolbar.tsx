@@ -20,6 +20,7 @@ import { DataTableFacetedFilter } from "@/components/tests/data-table-faceted-fi
 
 import { userRoles, userStatuses } from "./user-data";
 import { ACTION_ICON } from "@/lib/action-icons";
+import { normalizeRole, roleToDisplayName } from "@/lib/rbac/role-normalizer";
 
 interface Organization {
   id: string;
@@ -105,11 +106,7 @@ export function UserTableToolbar<TData>({
       .filter((roleValue) => roleValue != null)
       .map((roleValue) => ({
         value: roleValue as string,
-        label:
-          roleValue === "super_admin"
-            ? "Super Admin"
-            : (roleValue as string).charAt(0).toUpperCase() +
-            (roleValue as string).slice(1),
+        label: roleToDisplayName(normalizeRole(roleValue as string)),
         icon: getRoleIcon(roleValue as string),
         color: getRoleColor(roleValue as string),
       }))

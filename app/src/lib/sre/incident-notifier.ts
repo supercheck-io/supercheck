@@ -60,6 +60,7 @@ export type IncidentNotifyEvent =
   | "reopened"
   | "commented"
   | "severity_changed"
+  | "commander_set"
   | "unacknowledged"
   | "escalated";
 
@@ -74,6 +75,8 @@ type IncidentNotifyInput = {
   actorUserId?: string | null;
   /** Assignee for `assigned` / `created`; receives a direct email. */
   assigneeUserId?: string | null;
+  /** The new commander on `commander_set`; the only person that event emails. */
+  commanderUserId?: string | null;
   /** The assignee being replaced on `assigned`; told the incident moved. */
   previousAssigneeUserId?: string | null;
   /** Short, already-safe text (for example an AI confidence label). */
@@ -105,6 +108,7 @@ const EVENT_LABEL: Record<IncidentNotifyEvent, string> = {
   reopened: "reopened",
   commented: "has a new note",
   severity_changed: "changed severity",
+  commander_set: "has a new commander",
   unacknowledged: "is still unacknowledged",
   escalated: "was escalated (still unacknowledged)",
 };
@@ -128,7 +132,7 @@ export function buildIncidentUrl(incidentId: string) {
 
 /** Returns true when this incident+event has not been announced recently. Fails open without Redis. */
 function eventKey(input: IncidentNotifyInput) {
-  return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.assigneeUserId ?? ""}`;
+  return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.commanderUserId ?? input.assigneeUserId ?? ""}`;
 }
 
 /** When every provider failed, the event was never announced; free the key so a retry can send. */
@@ -379,8 +383,8 @@ async function sendToProvider(
       return true;
     case "telegram":
       // Plain text: no parse_mode, so incident titles cannot inject markup.
-      await post(`https://api.telegram.org/bot${String(config.botToken)}/sendMessage`, {
-        chat_id: String(config.chatId),
+      await post(`https://api.telegram.org/bot${String(config.botToken).trim()}/sendMessage`, {
+        chat_id: String(config.chatId).trim(),
         // Clip the body, never the trailing link (Telegram's limit is 4096 characters).
         text: `${clip(`${message.headline}\n${plainText({ ...message, url: "" }).trimEnd()}`, 4000)}\n\n${message.url}`,
         disable_web_page_preview: true,
@@ -638,7 +642,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const participantIds =
       input.event === "ai_finding" || input.event === "escalated"
         ? []
-        : [...new Set([ownerId, incident.commanderUserId, input.previousAssigneeUserId, ...policyOwnerIds])].filter(
+        : [...new Set(input.event === "commander_set" ? [input.commanderUserId] : [ownerId, incident.commanderUserId, input.previousAssigneeUserId, ...policyOwnerIds])].filter(
             (id): id is string => Boolean(id) && id !== input.actorUserId,
           );
     // Watchers hear about notes and severity changes; viewers may watch, so they skip the editor check.
@@ -730,6 +734,8 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     }
 
     if (PEOPLE_ONLY_EVENTS.includes(input.event)) return attempted === 0 || sent > 0;
+    // Only the new commander needs to know; channels never carry it.
+    if (input.event === "commander_set") return attempted === 0 || sent > 0;
     if (input.event === "escalated" && !input.targets?.providerIds?.length) {
       const ok = attempted > 0 && sent > 0;
       if (ok) await recordPageTimeline(incident.id, input, [], emailed);

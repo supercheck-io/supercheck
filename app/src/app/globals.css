@@ -38,9 +38,9 @@
   --success: oklch(0.627 0.194 149.2);
   --failure: oklch(0.577 0.245 27.325);
   --warning: oklch(0.75 0.17 70);
-  /* Text-safe status shades for Tailwind classes (WCAG AA 4.5:1 on cards); charts keep the bright values above. */
-  --success-strong: oklch(0.527 0.154 150.069);
-  --warning-strong: oklch(0.555 0.163 48.998);
+  /* Text-safe status shades for Tailwind classes (WCAG AA 4.5:1 on cards, also on their own 10% tint); charts keep the bright values above. */
+  --success-strong: oklch(0.475 0.139 150.069);
+  --warning-strong: oklch(0.505 0.148 48.998);
   --failure-strong: oklch(0.505 0.213 27.518);
   /* Product areas (DESIGN.md): icon chips, eyebrows and active nav icons only, never status. 700 shades for AA text. */
   --automate: oklch(0.5 0.134 242.749);

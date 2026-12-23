@@ -35,6 +35,11 @@ Select **Templates**. Each lists the variables to add first and marks lines to c
 
 ## How a run works
 
+<p className="text-sm md:hidden">Scroll horizontally to view the full diagram.</p>
+
+<div className="overflow-x-auto" role="region" aria-label="Agent test workflow diagram" tabIndex={0}>
+<div className="min-w-[50rem]">
+
 ```mermaid
 %%{init: {"flowchart":{"nodeSpacing":20,"rankSpacing":24,"padding":12,"wrappingWidth":140}}}%%
 flowchart LR
@@ -49,6 +54,9 @@ flowchart LR
     class A,B,C,D,E action
     class F complete
 ```
+
+</div>
+</div>
 
 Import `@supercheck/agent-test`: Playwright's `test` and `expect` plus an `agent` fixture. It is built into the editor and cloud runs.
 

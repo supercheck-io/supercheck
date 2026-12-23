@@ -12,6 +12,9 @@ jest.mock("@/lib/deletion/org-state", () => ({
 }));
 jest.mock("@/lib/deletion/organization", () => ({ OrganizationMembershipChangedError: class extends Error {}, requestOrganizationDeletion: jest.fn() }));
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+
+import { logAuditEvent } from "@/lib/audit-logger";
 import { isOrgPendingDeletion } from "@/lib/deletion/org-state";
 import { PUT } from "./route";
 
@@ -26,6 +29,11 @@ describe("organization update while a deletion is requested", () => {
   it("updates an active organization", async () => {
     mockReturning.mockResolvedValue([{ id: ORG_ID, name: "Renamed" }]);
     expect((await put()).status).toBe(200);
+    expect(logAuditEvent).toHaveBeenCalledTimes(1);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "u1", organizationId: ORG_ID, action: "organization_updated",
+      metadata: { organizationName: "Renamed", updatedFields: ["name"] },
+    }));
   });
 
   it("refuses with the pending code when the deletion committed after the first check", async () => {
@@ -39,6 +47,7 @@ describe("organization update while a deletion is requested", () => {
   it("answers 404 when the organization is gone", async () => {
     mockReturning.mockResolvedValue([]);
     expect((await put()).status).toBe(404);
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it("answers 409, not 500, when the slug is already taken (wrapped driver error)", async () => {

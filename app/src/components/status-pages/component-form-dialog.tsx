@@ -597,6 +597,7 @@ export function ComponentFormDialog({
                     type="button"
                     variant="outline"
                     role="combobox"
+                    aria-label="Monitors"
                     aria-expanded={isMonitorPickerOpen}
                     className="w-full justify-between font-normal"
                     disabled={isSubmitting}

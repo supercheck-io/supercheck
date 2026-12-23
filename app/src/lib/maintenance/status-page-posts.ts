@@ -13,6 +13,8 @@ import {
 import { createLogger } from "@/lib/logger/index";
 import { createIncidentSchema, insertStatusPageIncident } from "@/lib/status-page-incident-core";
 import { MAINTENANCE_REMINDER_HOURS, maintenanceReminderFields } from "@/lib/status-page-incident-update";
+import { formatSystemMessage, getSystemMessages } from "@/lib/status-page-system-messages";
+import { getLocaleForLanguage } from "@/lib/status-page-translations";
 import { db } from "@/utils/db";
 import { nextVersion } from "./windows";
 
@@ -141,12 +143,12 @@ export function parseReminderLeads(raw: string | null): number[] {
   return [...new Set(minutes)].sort((a, b) => b - a);
 }
 
-/** The public text of a reminder, from the time that really remains (a reminder after downtime is not "in 24 hours"). */
-export function maintenanceReminderBody(remainingMs: number): string {
+/** The public text of a reminder in the page's language, from the time that really remains (a reminder after downtime is not "in 24 hours"). */
+export function maintenanceReminderBody(remainingMs: number, language = "en"): string {
   const minutes = Math.max(1, Math.round(remainingMs / MINUTE));
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-  const span = minutes >= 90 ? plural(Math.round(minutes / 60), "hour") : plural(minutes, "minute");
-  return `Reminder: scheduled maintenance starts in ${span}.`;
+  const relative = new Intl.RelativeTimeFormat(getLocaleForLanguage(language));
+  const time = minutes >= 90 ? relative.format(Math.round(minutes / 60), "hour") : relative.format(minutes, "minute");
+  return formatSystemMessage(getSystemMessages(language).maintenanceReminderBody, { time });
 }
 
 /**
@@ -188,7 +190,7 @@ export async function sendMaintenanceReminders(now = new Date()): Promise<number
 async function claimAndSend(incidentId: string, startsAt: Date, due: number[], now: Date): Promise<boolean> {
   return db.transaction(async (tx) => {
     // Same post, still scheduled for this start: a reschedule, cancel or start since the read ends it here.
-    const [post] = await tx.select({ id: incidents.id }).from(incidents).where(and(
+    const [post] = await tx.select({ id: incidents.id, statusPageId: incidents.statusPageId }).from(incidents).where(and(
       eq(incidents.id, incidentId),
       eq(incidents.status, "scheduled"),
       eq(incidents.scheduledFor, startsAt),
@@ -203,10 +205,11 @@ async function claimAndSend(incidentId: string, startsAt: Date, due: number[], n
       .returning({ leadMinutes: maintenanceReminders.leadMinutes });
     // The nearest lead is the one worth sending; longer ones that fell due with it are marked and dropped.
     if (!claimed.some((row) => row.leadMinutes === Math.min(...due))) return false;
+    const [page] = await tx.select({ language: statusPages.language }).from(statusPages).where(eq(statusPages.id, post.statusPageId));
     const [update] = await tx.insert(incidentUpdates).values({
       incidentId,
       createdByUserId: null,
-      body: maintenanceReminderBody(startsAt.getTime() - now.getTime()),
+      body: maintenanceReminderBody(startsAt.getTime() - now.getTime(), page?.language ?? undefined),
       status: "scheduled",
       deliverNotifications: true,
       displayAt: now,

@@ -53,7 +53,16 @@ describe("subscriber reads never select secrets or tokens", () => {
     const args = (db.query.statusPageSubscribers.findFirst as jest.Mock).mock.calls[0][0];
     expect(args.columns).toBeDefined();
     for (const key of SENSITIVE) expect(args.columns[key]).toBeUndefined();
-    expect(args.with.statusPage.columns).toEqual({ name: true, language: true });
+    expect(args.with.statusPage.columns).toEqual({ name: true, headline: true, language: true });
+  });
+
+  it("getSubscriberByToken names the page by its public headline and keeps the internal title out", async () => {
+    (db.query.statusPageSubscribers.findFirst as jest.Mock).mockResolvedValue({
+      id: pageId, email: "a@example.com", statusPageId: pageId, purgeAt: null,
+      statusPage: { name: "Acme internal", headline: "Acme Status", language: "de" },
+    });
+    const result = await getSubscriberByToken(signUnsubscribeToken(pageId));
+    expect(result.subscriber?.statusPage).toEqual({ name: "Acme Status", language: "de" });
   });
 
   it("masks Slack webhook URLs but leaves other endpoints intact for roles that manage subscribers", async () => {

@@ -595,6 +595,7 @@ export class MonitorEvaluator {
     // leaves window 2 as the next one, not the rest of window 1. At most 3 windows, so at most 3 alerts.
     let currentWindow = alertsSentForFailure;
     let alertType: 'recovery' | 'failure' | null = null;
+    let recoverySignalLost = false;
 
     if (currentStatus === 'down') {
       alertType = 'failure';
@@ -677,12 +678,14 @@ export class MonitorEvaluator {
       // Once per recovery, before the alert toggle, channels or maintenance can drop it.
       if (consecutiveSuccessCount === recoveryThreshold) {
         // signalRecovery retries in place and logs a signal it still loses; the recovery alert below goes
-        // out whatever it returns, so a failed incident enqueue cannot suppress the alert.
+        // out whatever it returns, so a failed incident enqueue cannot suppress the alert. Without an alert
+        // to send, a lost signal is reported as a failed delivery, so the cycle or group is retried.
         // The passing check's time, the clock failures are compared on (not when this evaluation ran).
-        await this.monitorAlertService.signalRecovery(
-          monitorId,
-          options.observedAt ?? new Date(),
-        );
+        recoverySignalLost =
+          (await this.monitorAlertService.signalRecovery(
+            monitorId,
+            options.observedAt ?? new Date(),
+          )) === false;
       }
 
       // A blip shorter than the failure threshold was never an outage, so it gets no recovery alert.
@@ -765,7 +768,10 @@ export class MonitorEvaluator {
         await this.persistAggregatedAlertState(monitorId, aggregatedAlertState);
       }
 
-      return { alertSent: false };
+      return {
+        alertSent: false,
+        ...(recoverySignalLost ? { deliveryFailed: true } : {}),
+      };
     }
 
     const claim =

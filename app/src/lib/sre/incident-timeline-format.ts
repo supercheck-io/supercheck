@@ -80,9 +80,12 @@ export function describeResources(data: Record<string, unknown>) {
 
 type TimelineEventKind = Pick<SreIncidentTimelineItem, "eventType" | "eventData">;
 
+const POSTED_NOTE_TITLE = "Note · Posted to status page";
+
 // Draft rows read "<title>: <detail>"; a known title maps back to its event so the post-mortem can reuse the Activity icons.
 const EVENT_FOR_TITLE = new Map<string, TimelineEventKind>([
   ["Note", { eventType: "comment", eventData: {} }],
+  [POSTED_NOTE_TITLE, { eventType: "comment", eventData: { postedToStatusPage: true } }],
   ...Object.entries(AI_FINDING_TITLES).map(([type, title]): [string, TimelineEventKind] => [title, { eventType: "ai_finding", eventData: { type } }]),
   ...Object.entries(STATE_LABELS).map(([state, title]): [string, TimelineEventKind] => [title, { eventType: "state_change", eventData: { state } }]),
 ]);
@@ -175,7 +178,7 @@ export function describeTimelineEvent(
     const { title, body } = describeNotificationEvent(data, refs);
     return { title, body };
   }
-  if (event.eventType === "comment") return { title: "Note", body: str(data.text) };
+  if (event.eventType === "comment") return { title: data.postedToStatusPage === true ? POSTED_NOTE_TITLE : "Note", body: str(data.text) };
   if (event.eventType === "ai_finding") {
     return {
       title: (typeof data.type === "string" && AI_FINDING_TITLES[data.type]) || "AI finding",

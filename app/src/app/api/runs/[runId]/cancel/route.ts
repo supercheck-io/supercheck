@@ -532,10 +532,7 @@ export async function POST(
     logger.error({ error, runId: params.runId }, "Error cancelling run");
 
     return NextResponse.json(
-      {
-        error: "Failed to cancel run",
-        details: error instanceof Error ? error.message : String(error),
-      },
+      { error: "Failed to cancel run" },
       { status: 500 }
     );
   }

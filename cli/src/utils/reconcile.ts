@@ -212,7 +212,7 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       remoteVal = Object.fromEntries(Object.keys(localVal as object).filter((k) => k in (remoteVal as object)).map((k) => [k, (remoteVal as Record<string, unknown>)[k]]))
     }
     // These resources omit empty remote strings, so a local "" already matches an unset field.
-    if ((resourceType === 'statusPage' || resourceType === 'requirement') && localVal === '' && (remoteVal === undefined || remoteVal === null)) continue
+    if ((resourceType === 'statusPage' || resourceType === 'requirement' || resourceType === 'job') && localVal === '' && (remoteVal === undefined || remoteVal === null)) continue
     let [comparableLocal, comparableRemote] = key === 'tags' && Array.isArray(localVal) && Array.isArray(remoteVal)
       ? [foldTags(localVal), foldTags(remoteVal)]
       : key === 'config'

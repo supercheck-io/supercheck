@@ -482,6 +482,27 @@ describe("stored legacy values do not block unrelated edits", () => {
   });
 });
 
+describe("stored legacy location policy", () => {
+  const legacy = { locationConfig: { enabled: true, locations: ["eu-central"], threshold: 0, strategy: "quorum" } };
+  const run = (config: unknown, storedConfig: unknown) =>
+    validateMonitorConfiguration({ type: "website", target: "https://example.com", config, incomingConfig: config, storedConfig });
+
+  it("does not block a write that leaves it unchanged", () => {
+    expect(run(legacy, legacy)).toEqual({ success: true });
+    expect(run({ ...legacy, timeoutSeconds: 30 }, legacy)).toEqual({ success: true });
+  });
+  it.each([
+    ["threshold", { threshold: 101 }],
+    ["strategy", { strategy: "most" }],
+  ])("still rejects another bad %s", (field, change) => {
+    expect(run({ locationConfig: { ...legacy.locationConfig, ...change } }, legacy)).toMatchObject({ success: false, details: expect.stringContaining(field) });
+  });
+  it("still rejects a bad value on a monitor that stored none", () => {
+    expect(run(legacy, {})).toMatchObject({ success: false });
+    expect(run(legacy, undefined)).toMatchObject({ success: false });
+  });
+});
+
 describe("SSL Check needs an https target", () => {
   const ssl = { enableSslCheck: true };
   const site = (target: string, config: unknown, stored?: { target: string; config: unknown }) =>

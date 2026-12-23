@@ -29,6 +29,15 @@ describe("NeedsAttentionCard", () => {
     expect(screen.getByRole("link", { name: "All runs" }).getAttribute("href")).toBe("/runs");
   });
 
+  it("stays on Runs when it was picked before the open incidents loaded", () => {
+    const { rerender } = render(<NeedsAttentionCard failedRuns={failedRuns} incidentsResult={undefined} incidentsLoading />);
+    const runs = screen.getByRole("tab", { name: "Runs" });
+    fireEvent.mouseDown(runs);
+    fireEvent.click(runs);
+    rerender(<NeedsAttentionCard failedRuns={failedRuns} incidentsResult={openIncidents} incidentsLoading={false} />);
+    expect(screen.getByText("3 failed runs by trigger, last 7 days")).toBeTruthy();
+  });
+
   it("omits the incidents tab when the incidents API is unavailable", () => {
     render(<NeedsAttentionCard failedRuns={failedRuns} incidentsResult={{ available: false }} incidentsLoading={false} />);
     expect(screen.queryByRole("tab", { name: "Incidents" })).toBeNull();

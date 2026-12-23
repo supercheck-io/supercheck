@@ -11,6 +11,7 @@ jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: ()
 jest.mock("@/db/schema", () => ({ invitation: { id: "id", email: "email", status: "status", expiresAt: "expiresAt" } }));
 jest.mock("drizzle-orm", () => ({ eq: jest.fn() }));
 jest.mock("@/lib/session-security", () => ({
+  AUTH_EMAILS_PER_IP: 10,
   checkEmailVerificationRateLimit: (id: string) => limit(id),
   checkExistingAccountNoticeRateLimit: (id: string) => noticeLimit(id),
   getClientIP: (h: Headers) => h.get("x-forwarded-for") ?? "unknown",

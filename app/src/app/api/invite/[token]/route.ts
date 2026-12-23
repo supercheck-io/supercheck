@@ -13,6 +13,7 @@ import { isCloudHosted, isPolarEnabled } from '@/lib/feature-flags';
 import { isEmailConfigured } from "@/lib/email-service";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { isOrgPendingDeletion, pendingDeletionResponse, readOrgPendingOn } from "@/lib/deletion/org-state";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
 export async function GET(
@@ -406,6 +407,16 @@ export async function POST(
         .where(and(eq(session.token, sessionData.session.token), eq(session.userId, currentUser.id)))
         .returning({ id: session.id });
       if (!selected) throw new Error('INVITE_SESSION_CHANGED');
+
+      await logAuditEvent({
+        userId: currentUser.id,
+        organizationId: invite.organizationId,
+        action: "member_joined",
+        resource: "member",
+        resourceId: currentUser.id,
+        metadata: { role, invitationId: token, projectIds: requiresProjectAssignments ? normalizedSelectedProjectIds : [] },
+        success: true,
+      }, tx, { strict: true });
     });
 
     return NextResponse.json({

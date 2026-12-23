@@ -5138,6 +5138,8 @@ export function translateIncidentStatus(
       return t.scheduled;
     case "cancelled":
       return t.maintenanceCancelled;
+    case "under_maintenance":
+      return t.underMaintenance;
     default:
       return status;
   }

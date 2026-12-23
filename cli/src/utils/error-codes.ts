@@ -1,4 +1,4 @@
-import { ApiRequestError, CLIError, ExitCode } from './errors.js'
+import { ApiRequestError, CLIError, ExitCode, TRIGGER_KEY_HINT } from './errors.js'
 
 export interface ErrorClassification {
   code: string
@@ -28,6 +28,7 @@ export function classifyError(error: unknown, hasCredentials = true): ErrorClass
   if (error instanceof ApiRequestError) {
     const status = error.statusCode ?? 0
     const code = bodyCode(error.responseBody)
+    if (status === 401 && error.triggerKey) return { code: 'TOKEN_INVALID', retryable: false, nextActions: [{ command: 'export SUPERCHECK_TRIGGER_KEY=<trigger key of this job>', why: TRIGGER_KEY_HINT }] }
     if (status === 401) {
       return hasCredentials
         ? { code: 'TOKEN_INVALID', retryable: false, nextActions: process.env.SUPERCHECK_TOKEN

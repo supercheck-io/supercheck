@@ -34,6 +34,7 @@ Minimum versions (`supercheck --version`):
 - **0.7.0** (needs Supercheck 1.7.0): `incident note`, `incident status`, `incident postmortem-save`, `heartbeat ping --exit-code`, heartbeat `--cron` and `--timezone`.
 - **0.8.0** (needs Supercheck 1.8.0): `deployments`, `status-incident`, `incident resolve --publish`, `maintenance create --start now`, and the `monitor create`/`update` location, SSL, request and alert flags.
 - **0.9.0:** `tag update`, and `var upload` replaces an existing file variable.
+- **Newer than 0.9.0:** `job get --include-script`.
 
 ## Common tasks
 
@@ -324,6 +325,8 @@ supercheck test execute <test-id> --wait
 <Accordion title="Offline runs" id="supercheck-test-run">
 
 `--offline` skips credentials and server validation. It needs local Playwright and browsers, or `k6` for performance tests. JSON mode emits bounded NDJSON `local.result` records: output, exit code, truncation flag.
+
+Project variables are not available in local runs, with or without `--offline`, so a script that calls `getVariable()`, `getSecret()` or `readFile()` fails with `getVariable is not defined`. Run it with `supercheck test execute <test-id> --wait`, or [read the value from the environment locally](/docs/app/automate/variables#local-runs).
 
 </Accordion>
 </Accordions>

@@ -1163,6 +1163,36 @@ describe('MonitorService', () => {
       expect((error as any).code).toBe('ETIMEDOUT');
     });
 
+    it.each([
+      ['canceled', 'ERR_CANCELED', 1, 'Request timed out after 1 second'],
+      [
+        'timeout of 30000ms exceeded',
+        'ECONNABORTED',
+        30,
+        'Request timed out after 30 seconds',
+      ],
+      // The network gave up before the limit: keep its own reason.
+      [
+        'connect ETIMEDOUT 203.0.113.1:443',
+        'ETIMEDOUT',
+        30,
+        'Code: ETIMEDOUT - connect ETIMEDOUT 203.0.113.1:443',
+      ],
+    ])(
+      'words a timeout for people: %s',
+      async (message, code, limit, shown) => {
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () => throwError(() => new AxiosError(message, code)),
+        );
+        const result = await service['executeHttpRequest'](
+          'https://example.com',
+          { timeoutSeconds: limit },
+        );
+        expect(result.status).toBe('timeout');
+        expect(result.details.errorMessage).toBe(shown);
+      },
+    );
+
     it('reports the wall-clock abort of a slow response as a timeout', async () => {
       const abort = new AxiosError('canceled', 'ERR_CANCELED');
       (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
@@ -1174,6 +1204,20 @@ describe('MonitorService', () => {
       );
       expect(result.status).toBe('timeout');
       expect(result.isUp).toBe(false);
+    });
+
+    it('states a certificate failure once, without the advice Node.js gives its operator', async () => {
+      const message =
+        'self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca';
+      const failure = new AxiosError(message, 'DEPTH_ZERO_SELF_SIGNED_CERT');
+      failure.cause = new Error(message);
+      (service['httpService'].request as jest.Mock).mockImplementationOnce(() =>
+        throwError(() => failure),
+      );
+      const result = await service['executeHttpRequest']('https://example.com');
+      expect(result.details.errorMessage).toBe(
+        'Code: DEPTH_ZERO_SELF_SIGNED_CERT - self-signed certificate',
+      );
     });
 
     it('should recognize DNS error code', () => {
@@ -1917,6 +1961,36 @@ describe('MonitorService', () => {
         );
         expect(JSON.stringify(result.details)).not.toContain('sekret-value');
         expect(result.details.errorMessage).toContain('***');
+      });
+
+      it('limits stored headers after scrubbing, so no part of a cut secret is kept', async () => {
+        jest
+          .mocked(resolveMonitorSecret)
+          .mockResolvedValueOnce({ ok: true, value: 'sekret-value' });
+        (service['httpService'].request as jest.Mock).mockImplementationOnce(
+          () =>
+            of({
+              status: 200,
+              statusText: 'OK',
+              headers: {
+                server: 'nginx',
+                'x-echo': 'sekret-value '.repeat(300),
+                'content-security-policy': "default-src 'self'; ".repeat(200),
+              },
+              data: 'ok',
+            }),
+        );
+        const { details } = await service['executeHttpRequest'](
+          'https://example.com',
+          { auth: { type: 'bearer', secretKey: 'TOKEN' } } as never,
+          'mon-1',
+        );
+        expect(details.responseHeaders?.server).toBe('nginx');
+        expect(details.responseHeaders?.['x-echo']).toContain('[TRUNCATED]');
+        expect(JSON.stringify(details)).not.toContain('sekr');
+        expect(JSON.stringify(details.responseHeaders).length).toBeLessThan(
+          1100,
+        );
       });
 
       it('refuses to send a secret over plain http', async () => {
@@ -4292,6 +4366,34 @@ describe('MonitorService', () => {
       },
     );
 
+    it("runs in the organization's own capacity without taking the worker's test run slot", async () => {
+      mockDbService.getTestById.mockResolvedValue({
+        id: 'test-1',
+        title: 'Health',
+        organizationId: 'org-1',
+        script: 'test("health", async () => {});',
+      });
+      mockExecutionService.runSingleTest.mockClear();
+      mockExecutionService.runSingleTest.mockRejectedValueOnce(
+        new ExecutionCapacityError('occupied'),
+      );
+      await expect(
+        (
+          service as unknown as {
+            executeSyntheticTest: (
+              id: string,
+              config: { testId: string },
+            ) => Promise<unknown>;
+          }
+        ).executeSyntheticTest('monitor-1', { testId: 'test-1' }),
+      ).rejects.toBeInstanceOf(ExecutionCapacityError);
+      expect(mockExecutionService.runSingleTest).toHaveBeenCalledWith(
+        expect.objectContaining({ organizationId: 'org-1' }),
+        true,
+        true,
+      );
+    });
+
     it('has no agent details for a passing test without a summary', async () => {
       mockDbService.getTestById.mockResolvedValue({
         id: 'test-1',
@@ -5214,6 +5316,50 @@ describe('MonitorService', () => {
         expect.objectContaining({
           currentStatus: 'down',
           reason: 'Monitor is down in 1 location',
+        }),
+      );
+    });
+
+    it('says why a one-location monitor is down', async () => {
+      const monitorWithOneLocation = {
+        ...mockMonitor,
+        status: 'up',
+        config: {
+          locationConfig: {
+            enabled: true,
+            locations: ['eu-central'],
+            strategy: 'all',
+            threshold: 100,
+          },
+        },
+      };
+      mockDbService.db.query.monitors.findFirst.mockResolvedValue(
+        monitorWithOneLocation,
+      );
+      mockLocationService.calculateAggregatedStatus.mockReturnValueOnce('down');
+      const alert = jest
+        .spyOn(
+          service as unknown as {
+            evaluateAndSendAlert(data: { reason: string }): Promise<void>;
+          },
+          'evaluateAndSendAlert',
+        )
+        .mockResolvedValue(undefined);
+      await service.saveMonitorResults(
+        [
+          {
+            ...result('eu-central'),
+            isUp: false,
+            status: 'down',
+            details: { errorMessage: 'Received status code: 500' },
+          },
+        ],
+        { persisted: true },
+      );
+      expect(alert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          currentStatus: 'down',
+          reason: 'Received status code: 500',
         }),
       );
     });

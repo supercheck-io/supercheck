@@ -36,6 +36,11 @@ describe("website monitor SSL check while creating", () => {
     expect(screen.getByRole("switch")).toBeEnabled();
   });
 
+  it("names the status code range select", async () => {
+    render(<MonitorForm hideAlerts monitorType="website" onSave={jest.fn()} />);
+    expect(await screen.findByRole("combobox", { name: "Expected status code range" })).toBeInTheDocument();
+  });
+
   it("sends the SSL settings with the create payload", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
@@ -143,6 +148,8 @@ describe("website monitor SSL check while creating", () => {
       const body = JSON.parse(fetchMock.mock.calls[0][1].body);
       expect(body.config.enableSslCheck).toBe(true);
       expect(body.alertConfig).toMatchObject({ enabled: true, alertOnSslExpiration: expected });
+      // Auto is sent as null: an omitted severity would keep a stored one.
+      expect(body.alertConfig.incidentSeverity).toBeNull();
     } finally {
       global.fetch = originalFetch;
     }

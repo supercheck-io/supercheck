@@ -23,6 +23,7 @@ import {
   MAX_RESOLUTION_SUMMARY_LENGTH,
   acknowledgeIncident,
   addIncidentUpdate,
+  markIncidentUpdatePosted,
   assignIncident,
   listAssignableUsers,
   resolveIncident,
@@ -271,6 +272,8 @@ export async function addSreIncidentUpdate(
       if (failed.length === targets.length) {
         return { success: true, message: "Update added", warning: `The status page post failed. ${failed.join("; ")}` };
       }
+      // The posts are out, so a failure here only leaves the note unmarked.
+      await markIncidentUpdatePosted(result.eventId).catch((error) => logger.error({ error }, "Error marking SRE incident update as posted"));
       const message = `Update added and posted to ${targets.length - failed.length === 1 ? "the status page" : `${targets.length - failed.length} status pages`}`;
       return failed.length ? { success: true, message, warning: `Some status page posts failed. ${failed.join("; ")}` } : { success: true, message };
     }

@@ -73,7 +73,7 @@ function detailFrom(args: unknown, failed: boolean): string | undefined {
     const value = record[key];
     if (typeof value !== "string" && typeof value !== "number") return [];
     const text = String(value).slice(0, 40);
-    if (key === "number") return [`INC-${text}`];
+    if (key === "number") return [`#${text}`];
     if (key === "since" || key === "until") return [`${key} ${text.replace("T", " ").slice(0, 16)}`];
     if (key === "search") return [`“${text}”`];
     return [text.replace(/_/g, " ")];

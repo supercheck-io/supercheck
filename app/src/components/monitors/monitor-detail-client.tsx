@@ -82,11 +82,11 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ResponseTimeBarChart } from "@/components/monitors/response-time-line-chart";
 import { PanelState } from "@/components/monitors/panel-state";
 import { AvailabilityBarChart, formatPointTime, type AvailabilityPoint } from "./AvailabilityBarChart";
-import { MONITOR_RANGES, MonitorRangeSwitch } from "./monitor-range-switch";
+import { MONITOR_RANGES, MonitorRangeSwitch, parseMonitorRange } from "./monitor-range-switch";
 import { LocationFilterDropdown } from "./location-filter-dropdown";
 import {
   MonitorStatus as DBMoniotorStatusType,
@@ -161,8 +161,6 @@ export type MonitorWithResults = Monitor & {
 interface MonitorDetailClientProps {
   monitor: MonitorWithResults;
   isNotificationView?: boolean;
-  /** Chart and stat range from `?range=`, read on the server so the first render matches. */
-  initialRange?: MonitorHistoryRange;
 }
 
 /** string, Date or epoch ms to a Date; null when it is none of those or not a valid date. */
@@ -251,7 +249,7 @@ function MetricStat({
   /** Shows a placeholder bar instead of "—" while the value is on its way. */
   loading?: boolean;
 }) {
-  const text = value ?? (loading ? <Skeleton className="inline-block h-5 w-16 align-middle" aria-label="Loading" /> : <span className="text-muted-foreground">—</span>);
+  const text = value ?? (loading ? <Skeleton className="inline-block h-5 w-16 align-middle" role="status" aria-label="Loading" /> : <span className="text-muted-foreground">—</span>);
   return (
     <div className="min-w-0" data-testid={testId} title={tooltip ? undefined : value ?? undefined}>
       <div className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground" data-metric-label="">
@@ -375,7 +373,6 @@ function AiEndpointButton({ requestedModel, latest, pending }: { requestedModel?
 export function MonitorDetailClient({
   monitor: initialMonitor,
   isNotificationView = false,
-  initialRange = "24h",
 }: MonitorDetailClientProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -404,14 +401,17 @@ export function MonitorDetailClient({
   const resultsPanelRef = useFitPanelRows(fitResults ? setFitRows : undefined, '[data-testid="monitor-result-row"]');
 
   const isHeartbeatMonitor = initialMonitor.type === "heartbeat";
-  const [range, setRange] = useState<MonitorHistoryRange>(initialRange);
-  // The URL keeps the range for reload and sharing; replaceState skips a server render (Next syncs its router to it).
+  // From the address, not a server prop: going back can reuse a page rendered for an earlier range.
+  const searchParams = useSearchParams();
+  const [range, setRange] = useState<MonitorHistoryRange>(() => parseMonitorRange(searchParams.get("range")));
+  // The URL keeps the range for reload and sharing; replaceState skips a server render.
   const changeRange = useCallback((next: MonitorHistoryRange) => {
     setRange(next);
     const url = new URL(window.location.href);
     if (next === "24h") url.searchParams.delete("range");
     else url.searchParams.set("range", next);
-    window.history.replaceState(window.history.state, "", url);
+    // null, not history.state: Next.js skips its own sync when it sees its markers, and its next refresh would restore the old range.
+    window.history.replaceState(null, "", url);
   }, []);
 
   // React Query hooks for data fetching with caching. A heartbeat keeps the 24h/30d stats and its latest pings;
@@ -1175,6 +1175,7 @@ export function MonitorDetailClient({
                 <span className="mx-2 text-muted-foreground/30">|</span>
                 <Link
                   href="/"
+                  aria-label="Home"
                   className="flex items-center gap-1 hover:text-foreground transition-colors text-muted-foreground"
                 >
                   <Home className="h-4 w-4" />
@@ -1191,7 +1192,7 @@ export function MonitorDetailClient({
         <div className="border rounded-lg p-4 mb-4 shadow-sm bg-card shrink-0" data-testid="monitor-detail-header">
           {/* One line on desktop: the name and target truncate (full text in the title) so the actions never wrap. */}
           <div className="flex flex-wrap items-center justify-between gap-2 lg:flex-nowrap">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
               {!isNotificationView && (
                 <Button
                   variant="outline"

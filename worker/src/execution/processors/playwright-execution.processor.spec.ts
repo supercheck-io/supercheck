@@ -836,6 +836,51 @@ describe('PlaywrightExecutionProcessor', () => {
         ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: true }));
       });
 
+      it.each([
+        ['alerts a timed-out job as a timeout', false],
+        ['sends no timeout alert when the job is being deleted', true],
+      ])('%s', async (_name, deleting) => {
+        mockDbService.isJobDeleting.mockResolvedValue(deleting);
+        mockExecutionService.runJob.mockResolvedValueOnce({
+          ...mockJobSuccessResult,
+          success: false,
+          timedOut: true,
+          error: 'Execution timed out after 300000ms',
+        });
+
+        await processor.process(createMockJob(mockJobTask));
+
+        // The run itself stays failed; only the alert says timeout.
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          mockJobTask.runId,
+          deleting ? 'error' : 'failed',
+          expect.anything(),
+          deleting
+            ? 'Cancellation requested by user'
+            : 'Execution timed out after 300000ms',
+          expect.anything(),
+          deleting
+            ? undefined
+            : expect.objectContaining({
+                finalStatus: 'timeout',
+                withReason: true,
+              }),
+        );
+        expect(
+          mockJobNotificationService.handleJobNotifications,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining(
+            deleting
+              ? { finalStatus: 'error', cancelled: true }
+              : {
+                  finalStatus: 'timeout',
+                  cancelled: false,
+                  errorMessage: 'Execution timed out after 300000ms',
+                },
+          ),
+        );
+      });
+
       it('records a genuine failure of a job being deleted as cancelled and sends no alert', async () => {
         mockDbService.isJobDeleting.mockResolvedValue(true);
         mockExecutionService.runJob.mockResolvedValueOnce({
@@ -1052,6 +1097,58 @@ describe('PlaywrightExecutionProcessor', () => {
           expect.objectContaining({ finalStatus: 'failed' }),
         );
       });
+
+      it.each([
+        [true, 'timeout'],
+        [false, 'failed'],
+      ])(
+        'alerts with per-test counts and the reason (timed out: %s)',
+        async (timedOut, alertStatus) => {
+          const error = '1 failed. First failure: Checkout: expected 200';
+          const results = [
+            { testId: 'a', success: true, error: null },
+            { testId: 'b', success: false, error },
+          ];
+          mockExecutionService.runJob.mockResolvedValue({
+            ...mockJobSuccessResult,
+            success: false,
+            error,
+            timedOut,
+            results,
+            reportUrl: 'https://s3/r',
+          });
+
+          await processor.process(createMockJob(mockJobTask));
+
+          // The run itself stays failed; a worker that dies now leaves the same alert behind.
+          expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+            runId,
+            'failed',
+            expect.any(String),
+            error,
+            mockDbService.db,
+            {
+              finalStatus: alertStatus,
+              durationSeconds: expect.any(Number),
+              totalTests: 2,
+              passedTests: 1,
+              jobType: 'playwright',
+              withReason: true,
+              hasReport: true,
+            },
+          );
+          expect(
+            mockJobNotificationService.handleJobNotifications,
+          ).toHaveBeenCalledWith(
+            expect.objectContaining({
+              finalStatus: alertStatus,
+              results,
+              errorMessage: error,
+              hasReport: true,
+            }),
+          );
+        },
+      );
 
       it('should handle execution service error', async () => {
         mockExecutionService.runJob.mockRejectedValue(

@@ -133,7 +133,7 @@ export function HeartbeatPingHistory({
             </AlertDescription>
           </Alert>
         ) : isLoading && results.length === 0 ? (
-          <div className="space-y-2 px-6 pb-6" aria-busy="true" aria-label="Loading ping history">
+          <div className="space-y-2 px-6 pb-6" role="status" aria-busy="true" aria-label="Loading ping history">
             {/* Row-shaped, like the check results table while it loads. */}
             {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}
           </div>

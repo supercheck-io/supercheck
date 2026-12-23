@@ -28,6 +28,55 @@ This guide writes one test, keeps it stable, turns it into a monitor and reads t
 
 Use both. Keep an HTTP monitor on the health endpoint, and add a synthetic monitor for the journeys that matter most.
 
+## Ways to run Playwright on a schedule
+
+Several tools run Playwright against production. They differ in whether your existing test files work as they are, how often a check can run, and how much you build around it. Details were read from each project's own documentation and pricing pages in December 2026.
+
+| Option | What you write | Shortest interval | Where it runs |
+|---|---|---|---|
+| [Scheduled GitHub Actions workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule) | Your Playwright Test files | 5 minutes | GitHub-hosted or your own runners |
+| [Amazon CloudWatch Synthetics](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Synthetics_WritingCanary_Nodejs_Playwright.html) | A script that exports a handler and launches the browser through an AWS library | 1 minute | Lambda functions in your AWS account |
+| [Elastic Synthetics](https://www.elastic.co/docs/solutions/observability/synthetics/write-synthetic-test) | Journeys and steps that use Playwright syntax | Set per monitor; no minimum in the docs we read | Elastic's locations or your own Elastic Agent |
+| [OneUptime](https://oneuptime.com/docs/en/monitor/synthetic-monitor) | A function body with a ready-made `page` object | 5 minutes | OneUptime Cloud or your own server |
+| [Checkly](https://www.checklyhq.com/docs/quickstarts/playwright-check/) | Your Playwright Test files | 30 seconds on Team, 2 minutes on the free plan | Checkly's locations; private locations on Team |
+| Supercheck | Your Playwright Test files | 5 minutes | Supercheck Cloud or your own server |
+
+Supercheck Cloud runs browser checks from Europe. If you need browser checks from many regions, or more often than every 5 minutes, pick a tool that offers them. For licenses and prices, see [Checkly alternatives](/alternatives/checkly) and [Supercheck vs Checkly](/compare/checkly).
+
+### Start with a scheduled workflow
+
+For one or two journeys, a scheduled GitHub Actions workflow is enough. Save this as `.github/workflows/production-checks.yml` in a repository that already has a Playwright suite:
+
+```yaml title=".github/workflows/production-checks.yml"
+name: Production checks
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=chromium
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 30
+```
+
+The `--project` value must match a project name in your `playwright.config.ts`. The schedule avoids the start of the hour because GitHub lists it as a time of high load, when scheduled runs can be delayed and some queued jobs dropped. In a public repository, GitHub also turns scheduled workflows off after 60 days without repository activity, so the checks can stop without a failure.
+
+Move to a monitor when you need a history of uptime, alerts after a set number of failures, or a status page that follows the result. The rest of this guide does that with the same kind of test file.
+
 ## Write the test
 
 Supercheck runs Playwright Test scripts, so the script is the monitor. Whatever the test asserts is what the check verifies. This example searches a docs site and opens the first result:
@@ -158,6 +207,7 @@ A monitor created this way has no notification channels, but it still opens inci
 
 <Cards>
 <Card title="Synthetic monitoring" href="/product/synthetic-monitoring" description="What synthetic monitors check and how results are kept" />
+<Card title="Migrate from Checkly" href="/blog/migrate-from-checkly" description="Move existing Playwright checks and run both side by side" />
 <Card title="Browser tests" href="/docs/app/automate/browser-test" description="Write and run Playwright tests in Supercheck" />
 <Card title="Variables" href="/docs/app/automate/variables" description="Project configuration, secrets and test data" />
 </Cards>

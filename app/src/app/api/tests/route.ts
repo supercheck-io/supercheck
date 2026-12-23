@@ -356,7 +356,7 @@ export async function POST(request: NextRequest) {
           description: newTest.description,
           priority: newTest.priority,
           type: newTest.type,
-          script: newTest.script,
+          script: decodeStoredTestScript(newTest.script),
           projectId: newTest.projectId,
           organizationId: newTest.organizationId,
           createdAt: newTest.createdAt ? newTest.createdAt.toISOString() : null,

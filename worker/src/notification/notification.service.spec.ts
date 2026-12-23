@@ -737,6 +737,21 @@ describe('NotificationService', () => {
       expect(result.results[0].error).toContain('must use HTTPS');
     });
 
+    it('sends to a Telegram channel saved with white space around its token and chat ID', async () => {
+      const pasted: NotificationProvider = {
+        id: 'p-tg',
+        type: 'telegram',
+        config: { botToken: ' 123456:ABC-def\n', chatId: ' -100123 ' },
+      };
+      await service.sendNotificationToMultipleProviders([pasted], basePayload);
+      expect(mockFetch.mock.calls[0][0]).toBe(
+        'https://api.telegram.org/bot123456:ABC-def/sendMessage',
+      );
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).chat_id).toBe(
+        '-100123',
+      );
+    });
+
     it('rejects a Telegram bot token that could alter the URL path', async () => {
       const bad: NotificationProvider = {
         id: 'p-bad-tg',
@@ -959,6 +974,36 @@ describe('NotificationService', () => {
 
       expect(body.payload.summary).toBe('Monitor "API"\nDown');
       expect(body.payload.details).toBe('Socket \\ reset\nline2');
+    });
+
+    it('fills errorMessage from the reason of a down alert, and only there', async () => {
+      const provider: NotificationProvider = {
+        ...webhookProvider,
+        config: {
+          url: 'https://api.example.com/webhook',
+          bodyTemplate: '{"details": "{{errorMessage}}"}',
+        },
+      };
+      const metadata = {
+        ...basePayload.metadata,
+        errorMessage: undefined,
+        reason: 'GET https://u:p@api.example.com/?token=zz failed',
+      };
+      await service.sendNotification(provider, {
+        ...basePayload,
+        type: 'monitor_failure',
+        metadata,
+      });
+      await service.sendNotification(provider, {
+        ...basePayload,
+        type: 'monitor_recovery',
+        metadata,
+      });
+      const details = mockFetch.mock.calls.map(
+        ([, init]) => JSON.parse(init.body).details,
+      );
+      expect(details).toEqual([expect.stringContaining('api.example.com'), '']);
+      expect(details[0]).not.toMatch(/u:p|zz/);
     });
 
     it('should preserve unknown template variables as-is', async () => {

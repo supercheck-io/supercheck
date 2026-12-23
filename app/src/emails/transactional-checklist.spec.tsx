@@ -205,6 +205,22 @@ describe("status-page subscriber email (F1, F8, F18)", () => {
     expect(incident).not.toContain("View maintenance");
   });
 
+  it.each([
+    ["under_maintenance", "Scheduled maintenance is in progress.", "Die geplante Wartung läuft."],
+    ["resolved", "Scheduled maintenance completed.", "Die geplante Wartung ist abgeschlossen."],
+  ])("a maintenance that is %s opens with maintenance wording, in the page language and only once", (incidentStatus, english, german) => {
+    const mail = (extra: object) => renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentStatus={incidentStatus} maintenance {...extra} />);
+    const t = getTranslations("en");
+    const html = mail({ incidentDescription: "Expect short interruptions." });
+    expect(html).toContain(english);
+    expect(html).not.toContain(t.emailIncidentReportedIntro);
+    expect(html).not.toContain(t.emailIncidentResolvedIntro);
+    expect(mail({ incidentDescription: "Kurz.", language: "de" })).toContain(german);
+    // The automatic update has the same text, so the intro is left out rather than repeated.
+    expect(mail({ incidentDescription: english }).split(english)).toHaveLength(2);
+    expect(mail({ maintenance: false, incidentStatus: "resolved" })).toContain(t.emailIncidentResolvedIntro);
+  });
+
   it("a cancelled maintenance says it was cancelled, with no impact and no resolved wording", () => {
     const t = getTranslations("en");
     const html = renderToStaticMarkup(<IncidentNotificationEmail {...base} incidentStatus="cancelled" incidentImpact="minor" maintenance />);

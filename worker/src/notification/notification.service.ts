@@ -697,6 +697,9 @@ export class NotificationService implements OnApplicationShutdown {
       metadata: {
         ...payload.metadata,
         ...(target === undefined ? {} : { target: targetUrl }),
+        ...(typeof payload.metadata?.reason === 'string'
+          ? { reason: redactUrlsInText(payload.metadata.reason) }
+          : {}),
         ...(payload.metadata?.errorMessage
           ? {
               errorMessage: clip(
@@ -1524,7 +1527,13 @@ export class NotificationService implements OnApplicationShutdown {
       projectId: payload.projectId || '',
       responseTime: String(payload.metadata?.responseTime ?? ''),
       errorMessage: clip(
-        String(payload.metadata?.errorMessage ?? ''),
+        String(
+          payload.metadata?.errorMessage ??
+            // A down alert carries its cause as the reason; its message already ends with it.
+            (payload.type === 'monitor_failure'
+              ? (payload.metadata?.reason ?? '')
+              : ''),
+        ),
         EMAIL_ERROR_MAX,
       ),
       monitorType: payload.metadata?.monitorType || '',
@@ -1695,8 +1704,9 @@ export class NotificationService implements OnApplicationShutdown {
   ): Promise<{ success: boolean; error?: string }> {
     const secrets: string[] = [];
     try {
-      const botToken = config.botToken as string | undefined;
-      const chatId = config.chatId as string | undefined;
+      // Trimmed like the connection test does: a channel saved with a pasted space passed that test.
+      const botToken = (config.botToken as string | undefined)?.trim();
+      const chatId = (config.chatId as string | undefined)?.trim();
       if (!botToken || !chatId) {
         throw new Error('Telegram bot token and chat ID are required');
       }
