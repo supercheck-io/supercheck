@@ -10,7 +10,7 @@ import {
   jobNotificationSettings,
   tests as testsTable,
 } from "@/db/schema";
-import { eq, and, asc, inArray } from "drizzle-orm";
+import { eq, and, asc, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { alertThresholdError } from "@/lib/alert-thresholds";
@@ -42,7 +42,7 @@ const updateJobSchema = z.object({
   name: jobNameSchema,
   description: jobDescriptionSchema.optional().default(""),
   // The updatedAt the editor loaded; when set, the save only applies if the job is unchanged since.
-  expectedUpdatedAt: z.string().datetime().optional(),
+  expectedUpdatedAt: z.string().datetime().nullable().optional(), // null: the job had never been updated
   cronSchedule: z.string().optional(),
   tests: z
     .array(
@@ -371,7 +371,11 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
           .where(
             and(
               eq(jobs.id, validatedData.jobId),
-              validatedData.expectedUpdatedAt ? eq(jobs.updatedAt, new Date(validatedData.expectedUpdatedAt)) : undefined,
+              validatedData.expectedUpdatedAt === undefined
+                ? undefined
+                : validatedData.expectedUpdatedAt === null
+                  ? isNull(jobs.updatedAt)
+                  : eq(jobs.updatedAt, new Date(validatedData.expectedUpdatedAt)),
             ),
           )
           .returning({ id: jobs.id });

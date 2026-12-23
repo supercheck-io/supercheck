@@ -328,14 +328,31 @@ export async function restoreComponentsOfDeletedIncident(tx: Tx, incidentId: str
 
 const COMPONENT_SEVERITY: ComponentStatus[] = ["major_outage", "partial_outage", "degraded_performance", "under_maintenance", "operational"];
 
+/** Components looked at per transaction, least recently checked first. An outage writes several rows for each while they are locked. */
+const RECONCILE_BATCH_SIZE = 1000;
+const MAX_RECONCILE_BATCHES = 5;
+/** No new batch starts after this long, so a slow tick does not hold up the notifications sent after it. */
+const RECONCILE_BUDGET_MS = 10_000;
+
 /** Returns false when another replica holds the reconcile lock (the tick did nothing). */
 export async function reconcileStatusPages(): Promise<boolean> {
+  const startedAt = Date.now();
+  for (let batch = 0; batch < MAX_RECONCILE_BATCHES; batch++) {
+    const reconciled = await reconcileBatch();
+    if (reconciled === null) return batch > 0;
+    if (reconciled < RECONCILE_BATCH_SIZE || Date.now() - startedAt > RECONCILE_BUDGET_MS) break;
+  }
+  return true;
+}
+
+/** Returns how many components were due, up to the batch size, or null when another replica holds the reconcile lock. */
+async function reconcileBatch(): Promise<number | null> {
   // A transaction lock makes the singleton tick safe across app replicas and retries.
   return db.transaction(async (tx) => {
     const lock = await tx.execute(
       sql`select pg_try_advisory_xact_lock(73194722) as acquired`,
     );
-    if (!lock[0]?.acquired) return false;
+    if (!lock[0]?.acquired) return null;
     // Only rows that are due to start or end; the checks below stay authoritative.
     const dueAt = new Date();
     const scheduled = await tx.query.incidents.findMany({
@@ -363,7 +380,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
         where association.component_id = ${statusPageComponents.id} and incident.updated_at >= ${statusPageComponents.lastReconciledAt}
       )`,
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
-      limit: 1000,
+      limit: RECONCILE_BATCH_SIZE,
     });
     const lockedIds = new Set([...links.map((link) => link.componentId), ...(await selectBatch()).map((component) => component.id)]);
     if (lockedIds.size > 0) {
@@ -434,38 +451,48 @@ export async function reconcileStatusPages(): Promise<boolean> {
           .values({ incidentId: incident.id, updateId: update.id });
     }
     const reconciledAt = new Date();
-    const components = (await selectBatch()).filter((component) => lockedIds.has(component.id));
+    const due = await selectBatch();
+    const components = due.filter((component) => lockedIds.has(component.id));
+    // One read of everything the batch needs, whatever its size: a query per component held these locks for seconds.
+    // The components are locked above and each component only changes its own rows below, so nothing read here goes stale.
+    const batchIds = components.map((component) => component.id);
+    const read = batchIds.length > 0;
+    // The manual resolve action updates these same rows; without the fresh read, the batch snapshot can still say
+    // "not suppressed" and recreate the incident the action just resolved.
+    const lockedComponents = new Map((read ? await tx
+      .update(statusPageComponents)
+      .set({ lastReconciledAt: reconciledAt })
+      .where(inArray(statusPageComponents.id, batchIds))
+      .returning() : []).map((row) => [row.id, row]));
+    const pages = new Map((read ? await tx.query.statusPages.findMany({
+      where: inArray(statusPages.id, [...new Set(components.map((component) => component.statusPageId))]),
+    }) : []).map((row) => [row.id, row]));
+    const activeByComponent = Map.groupBy(read ? await tx
+      .select({ incident: incidents, link: incidentComponents })
+      .from(incidentComponents)
+      .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
+      .where(
+        and(
+          inArray(incidentComponents.componentId, batchIds),
+          ne(incidents.status, "resolved"),
+          ne(incidents.status, "scheduled"),
+        ),
+      ) : [], (entry) => entry.link.componentId);
+    // Read after the lock: an edit that removed monitors and cleared suppression has committed by now.
+    const monitorsByComponent = Map.groupBy(read ? await tx.query.statusPageComponentMonitors.findMany({
+      where: inArray(statusPageComponentMonitors.componentId, batchIds),
+      with: { monitor: true },
+    }) : [], (association) => association.componentId);
     for (const listed of components) {
       // Components without linked checks retain their manual status.
-
-      // Lock the component row and re-read the suppression flag. The manual
-      // resolve action updates this same row; without the fresh read, the batch
-      // snapshot can still say "not suppressed" and recreate the incident the
-      // action just resolved.
-      const [lockedComponent] = await tx
-        .update(statusPageComponents)
-        .set({ lastReconciledAt: reconciledAt })
-        .where(eq(statusPageComponents.id, listed.id))
-        .returning();
+      const lockedComponent = lockedComponents.get(listed.id);
       // Every setting as locked: an edit committed after the batch read (method, threshold, auto incidents) applies now.
       const component = lockedComponent ?? listed;
       // The status as locked, so a manual change committed after the batch read is not overwritten.
       const currentStatus = (lockedComponent?.status ?? component.status) as ComponentStatus;
-      const page = await tx.query.statusPages.findFirst({
-        where: eq(statusPages.id, component.statusPageId),
-      });
+      const page = pages.get(component.statusPageId);
       const messages = getSystemMessages(page?.language ?? "en");
-      const active = await tx
-        .select({ incident: incidents, link: incidentComponents })
-        .from(incidentComponents)
-        .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
-        .where(
-          and(
-            eq(incidentComponents.componentId, component.id),
-            ne(incidents.status, "resolved"),
-            ne(incidents.status, "scheduled"),
-          ),
-        );
+      const active = activeByComponent.get(component.id) ?? [];
       const severity = COMPONENT_SEVERITY;
       const manualStatuses = active
         .filter((entry) => entry.incident.sourceComponentId !== component.id)
@@ -478,11 +505,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
         manualStatuses.includes(status),
       );
       const manual = manualStatuses.length > 0;
-      // Read the links after the lock: an edit that removed monitors and cleared suppression has committed by now.
-      const links = await tx.query.statusPageComponentMonitors.findMany({
-        where: eq(statusPageComponentMonitors.componentId, component.id),
-        with: { monitor: true },
-      });
+      const links = monitorsByComponent.get(component.id) ?? [];
       // A monitor being deleted no longer counts toward the component.
       const liveLinks = links.filter((association) => notFoundIfDeleting(association.monitor));
       const calculated = statusAggregationService.calculateFromMonitors(
@@ -538,6 +561,8 @@ export async function reconcileStatusPages(): Promise<boolean> {
         component.autoCreateIncidents &&
         component.showcase &&
         page?.status === "published" &&
+        // Read again: the batch can run for seconds, and an incident on a page unpublished meanwhile would show once it is back.
+        (await tx.select({ status: statusPages.status }).from(statusPages).where(eq(statusPages.id, component.statusPageId)))[0]?.status === "published" &&
         // A failure inside a maintenance window opens no public incident.
         (await anyOutsideMaintenance(tx, liveLinks.filter((association) => ["down", "error", "timeout"].includes(association.monitor.status)).map((association) => association.monitor.id)))
       ) {
@@ -555,7 +580,10 @@ export async function reconcileStatusPages(): Promise<boolean> {
             body: messages.autoOutageBody,
             deliverNotifications: component.autoIncidentNotify,
           })
+          // Reopened by a person since the batch was read: that one is open already, and must not fail the batch.
+          .onConflictDoNothing()
           .returning();
+        if (!incident) continue;
         if (page) {
           await linkOpenSreIncident(tx, {
             statusPageIncidentId: incident.id,
@@ -618,7 +646,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
             .values({ incidentId: automatic.id, updateId: update.id });
       }
     }
-    return true;
+    return due.length;
   });
 }
 

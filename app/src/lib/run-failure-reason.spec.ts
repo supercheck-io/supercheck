@@ -161,6 +161,13 @@ describe("worker job-alert allow-list", () => {
     for (const m of messages) expect({ m, kept: publicRunFailureReason("error", m, false) === m }).toEqual({ m, kept: true });
   });
 
+  it("keeps every reason a scheduled run is given when it cannot be queued", () => {
+    const { getExecutionQueueRunError, ExecutionQueueError } = jest.requireActual("./execution-errors");
+    for (const code of ["capacity_exceeded", "capacity_unavailable", "queue_unavailable", "agent_workers_pending"] as const) {
+      expect(source).toContain(`'${getExecutionQueueRunError(new ExecutionQueueError(code, ""))}',`);
+    }
+  });
+
   it("matches only what the app also keeps, for each of its patterns", () => {
     const block = /const WORKER_FAILURE_PATTERNS = \[([\s\S]*?)\n\];/.exec(source)?.[1] ?? "";
     const patterns = [...block.matchAll(/^\s*\/(\^.+\$)\/,$/gm)].map((m) => m[1]);

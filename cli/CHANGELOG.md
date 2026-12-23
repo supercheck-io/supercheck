@@ -9,10 +9,13 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 ### Added
 
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
+- **Tab completion.** `supercheck completion bash`, `zsh` or `fish` prints a script that completes commands, options and their fixed values.
 
 ### Changed
 
 - **`job get` leaves out test scripts.** They were printed Base64-encoded. Add `--include-script` to get them, now as plain text, including with `--json`.
+- **Clearer errors.** A failed request starts with the server's reason, lists the fields it rejected and suggests a next step where there is one. The JSON output is unchanged.
+- **`diff` and `deploy` list what is not in your config.** Resources that exist only in the project were left out of the plan, which could read "Everything is in sync". They are still kept unless you use `--delete`.
 
 ### Fixed
 

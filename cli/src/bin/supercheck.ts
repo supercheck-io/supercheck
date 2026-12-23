@@ -6,6 +6,7 @@ import { planCommand } from '../commands/plan.js'
 import { linkCommand } from '../commands/link.js'
 import { ciCommand } from '../commands/ci.js'
 import { classifyError } from '../utils/error-codes.js'
+import { describeApiError } from '../utils/error-output.js'
 import { verifyContext } from '../utils/managed.js'
 import { parseIntStrict } from '../utils/number.js'
 import { isUuid } from '../utils/paths.js'
@@ -45,6 +46,7 @@ import { sreCommand } from '../commands/sre.js'
 import { analyticsCommand } from '../commands/analytics.js'
 import { tokenCommand } from '../commands/tokens.js'
 import { projectCommand } from '../commands/projects.js'
+import { completionCommand } from '../commands/completion.js'
 import { setOutputFormat, setWideOutput, setJsonEnvelope, flushJsonList, type OutputFormat } from '../output/formatter.js'
 import { logger, getOutputCount, setMachineMode, setQuietMode, setLogLevel } from '../utils/logger.js'
 import { ApiRequestError, authHint, CLIError, ExitCode } from '../utils/errors.js'
@@ -86,7 +88,7 @@ const program = new Command()
     }
     if (opts.envelope && !opts.json) throw new CLIError('--envelope requires --json.', ExitCode.ConfigError)
 
-    if (['skills', 'schema'].includes(actionCommand.name()) || ['skills', 'schema'].includes(actionCommand.parent?.name() ?? '')) return
+    if (['skills', 'schema', 'completion'].includes(actionCommand.name()) || ['skills', 'schema', 'completion'].includes(actionCommand.parent?.name() ?? '')) return
 
     const actionOpts = typeof actionCommand.opts === 'function'
       ? actionCommand.opts<Record<string, unknown>>()
@@ -206,6 +208,7 @@ program.addCommand(healthCommand)
 program.addCommand(locationsCommand)
 program.addCommand(doctorCommand)
 program.addCommand(upgradeCommand)
+program.addCommand(completionCommand)
 
 // Global error handler
 function configureErrors(command: Command): void {
@@ -246,19 +249,12 @@ async function main(): Promise<void> {
     }
 
     if (err instanceof ApiRequestError && err.responseBody !== undefined) {
-      const details = (() => {
-        if (typeof err.responseBody === 'string') {
-          return err.responseBody.trim() ? `Details: ${err.responseBody}` : ''
-        }
-        if (err.responseBody && typeof err.responseBody === 'object') {
-          return `Details: ${JSON.stringify(redact(err.responseBody), null, 2)}`
-        }
-        return err.responseBody ? `Details: ${String(err.responseBody)}` : ''
-      })()
-
-      const suffix = details ? `\n${details}\n` : '\n'
-      console.error(pc.red(redactText(`\n✗ ${err.message}${suffix}`)))
-      if (authHint(err)) console.error(pc.yellow(authHint(err)!))
+      const { message, lines, hint, code } = describeApiError(err, isAuthenticated())
+      console.error(pc.red(redactText(`\n✗ ${message}`)))
+      for (const line of lines) console.error(pc.red(redactText(`  ${line}`)))
+      console.error(pc.dim(redactText(`  ${err.message}${code ? ` (${code})` : ''}`)))
+      if (hint) console.error(pc.yellow(`\n${hint}`))
+      console.error('')
       process.exit(err.exitCode)
     }
 

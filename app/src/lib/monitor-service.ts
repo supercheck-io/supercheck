@@ -404,7 +404,6 @@ export async function triggerImmediateMonitorExecution(monitorId: string) {
       `[IMMEDIATE_EXECUTION] Adding monitor ${monitorId} to execution queue:`,
       {
         type: jobDataPayload.type,
-        target: jobDataPayload.target,
         hasConfig: !!jobDataPayload.config,
       }
     );

@@ -71,6 +71,29 @@ const leaveAndFlush = async () => {
 };
 
 describe("step rail", () => {
+  it("does not tick Alerts until a channel is saved, and Review leads back to it", async () => {
+    const draft = { app: { url: "https://app.example.com" }, monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } };
+    const { unmount } = renderWizard(makeResponse({}, { status: "in_progress", currentStep: "alerts", draft }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(within(screen.getByTestId("setup-step-app")).getByText("(done)")).toBeTruthy();
+    expect(within(screen.getByTestId("setup-step-alerts")).queryByText("(done)")).toBeNull();
+    fireEvent.click(screen.getByTestId("setup-step-review"));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    expect(screen.getByTestId("setup-step-alerts")).toHaveAttribute("aria-current", "step");
+    unmount();
+
+    // Skipped earlier: asking for a channel takes the skip back, or the new channel would not be used.
+    const skipped = renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft, skipped: ["alerts"] }));
+    expect(within(screen.getByTestId("setup-step-alerts")).getByText("Skipped")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a channel" }));
+    expect(within(screen.getByTestId("setup-step-alerts")).queryByText("Skipped")).toBeNull();
+    skipped.unmount();
+
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "alerts", draft: { ...draft, alerts: { providerIds: ["00000000-0000-4000-8000-000000000001"] } } }));
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(within(screen.getByTestId("setup-step-alerts")).getByText("(done)")).toBeTruthy();
+  });
+
   it("lists the default order as a labelled nav with the current step marked", () => {
     useAppConfig.mockReturnValue({ setupFeatures: { ...FEATURES, aiTests: false, aiSre: false } });
     renderWizard();

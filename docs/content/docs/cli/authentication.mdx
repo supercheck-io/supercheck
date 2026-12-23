@@ -109,8 +109,8 @@ curl -X POST https://app.supercheck.io/api/jobs/<id>/trigger \
 | `SUPERCHECK_TOKEN` | Usually | CLI token for most commands, `deploy`, `diff`, `whoami` and `job trigger --wait` |
 | `SUPERCHECK_TRIGGER_KEY` | For `job trigger` | Job-specific trigger key (`--wait` also needs the CLI token) |
 | `SUPERCHECK_URL` | No | Base URL (default: `https://app.supercheck.io`). The CLI sends your token only over `https://`, or `http://` to `localhost`, `127.0.0.1` or `[::1]`. An empty value is ignored |
-| `SUPERCHECK_ORG` | No | Default organization ID (UUID) |
-| `SUPERCHECK_PROJECT` | No | Default project ID (UUID) |
+| `SUPERCHECK_ORG` | No | Default organization ID or slug |
+| `SUPERCHECK_PROJECT` | No | Default project ID or slug |
 | `HTTP_PROXY`, `HTTPS_PROXY` | No | Proxy URL for HTTP / HTTPS requests |
 | `NO_PROXY` | No | Hosts to bypass the proxy (comma-separated) |
 | `SUPERCHECK_REQUEST_TIMEOUT_MS` | No | Timeout for browser-login requests in milliseconds (5000 to 120000, default 30000) |

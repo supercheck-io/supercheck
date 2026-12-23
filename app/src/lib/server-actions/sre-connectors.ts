@@ -21,6 +21,8 @@ import {
 } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
+import { describeConnectionError } from "@/lib/sre/connectors/connection-error";
+import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/provider-query-guards";
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
 import {
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
@@ -39,6 +41,7 @@ import {
   isPrivateAgentConnectorType,
   connectorCredentialRequirementError,
   redactConnectorText,
+  redactExactSecrets,
   sanitizeConnectorEvidence,
   connectorCredentialSecrets,
   SRE_CONNECTOR_TYPES,
@@ -1672,7 +1675,9 @@ export async function searchSreConnectorEvidence(
     await assertEndpointAllowedForExecution(
       endpointUrl,
       Boolean(connector.privateAgentId),
-    );
+    ).catch((error: unknown) => {
+      throw new ConnectorSourceError(error);
+    });
 
     const now = new Date();
     const timeWindow = {
@@ -1843,7 +1848,9 @@ export async function searchSreConnectorEvidence(
       endpointUrl,
       credential: directConnectorCredential(credential),
     });
-    const rawEvidence = await directConnector.search(params);
+    const rawEvidence = await directConnector.search(params).catch((error: unknown) => {
+      throw new ConnectorSourceError(error, connectorCredentialSecrets(credential));
+    });
     const sanitized = sanitizeConnectorEvidence(
       rawEvidence,
       decision.effectiveLimits,
@@ -1925,12 +1932,36 @@ const POLICY_ERROR_MESSAGES: Record<string, string> = {
   read_only_violation: "This connector is not read-only, so it cannot be searched.",
 };
 
-/** Known policy rejections get a clear message; anything else stays generic. */
+/** A failure while asking the connected source. `reason` is safe to show; it is null when the fault may be ours. */
+export class ConnectorSourceError extends Error {
+  readonly reason: string | null;
+
+  constructor(error: unknown, credentialSecrets: readonly string[] = []) {
+    const reason = sourceFailureReason(error);
+    const safe = reason === null ? null : redactConnectorText(redactExactSecrets(reason, credentialSecrets));
+    // The raw error can repeat the credential, and this error is logged: keep it only when there is no safe reason.
+    super(safe ?? "Connector search failed", safe === null ? { cause: error } : undefined);
+    this.name = "ConnectorSourceError";
+    this.reason = safe;
+  }
+}
+
+function sourceFailureReason(error: unknown): string | null {
+  if (!(error instanceof Error)) return null;
+  const message = describeConnectionError(error, error.message);
+  if (message !== error.message || error instanceof ConnectorQueryRejectedError) return message;
+  // Connectors throw plain errors written for people. Any other class, or a system code nobody described, is a raw library error.
+  return (error.constructor === Error || error instanceof HostResolutionError) && !("code" in error) ? message : null;
+}
+
+/** Policy rejections and faults the source reported get a clear message; anything else stays generic. */
 export function connectorSearchErrorMessage(error: unknown): string {
   if (error instanceof ConnectorPolicyError) {
     return POLICY_ERROR_MESSAGES[error.decision.code] ?? error.decision.reason;
   }
-  return "Failed to search connector evidence";
+  return error instanceof ConnectorSourceError && error.reason !== null
+    ? `The query failed: ${error.reason}`
+    : "Failed to search connector evidence";
 }
 
 export async function disableSreConnector(
