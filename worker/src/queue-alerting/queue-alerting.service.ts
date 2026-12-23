@@ -162,8 +162,17 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
         'QUEUE_ALERT_EMAILS is not supported; configure QUEUE_ALERT_SLACK_WEBHOOK_URL or QUEUE_ALERT_WEBHOOK_URL for delivery.',
       );
     }
-    await this.initializeRedis();
-    await this.syncQueues();
+    // Startup waits for Redis, so an outage it starts into needs its own watch.
+    this.lastQueueReadAt = Date.now();
+    this.checkInterval = setInterval(() => {
+      void this.alertIfQueuesUnreadable();
+    }, this.config.checkIntervalMs);
+    try {
+      await this.initializeRedis();
+      await this.syncQueues();
+    } finally {
+      this.stopMonitoring();
+    }
     this.startMonitoring();
     this.logger.log(
       `Queue alerting initialized with ${this.queues.size} queues`,
@@ -505,6 +514,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
       limitMs,
       new Date(),
     );
+    if (this.inCooldown(alert)) return;
     this.state.activeAlerts.set(CHECK_FAILED_KEY, alert);
     await this.sendAlertNotification(alert);
   }
@@ -933,21 +943,7 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
           await this.sendAlertNotification(alert);
         }
       } else {
-        // New alert - check cooldown
-        const lastAlertOfType = this.state.alertHistory
-          .filter(
-            (a) =>
-              a.queueName === alert.queueName &&
-              a.alertType === alert.alertType,
-          )
-          .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())[0];
-
-        const shouldSend =
-          !lastAlertOfType ||
-          now.getTime() - lastAlertOfType.timestamp.getTime() >=
-            this.config.alertCooldownMs;
-
-        if (shouldSend) {
+        if (!this.inCooldown(alert)) {
           this.state.activeAlerts.set(alertKey, alert);
           await this.sendAlertNotification(alert);
         }
@@ -958,6 +954,16 @@ export class QueueAlertingService implements OnModuleInit, OnModuleDestroy {
     while (this.state.alertHistory.length > 1000) {
       this.state.alertHistory.shift();
     }
+  }
+
+  /** The last alert of this kind, now resolved, was sent less than a cooldown ago. */
+  private inCooldown(alert: QueueAlert): boolean {
+    return this.state.alertHistory.some(
+      (past) =>
+        past.queueName === alert.queueName &&
+        past.alertType === alert.alertType &&
+        Date.now() - past.timestamp.getTime() < this.config.alertCooldownMs,
+    );
   }
 
   /**

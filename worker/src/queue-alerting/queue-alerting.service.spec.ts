@@ -1270,6 +1270,49 @@ describe('QueueAlertingService', () => {
       expect(service.getAlertHistory()).toHaveLength(1);
     });
 
+    it('applies the cooldown to a second outage soon after the first', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({
+        QUEUE_ALERT_WEBHOOK_URL: 'https://ops',
+        QUEUE_ALERT_COOLDOWN_MS: String(15 * MINUTE),
+      });
+      const readAt = (minute: number) => {
+        service['lastQueueReadAt'] = NOW + minute * MINUTE;
+      };
+      const watchAt = async (minute: number) => {
+        jest.setSystemTime(NOW + minute * MINUTE);
+        await service['alertIfQueuesUnreadable']();
+      };
+      readAt(0);
+      await watchAt(5);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      readAt(6);
+      jest.setSystemTime(NOW + 6 * MINUTE);
+      await service['processAlerts']([]);
+      await watchAt(11);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // Still down once the cooldown is over.
+      await watchAt(20);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('alerts when the worker starts while Redis is unreachable', async () => {
+      jest.useFakeTimers({ now: NOW });
+      const service = createService({ QUEUE_ALERT_WEBHOOK_URL: 'https://ops' });
+      let connect: (reply: unknown) => void = () => undefined;
+      redisClient.ping.mockReturnValue(
+        new Promise((resolve) => (connect = resolve)),
+      );
+      const starting = service.onModuleInit();
+      await jest.advanceTimersByTimeAsync(7 * MINUTE);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      connect('PONG');
+      await starting;
+      await service.onModuleDestroy();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
     it('keeps the alert open while a check completes without reading any queue', async () => {
       jest.useFakeTimers({ now: NOW });
       const service = createService({ QUEUE_ALERT_WEBHOOK_URL: 'https://ops' });
