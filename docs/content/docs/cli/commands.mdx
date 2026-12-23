@@ -25,7 +25,7 @@ Usage: `supercheck <group> <command>`. Add `--help` for options.
 | [Maintenance windows](#maintenance-windows) | `maintenance list/get/create/update/end/extend/cancel/delete` |
 | [Status page incidents](#status-page-incidents) | `status-incident create/update/resolve` |
 | [Monitoring-as-Code](#monitoring-as-code) | `pull`, `diff`, `deploy`, `destroy` |
-| [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor` |
+| [Utilities](#utilities) | `health`, `locations`, `upgrade`, `doctor`, `completion` |
 
 Minimum versions (`supercheck --version`):
 
@@ -790,6 +790,15 @@ Deploy also pushes notification provider config and webhook body templates. Rena
 | `locations` | Execution locations | — |
 | `upgrade` | Upgrade the CLI to the latest release | `--tag <tag>` (default `latest`, or a version), `--package-manager <pm>` (`npm`, `pnpm`, `yarn`, `bun`), `-y, --yes`, `--dry-run` (preview the command) |
 | `doctor` | Check dependencies and config | `--strict`, `--fix` |
+| `completion <shell>` | Print a script that completes commands and options with Tab | `bash`, `zsh` or `fish` |
+
+To turn on completion, run the line for your shell and open a new terminal:
+
+```bash
+echo 'eval "$(supercheck completion bash)"' >> ~/.bashrc
+echo 'eval "$(supercheck completion zsh)"' >> ~/.zshrc    # after compinit
+supercheck completion fish > ~/.config/fish/completions/supercheck.fish
+```
 
 <Accordions>
 <Accordion title="supercheck doctor: checks, --strict and --fix" id="supercheck-doctor">

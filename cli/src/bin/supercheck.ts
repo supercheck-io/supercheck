@@ -45,6 +45,7 @@ import { sreCommand } from '../commands/sre.js'
 import { analyticsCommand } from '../commands/analytics.js'
 import { tokenCommand } from '../commands/tokens.js'
 import { projectCommand } from '../commands/projects.js'
+import { completionCommand } from '../commands/completion.js'
 import { setOutputFormat, setWideOutput, setJsonEnvelope, flushJsonList, type OutputFormat } from '../output/formatter.js'
 import { logger, getOutputCount, setMachineMode, setQuietMode, setLogLevel } from '../utils/logger.js'
 import { ApiRequestError, authHint, CLIError, ExitCode } from '../utils/errors.js'
@@ -86,7 +87,7 @@ const program = new Command()
     }
     if (opts.envelope && !opts.json) throw new CLIError('--envelope requires --json.', ExitCode.ConfigError)
 
-    if (['skills', 'schema'].includes(actionCommand.name()) || ['skills', 'schema'].includes(actionCommand.parent?.name() ?? '')) return
+    if (['skills', 'schema', 'completion'].includes(actionCommand.name()) || ['skills', 'schema', 'completion'].includes(actionCommand.parent?.name() ?? '')) return
 
     const actionOpts = typeof actionCommand.opts === 'function'
       ? actionCommand.opts<Record<string, unknown>>()
@@ -206,6 +207,7 @@ program.addCommand(healthCommand)
 program.addCommand(locationsCommand)
 program.addCommand(doctorCommand)
 program.addCommand(upgradeCommand)
+program.addCommand(completionCommand)
 
 // Global error handler
 function configureErrors(command: Command): void {
