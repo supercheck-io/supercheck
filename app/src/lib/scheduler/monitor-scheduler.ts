@@ -70,7 +70,7 @@ export async function processScheduledMonitor(
   let executionJobData = data.jobData ?? data;
   const retryLimit = data.retryLimit || 3;
 
-  const finalAttempt = job.attemptsMade + 1 >= (job.opts?.attempts ?? 1);
+  const finalAttempt = (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1);
   // Read outside the try: a database failure here says nothing about the monitored service, so it
   // must surface to BullMQ for a retry and not be recorded as the monitor being down.
   const monitor = await db.query.monitors.findFirst({
@@ -134,7 +134,7 @@ export async function processScheduledMonitor(
   } catch (error) {
     if (error instanceof MonitorCycleClosedError) {
       // The cycle already closed (deadline passed while publication kept failing). Publishing now
-      // would discard every result, and a second scheduling failure would double count the outage.
+      // would discard every result, and a check that was never published says nothing about the monitored service.
       logger.warn(
         { monitorId: executionJobData.monitorId, cycleId: error.cycleId },
         'Skipping publication into an already closed monitor cycle',
@@ -159,9 +159,11 @@ export async function processScheduledMonitor(
       );
       throw error;
     }
-    // Record every other enqueue failure so the monitor cannot remain falsely up.
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    await recordSchedulingFailure(executionJobData.monitorId, errorMessage);
+    // Record every other enqueue failure so the monitor cannot remain falsely up, but only once the retries are used up:
+    // a short Redis failure that the next attempt survives is not downtime, and one missed check is one failure.
+    if (finalAttempt) {
+      await recordSchedulingFailure(executionJobData.monitorId, error instanceof Error ? error.message : String(error));
+    }
     throw error; // Re-throw so BullMQ marks the scheduler job as failed
   }
 
