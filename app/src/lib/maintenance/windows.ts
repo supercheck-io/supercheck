@@ -788,7 +788,7 @@ export async function cancelMaintenanceWindow(actor: StatusPageIncidentActor, id
     const [claimed] = await tx.update(maintenanceWindows).set({ updatedAt: nextVersion }).where(unchanged(row)).returning({ id: maintenanceWindows.id });
     if (!claimed) return [];
     await lockPostComponents(tx, row.id);
-    await resolveLinkedPosts(tx, row.id, actor.userId, now, "This maintenance was cancelled.");
+    await resolveLinkedPosts(tx, row.id, actor.userId, now, "maintenanceCancelledBody");
     return tx.update(maintenanceWindows).set({
       cancelledAt: now,
       // An active occurrence of a series stops now, so nothing stays muted.
@@ -810,15 +810,16 @@ const lockPostComponents = (tx: Tx, windowId: string) =>
     .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), ne(statusPageIncidents.status, "resolved")))));
 
 /**
- * Resolves a window's open status-page posts with a final update, notifying subscribers where the post does. A post that
+ * Resolves a window's open status-page posts with a final update in the page's language, notifying subscribers where the post does. A post that
  * had started put its components under maintenance, so they are restored; the caller holds lockPostComponents.
  */
-async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, body: string, notify = true) {
+async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now: Date, message: "maintenanceCancelledBody" | "maintenanceEndBody", notify = true) {
   // Locked, so the status page tick cannot start a post between this read and the update below.
-  const linked = await tx.select({ id: statusPageIncidents.id, status: statusPageIncidents.status, statusPageId: statusPageIncidents.statusPageId })
+  const linked = await tx.select({ id: statusPageIncidents.id, status: statusPageIncidents.status, statusPageId: statusPageIncidents.statusPageId, language: statusPages.language })
     .from(statusPageIncidents)
+    .innerJoin(statusPages, eq(statusPages.id, statusPageIncidents.statusPageId))
     .where(and(eq(statusPageIncidents.maintenanceWindowId, windowId), sql`${statusPageIncidents.status} <> 'resolved'`))
-    .orderBy(statusPageIncidents.id).for("update");
+    .orderBy(statusPageIncidents.id).for("update", { of: statusPageIncidents });
   for (const incident of linked) {
     // Skip a post someone else resolved meanwhile, so it gets no second update or notice.
     const [resolved] = await tx.update(statusPageIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now })
@@ -830,7 +831,7 @@ async function resolveLinkedPosts(tx: Tx, windowId: string, userId: string, now:
     const [update] = await tx.insert(incidentUpdates).values({
       incidentId: incident.id,
       createdByUserId: userId,
-      body,
+      body: getSystemMessages(incident.language ?? "en")[message],
       status: "resolved",
       deliverNotifications: deliver,
       displayAt: now,
@@ -865,8 +866,8 @@ export async function deleteMaintenanceWindow(actor: StatusPageIncidentActor, id
       // A post reopened after the read skipped loadForWrite's status-page permission checks.
       if (!onStatusPage) return "changed" as const;
       // Subscribers of a cancelled window were told when it was cancelled; a completed one's were never told it ended.
-      if (state === "cancelled") await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "This maintenance was cancelled.", false);
-      else await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "This maintenance is complete.");
+      if (state === "cancelled") await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "maintenanceCancelledBody", false);
+      else await resolveLinkedPosts(tx, row.id, actor.userId, new Date(), "maintenanceEndBody");
     }
     await tx.delete(maintenanceWindows).where(eq(maintenanceWindows.id, row.id));
     return "deleted" as const;

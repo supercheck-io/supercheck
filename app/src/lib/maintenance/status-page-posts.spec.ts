@@ -37,4 +37,11 @@ describe("maintenanceReminderBody", () => {
   it("never says zero minutes", () => {
     expect(maintenanceReminderBody(5_000)).toBe("Reminder: scheduled maintenance starts in 1 minute.");
   });
+
+  it("uses the page's language, with the word forms its numbers need", () => {
+    expect(maintenanceReminderBody(24 * 60 * min, "de")).toBe("Erinnerung: Die geplante Wartung beginnt in 24 Stunden.");
+    expect(maintenanceReminderBody(60 * min, "pl")).toBe("Przypomnienie: zaplanowana konserwacja rozpocznie się za 60 minut.");
+    expect(maintenanceReminderBody(1 * min, "ru")).toBe("Напоминание: плановое техническое обслуживание начнётся через 1 минуту.");
+    expect(maintenanceReminderBody(60 * min, "xx")).toBe("Reminder: scheduled maintenance starts in 60 minutes.");
+  });
 });
