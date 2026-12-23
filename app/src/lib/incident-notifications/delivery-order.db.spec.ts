@@ -101,3 +101,21 @@ it("lets a small page go out beside a large one instead of after it", async () =
   expect(new Set([...first, ...second].map((job) => job.id)).size).toBe(all.length);
   expect(first.length + second.length).toBe(all.length);
 });
+
+it("keeps a delivery's turn while others in its line finish", async () => {
+  const deliveries = schema.statusPageNotificationDeliveries;
+  await mockDatabase.delete(deliveries);
+  const large = await postIncident(MAX_DELIVERIES_PER_TICK + 200);
+  const other = await postIncident(MAX_DELIVERIES_PER_TICK / 2);
+  const first = await tick();
+  const sent = first.filter((job) => job.priority <= 400);
+  await mockDatabase.update(deliveries).set({ status: "delivered" }).where(inArray(deliveries.id, sent.map((job) => job.id)));
+
+  const rest = (await tick()).filter((job) => job.eventId === large);
+
+  // The other page's last 100 are still queued; newly queued ones of the large page go behind them.
+  const waiting = first.filter((job) => job.eventId === other && job.priority > 400);
+  expect(waiting).toHaveLength(100);
+  expect(rest).toHaveLength(700);
+  expect(Math.min(...rest.map((job) => job.priority))).toBeGreaterThan(Math.max(...waiting.map((job) => job.priority)));
+});
