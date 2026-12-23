@@ -2654,7 +2654,7 @@ export class MonitorService {
       SECURITY.SSL_DEFAULT_WARNING_DAYS;
 
     this.logger.debug(
-      `SSL Check: ${target}, Timeout: ${timeout}ms, Warning threshold: ${daysUntilExpirationWarning} days`,
+      `SSL Check: ${redactTargetUrl(target)}, Timeout: ${timeout}ms, Warning threshold: ${daysUntilExpirationWarning} days`,
     );
 
     const startTime = process.hrtime.bigint();
@@ -2856,7 +2856,7 @@ export class MonitorService {
       responseTimeMs = Math.round(Number(endTime - startTime) / 1000000);
 
       this.logger.warn(
-        `SSL Check to ${target} failed: ${getErrorMessage(error)}`,
+        `SSL Check to ${redactTargetUrl(target)} failed: ${getErrorMessage(error)}`,
       );
 
       // Codes can sit inside an AggregateError (multi-address connect) with an empty message.
@@ -2908,7 +2908,7 @@ export class MonitorService {
     }
 
     this.logger.debug(
-      `SSL Check completed: ${target}, Status: ${status}, Response Time: ${responseTimeMs}ms`,
+      `SSL Check completed: ${redactTargetUrl(target)}, Status: ${status}, Response Time: ${responseTimeMs}ms`,
     );
     return { status, details, responseTimeMs, isUp };
   }
