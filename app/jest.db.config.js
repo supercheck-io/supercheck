@@ -33,7 +33,7 @@ module.exports = async () => {
   // better-auth and friends are ESM-only; mirror jest.config.js so specs that
   // import the real RBAC layer can run against a real database.
   jestConfig.transformIgnorePatterns = [
-    "/node_modules/(?!(better-auth|@better-auth|rou3|better-call|@noble|jose|nanostores|domutils|dom-serializer|domelementtype|domhandler|entities)/)",
+    "/node_modules/(?!(better-auth|@better-auth|@polar-sh|rou3|better-call|@noble|jose|nanostores|domutils|dom-serializer|domelementtype|domhandler|entities)/)",
     "^.+\\.module\\.(css|sass|scss)$",
   ];
   return jestConfig;
