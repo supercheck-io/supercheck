@@ -33,6 +33,7 @@ import {
   K6ExecutionTask,
   K6ExecutionResult,
 } from './k6-execution.service';
+import { k6DeadlineFromScript } from '../k6-deadline';
 import { S3Service } from '../../execution/services/s3.service';
 import { DbService } from '../../execution/services/db.service';
 import { RedisService } from '../../execution/services/redis.service';
@@ -396,6 +397,51 @@ describe('K6ExecutionService', () => {
       expect(hardDeadlineMs).toBe(timeoutMs);
       expect(expiresAtMs).toBe(expiresAt.getTime());
       expect(call[11]).toEqual({ maxVus: 5, workloadMs: 30000 });
+    });
+    it.each([
+      [
+        'its script deadline',
+        "export const options = { duration: '1m' };\nexport default function () {}",
+        (script: string) => k6DeadlineFromScript(script),
+      ],
+      [
+        'the flat limit when the script plan is longer',
+        "export const options = { duration: '5h' };\nexport default function () {}",
+        () => 3600000,
+      ],
+      [
+        'the flat limit when the script has no literal plan',
+        'export default function () {}',
+        () => 3600000,
+      ],
+    ])('bounds an unlimited run by %s', async (_label, script, expected) => {
+      jest
+        .spyOn(
+          service as unknown as {
+            allocateDashboardPort: () => Promise<number>;
+          },
+          'allocateDashboardPort',
+        )
+        .mockResolvedValue(6000);
+      const executeK6Binary = jest
+        .spyOn(
+          service as unknown as {
+            executeK6Binary: (...args: unknown[]) => Promise<unknown>;
+          },
+          'executeK6Binary',
+        )
+        .mockRejectedValue(new Error('stop after capturing the timeout'));
+      await service['runK6TestReserved']({
+        runId: 'run',
+        testId: 'test',
+        script,
+      } as never).catch((error: unknown) => {
+        expect(error).toMatchObject({
+          message: 'stop after capturing the timeout',
+        });
+      });
+      expect(expected(script)).toBeDefined();
+      expect(executeK6Binary.mock.calls[0][6]).toBe(expected(script));
     });
     it('stops a run that allocates more VUs than its cap', async () => {
       const abortRun = jest.fn();
