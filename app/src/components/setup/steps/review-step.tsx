@@ -87,6 +87,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
   // A stopped run is not a finished one: pending and failed items can still be created.
   const [cancelled, setCancelled] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [finishFailed, setFinishFailed] = useState(false);
 
   const controller = useRef(new AbortController());
@@ -178,8 +179,10 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
 
   const finish = async () => {
     setFinishFailed(false);
-    // "Finished" is shown only once the completed status is saved.
+    // `completed` turns true before the save is done, and leaving the page then would lose it.
+    setFinishing(true);
     setFinishFailed(!(await complete().catch(() => false)));
+    setFinishing(false);
   };
 
   const savedChannels = draft.alerts?.providerIds?.length ?? 0;
@@ -307,7 +310,7 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
 
       {finishFailed ? <Alert variant="error">Could not save that setup is finished. Check your connection and try again.</Alert> : null}
 
-      {completed && !finishFailed ? (
+      {completed && !finishing && !finishFailed ? (
         <Alert variant="success">
           Setup is finished.{" "}
           <Link href="/" className="font-medium underline underline-offset-4">
@@ -321,8 +324,8 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
               {running ? "Creating..." : cancelled ? "Continue creating" : `Create ${items.length} item${items.length === 1 ? "" : "s"}`}
             </Button>
           ) : (
-            <Button type="button" disabled={running || readOnly} onClick={finish}>
-              Finish setup
+            <Button type="button" disabled={running || finishing || readOnly} onClick={finish}>
+              {finishing ? "Saving..." : "Finish setup"}
             </Button>
           )}
         </div>
