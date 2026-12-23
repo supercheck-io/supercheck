@@ -618,15 +618,15 @@ describe("Copilot assistant-ui chat API", () => {
       expect(await lastSaved()).toMatchObject({ role: "assistant", content: "Partial find", attachments: [{ type: "interrupted" }] });
     });
 
-    it("says the AI service did not answer, without the provider's own message", async () => {
+    it("says the AI service failed, without the provider's own message", async () => {
       useModel(async () => {
         throw new real.APICallError({ message: "bad key sk-secret", url: "https://ai.example.test", requestBodyValues: {}, statusCode: 401, isRetryable: false });
       });
       const body = await (await ask()).text();
 
-      expect(body).toContain("The AI service did not answer");
+      expect(body).toContain("The AI service returned an error");
       expect(body).not.toContain("sk-secret");
-      expect(await lastSaved()).toMatchObject({ role: "assistant", content: expect.stringContaining("The AI service did not answer") });
+      expect(await lastSaved()).toMatchObject({ role: "assistant", content: expect.stringContaining("The AI service returned an error") });
     });
   });
 

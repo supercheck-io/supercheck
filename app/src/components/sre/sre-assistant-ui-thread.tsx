@@ -523,10 +523,11 @@ function UserMessage() {
  * its own message (quota, rate limit, replaced reply), so only a lost connection or a reply that simply came back
  * empty get one here.
  */
-export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean }) {
+export function emptyCopilotReplyError(finish: { hasText: boolean; isAbort: boolean; isError: boolean; isDisconnect: boolean; finished?: boolean }) {
   if (finish.isAbort) return null;
   // The SDK marks a dropped connection as an error too; this replaces the browser's raw "Failed to fetch" or "network error".
-  if (finish.isDisconnect && finish.hasText) return "The connection to Copilot was lost, so this answer is not complete. Try again.";
+  // Lost after the model had finished: the whole answer arrived.
+  if (finish.isDisconnect && finish.hasText && !finish.finished) return "The connection to Copilot was lost, so this answer is not complete. Try again.";
   if (finish.hasText) return null;
   if (finish.isDisconnect) return "The connection to Copilot was lost before it answered. Check your connection and try again.";
   if (finish.isError) return null;
@@ -925,7 +926,7 @@ export function SreAssistantUiThread({
       if (!isActiveRef.current) {
         return;
       }
-      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect });
+      const emptyReplyError = emptyCopilotReplyError({ hasText: message.role !== "assistant" || Boolean(textFromUiMessage(message)) || messageActionIds(message).length > 0, isAbort, isError, isDisconnect, finished: Boolean(finishReason) });
       if (emptyReplyError) onError(emptyReplyError);
       if (emptyRegeneration) {
         // The SDK already dropped the earlier reply from `messages`; it is still saved, so show it again.

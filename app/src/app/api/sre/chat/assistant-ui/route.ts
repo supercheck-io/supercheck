@@ -256,7 +256,7 @@ function buildAssistantUiSystemPrompt(input: {
 }
 
 const REPLY_FAILED = "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
-const AI_SERVICE_FAILED = "The AI service did not answer. Your question is saved. Try again in a few minutes.";
+const AI_SERVICE_FAILED = "The AI service returned an error. Your question is saved. Try again in a few minutes.";
 
 const LENGTH_LIMIT_NOTICE = "\n\n_This answer reached its length limit. Ask Copilot to continue._";
 
