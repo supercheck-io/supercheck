@@ -26,8 +26,9 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
     try {
       await page.goto('/requirements/new', { waitUntil: 'load' });
       await waitForHydration(page);
-      await page.getByLabel('Title').fill(title);
-      await page.getByLabel('Description').fill('Original E2E requirement description');
+      // By role: while the page streams in, a hidden second copy of the form can be in the DOM.
+      await page.getByRole('textbox', { name: 'Title' }).fill(title);
+      await page.getByRole('textbox', { name: 'Description' }).fill('Original E2E requirement description');
       await page.getByRole('button', { name: 'Create Requirement', exact: true }).click();
       await expect(page).toHaveURL(/\/requirements(?:\?|$)/);
 
@@ -47,8 +48,8 @@ test.describe('Requirements lifecycle @requirements @critical', () => {
       await openRequirementFromList(page, title);
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/requirements/edit/${requirementId}$`));
-      await page.getByLabel('Title').fill(updatedTitle);
-      await page.getByLabel('Description').fill('Updated E2E requirement description');
+      await page.getByRole('textbox', { name: 'Title' }).fill(updatedTitle);
+      await page.getByRole('textbox', { name: 'Description' }).fill('Updated E2E requirement description');
       // Saving is refused ("Linked tests haven't loaded yet") until that fetch finishes, so click again until it saves.
       await expect(async () => {
         if (/\/requirements\/edit\//.test(page.url())) {
