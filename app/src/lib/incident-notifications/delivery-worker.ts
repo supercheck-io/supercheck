@@ -40,6 +40,8 @@ const ENQUEUE_LEASE_MS = 5 * 60 * 1000;
 // still pending (the not-exists guard in the enqueue query keeps updates in order), so a failing endpoint delays them by up to that window.
 export const MAX_DELIVERY_ATTEMPTS = 6;
 export const DELIVERY_BACKOFF_BASE_MS = 60_000;
+// BullMQ's highest priority number (lowest priority).
+const MAX_JOB_PRIORITY = 2_097_152;
 const RETENTION_DELETE_BATCH = 1000;
 const MAX_RETENTION_BATCHES = 50;
 const TERMINAL_DELIVERY_STATUSES = ["delivered", "failed", "skipped"] as const;
@@ -94,7 +96,9 @@ export async function enqueuePendingDeliveries(queue: Queue) {
         if (state === "completed" || state === "failed")
           await previous.remove();
       }
-      await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, attempts: MAX_DELIVERY_ATTEMPTS, backoff: { type: "exponential", delay: DELIVERY_BACKOFF_BASE_MS }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
+      // Incidents take turns: the first delivery of each goes before the second of any, so one with thousands of
+      // subscribers does not hold up the others. The tick has no priority, which BullMQ runs before all of these.
+      await queue.add("deliver", { deliveryId: delivery.id }, { jobId: delivery.id, priority: Math.min(Number(delivery.position), MAX_JOB_PRIORITY), attempts: MAX_DELIVERY_ATTEMPTS, backoff: { type: "exponential", delay: DELIVERY_BACKOFF_BASE_MS }, removeOnComplete: { age: 86400, count: 1000 }, removeOnFail: { age: 604800, count: 1000 } });
       queuedIds.push(delivery.id);
     }
     queued += pending.length;
@@ -178,10 +182,21 @@ async function expandPendingEvents(limit: number): Promise<number> {
 }
 
 async function findPendableDeliveries(limit: number, excludeIds: string[]) {
-  return db
-    .select({ id: deliveries.id })
+  // The place of each unsent delivery in its incident's line. Queued ones count too, so a later tick carries on behind them.
+  const line = db
+    .select({
+      id: deliveries.id,
+      position: sql<number>`row_number() over (partition by ${events.incidentId} order by ${deliveries.id})`.as("position"),
+    })
     .from(deliveries)
     .innerJoin(events, eq(events.id, deliveries.eventId))
+    .where(eq(deliveries.status, "pending"))
+    .as("line");
+  return db
+    .select({ id: deliveries.id, position: line.position })
+    .from(deliveries)
+    .innerJoin(events, eq(events.id, deliveries.eventId))
+    .innerJoin(line, eq(line.id, deliveries.id))
     .where(
       and(
         eq(deliveries.status, "pending"),
@@ -215,6 +230,7 @@ async function findPendableDeliveries(limit: number, excludeIds: string[]) {
   )`,
       ),
     )
+    .orderBy(line.position, deliveries.id)
     .limit(limit);
 }
 
