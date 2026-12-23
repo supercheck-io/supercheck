@@ -1522,6 +1522,67 @@ describe('K6ExecutionService', () => {
       },
     );
 
+    it('redacts a secret in a crossed threshold from the failure reason', async () => {
+      const fs = jest.requireMock('fs/promises');
+      fs.readdir = jest.fn().mockResolvedValue([]);
+      fs.readFile.mockResolvedValueOnce(
+        JSON.stringify({
+          metrics: {
+            'http_req_duration{url:https://api.test/?key=super-secret-value}': {
+              thresholds: { 'p(95)<600': true },
+            },
+          },
+        }),
+      );
+      fs.rename = jest.fn().mockResolvedValue(undefined);
+      fs.copyFile = jest.fn().mockResolvedValue(undefined);
+      Object.assign(mockS3Service, {
+        prepareFileVariables: jest
+          .fn()
+          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        getBaseUrlForEntity: jest
+          .fn()
+          .mockReturnValue('https://example.com/run'),
+      });
+      Object.assign(mockDbService, {
+        storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+      });
+      jest
+        .spyOn(service, 'allocateDashboardPort' as never)
+        .mockResolvedValue(0 as never);
+      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+        exitCode: 99,
+        billableMs: 1000,
+        stdout: '',
+        stderr: '',
+        error: null,
+        timedOut: false,
+      } as never);
+      mockVariableResolverService.resolveProjectVariables.mockResolvedValueOnce(
+        {
+          variables: {},
+          secrets: { TOKEN: 'super-secret-value' },
+          files: {},
+        },
+      );
+
+      const result = await service.runK6Test({
+        runId: 'run-1',
+        testId: 'test-1',
+        organizationId: 'org-1',
+        projectId: 'project-1',
+        tests: [],
+        script: "export default function() { getSecret('TOKEN'); }",
+        location: 'local',
+      });
+
+      expect(result.error).toBe(
+        '1 threshold crossed: http_req_duration{url:https://api.test/?key=[SECRET]} p(95)<600. See the report for details.',
+      );
+    });
+
     it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {
       const fs = jest.requireMock('fs/promises');
       const { pathExists } = jest.requireMock('../../common/utils/file-search');

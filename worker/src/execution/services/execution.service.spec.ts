@@ -523,6 +523,103 @@ describe('single Playwright execution outcome', () => {
     });
   });
 
+  it('does not count job tests that never ran as passed', async () => {
+    const service = Object.create(
+      ExecutionService.prototype,
+    ) as ExecutionService;
+    const entry = (status: string, expectedStatus: string, ran?: string) => ({
+      status,
+      expectedStatus,
+      results: ran ? [{ status: ran }] : [],
+    });
+    const suite = (id: string, ...tests: unknown[]) => ({
+      file: `001-${id}.spec.ts`,
+      specs: [{ tests }],
+    });
+    Object.assign(service, {
+      logger: {
+        log: jest.fn(),
+        debug: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      },
+      activeExecutions: new Map(),
+      maxConcurrentExecutions: 1,
+      dbService: {
+        storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+        mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
+      },
+      cancellationService: { isCancelled: jest.fn().mockResolvedValue(false) },
+      s3Service: { getBaseUrlForEntity: () => 'http://s3/run-1' },
+      variableResolverService: {
+        resolveProjectVariables: jest
+          .fn()
+          .mockResolvedValue({ variables: {}, secrets: {}, files: {} }),
+      },
+      reportUploadService: {
+        uploadReport: jest
+          .fn()
+          .mockResolvedValue({ success: true, reportUrl: 'report' }),
+      },
+      admissionService: {
+        run: (
+          _org: unknown,
+          _id: unknown,
+          _kind: unknown,
+          _timeout: unknown,
+          callback: (value: undefined) => unknown,
+        ) => callback(undefined),
+      },
+      prepareFileVariables: jest
+        .fn()
+        .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+      // Playwright stops the run after a few failures; the rest is reported as skipped.
+      _executePlaywrightNativeRunner: jest.fn().mockResolvedValue({
+        success: false,
+        error: '1 failed',
+        stdout: '',
+        stderr: '',
+      }),
+      loadPlaywrightReport: async () => ({
+        suites: [
+          suite('passed', entry('expected', 'passed', 'passed')),
+          suite('failed', entry('unexpected', 'passed', 'failed')),
+          suite('skipped-by-script', entry('skipped', 'skipped', 'skipped')),
+          suite('never-ran', entry('skipped', 'passed')),
+          suite(
+            'partly-ran',
+            entry('expected', 'passed', 'passed'),
+            entry('skipped', 'passed'),
+          ),
+        ],
+      }),
+    });
+
+    const result = await service.runJob({
+      jobId: 'job-1',
+      runId: 'run-1',
+      testScripts: [
+        'passed',
+        'failed',
+        'skipped-by-script',
+        'never-ran',
+        'partly-ran',
+      ].map((id) => ({ id, name: id, script: "test('x', () => {})" })),
+    } as Parameters<ExecutionService['runJob']>[0]);
+
+    expect(
+      Object.fromEntries(
+        result.results.map((test) => [test.testId, test.success]),
+      ),
+    ).toEqual({
+      passed: true,
+      failed: false,
+      'skipped-by-script': true,
+      'never-ran': false,
+      'partly-ran': false,
+    });
+  });
+
   it('keeps the whole first error line, so a secret late in a long line is still redacted whole', async () => {
     const secret = 'sk-live-0123456789abcdef';
     const message = `${'x'.repeat(190)} ${secret} tail`;

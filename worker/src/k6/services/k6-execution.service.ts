@@ -836,7 +836,11 @@ export class K6ExecutionService {
       // A non-zero exit with no summary is an execution error even when stderr was empty.
       const executionError =
         (summary && !timedOut && !interrupted && !execResult.cancelled
-          ? k6FailureReason(summary, exitCode)
+          ? // Threshold names and URL tags come from the script, so they can hold a secret.
+            this.redactSecretsFromText(
+              k6FailureReason(summary, exitCode),
+              redactionSecrets,
+            )
           : null) ||
         execResult.error ||
         (!summary && !execResult.cancelled && exitCode !== 0

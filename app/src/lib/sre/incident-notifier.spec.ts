@@ -722,6 +722,18 @@ describe("commander_set", () => {
     expect(fetchPublicEndpoint).not.toHaveBeenCalled();
   });
 
+  it("emails each commander when the commander changes twice within the dedupe window", async () => {
+    const second = { id: "second", name: "Sam", email: "sam@example.com" };
+    mockAssignable = [...mockAssignable, { id: "second" }];
+    const claimed = new Set<string>();
+    redisSet.mockImplementation(async (key: string) => (claimed.has(key) ? null : (claimed.add(key), "OK")));
+    selectQueue.push([{ ...incident, commanderUserId: "commander" }], [...people, commander]);
+    await notifyIncidentEvent(input);
+    selectQueue.push([{ ...incident, commanderUserId: "second" }], [...people, second]);
+    await notifyIncidentEvent({ ...input, commanderUserId: "second" });
+    expect(sendEmailToMultiple.mock.calls.map(([mail]) => mail.recipients)).toEqual([["cam@example.com"], ["sam@example.com"]]);
+  });
+
   it("sends nothing to someone who made themselves commander or who can no longer act", async () => {
     selectQueue.push([{ ...incident, commanderUserId: "actor" }], people);
     await notifyIncidentEvent({ ...input, commanderUserId: "actor" });
