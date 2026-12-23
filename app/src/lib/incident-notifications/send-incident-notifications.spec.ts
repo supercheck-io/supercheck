@@ -149,6 +149,20 @@ it("tells subscribers a cancelled maintenance was cancelled, not resolved; compl
   }
 });
 
+it("tells subscribers a started maintenance is under maintenance, and leaves an incident being monitored as it is", async () => {
+  process.env.SECRET_ENCRYPTION_KEY = KEY;
+  jest.mocked(resolveSubscribers).mockResolvedValue([{ ...base, id: ID }] as never);
+  try {
+    for (const [scheduledFor, expected] of [[new Date("2026-11-24T02:00:00Z"), "under_maintenance"], [null, "monitoring"]] as const) {
+      Object.assign(incident, { status: "monitoring", scheduledFor });
+      await sendIncidentNotifications("incident-1", "page-1");
+      expect(renderIncidentNotificationEmail).toHaveBeenLastCalledWith(expect.objectContaining({ incidentStatus: expected }));
+    }
+  } finally {
+    Object.assign(incident, { status: "investigating", scheduledFor: null });
+  }
+});
+
 describe("without SECRET_ENCRYPTION_KEY", () => {
   beforeEach(() => {
     delete process.env.SECRET_ENCRYPTION_KEY;

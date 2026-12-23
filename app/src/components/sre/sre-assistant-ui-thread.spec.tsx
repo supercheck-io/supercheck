@@ -179,6 +179,7 @@ describe("getQuickRepliesForAssistantText", () => {
   });
 
   it("does not offer a chart for incident numbers", () => {
+    expect(getQuickRepliesForAssistantText("Acknowledging #1 (Checkout API latency above 2s) is waiting for you. #1")).toEqual([]);
     expect(getQuickRepliesForAssistantText("Acknowledging INC-1 (Checkout API latency above 2s) is waiting for you. INC-1")).toEqual([]);
   });
 

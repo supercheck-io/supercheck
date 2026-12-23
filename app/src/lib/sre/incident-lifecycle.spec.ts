@@ -25,7 +25,7 @@ function chain(result: unknown[]) {
 const executor = {
   select: jest.fn(() => chain(selectQueue.shift() ?? [])),
   update: jest.fn(() => chain(updateQueue.shift() ?? [])),
-  insert: jest.fn(() => chain([])),
+  insert: jest.fn(() => chain([{ id: "event-1" }])),
   // The organization lock.
   execute: jest.fn(async () => []),
   // Savepoint: runs against the same mock.
@@ -46,6 +46,8 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn().mockResolvedVa
 jest.mock("./incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("./incident-watchers", () => ({ watchIncident: jest.fn().mockResolvedValue(undefined) }));
 
+import { PgDialect } from "drizzle-orm/pg-core";
+
 import { logAuditEvent } from "@/lib/audit-logger";
 import { sreIncidents } from "@/db/schema";
 
@@ -58,6 +60,7 @@ import {
   applySourceRecovery,
   getDefaultAssigneeId,
   getSourceRecoveredAt,
+  markIncidentUpdatePosted,
   reopenRecentlyAutoResolved,
   resolveIncident,
   unassignRevokedUser,
@@ -270,11 +273,23 @@ describe("addIncidentUpdate", () => {
     selectQueue.push([]);
     expect(await addIncidentUpdate(actor, incidentId, "hi")).toMatchObject({ ok: false, code: "not_found" });
     selectQueue.push([ref]);
-    expect(await addIncidentUpdate(actor, incidentId, " Checking logs ")).toMatchObject({ ok: true });
+    expect(await addIncidentUpdate(actor, incidentId, " Checking logs ")).toMatchObject({ ok: true, eventId: "event-1" });
     expect(inserts[0]).toMatchObject({ eventType: "comment", eventData: { text: "Checking logs" } });
     // The commenter follows the incident, and watchers are told about the note.
     expect(watchIncident).toHaveBeenCalledWith(expect.anything(), incidentId, actor.userId);
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commented", detail: "Checking logs", actorUserId: actor.userId }));
+  });
+});
+
+describe("markIncidentUpdatePosted", () => {
+  it("adds the flag to the stored note without replacing its text", async () => {
+    await markIncidentUpdatePosted("event-1");
+    const node = executor.update.mock.results.at(-1)!.value;
+    const { eventData } = node.set.mock.calls[0][0];
+    const query = new PgDialect().sqlToQuery(eventData);
+    expect(query.sql).toContain("||");
+    expect(query.params).toEqual([JSON.stringify({ postedToStatusPage: true })]);
+    expect(new PgDialect().sqlToQuery(node.where.mock.calls[0][0]).params).toEqual(["event-1"]);
   });
 });
 

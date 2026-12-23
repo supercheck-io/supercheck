@@ -652,7 +652,7 @@ export async function addIncidentUpdate(
   actor: IncidentActor,
   incidentId: string,
   rawText: string,
-): Promise<LifecycleResult<{ incident: IncidentRef }>> {
+): Promise<LifecycleResult<{ incident: IncidentRef; eventId: string }>> {
   const text = rawText.trim();
   if (!text || text.length > MAX_INCIDENT_UPDATE_LENGTH) {
     return {
@@ -674,21 +674,30 @@ export async function addIncidentUpdate(
     return { ok: false, code: "not_found", error: "Incident not found or access denied" };
   }
   const now = new Date();
-  await db.transaction(async (tx) => {
-    await tx.insert(sreIncidentTimelineEvents).values({
+  const eventId = await db.transaction(async (tx) => {
+    const [event] = await tx.insert(sreIncidentTimelineEvents).values({
       incidentId,
       eventType: "comment",
       eventData: { text },
       actorType: "user",
       actorUserId: actor.userId,
       createdAt: now,
-    });
+    }).returning({ id: sreIncidentTimelineEvents.id });
     // Anyone who comments follows the incident until they unwatch.
     await watchIncident(tx, incidentId, actor.userId);
+    return event!.id;
   });
   await audit(actor, "sre_incident_update_added", incident, {});
   notify(actor, incidentId, "commented", { detail: text });
-  return { ok: true, incident };
+  return { ok: true, incident, eventId };
+}
+
+/** Marks a note from `addIncidentUpdate` as public, once at least one status page took it. */
+export async function markIncidentUpdatePosted(eventId: string) {
+  await db
+    .update(sreIncidentTimelineEvents)
+    .set({ eventData: sql`${sreIncidentTimelineEvents.eventData} || ${JSON.stringify({ postedToStatusPage: true })}::jsonb` })
+    .where(eq(sreIncidentTimelineEvents.id, eventId));
 }
 
 // --- Alert-driven (system) transitions -------------------------------------
