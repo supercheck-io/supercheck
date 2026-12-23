@@ -34,6 +34,7 @@ const bodySchema = z
     notifySubscribers: z.boolean().default(false),
     startedAt: isoInstant.optional(),
     resolvedAt: isoInstant.optional(),
+    sreIncidentId: createIncidentSchema.shape.sreIncidentId,
   })
   .strict();
 

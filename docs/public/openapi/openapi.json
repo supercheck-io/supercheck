@@ -17597,6 +17597,11 @@
                   "resolvedAt": {
                     "type": "string",
                     "format": "date-time"
+                  },
+                  "sreIncidentId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The team's own incident this post belongs to. Resolving that incident can then resolve this one."
                   }
                 }
               }
