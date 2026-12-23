@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { runs } from "@/db/schema";
+import { RUN_CANCELLATION_MARKER } from "@/lib/run-cancellation-marker";
 
 /**
  * Job alerts are sent by the worker. A run that fails before it reaches one records the alert it owes on the run
@@ -12,7 +13,7 @@ export function owedJobAlert(finalStatus: "failed" | "error" = "failed") {
   };
 }
 
-/** The run's metadata plus the owed alert, for the update that fails it. A run without a job owes none. */
+/** The run's metadata plus the owed alert, for the update that fails it. A cancelled run, or one without a job, owes none. */
 export function withOwedJobAlert(finalStatus?: "failed" | "error"): SQL {
-  return sql`CASE WHEN ${runs.jobId} IS NULL THEN ${runs.metadata} ELSE coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(owedJobAlert(finalStatus))}::text::jsonb END`;
+  return sql`CASE WHEN ${runs.jobId} IS NULL OR ${runs.errorDetails} IS NOT DISTINCT FROM ${RUN_CANCELLATION_MARKER} THEN ${runs.metadata} ELSE coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(owedJobAlert(finalStatus))}::text::jsonb END`;
 }

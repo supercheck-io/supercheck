@@ -33,6 +33,9 @@ import { schedulerCoversTick } from './scheduler-entries';
 
 const logger = queueLogger;
 
+/** A used-up allowance is a billing state, told by billing emails like a blocked run, not a failing job. */
+const isAllowanceUsedUp = (error: unknown) => error instanceof ExecutionWorkloadError && error.status === 402;
+
 /** Job scheduler id (and template job name) of a scheduled job. */
 export const jobSchedulerId = (jobId: string) => `scheduled-job-${jobId}`;
 /** Every job schedule runs in UTC (the previous release's legacy repeatables did too, so their md5 keys match). */
@@ -542,7 +545,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
-            metadata: withOwedJobAlert(),
+            ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };
@@ -586,7 +589,7 @@ export async function processScheduledJob(
             status: 'failed',
             completedAt: new Date(),
             errorDetails: getSafeExecutionQueueErrorDetails(error),
-            metadata: withOwedJobAlert(),
+            ...(isAllowanceUsedUp(error) ? {} : { metadata: withOwedJobAlert() }),
           })
           .where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return { success: false };

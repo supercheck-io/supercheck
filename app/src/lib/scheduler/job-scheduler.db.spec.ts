@@ -200,6 +200,20 @@ describe("a run that fails before it reaches a worker owes its job alert", () =>
     expect((run.metadata as { pendingJobAlert: { dueAt: number } }).pendingJobAlert.dueAt).toBeLessThanOrEqual(Date.now() / 1000);
   });
 
+  it("owes nothing when the plan's allowance is used up, or when the user cancelled the run", async () => {
+    const { ExecutionWorkloadError } = jest.requireActual("@/lib/execution/execution-policy");
+    (addJobToQueue as jest.Mock).mockRejectedValueOnce(new ExecutionWorkloadError("Trial browser execution quota exhausted", 402));
+    await processScheduledJob(tick("repeat:h:4"));
+    (addJobToQueue as jest.Mock).mockImplementationOnce(async ({ runId }: { runId: string }) => {
+      await mockDatabase.update(schema.runs).set({ errorDetails: "Cancellation requested by user" }).where(eq(schema.runs.id, runId));
+      throw new Error("boom");
+    });
+    await processScheduledJob(tick("repeat:h:5"));
+    const runs = await runsOf();
+    expect(runs.map((r) => r.status)).toEqual(["failed", "failed"]);
+    for (const run of runs) expect(run.metadata).not.toHaveProperty("pendingJobAlert");
+  });
+
   it("alerts for an unexpected error only once BullMQ has no attempt left", async () => {
     const failing = (attemptsMade: number) => {
       const real = mockDatabase.update.bind(mockDatabase);
