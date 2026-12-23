@@ -214,6 +214,7 @@ The application stores platform data in PostgreSQL, schedules work through Redis
 | [`worker/`](worker/) | NestJS orchestration and execution worker | AGPL-3.0-only |
 | [`cli/`](cli/) | `@supercheck/cli` source and documentation | Apache-2.0 |
 | [`recorder/`](recorder/) | Browser recorder based on Playwright CRX | Apache-2.0 |
+| [`mobile/`](mobile/) | iPhone and Android app (not in the stores yet) | AGPL-3.0-only |
 | [`docs/`](docs/) | Product and deployment documentation | AGPL-3.0-only |
 | [`deploy/`](deploy/) | Docker Compose deployment assets | AGPL-3.0-only |
 
@@ -251,7 +252,7 @@ Community integrations are maintained outside the core Supercheck repository. If
 
 ## License
 
-The Supercheck app, worker (including Private Agent mode), documentation, and deployment assets are licensed under [AGPL-3.0-only](LICENSE). The [CLI](cli/LICENSE), from version 0.3.1, and [recorder](recorder/LICENSE) are Apache-2.0. Third-party licenses and notices remain in effect; earlier releases retain their original terms.
+The Supercheck app, worker (including Private Agent mode), mobile app, documentation, and deployment assets are licensed under [AGPL-3.0-only](LICENSE). The [CLI](cli/LICENSE), from version 0.3.1, and [recorder](recorder/LICENSE) are Apache-2.0. Third-party licenses and notices remain in effect; earlier releases retain their original terms.
 
 The Supercheck name and logo are covered by the [trademark policy](TRADEMARKS.md).
 

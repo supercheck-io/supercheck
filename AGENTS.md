@@ -33,6 +33,9 @@ npx tsc --noEmit -p tsconfig.json
 
 # Free tools API (from tools/)
 npm run typecheck && npm test
+
+# Mobile app (from mobile/)
+npm run typecheck && npm run lint && npm test
 ```
 
 Fix the root cause of any failure; never silence it with `eslint-disable`, `@ts-ignore`, `any`, or by skipping tests. In Claude Code, `/check` runs the always-on checks above for changed packages (not `test:db`).

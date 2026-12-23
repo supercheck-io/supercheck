@@ -12,7 +12,7 @@ for (const component of ['app', 'worker']) {
   assert.match(read(`${component}/Dockerfile`), new RegExp(`COPY --from=builder .* /${component}/LICENSE /${component}/NOTICE ./`));
 }
 
-for (const component of ['app', 'worker', 'docs']) {
+for (const component of ['app', 'worker', 'docs', 'mobile']) {
   assert.equal(json(`${component}/package.json`).license, 'AGPL-3.0-only', `${component} license`);
 }
 for (const component of ['cli', 'recorder']) {
