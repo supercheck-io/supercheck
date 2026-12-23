@@ -466,11 +466,18 @@ async function cycleShapes(input: {
       strategy, threshold, expected, to_char(first_at at time zone 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS cycles
     FROM g
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
-  // PostgreSQL cannot estimate the JSON lists above and assumes millions of rows, so it would spend about a second
-  // compiling a query that runs in milliseconds. SET LOCAL ends with the transaction, so it is safe with a pooler.
+  return executeWithoutJit<CycleShape>(query);
+}
+
+/**
+ * For a query that joins a JSON list. PostgreSQL cannot estimate such a list and assumes millions of rows, so it would
+ * spend up to a second compiling a query that runs in milliseconds. SET LOCAL ends with the transaction, so it is safe
+ * with a pooler.
+ */
+function executeWithoutJit<T extends Record<string, unknown>>(query: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
-    return tx.execute<CycleShape>(query);
+    return tx.execute<T>(query);
   });
 }
 
@@ -1764,7 +1771,7 @@ export class MonitorAggregationService {
     }
 
     const soloRanges = toRecords(0);
-    const solo = soloRanges.length === 0 ? [] : await db.execute<{ monitor_id: string; total: number; up: number }>(sql`
+    const solo = soloRanges.length === 0 ? [] : await executeWithoutJit<{ monitor_id: string; total: number; up: number }>(sql`
       SELECT ${monitorResults.monitorId} AS monitor_id, count(*)::int AS total,
              (count(*) filter (where ${monitorResults.isUp}))::int AS up
       FROM jsonb_to_recordset(${JSON.stringify(soloRanges)}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)
@@ -1852,7 +1859,7 @@ export class MonitorAggregationService {
       if (policy && shape.recent && shape.observed < policy.expected) continue;
       add(shape.monitor_id, shape.day, shape.cycles, cycleUpFromCounts(policy || null, shape.observed, shape.up) ? shape.cycles : 0);
     }
-    const solo = await db.execute<{ monitor_id: string; day: string; total: number; up: number }>(sql`
+    const solo = await executeWithoutJit<{ monitor_id: string; day: string; total: number; up: number }>(sql`
       SELECT ${monitorResults.monitorId} AS monitor_id, to_char(${monitorResults.checkedAt} at time zone 'UTC', 'YYYY-MM-DD') AS day,
              count(*)::int AS total, (count(*) filter (where ${monitorResults.isUp}))::int AS up
       FROM jsonb_to_recordset(${dayRanges}::jsonb) AS g(m uuid, f timestamptz, t timestamptz)

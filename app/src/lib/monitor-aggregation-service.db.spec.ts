@@ -675,11 +675,14 @@ describe("cycle counting for status pages and dashboards", () => {
       plans.length = 0;
       const counts = await monitorAggregationService.getCheckCountsForMonitors([monitorId], new Date(now.getTime() - 3_600_000), now);
 
+      await monitorAggregationService.getRawCycleCountsForDays([{ monitorId, day: now.toISOString().slice(0, 10) }], now);
+
       expect(counts.get(monitorId)).toMatchObject({ totalChecks: 1, successfulChecks: 1 });
-      const cycles = plans.filter((plan) => plan.includes("monitor_cycles"));
-      expect(cycles).toHaveLength(1);
-      expect(cycles[0]).not.toContain("JIT:");
-      // Only this query: the session keeps its setting.
+      // Grouped and ungrouped checks, for the hours and for the days.
+      const listed = plans.filter((plan) => plan.includes("jsonb_to_recordset"));
+      expect(listed).toHaveLength(4);
+      expect(listed.filter((plan) => plan.includes("JIT:"))).toEqual([]);
+      // Only these queries: the session keeps its setting.
       expect((await explained`SHOW jit`)[0].jit).toBe("on");
     } finally {
       mockDatabase = original;
