@@ -25,7 +25,7 @@ import type { Queue } from "bullmq";
 
 const EVENT_BATCH_SIZE = 25;
 const MAX_EVENTS_PER_TICK = 500;
-// Few enough that a new incident's first notices wait seconds, not for thousands of another page's subscribers.
+// Topped up every tick: enough to keep sending, few enough that a new incident's first notices do not wait for thousands of another page's subscribers.
 export const MAX_QUEUED_DELIVERIES = 500;
 export const DEFAULT_DELIVERY_RETENTION_DAYS = 30;
 const RETENTION_INTERVAL_MS = 60 * 60 * 1000;
