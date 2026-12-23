@@ -227,6 +227,14 @@ it("keeps going until every due component was looked at, in transactions of a bo
   expect(rows.every((row) => row.lastReconciledAt)).toBe(true);
 });
 
+it("goes on to the next batch when another component became due while one was read", async () => {
+  await mockDatabase.insert(schema.statusPageComponents).values(Array.from({ length: 1100 }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}`, lastReconciledAt: new Date(Date.now() - 60000 + i) })));
+  // A row never reconciled sorts first, so it takes a place in the second reading of the batch.
+  await tickWithEditAfterListing(() => client`INSERT INTO status_page_components (id, status_page_id, name) VALUES (${randomUUID()}, ${pageId}, 'Late')`);
+  const rows = await mockDatabase.query.statusPageComponents.findMany();
+  expect(rows.filter((row) => !row.lastReconciledAt || row.lastReconciledAt < row.updatedAt!)).toEqual([]);
+});
+
 it("finishes the tick when a person reopens the automatic incident during it", async () => {
   const [other] = await mockDatabase.insert(schema.statusPageComponents).values({ statusPageId: pageId, name: "Other" }).returning();
   await mockDatabase.update(schema.statusPageComponents).set({ autoCreateIncidents: true, updatedAt: new Date() }).where(eq(schema.statusPageComponents.id, componentId));

@@ -345,7 +345,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
   return true;
 }
 
-/** Returns how many components it looked at, or null when another replica holds the reconcile lock. */
+/** Returns how many components were due, up to the batch size, or null when another replica holds the reconcile lock. */
 async function reconcileBatch(): Promise<number | null> {
   // A transaction lock makes the singleton tick safe across app replicas and retries.
   return db.transaction(async (tx) => {
@@ -451,7 +451,8 @@ async function reconcileBatch(): Promise<number | null> {
           .values({ incidentId: incident.id, updateId: update.id });
     }
     const reconciledAt = new Date();
-    const components = (await selectBatch()).filter((component) => lockedIds.has(component.id));
+    const due = await selectBatch();
+    const components = due.filter((component) => lockedIds.has(component.id));
     // One read of everything the batch needs, whatever its size: a query per component held these locks for seconds.
     // The components are locked above and each component only changes its own rows below, so nothing read here goes stale.
     const batchIds = components.map((component) => component.id);
@@ -643,7 +644,7 @@ async function reconcileBatch(): Promise<number | null> {
             .values({ incidentId: automatic.id, updateId: update.id });
       }
     }
-    return components.length;
+    return due.length;
   });
 }
 
