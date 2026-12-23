@@ -945,7 +945,7 @@ export async function PUT(request: Request) {
         name: jobData.name,
         description: effectiveDescription,
         // An inherited value only applies if the job is unchanged since it was read here.
-        ...((scheduleOmitted || descriptionOmitted || alertsOmitted) && existingJob[0].updatedAt ? { expectedUpdatedAt: existingJob[0].updatedAt.toISOString() } : {}),
+        ...(scheduleOmitted || descriptionOmitted || alertsOmitted ? { expectedUpdatedAt: existingJob[0].updatedAt?.toISOString() ?? null } : {}),
         cronSchedule: effectiveCron || undefined,
         tests: jobData.tests.map((test) => ({ id: test.id })),
         alertConfig: jobData.alertConfig

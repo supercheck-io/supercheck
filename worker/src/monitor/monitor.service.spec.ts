@@ -4708,6 +4708,52 @@ describe('MonitorService', () => {
         execute.mockRestore();
       });
 
+      it('has no result when the lost location was failing and its monitor is down', async () => {
+        const execute = jest.spyOn(service, 'executeMonitor');
+        const lost = new CheckInterruptedError('lost');
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: 'monitor-1',
+          status: 'down',
+          config: null,
+        });
+        jest
+          .spyOn(service['locationService'], 'getEffectiveLocations')
+          .mockReturnValue(['us-east', 'eu-central'] as never);
+        const up = { location: 'us-east', status: 'up', isUp: true };
+        const run = (last: { isUp: boolean } | undefined) => {
+          mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce(
+            last,
+          );
+          execute
+            .mockResolvedValueOnce(up as never)
+            .mockRejectedValueOnce(lost);
+          return service.executeMonitorWithLocations({
+            monitorId: 'monitor-1',
+            type: 'synthetic_test',
+            target: '',
+          } as never);
+        };
+        // us-east alone would read as a recovery of the outage in eu-central.
+        await expect(run({ isUp: false })).rejects.toBe(lost);
+        await expect(run({ isUp: true })).resolves.toEqual([up]);
+        execute.mockRestore();
+      });
+
+      it('treats an unreadable last result as failing, and needs none while the monitor is up', async () => {
+        const { findFirst } = mockDbService.db.query.monitors;
+        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'down' });
+        mockDbService.db.query.monitorResults.findFirst.mockRejectedValueOnce(
+          new Error('db down'),
+        );
+        await expect(
+          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+        ).resolves.toBe(true);
+        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'up' });
+        await expect(
+          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+        ).resolves.toBe(false);
+      });
+
       it('does not hold a finished or interrupted check while Redis is down', async () => {
         redis.del.mockReturnValue(new Promise(() => {}));
         expect(await check('ok')).toBe('up');

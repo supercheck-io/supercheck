@@ -742,8 +742,16 @@ export class MonitorDynamicWorkerService
         this.logger.warn(
           `Monitor ${job.data.monitorId} check skipped: ${error.message}`,
         );
-        // Only this region has no result; the others still count.
-        await this.closeSkippedGroup(job, true);
+        // Only this region has no result; the others still count, unless it was the failing one: without it they
+        // would read as a recovery, so the cycle then ends without a verdict.
+        const { monitorId, executionLocation } = job.data;
+        const noVerdict =
+          !!executionLocation &&
+          (await this.monitorService.lostRegionWasFailing(
+            monitorId,
+            executionLocation,
+          ));
+        await this.closeSkippedGroup(job, !noVerdict);
         return null;
       }
       if (!(error instanceof ExecutionCapacityError)) throw error;

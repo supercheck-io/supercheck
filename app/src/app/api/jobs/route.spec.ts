@@ -383,15 +383,17 @@ describe("Jobs route regressions", () => {
     expect((updateJob as jest.Mock).mock.calls[0][0]).not.toHaveProperty("status");
   });
 
-  it("PUT /api/jobs keeps the stored description and alerts, guards inherited fields with updatedAt, and maps a conflict to 409", async () => {
+  it.each([
+    ["updatedAt", new Date("2026-01-01T00:00:00.000Z"), "2026-01-01T00:00:00.000Z"],
+    ["the null updatedAt of a job never updated", null, null],
+  ])("PUT /api/jobs keeps the stored description and alerts, guards inherited fields with %s, and maps a conflict to 409", async (_label, stored, expected) => {
     const jobId = "00000000-0000-4000-8000-000000000006";
-    const updatedAt = new Date("2026-01-01T00:00:00.000Z");
     const alertConfig = { enabled: true, notificationProviders: ["n1"], alertOnFailure: true };
     mockDb.select
       .mockReturnValueOnce({
         from: jest.fn().mockReturnValue({
           where: jest.fn().mockReturnValue({
-            limit: jest.fn().mockResolvedValue([{ id: jobId, projectId: "project-1", organizationId: "org-1", jobType: "playwright", cronSchedule: "5 * * * *", description: "Stored", alertConfig, updatedAt }]),
+            limit: jest.fn().mockResolvedValue([{ id: jobId, projectId: "project-1", organizationId: "org-1", jobType: "playwright", cronSchedule: "5 * * * *", description: "Stored", alertConfig, updatedAt: stored }]),
           }),
         }),
       })
@@ -406,7 +408,7 @@ describe("Jobs route regressions", () => {
 
     expect(response.status).toBe(409);
     expect(updateJob).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Stored", alertConfig, expectedUpdatedAt: updatedAt.toISOString() }),
+      expect.objectContaining({ description: "Stored", alertConfig, expectedUpdatedAt: expected }),
       expect.objectContaining({ inherited: { cronSchedule: true, description: true, alertConfig: true } }),
     );
   });
