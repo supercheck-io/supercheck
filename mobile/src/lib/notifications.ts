@@ -1,0 +1,115 @@
+import * as Application from "expo-application";
+import Constants from "expo-constants";
+import * as Device from "expo-device";
+import * as Notifications from "expo-notifications";
+import { Linking, Platform } from "react-native";
+
+import { api } from "@/lib/api";
+import { ACKNOWLEDGE } from "@/lib/notification-actions";
+import { getSession } from "@/lib/session";
+import type { DeviceSettings } from "@/lib/types";
+
+/** Set in builds Apple allows to sound through silent mode and Do Not Disturb. */
+const CRITICAL_ALERTS = Constants.expoConfig?.extra?.criticalAlerts === true;
+
+/** `blocked`: the system will not ask again, so only its own settings can change it. */
+export type AlertPermission = "granted" | "ask" | "blocked";
+
+const toPermission = (status: Notifications.NotificationPermissionsStatus): AlertPermission =>
+  status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL ? "granted" : status.canAskAgain ? "ask" : "blocked";
+
+export async function getAlertPermission(): Promise<AlertPermission> {
+  return Platform.OS === "web" ? "blocked" : toPermission(await Notifications.getPermissionsAsync());
+}
+
+export async function requestAlertPermission(): Promise<AlertPermission> {
+  if (Platform.OS === "web") return "blocked";
+  // Android 13 and later only asks once a channel exists.
+  await prepareNotifications();
+  return toPermission(
+    await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false, ...(CRITICAL_ALERTS ? { allowCriticalAlerts: true } : {}) } }),
+  );
+}
+
+let prepared: Promise<void> | undefined;
+
+/** The channels and buttons the server's notifications name (app/src/lib/mobile/push-client.ts). Android hides one with an unknown channel. */
+export function prepareNotifications(): Promise<void> {
+  prepared ??= (async () => {
+    if (Platform.OS === "web") return;
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+    });
+    if (Platform.OS === "android") {
+      const { AndroidImportance, AndroidNotificationVisibility } = Notifications;
+      await Promise.all([
+        Notifications.setNotificationChannelAsync("urgent", {
+          name: "Urgent: severity 1 and 2",
+          importance: AndroidImportance.MAX,
+          // Android applies this only once the person allows it on the channel's own settings screen.
+          bypassDnd: true,
+          sound: "default",
+          enableVibrate: true,
+          vibrationPattern: [0, 400, 200, 400, 200, 400],
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          // Heard at the alarm volume, which silent mode leaves alone.
+          audioAttributes: {
+            usage: Notifications.AndroidAudioUsage.ALARM,
+            contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+            flags: { enforceAudibility: true, requestHardwareAudioVideoSynchronization: false },
+          },
+        }),
+        Notifications.setNotificationChannelAsync("alerts", { name: "Alerts", importance: AndroidImportance.HIGH, sound: "default", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC }),
+        Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
+      ]);
+    }
+    await Notifications.setNotificationCategoryAsync("incident", [
+      // Unlocking first: anyone holding the phone could otherwise tell the team that the incident is in hand.
+      { identifier: ACKNOWLEDGE, buttonTitle: "Acknowledge", options: { opensAppToForeground: false, isAuthenticationRequired: true } },
+      { identifier: "open", buttonTitle: "Open", options: { opensAppToForeground: true } },
+    ]);
+  })().catch((error: unknown) => {
+    prepared = undefined;
+    throw error;
+  });
+  return prepared;
+}
+
+/** Tells the server how to reach this phone now. Runs each time the app opens: tokens and permissions change without notice. */
+export async function registerDevice(): Promise<DeviceSettings | null> {
+  if (!getSession() || Platform.OS === "web") return null;
+  await prepareNotifications();
+  const permission = await Notifications.getPermissionsAsync();
+  let pushToken: string | null | undefined = null;
+  if (toPermission(permission) === "granted") {
+    const projectId = Constants.easConfig?.projectId ?? (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId;
+    // A simulator, or a build without a push project, has no token. A failed request keeps the token the server has.
+    pushToken = Device.isDevice && projectId ? await Notifications.getExpoPushTokenAsync({ projectId }).then((token) => token.data).catch(() => undefined) : null;
+  }
+  const { device } = await api<{ device: DeviceSettings }>("/api/mobile/device", {
+    method: "PATCH",
+    body: {
+      ...(pushToken === undefined ? {} : { pushToken }),
+      criticalAllowed: permission.ios?.allowsCriticalAlerts === true,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
+    },
+  });
+  return device;
+}
+
+/** Whether the system lets urgent alerts through its silent mode, which only the person can allow. */
+export async function urgentAlertsAllowed(): Promise<boolean> {
+  if (Platform.OS === "android") return (await Notifications.getNotificationChannelAsync("urgent"))?.bypassDnd === true;
+  return Platform.OS === "ios" && (await Notifications.getPermissionsAsync()).ios?.allowsCriticalAlerts === true;
+}
+
+/** Opens the system screen where this app's alerts are allowed; on Android straight at the urgent ones. */
+export async function openAlertSettings(permission: AlertPermission): Promise<void> {
+  if (Platform.OS === "android" && permission === "granted" && Application.applicationId) {
+    await Linking.sendIntent("android.settings.CHANNEL_NOTIFICATION_SETTINGS", [
+      { key: "android.provider.extra.APP_PACKAGE", value: Application.applicationId },
+      { key: "android.provider.extra.CHANNEL_ID", value: "urgent" },
+    ]);
+  } else await Linking.openSettings();
+}

@@ -1,0 +1,45 @@
+/** Times and lengths as the app writes them, in the phone's own time zone. */
+type When = string | number | Date | null | undefined;
+
+const toDate = (value: When) => (value === null || value === undefined ? null : new Date(value));
+
+export function duration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} sec`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return `${Math.floor(hours / 24)} days`;
+}
+
+export const since = (from: When, now = Date.now()) => {
+  const date = toDate(from);
+  return date ? duration(now - date.getTime()) : "";
+};
+
+export const clock = (value: When) => toDate(value)?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) ?? "";
+
+export function day(value: When, now = new Date()): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const start = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+  const days = Math.round((start(now) - start(date)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString([], { day: "numeric", month: "short", ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+
+/** "14:05" today, "Yesterday, 14:05" or "21 Dec, 14:05" before that. */
+export const moment = (value: When, now = new Date()) => (day(value, now) === "Today" ? clock(value) : value ? `${day(value, now)}, ${clock(value)}` : "");
+
+export const milliseconds = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value).toLocaleString()} ms`);
+
+export const percent = (value: number) => `${value === 100 ? "100" : (Math.floor(value * 100) / 100).toFixed(2)}%`;
+
+/** Minutes after midnight as "22:00". */
+export const minuteOfDay = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+export const severity = (value: string | null) => (value ? `Severity ${value.replace(/\D/g, "")}` : "");
+
+export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;

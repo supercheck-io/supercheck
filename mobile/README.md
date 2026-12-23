@@ -1,0 +1,57 @@
+# Supercheck for iPhone and Android
+
+A native app for the person who gets the alert: see what is wrong, take the incident, check again, tell customers, resolve. Setting up monitors, tests and jobs stays on the web. Built with [Expo](https://docs.expo.dev/) SDK 58 and React Native.
+
+The app is not in the App Store or Google Play yet.
+
+## Run it
+
+```bash
+npm ci
+EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:3000 npm run ios      # or: npm run android
+```
+
+`EXPO_PUBLIC_SERVER_URL` is the Supercheck server to use, by an address the phone can reach; without it the app uses Supercheck Cloud. The app contains native modules, so use a development build as above, not Expo Go. `npm run ios` needs Xcode and `npm run android` needs Android Studio.
+
+`npm run web` opens the screens in a browser for quick layout work. There are no alerts, Face ID or keychain there, and a browser cannot call a server on another origin unless you put both behind one address.
+
+Push alerts need a real phone and an EAS project.
+
+## Checks
+
+```bash
+npm run typecheck && npm run lint && npm test
+npm run bundle   # what CI builds: the JavaScript for both systems
+```
+
+## How it is put together
+
+| Path | What is there |
+| --- | --- |
+| `src/app/` | Screens. The file path is the route ([Expo Router](https://docs.expo.dev/router/introduction/)) |
+| `src/components/` | Shared parts, and the sheets that ask something |
+| `src/lib/api.ts` | The only place that calls the server |
+| `src/lib/queries.ts` | What each screen loads and changes, and how often it refreshes |
+| `src/lib/notifications.ts` | Permission, Android channels, and registering the phone |
+| `src/lib/notification-actions.ts` | **Acknowledge** on a notification, also when the app is closed |
+
+- **Sign-in** happens in the system browser on the server's own page, so every sign-in method and two-factor works. The app gets a one-time code, protected with PKCE, and swaps it for a session of its own. The session is kept in the keychain or keystore, never in a backup, and can be ended from the web under **Account**.
+- **The server decides.** Screens hide what a role may not do, but every request is checked again on the server.
+- **Alerts** are sent by the Supercheck server through [Expo's push service](https://docs.expo.dev/push-notifications/overview/). They carry a short title, a short text and ids, never credentials.
+
+## Build for the stores
+
+Builds and store uploads are made by the maintainers with [EAS](https://docs.expo.dev/build/introduction/). These settings are read at build time:
+
+| Variable | Purpose |
+| --- | --- |
+| `EAS_PROJECT_ID` | The EAS project. Needed for push alerts |
+| `CRITICAL_ALERTS` | `1` once Apple has granted the Critical Alerts entitlement. Without the grant such a build cannot be signed |
+| `GOOGLE_SERVICES_JSON` | Path to the Firebase file, needed for push alerts on Android |
+| `EXPO_PUBLIC_SERVER_URL` | Another server than Supercheck Cloud |
+
+Signing keys and the Firebase file never belong in this repository.
+
+## Upgrade Expo
+
+Expo decides which React Native packages fit an SDK: run `npx expo install expo@latest --fix`, then the checks above, then try sign-in and an alert on a real iPhone and a real Android phone.

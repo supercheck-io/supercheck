@@ -1,0 +1,58 @@
+import { api, ApiError, ConnectionError } from "@/lib/api";
+import { endSession, getSession, setPreferences, startSession } from "@/lib/session";
+
+const fetchMock = globalThis.fetch as unknown as jest.Mock;
+const session = { cookie: { name: "session_token", value: "abc" }, deviceId: "device" };
+const answer = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
+
+beforeEach(async () => {
+  fetchMock.mockReset();
+  await endSession();
+  startSession(session);
+});
+
+it("sends the session, the project and the origin to our own server only", async () => {
+  setPreferences({ projectId: "p1" });
+  fetchMock.mockResolvedValue(answer(200, { fine: true }));
+  await api("/api/x", { method: "POST", body: { a: 1 } });
+  const [url, options] = fetchMock.mock.calls[0];
+  expect(url).toBe("https://app.supercheck.io/api/x");
+  expect(options).toMatchObject({ method: "POST", credentials: "omit", body: '{"a":1}' });
+  expect(options.headers).toMatchObject({ Cookie: "session_token=abc", Origin: "https://app.supercheck.io", "x-project-id": "p1" });
+  await api("/api/x", { projectId: "p2" });
+  expect(fetchMock.mock.calls[1][1].headers["x-project-id"]).toBe("p2");
+});
+
+it("tells a refusal from a lost connection", async () => {
+  fetchMock.mockResolvedValueOnce(answer(409, { error: "Resume it first.", code: "PAUSED" }));
+  await expect(api("/api/x")).rejects.toMatchObject({ message: "Resume it first.", status: 409, code: "PAUSED" });
+  fetchMock.mockResolvedValueOnce({ ok: false, status: 502, json: async () => Promise.reject(new Error("not JSON")) });
+  await expect(api("/api/x")).rejects.toBeInstanceOf(ApiError);
+  fetchMock.mockRejectedValueOnce(new TypeError("Network request failed"));
+  await expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
+  expect(getSession()).toEqual(session);
+});
+
+it("signs out when the server no longer accepts the session, but not a session started since", async () => {
+  fetchMock.mockResolvedValueOnce(answer(401, { error: "Authentication required" }));
+  await expect(api("/api/x")).rejects.toMatchObject({ status: 401 });
+  expect(getSession()).toBeNull();
+
+  startSession(session);
+  const newer = { ...session, deviceId: "second" };
+  fetchMock.mockImplementationOnce(async () => {
+    startSession(newer);
+    return answer(401, {});
+  });
+  await expect(api("/api/x")).rejects.toMatchObject({ status: 401 });
+  expect(getSession()).toEqual(newer);
+});
+
+it("gives up on a server that does not answer", async () => {
+  jest.useFakeTimers();
+  fetchMock.mockImplementation((_url, { signal }) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
+  const request = expect(api("/api/x")).rejects.toBeInstanceOf(ConnectionError);
+  jest.advanceTimersByTime(20_000);
+  await request;
+  jest.useRealTimers();
+});
