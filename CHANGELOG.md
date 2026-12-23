@@ -59,7 +59,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Playwright job timeouts.** A Playwright job that reaches its 5 minute limit now sends the **Job timeouts** alert and opens an incident, instead of being reported as an ordinary failure or not at all.
 - **Failure alerts say why.** A failed job's alert now names the first failed test or the crossed k6 thresholds, and counts passed and failed tests correctly.
 - **Reports at the time limit.** A single Playwright test that reaches its 5 minute limit now keeps its report. The extra export time is not charged.
-- **Job updates keep what you leave out.** `supercheck deploy` and `PUT /api/jobs/{id}` no longer turn off a job's alerts or clear its schedule and description when the request leaves them out. Send an empty value to clear one.
+- **Job updates keep what you leave out.** `supercheck deploy` and `PUT /api/jobs/{id}` no longer turn off a job's alerts or clear its schedule and description when the request leaves them out. Send an empty schedule or description to clear it, and `enabled: false` in the alert settings to turn alerts off.
 - **Test API.** Creating or updating a test through the API now returns the script as text, as reading it does.
 - **Monitor time range.** The range picked on a monitor's page (24h, 7d or 30d) now stays in the address, so reloading, sharing the link or going back opens the same range.
 - **Editing older monitors.** A monitor saved with an older location rule or a URL that contains credentials can be edited again.
@@ -71,7 +71,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Incident commander.** Someone made commander of an incident now gets an email.
 - **Incident wording.** Copilot now writes incident numbers as #12 like the rest of the app, the email for a started maintenance says **Under Maintenance** instead of Monitoring, maintenance emails no longer open with a line about an incident, and a note you also posted to a status page says so in **Activity**.
 - **Copilot and resolved incidents.** Copilot no longer offers to acknowledge, assign or resolve an incident that is already resolved.
-- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated for every provider, so a partial result no longer looks complete.
+- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated, except in Jira, Confluence and Notion, so a partial result no longer looks complete.
 - **Deleting a Private Agent.** The message for an agent that is still in use now says to delete its connectors, instead of moving them, which is not possible.
 - **Private Agent connector addresses.** A connector with a localhost or cloud metadata address is now refused when you save it, instead of failing when it is used.
 - **Saved query permissions.** Saved queries and alert links now say when your role does not allow a change, instead of showing a general error.

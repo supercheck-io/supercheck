@@ -186,17 +186,18 @@ describe("Jobs route regressions", () => {
     // Every query in the route is a chain that is finally awaited; resolve whichever it ends on.
     const chain = (rows: unknown[]) => {
       const node: Record<string, unknown> = {};
-      for (const method of ["from", "where", "orderBy", "limit", "offset", "innerJoin", "innerJoinLateral", "as"]) node[method] = jest.fn(() => node);
+      for (const method of ["from", "where", "orderBy", "limit", "unionAll", "offset", "innerJoin", "innerJoinLateral", "as"]) node[method] = jest.fn(() => node);
       node.then = (resolve: (value: unknown[]) => unknown) => resolve(rows);
       return node;
     };
     const encoded = Buffer.from("test('a', async () => {});").toString("base64");
 
-    // In call order: count, jobs, the latest-run lookup (two parts), the jobs' tests, the latest runs, tags.
+    // In call order: count, jobs, the latest-run lookup (three parts), the jobs' tests, the latest runs, tags.
     function mockJobWithTest(latestRuns: unknown[] = []) {
       mockDb.select
         .mockReturnValueOnce(chain([{ count: 1 }]))
         .mockReturnValueOnce(chain([{ id: "job-1", name: "Nightly", createdAt: new Date() }]))
+        .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([]))
         .mockReturnValueOnce(chain([{ jobId: "job-1", testId: "t-1", title: "A", type: "browser", script: encoded }]))
