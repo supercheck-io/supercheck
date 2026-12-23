@@ -219,9 +219,9 @@ export async function GET(request: Request) {
 
     // Query 3: Batch fetch all tags for all tests (depends on Query 2 results)
     const allTestIds = [...new Set(allJobTests.map((t) => t.testId))];
-    const allTestTags =
+    const [allTestTags, creatorOf] = await Promise.all([
       allTestIds.length > 0
-        ? await db
+        ? db
             .select({
               testId: testTags.testId,
               tagId: tags.id,
@@ -231,7 +231,9 @@ export async function GET(request: Request) {
             .from(testTags)
             .innerJoin(tags, eq(testTags.tagId, tags.id))
             .where(inArray(testTags.testId, allTestIds))
-        : [];
+        : [],
+      loadCreators(jobsResult.map((job) => job.createdByUserId)),
+    ]);
 
     // Build lookup maps for O(1) access
     // Map: jobId -> tests[]
@@ -268,7 +270,6 @@ export async function GET(request: Request) {
     });
 
     // Assemble the final result using the lookup maps
-    const creatorOf = await loadCreators(jobsResult.map((job) => job.createdByUserId));
     const jobsWithTests = jobsResult.map((job) => {
       const testsForJob = jobTestsMap.get(job.id) || [];
       const lastRun = lastRunMap.get(job.id) || null;
