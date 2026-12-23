@@ -30,6 +30,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
 - **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.
 - **Alerts for jobs that could not start.** A scheduled job that fails before it runs, for example because no location is available or its scripts cannot be prepared, now sends the job failure alert you set up.
+- **Runs that lose their runner.** A run whose runner is removed before it finishes is now recorded as interrupted instead of cancelled by a user, and a synthetic monitor skips that check instead of counting it as downtime. If it happens three times in a row, the monitor reports an error.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.

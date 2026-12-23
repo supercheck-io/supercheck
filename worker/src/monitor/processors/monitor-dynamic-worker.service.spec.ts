@@ -12,6 +12,7 @@ jest.mock('bullmq', () => ({
 }));
 jest.mock('../monitor.service', () => ({
   MonitorService: class {},
+  CheckInterruptedError: class extends Error {},
   MonitorAggregationBusyError: class extends Error {
     readonly retryAfterMs = 60000;
   },
@@ -38,6 +39,7 @@ import {
 import {
   MonitorService,
   MonitorAggregationBusyError,
+  CheckInterruptedError,
 } from '../monitor.service';
 import { DbService } from '../../db/db.service';
 import { HeartbeatService } from '../../common/heartbeat/heartbeat.service';
@@ -202,46 +204,57 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
     expect(skipDistributedMonitorGroup).toHaveBeenCalledWith('m1', 'g1', false);
   });
 
-  it('drops only the capacity-blocked region from a control-plane cycle, keeping the other regions', async () => {
-    const { service } = setup();
-    const skipDistributedMonitorGroup = jest.fn().mockResolvedValue(undefined);
-    const dropStaleRegion = jest.fn().mockResolvedValue(undefined);
-    const executeMonitor = jest
-      .fn()
-      .mockRejectedValue(new ExecutionCapacityError('busy'));
-    Object.assign(service['monitorService'], {
-      executeMonitor,
-      skipDistributedMonitorGroup,
-      dropStaleRegion,
-    });
-    jest
-      .spyOn(service as any, 'assertBrowserCapability')
-      .mockResolvedValue(undefined);
-    const job = {
-      name: EXECUTE_MONITOR_JOB_NAME,
-      data: {
-        monitorId: 'm1',
-        executionGroupId: 'g1',
-        executionLocation: 'local',
-        monitorCycle: true,
-      },
-      updateData: jest.fn().mockResolvedValue(undefined),
-      moveToDelayed: jest.fn(),
-    };
-    expect(await service['processJob'](job as never)).toEqual([]);
-    expect(dropStaleRegion).toHaveBeenCalledWith(
-      'm1',
-      'g1',
-      'local',
-      true,
-      undefined,
-    );
-    expect(skipDistributedMonitorGroup).not.toHaveBeenCalled();
-    expect(job.moveToDelayed).not.toHaveBeenCalled();
-    expect(job.updateData).toHaveBeenCalledWith(
-      expect.objectContaining({ _regionDropped: true }),
-    );
-  });
+  it.each([
+    ['capacity-blocked', new ExecutionCapacityError('busy'), true],
+    ['interrupted', new CheckInterruptedError('lost'), true],
+    [
+      'interrupted (Redis-aggregated)',
+      new CheckInterruptedError('lost'),
+      false,
+    ],
+  ])(
+    'drops only the %s region, keeping the other regions',
+    async (_name, error, monitorCycle) => {
+      const { service } = setup();
+      const skipDistributedMonitorGroup = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      const dropStaleRegion = jest.fn().mockResolvedValue(undefined);
+      const executeMonitor = jest.fn().mockRejectedValue(error);
+      Object.assign(service['monitorService'], {
+        executeMonitor,
+        skipDistributedMonitorGroup,
+        dropStaleRegion,
+      });
+      jest
+        .spyOn(service as any, 'assertBrowserCapability')
+        .mockResolvedValue(undefined);
+      const job = {
+        name: EXECUTE_MONITOR_JOB_NAME,
+        data: {
+          monitorId: 'm1',
+          executionGroupId: 'g1',
+          executionLocation: 'local',
+          monitorCycle,
+        },
+        updateData: jest.fn().mockResolvedValue(undefined),
+        moveToDelayed: jest.fn(),
+      };
+      expect(await service['processJob'](job as never)).toEqual([]);
+      expect(dropStaleRegion).toHaveBeenCalledWith(
+        'm1',
+        'g1',
+        'local',
+        monitorCycle,
+        undefined,
+      );
+      expect(skipDistributedMonitorGroup).not.toHaveBeenCalled();
+      expect(job.moveToDelayed).not.toHaveBeenCalled();
+      expect(job.updateData).toHaveBeenCalledWith(
+        expect.objectContaining({ _regionDropped: true }),
+      );
+    },
+  );
 
   it('delays only closure when a skipped group is busy, without retrying execution', async () => {
     const { service } = setup();

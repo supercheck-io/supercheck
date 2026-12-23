@@ -49,6 +49,7 @@ import {
   ErrorContext,
 } from '../common/errors/standardized-error-handler';
 import { ResourceManagerService } from '../common/resources/resource-manager.service';
+import { WORKER_INTERRUPTED_ERROR } from '../common/security/container-executor.service';
 import { decodeStoredTestScript } from '../common/utils/test-script';
 import {
   LocationService,
@@ -178,6 +179,11 @@ export const checkTimeoutSeconds = (
   fallback: number,
 ): number =>
   Math.min(configured ?? fallback, TIMEOUTS_SECONDS.MONITOR_CHECK_MAX);
+
+/** The runner stopped before the check finished, so this location has no result for the target. */
+export class CheckInterruptedError extends Error {}
+const MAX_CONSECUTIVE_INTERRUPTED_CHECKS = 3;
+const INTERRUPTED_CHECKS_TTL_SECONDS = 7 * 86400;
 
 @Injectable()
 export class MonitorService {
@@ -542,6 +548,7 @@ export class MonitorService {
           const syntheticResult = await this.executeSyntheticTest(
             jobData.monitorId,
             jobData.config,
+            location,
           );
           status = syntheticResult.status;
           details = syntheticResult.details;
@@ -567,6 +574,8 @@ export class MonitorService {
       // A busy organization slot is not a target failure; let the processor
       // defer the check instead of recording a false down result.
       if (error instanceof ExecutionCapacityError) throw error;
+      // Only this location has no result: the processor drops it and still judges the others.
+      if (error instanceof CheckInterruptedError) throw error;
       if (error instanceof ExecutionEntitlementError) {
         // No entitlement or allowance is not a target failure: skip the check
         // like a billing hold instead of recording a false down result.
@@ -3396,6 +3405,32 @@ export class MonitorService {
     }
   }
 
+  /** Counts this check among the interrupted ones in a row for its location. Unknown counts as the first. */
+  private async countInterruptedCheck(key: string): Promise<number> {
+    let timer: NodeJS.Timeout | undefined;
+    const count = this.redisService
+      .getClient()
+      .multi()
+      .incr(key)
+      .expire(key, INTERRUPTED_CHECKS_TTL_SECONDS)
+      .exec()
+      .then((replies) => Number(replies?.[0]?.[1] ?? 1))
+      .catch(() => 1);
+    // With Redis down a command waits for it instead of failing, and would hold the check.
+    const unknown = new Promise<number>((resolve) => {
+      timer = setTimeout(() => resolve(1), 5_000);
+    });
+    return Promise.race([count, unknown]).finally(() => clearTimeout(timer));
+  }
+
+  /** Not awaited: with Redis down it would hold a finished check until Redis returns. */
+  private resetInterruptedChecks(key: string): void {
+    void this.redisService
+      .getClient()
+      .del(key)
+      .catch(() => undefined);
+  }
+
   /**
    * Execute a synthetic test monitor by running a Playwright test
    * This method bridges the monitoring system with the test execution infrastructure
@@ -3407,6 +3442,7 @@ export class MonitorService {
   private async executeSyntheticTest(
     monitorId: string,
     config?: MonitorConfig,
+    location?: string,
   ): Promise<{
     status: MonitorResultStatus;
     details: MonitorResultDetails;
@@ -3416,6 +3452,7 @@ export class MonitorService {
     testReportS3Url?: string;
   }> {
     const startTime = Date.now();
+    const interruptedKey = `monitor:interrupted:${monitorId}:${location ?? ''}`;
 
     try {
       // 1. Validate configuration
@@ -3561,6 +3598,7 @@ export class MonitorService {
         true,
         true,
       ); // Bypass concurrency check and use unique execution IDs for monitor executions
+      this.resetInterruptedChecks(interruptedKey);
 
       // Use actual test execution time if available, otherwise fall back to total time
       const responseTimeMs =
@@ -3684,6 +3722,16 @@ export class MonitorService {
         error instanceof ExecutionEntitlementError
       )
         throw error;
+      // The runner was lost mid-check, which says nothing about the target. Skipped, not retried: the test
+      // already ran in part, and the next scheduled check covers it. A check that keeps losing its runner is
+      // recorded as an error, so the monitor cannot stay silent.
+      if (getErrorMessage(error) !== WORKER_INTERRUPTED_ERROR)
+        this.resetInterruptedChecks(interruptedKey);
+      else if (
+        (await this.countInterruptedCheck(interruptedKey)) <
+        MAX_CONSECUTIVE_INTERRUPTED_CHECKS
+      )
+        throw new CheckInterruptedError(WORKER_INTERRUPTED_ERROR);
       const responseTimeMs = Date.now() - startTime;
 
       // A crashed test rethrows its message, which can quote customer run output.
