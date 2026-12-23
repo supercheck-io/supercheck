@@ -267,7 +267,7 @@ export function parse(code: string, file: string = 'playwright-test') {
     let action: Action;
     const args = expr.argument.arguments.map(argsParser);
 
-    const selector = locator ? locatorOrSelectorAsSelector('javascript', locator, 'data-testid') : undefined;
+    const selector = locator ? locatorOrSelectorAsSelector('javascript', locator, testIdAttribute) : undefined;
     if (selector === '')
       parserError('Invalid locator', expr.argument.callee.loc);
 
@@ -298,6 +298,7 @@ export function parse(code: string, file: string = 'playwright-test') {
 
   let deviceName: string | undefined;
   let harAction: RouteFromHARAction | undefined;
+  let testIdAttribute = 'data-testid';
   const contextOptions: TestBrowserContextOptions = {};
 
   function handleOptions(options: acorn.ObjectExpression) {
@@ -347,6 +348,12 @@ export function parse(code: string, file: string = 'playwright-test') {
     };
 
     for (const prop of props) {
+      if (prop.type === 'Property' && prop.key.type === 'Identifier' && prop.key.name === 'testIdAttribute') {
+        testIdAttribute = argsParser(prop.value);
+        assertString(testIdAttribute, prop.loc ?? undefined);
+        continue;
+      }
+
       if (prop.type !== 'Property' || prop.key.type !== 'Identifier' || !Object.keys(propValidators).includes(prop.key.name as any))
         parserError('Invalid context option', prop.loc);
 

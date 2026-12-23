@@ -42,6 +42,9 @@ const attachedTabIds = new Set<number>();
 let currentMode: CrxMode | 'detached' | undefined;
 let settings: CrxSettings = defaultSettings;
 let isAttaching = false;
+// closing the recorder of the previous recording, and whether a new one is about to replace it
+let closingPromise: Promise<void> | undefined;
+let isRestarting = false;
 
 // if it's in sidepanel mode, we need to open it synchronously on action click,
 // so we need to fetch its value asap
@@ -88,6 +91,43 @@ async function changeAction(tabId: number, mode?: CrxMode | 'detached') {
 // https://bugs.chromium.org/p/chromium/issues/detail?id=1450904
 chrome.tabs.onUpdated.addListener(tabId => changeAction(tabId));
 
+async function closeRecording(crxApp: CrxApplication) {
+  const restarting = isRestarting;
+
+  // Reset side panel to empty.html to disconnect port for next recording
+  await chrome.sidePanel.setOptions({ path: 'empty.html' }).catch(() => {});
+  // May already be closed
+  await crxApp.close().catch(() => {});
+
+  // Clean up local state
+  crxAppPromise = undefined;
+  attachedTabIds.clear();
+  currentMode = undefined;
+  if (restarting)
+    return;
+
+  isAttaching = false;
+  // A start requested from Supercheck belongs to the next recording, not to this one.
+  const { recordingContext } = await chrome.storage.session.get<{ recordingContext?: StoredRecordingContext }>('recordingContext');
+  if (!recordingContext?.pendingStart)
+    await chrome.storage.session.remove('recordingContext').catch(() => {});
+}
+
+// The recorder can still be open without a recorded tab (closed, or debugging canceled), or while
+// Supercheck starts a new recording. It has to be gone before the next one opens.
+async function closePreviousRecording(incognito: boolean) {
+  const previousApp = await crx.get({ incognito });
+  if (previousApp && !previousApp.recorder.isHidden()) {
+    isRestarting = true;
+    try {
+      await previousApp.recorder.hide();
+    } finally {
+      isRestarting = false;
+    }
+  }
+  await closingPromise;
+}
+
 async function getCrxApp(incognito: boolean) {
   await settingsInitializing;
 
@@ -107,25 +147,8 @@ async function getCrxApp(incognito: boolean) {
   if (!crxAppPromise) {
     crxAppPromise = crx.start({ incognito }).then(crxApp => {
       // Close the crxApp on hide so next recording starts fresh
-      crxApp.recorder.addListener('hide', async () => {
-        // Reset side panel to empty.html to disconnect port for next recording
-        try {
-          await chrome.sidePanel.setOptions({ path: 'empty.html' });
-        } catch {
-          // Ignore errors
-        }
-
-        try {
-          await crxApp.close();
-        } catch {
-          // May already be closed
-        }
-        // Clean up local state
-        crxAppPromise = undefined;
-        attachedTabIds.clear();
-        currentMode = undefined;
-        isAttaching = false;
-        await chrome.storage.session.remove('recordingContext').catch(() => {});
+      crxApp.recorder.addListener('hide', () => {
+        closingPromise = closeRecording(crxApp);
       });
 
       crxApp.recorder.addListener('modechanged', async ({ mode }) => {
@@ -178,7 +201,8 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
   }
 
   // After an MV3 cold start these resolve asynchronously; the checks below must not read the defaults.
-  await Promise.all([settingsInitializing, incognitoInitializing]);
+  // A recorder that was just closed must not pass for an open one either.
+  await Promise.all([settingsInitializing, incognitoInitializing, closingPromise]);
 
   // if the tab is incognito, check if can be started in incognito mode.
   if (tab.incognito && !allowsIncognitoAccess) {
@@ -221,6 +245,9 @@ async function attach(tab: chrome.tabs.Tab, mode?: Mode) {
       }
       attachedTabIds.delete(activeTabId);
     }
+
+    if (!underTest)
+      await closePreviousRecording(tab.incognito);
 
     // Tests explicitly attach the supplied page. Interactive recordings use a
     // fresh tab so they cannot unexpectedly navigate the user's current page.

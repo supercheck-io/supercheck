@@ -228,12 +228,17 @@ test('should record with custom testid', async ({ page, attachRecorder, recordAc
 
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
+  // getByTestId() finds one attribute per test, so the recording ends up with the current one
   const code = `import { test, expect } from '@playwright/test';
+
+test.use({
+  testIdAttribute: 'data-foobar'
+});
 
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/empty.html');
   await page.getByTestId('btn-testid').click();
-  await page.getByRole('button', { name: 'Button' }).nth(1).click();
+  await page.getByTestId('btn-foobar').click();
 });`;
 
   await expect(recorderPage.locator('.CodeMirror-line')).toHaveText(code.split('\n'));

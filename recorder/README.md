@@ -73,7 +73,7 @@ Then load the unpacked extension in your browser:
 ### Recording tests
 
 1. Open the page you want to test in Chrome or Edge.
-2. Click the Supercheck Recorder icon or press `Shift+Alt+R`.
+2. Click the Supercheck Recorder icon or press `Alt+Shift+E`.
 3. The recorder side panel opens.
 4. Interact with the page: clicks, typing, navigation, and dropdown selections are captured in real time.
 5. Review and customize the generated code in the side panel editor.
@@ -83,8 +83,8 @@ Then load the unpacked extension in your browser:
 
 | Shortcut | Action |
 |---|---|
-| `Shift+Alt+R` | Start recording |
-| `Shift+Alt+C` | Inspect element and generate locator |
+| `Alt+Shift+E` | Start recording |
+| `Alt+Shift+L` | Inspect element and generate locator |
 
 Closing the recorder side panel detaches controlled tabs and uninstalls all injected scripts and event listeners.
 

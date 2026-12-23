@@ -26,5 +26,6 @@ export class CrxPlaywright extends Playwright {
   constructor(parent: ChannelOwner, type: string, guid: string, initializer: channels.CrxPlaywrightInitializer) {
     super(parent, type, guid, initializer);
     this._crx = Crx.from(initializer._crx);
+    this._crx._selectors = this.selectors;
   }
 }

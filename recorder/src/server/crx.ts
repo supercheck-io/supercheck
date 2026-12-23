@@ -118,6 +118,7 @@ export class Crx extends SdkObject {
     const crxApp = new CrxApplication(this, context, transport);
     context.on(BrowserContext.Events.Close, () => {
       this._crxApplicationPromise = undefined;
+      this.player.reset();
     });
     browser.on(CRBrowser.Events.Disconnected, () => {
       this._browserPromise = undefined;
