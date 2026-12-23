@@ -153,6 +153,25 @@ describe("assignIncident", () => {
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "commander_set", commanderUserId: assignee, actorUserId: actor.userId }));
   });
 
+  it("announces every commander change on its own, also when the first commander returns within minutes", async () => {
+    const [alice, bob] = ["0198a000-0000-7000-8000-00000000000a", "0198a000-0000-7000-8000-00000000000b"];
+    const now = jest.spyOn(Date, "now");
+    try {
+      for (const [minute, [previous, next]] of [[null, alice], [alice, bob], [bob, alice]].entries()) {
+        now.mockReturnValue(1_767_225_600_000 + minute * 60_000);
+        selectQueue.push([{ id: "m" }], [{ id: "pm" }], [{ current: previous }], [{ id: next }]);
+        updateQueue.push([ref]);
+        await assignIncident(actor, incidentId, next, "commander");
+      }
+    } finally {
+      now.mockRestore();
+    }
+    const calls = (notifyIncidentEvent as jest.Mock).mock.calls.map(([arg]) => arg);
+    expect(calls.map((call) => call.commanderUserId)).toEqual([alice, bob, alice]);
+    // The notifier sends one message per discriminator, so equal ones would drop the last email.
+    expect(new Set(calls.map((call) => call.dedupeDiscriminator)).size).toBe(3);
+  });
+
   it("emails nobody when the commander is cleared", async () => {
     selectQueue.push([{ current: assignee }]);
     updateQueue.push([ref]);
