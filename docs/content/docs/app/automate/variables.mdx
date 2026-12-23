@@ -117,6 +117,24 @@ Masking does not cover traces, screenshots, videos, or text files over 20 MB. If
 - A script that uses an undecryptable secret fails with a message naming the key. k6 runs, and scripts that call `getSecret` with a non-literal key, read every project secret, so any undecryptable secret can fail them.
 
 </Accordion>
+<Accordion title="Running the script locally with the CLI" id="local-runs">
+
+`supercheck test run` and `supercheck job run --local` do not load project variables. To run the same Playwright script in both places, read the value from the environment when the helper is missing:
+
+```typescript
+const variable = (name: string) =>
+  typeof getVariable === 'function' ? getVariable(name) : process.env[name];
+
+await page.goto(variable('BASE_URL')!);
+```
+
+```bash
+BASE_URL=https://staging.example.com supercheck test run --file ./_supercheck_/playwright/login.pw.ts
+```
+
+Do the same with `getSecret()`. Use the fallback only for local runs: in the cloud, values come from project variables.
+
+</Accordion>
 </Accordions>
 
 ## Project variable API
