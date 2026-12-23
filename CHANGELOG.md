@@ -46,6 +46,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Self-hosted log size.** Each container in the self-hosted Compose files keeps at most 50 MB of logs, so they can no longer fill the disk.
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 
+### Security
+
+- **Ending sessions.** Suspending an account, resetting a password or second factor, and signing out everywhere now end every session of that person, including one an administrator is using to act as another user.
+
 ## [1.8.1] - 2026-12-19
 
 This release adds a warning when a monitor location goes silent, and improves status pages, job navigation and project access, with many fixes.

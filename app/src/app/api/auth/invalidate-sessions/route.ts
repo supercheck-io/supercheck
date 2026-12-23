@@ -16,6 +16,7 @@ import { eq, and, ne } from "drizzle-orm";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { createLogger } from "@/lib/logger/pino-config";
+import { sessionsHeldBy } from "@/lib/security/user-sessions";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
     const sessionCountBefore = await db
       .select({ id: session.id })
       .from(session)
-      .where(eq(session.userId, userId));
+      .where(sessionsHeldBy(userId));
     
     const totalSessions = sessionCountBefore.length;
 
@@ -84,7 +85,7 @@ export async function POST(request: NextRequest) {
       await db
         .update(session)
         .set({ expiresAt: new Date(0) }) // Set to epoch to immediately expire
-        .where(eq(session.userId, userId));
+        .where(sessionsHeldBy(userId));
       
       invalidatedCount = totalSessions;
     } else {
@@ -94,7 +95,7 @@ export async function POST(request: NextRequest) {
         .set({ expiresAt: new Date(0) })
         .where(
           and(
-            eq(session.userId, userId),
+            sessionsHeldBy(userId),
             ne(session.token, currentSessionToken)
           )
         );

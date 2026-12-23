@@ -456,6 +456,56 @@ describe("a code the sign-in never looked at", () => {
 });
 
 describe("changing the second factor", () => {
+  describe("a session the person is using to act as somebody else", () => {
+    const password = "correct-horse-battery";
+    const signedUp = async () => {
+      const signUp = await call("/sign-up/email", { email: `${randomUUID()}@example.com`, password, name: "Ada" });
+      return { userId: (signUp.json.user as { id: string }).id, jar: signUp.jar };
+    };
+
+    it.each<[string, () => Promise<{ userId: string; act: () => ReturnType<typeof call> }>]>([
+      ["turning 2FA on", async () => {
+        const { userId, jar } = await signedUp();
+        await call("/two-factor/enable", { password }, jar);
+        return { userId, act: async () => call("/two-factor/verify-totp", { code: await currentCode(userId) }, jar) };
+      }],
+      ["turning 2FA off", async () => {
+        const { userId, jar } = await enrolledUser(password);
+        return { userId, act: async () => call("/two-factor/disable", { password, code: await currentCode(userId) }, jar) };
+      }],
+      ["revoking all sessions", async () => {
+        const { userId, jar } = await signedUp();
+        return { userId, act: () => call("/revoke-sessions", {}, jar) };
+      }],
+      ["revoking other sessions", async () => {
+        const { userId, jar } = await signedUp();
+        return { userId, act: () => call("/revoke-other-sessions", {}, jar) };
+      }],
+      ["changing the password and signing out elsewhere", async () => {
+        const { userId, jar } = await signedUp();
+        return { userId, act: () => call("/change-password", { currentPassword: password, newPassword: "another-long-password-1", revokeOtherSessions: true }, jar) };
+      }],
+    ])("ends when %s", async (_name, prepare) => {
+      const { userId, act } = await prepare();
+      const { userId: customerId } = await signedUp();
+      await sessionJar(customerId, { impersonatedBy: userId });
+      expect(await sessionsOf(customerId)).toHaveLength(2);
+      expect((await act()).status).toBe(200);
+      const left = await sessionsOf(customerId);
+      expect(left).toHaveLength(1);
+      expect(left[0].impersonatedBy).toBeNull(); // The other person stays signed in.
+    });
+
+    it("stays when a password change does not ask to sign out elsewhere, or fails", async () => {
+      const { userId, jar } = await signedUp();
+      const { userId: customerId } = await signedUp();
+      await sessionJar(customerId, { impersonatedBy: userId });
+      expect((await call("/change-password", { currentPassword: "wrong-password-1", newPassword: "another-long-password-1", revokeOtherSessions: true }, jar)).status).toBe(400);
+      expect((await call("/change-password", { currentPassword: password, newPassword: "another-long-password-1" }, jar)).status).toBe(200);
+      expect(await sessionsOf(customerId)).toHaveLength(2);
+    });
+  });
+
   it("turning 2FA off needs the password and a current code, then clears trusted devices and other sessions", async () => {
     const { userId, email, password, jar } = await enrolledUser();
     await mockDatabase.insert(schema.verification).values({
