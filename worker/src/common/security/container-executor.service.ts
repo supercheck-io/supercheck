@@ -2684,7 +2684,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       `if [ -f ${this.escapeShellArg(exitCodeFile)} ]; then cat ${this.escapeShellArg(exitCodeFile)}; fi`,
     ];
     const stdout = await this.execInPod(podName, command).catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
+      // The Kubernetes client rejects with a WebSocket ErrorEvent, which is not an Error but has a message.
+      const { message } = (err ?? {}) as { message?: unknown };
+      const msg =
+        typeof message === 'string' && message ? message : String(err);
       // Log exec failures at warn level on first occurrence so RBAC / connectivity
       // problems are immediately visible in production instead of being silently
       // swallowed at debug level for the entire timeout window.
