@@ -401,7 +401,6 @@ describe("Data Lifecycle Service", () => {
     it("should have configurable cleanup schedules", () => {
       const schedules = {
         monitor_results: "0 2 * * *",
-        job_runs: "0 3 * * *",
         webhook_idempotency: "0 4 * * *",
       };
 
