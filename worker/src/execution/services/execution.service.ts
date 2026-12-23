@@ -1535,7 +1535,10 @@ export class ExecutionService implements OnModuleDestroy {
           const failureMatch = execResult.stdout.match(/(\d+ failed)/);
           if (failureMatch) {
             // Name the first failing test and its error, so `run get` says why without opening the report.
-            const failures = await this.playwrightFailures(extractedReportsDir);
+            const failures = await this.playwrightFailures(
+              extractedReportsDir,
+              runtimeEnvOverrides,
+            );
             extractedError =
               failures.length > 1
                 ? `${failureMatch[1]}. Failures: ${failures.join('; ')}. See the report for details.`
@@ -1548,7 +1551,10 @@ export class ExecutionService implements OnModuleDestroy {
           }
         } else {
           // The runner's output could not be read (its log stream failed), but the report still says what failed.
-          const failures = await this.playwrightFailures(extractedReportsDir);
+          const failures = await this.playwrightFailures(
+            extractedReportsDir,
+            runtimeEnvOverrides,
+          );
           extractedError =
             failures.length > 1
               ? `Failures: ${failures.join('; ')}. See the report for details.`
@@ -1930,16 +1936,21 @@ export class ExecutionService implements OnModuleDestroy {
    */
   private async playwrightFailures(
     extractedReportsDir: string,
+    env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // First line, without ANSI colour codes (ESC [ ... m). Not clipped: callers redact project secrets from the
-    // whole text afterwards, and a clipped secret would no longer match.
+    // The run's secrets are redacted before the first line is taken: half of a secret with several lines would no
+    // longer match. ANSI colour codes (ESC [ ... m) go first. Not clipped: callers redact all project secrets again.
+    const secrets = this.decodeRuntimeSecretsFromEnv(env);
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (text
-            .split(String.fromCharCode(27))
-            .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
-            .join('')
+        ? (this.redactSecretsFromText(
+            text
+              .split(String.fromCharCode(27))
+              .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
+              .join(''),
+            secrets,
+          )
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')

@@ -321,7 +321,7 @@ export class PlaywrightExecutionProcessor
 
       // Check if this was a cancellation
       const isCancellation =
-        !result.success && result.error?.includes(RUN_CANCELLATION_MARKER);
+        !result.success && result.error === RUN_CANCELLATION_MARKER;
       const status = isCancellation
         ? 'error'
         : result.success
@@ -615,7 +615,7 @@ export class PlaywrightExecutionProcessor
       runWasCancelled =
         jobDeleting ||
         result.interrupted === true ||
-        (!result.success && !!result.error?.includes(RUN_CANCELLATION_MARKER));
+        (!result.success && result.error === RUN_CANCELLATION_MARKER);
 
       await job
         .updateProgress(100)
@@ -640,7 +640,7 @@ export class PlaywrightExecutionProcessor
       let finalStatus: 'passed' | 'failed' | 'error';
       if (
         jobDeleting ||
-        (!result.success && result.error?.includes(RUN_CANCELLATION_MARKER))
+        (!result.success && result.error === RUN_CANCELLATION_MARKER)
       ) {
         // Execution was cancelled (or its job is being deleted), keep 'error' status
         finalStatus = 'error';

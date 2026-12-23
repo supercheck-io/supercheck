@@ -308,9 +308,9 @@ export function ReviewStep({ response, features, permissions, draft, skipped, re
 
       {failed.length > 0 && !running ? <Alert variant="error">{failed.length} item{failed.length === 1 ? "" : "s"} failed. Nothing that succeeded was rolled back. Retry the failed ones or finish and fix them later.</Alert> : null}
 
-      {finishFailed ? <Alert variant="error">Could not save that setup is finished. Check your connection and try again.</Alert> : null}
+      {finishFailed && !completed ? <Alert variant="error">Could not save that setup is finished. Check your connection and try again.</Alert> : null}
 
-      {completed && !finishing && !finishFailed ? (
+      {completed && !finishing ? (
         <Alert variant="success">
           Setup is finished.{" "}
           <Link href="/" className="font-medium underline underline-offset-4">

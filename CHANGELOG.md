@@ -69,7 +69,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 - **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
 - **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
-- **Failed runs say why.** A failed Playwright run now names the failing test and its error even when its console output could not be read, instead of "failed with no error message".
+- **Failed runs say why.** A failed Playwright run now names the failing test and its error even when its console output could not be read, instead of "failed with no error message". A secret with several lines is fully hidden in that text.
 - **No false Down from a short hiccup.** A monitor is no longer marked **Down** when Supercheck briefly fails to start its check and the retry succeeds. If the retries fail too, that counts as one failure instead of three.
 - **Incidents from multi-location monitors.** A short outage that ends within a minute now still opens an incident, an acknowledged incident notes when its monitor recovers, and reminders count towards the incident's alerts, also when the monitor only opens incidents.
 - **Incident severity back to Auto.** Changing a monitor's or job's incident **Severity** from a fixed level back to **Auto** is now saved.

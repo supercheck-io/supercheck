@@ -380,6 +380,20 @@ describe("lock", () => {
     expect(await screen.findByText(/Setup is finished/)).toBeTruthy();
   });
 
+  it.each([true, false])("shows setup finished once Try again saved it (after Back: %s)", async (back) => {
+    const save = putHandler;
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review" }));
+    putHandler = () => ({ status: 500, body: {} });
+    fireEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await screen.findByText(/Could not save that setup is finished/);
+    if (back) fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    putHandler = save;
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    if (back) fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/Setup is finished/)).toBeTruthy();
+    expect(screen.queryByText(/Could not save that setup is finished/)).toBeNull();
+  });
+
   it.each([403, 404])("turns read-only and says why when the lock heartbeat answers %i", async (status) => {
     lockStatus = status;
     renderWizard(makeResponse({}, { status: "in_progress", currentStep: "review", draft: { statusPage: { name: "Acme status" } } }));

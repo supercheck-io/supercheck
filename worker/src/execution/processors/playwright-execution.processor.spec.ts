@@ -1098,6 +1098,26 @@ describe('PlaywrightExecutionProcessor', () => {
         );
       });
 
+      it('still alerts when the text of a failing test looks like a cancellation', async () => {
+        mockExecutionService.runJob.mockResolvedValue({
+          ...mockJobSuccessResult,
+          success: false,
+          error:
+            'First failure: shows "Cancellation requested by user": expected 200',
+        });
+
+        await processor.process(createMockJob(mockJobTask));
+
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          runId,
+          'failed',
+          expect.any(String),
+          expect.stringContaining('First failure'),
+          mockDbService.db,
+          expect.objectContaining({ finalStatus: 'failed' }),
+        );
+      });
+
       it.each([
         [true, 'timeout'],
         [false, 'failed'],

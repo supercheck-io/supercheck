@@ -657,6 +657,69 @@ describe('single Playwright execution outcome', () => {
     ).not.toContain(secret.slice(0, 8));
   });
 
+  it('redacts a secret with several lines before it keeps the first line of an error', async () => {
+    const secret = '-----BEGIN KEY-----\nabc123\n-----END KEY-----';
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+    };
+    const run = (stdout: string) => {
+      Object.assign(service, {
+        logger: { log: jest.fn(), debug: jest.fn() },
+        containerExecutorService: {
+          resolveWorkerDir: async () => '/worker',
+          resolveBrowsersPath: async () => undefined,
+        },
+        executeCommandSafely: async () => ({
+          success: false,
+          stdout,
+          stderr: '',
+        }),
+        loadPlaywrightReport: async () => ({
+          suites: [
+            {
+              title: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'login',
+                  tests: [
+                    {
+                      status: 'unexpected',
+                      results: [
+                        {
+                          status: 'failed',
+                          error: { message: `Error: got ${secret} back` },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      return service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        false,
+        undefined,
+        'run-1',
+        {
+          SUPERCHECK_SECRETS_B64: Buffer.from(
+            JSON.stringify({ KEY: secret }),
+          ).toString('base64'),
+        },
+      );
+    };
+    for (const stdout of ['', '1 failed\n']) {
+      const { error } = await run(stdout);
+      expect(error).toContain('login: Error: got [SECRET] back');
+      expect(error).not.toContain('BEGIN KEY');
+    }
+  });
+
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (
