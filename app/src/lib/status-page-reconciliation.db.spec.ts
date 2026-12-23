@@ -187,6 +187,35 @@ it("drives component health automatically and creates public incidents only when
   ).toBe("operational");
 });
 
+it("reads what it needs once per tick, however many components there are, and keeps each one's own status", async () => {
+  const monitor = (await mockDatabase.query.monitors.findFirst())!;
+  const addComponents = async (count: number) => {
+    const values = Array.from({ length: count }, (_, i) => ({ statusPageId: pageId, name: `Part ${i}` }));
+    const components = await mockDatabase.insert(schema.statusPageComponents).values(values).returning();
+    const monitors = await mockDatabase.insert(schema.monitors)
+      .values(components.map((_, i) => ({ organizationId: monitor.organizationId, projectId: monitor.projectId, name: `M${i}`, type: "http_request" as const, target: "https://example.com", status: i % 2 ? "down" as const : "up" as const })))
+      .returning();
+    await mockDatabase.insert(schema.statusPageComponentMonitors).values(components.map((component, i) => ({ componentId: component.id, monitorId: monitors[i].id })));
+    return components;
+  };
+  const statements = async () => {
+    const original = mockDatabase;
+    const queries: string[] = [];
+    mockDatabase = drizzle(client, { schema, logger: { logQuery: (query) => void queries.push(query) } });
+    await reconcileStatusPages().finally(() => { mockDatabase = original; });
+    // A component whose status changes is still written on its own.
+    return queries.filter((query) => !query.startsWith('update "status_page_components" set "status"')).length;
+  };
+  await addComponents(2);
+  const few = await statements();
+  const many = await addComponents(40);
+  expect(await statements()).toBe(few);
+
+  const rows = new Map((await mockDatabase.query.statusPageComponents.findMany()).map((row) => [row.id, row]));
+  expect(many.map((component) => rows.get(component.id)!.status)).toEqual(many.map((_, i) => (i % 2 ? "major_outage" : "operational")));
+  expect([...rows.values()].every((row) => row.lastReconciledAt)).toBe(true);
+});
+
 it("opens the automatic incident with the component's impact and notify choice, and resolves it quietly when recovered", async () => {
   await mockDatabase
     .update(schema.statusPageComponents)

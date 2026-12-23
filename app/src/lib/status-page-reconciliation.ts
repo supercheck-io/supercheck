@@ -328,6 +328,9 @@ export async function restoreComponentsOfDeletedIncident(tx: Tx, incidentId: str
 
 const COMPONENT_SEVERITY: ComponentStatus[] = ["major_outage", "partial_outage", "degraded_performance", "under_maintenance", "operational"];
 
+/** Components looked at per tick (about once a minute), least recently checked first. */
+const RECONCILE_BATCH_SIZE = 5000;
+
 /** Returns false when another replica holds the reconcile lock (the tick did nothing). */
 export async function reconcileStatusPages(): Promise<boolean> {
   // A transaction lock makes the singleton tick safe across app replicas and retries.
@@ -363,7 +366,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
         where association.component_id = ${statusPageComponents.id} and incident.updated_at >= ${statusPageComponents.lastReconciledAt}
       )`,
       orderBy: sql`${statusPageComponents.lastReconciledAt} asc nulls first, ${statusPageComponents.id}`,
-      limit: 1000,
+      limit: RECONCILE_BATCH_SIZE,
     });
     const lockedIds = new Set([...links.map((link) => link.componentId), ...(await selectBatch()).map((component) => component.id)]);
     if (lockedIds.size > 0) {
@@ -435,37 +438,46 @@ export async function reconcileStatusPages(): Promise<boolean> {
     }
     const reconciledAt = new Date();
     const components = (await selectBatch()).filter((component) => lockedIds.has(component.id));
+    // One read of everything the batch needs, whatever its size: a query per component held these locks for seconds.
+    // The components are locked above and each component only changes its own rows below, so nothing read here goes stale.
+    const batchIds = components.map((component) => component.id);
+    const read = batchIds.length > 0;
+    // The manual resolve action updates these same rows; without the fresh read, the batch snapshot can still say
+    // "not suppressed" and recreate the incident the action just resolved.
+    const lockedComponents = new Map((read ? await tx
+      .update(statusPageComponents)
+      .set({ lastReconciledAt: reconciledAt })
+      .where(inArray(statusPageComponents.id, batchIds))
+      .returning() : []).map((row) => [row.id, row]));
+    const pages = new Map((read ? await tx.query.statusPages.findMany({
+      where: inArray(statusPages.id, [...new Set(components.map((component) => component.statusPageId))]),
+    }) : []).map((row) => [row.id, row]));
+    const activeByComponent = Map.groupBy(read ? await tx
+      .select({ incident: incidents, link: incidentComponents })
+      .from(incidentComponents)
+      .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
+      .where(
+        and(
+          inArray(incidentComponents.componentId, batchIds),
+          ne(incidents.status, "resolved"),
+          ne(incidents.status, "scheduled"),
+        ),
+      ) : [], (entry) => entry.link.componentId);
+    // Read after the lock: an edit that removed monitors and cleared suppression has committed by now.
+    const monitorsByComponent = Map.groupBy(read ? await tx.query.statusPageComponentMonitors.findMany({
+      where: inArray(statusPageComponentMonitors.componentId, batchIds),
+      with: { monitor: true },
+    }) : [], (association) => association.componentId);
     for (const listed of components) {
       // Components without linked checks retain their manual status.
-
-      // Lock the component row and re-read the suppression flag. The manual
-      // resolve action updates this same row; without the fresh read, the batch
-      // snapshot can still say "not suppressed" and recreate the incident the
-      // action just resolved.
-      const [lockedComponent] = await tx
-        .update(statusPageComponents)
-        .set({ lastReconciledAt: reconciledAt })
-        .where(eq(statusPageComponents.id, listed.id))
-        .returning();
+      const lockedComponent = lockedComponents.get(listed.id);
       // Every setting as locked: an edit committed after the batch read (method, threshold, auto incidents) applies now.
       const component = lockedComponent ?? listed;
       // The status as locked, so a manual change committed after the batch read is not overwritten.
       const currentStatus = (lockedComponent?.status ?? component.status) as ComponentStatus;
-      const page = await tx.query.statusPages.findFirst({
-        where: eq(statusPages.id, component.statusPageId),
-      });
+      const page = pages.get(component.statusPageId);
       const messages = getSystemMessages(page?.language ?? "en");
-      const active = await tx
-        .select({ incident: incidents, link: incidentComponents })
-        .from(incidentComponents)
-        .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
-        .where(
-          and(
-            eq(incidentComponents.componentId, component.id),
-            ne(incidents.status, "resolved"),
-            ne(incidents.status, "scheduled"),
-          ),
-        );
+      const active = activeByComponent.get(component.id) ?? [];
       const severity = COMPONENT_SEVERITY;
       const manualStatuses = active
         .filter((entry) => entry.incident.sourceComponentId !== component.id)
@@ -478,11 +490,7 @@ export async function reconcileStatusPages(): Promise<boolean> {
         manualStatuses.includes(status),
       );
       const manual = manualStatuses.length > 0;
-      // Read the links after the lock: an edit that removed monitors and cleared suppression has committed by now.
-      const links = await tx.query.statusPageComponentMonitors.findMany({
-        where: eq(statusPageComponentMonitors.componentId, component.id),
-        with: { monitor: true },
-      });
+      const links = monitorsByComponent.get(component.id) ?? [];
       // A monitor being deleted no longer counts toward the component.
       const liveLinks = links.filter((association) => notFoundIfDeleting(association.monitor));
       const calculated = statusAggregationService.calculateFromMonitors(
