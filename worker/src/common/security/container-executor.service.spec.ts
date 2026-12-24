@@ -3082,6 +3082,17 @@ describe('ContainerExecutorService', () => {
       controller.abort();
     });
 
+    it('keeps a character whole that is cut between two chunks', () => {
+      const forward = jest.fn();
+      const collector = service['createLogCollector']({
+        onStdoutChunk: forward,
+      });
+      const text = Buffer.from('p\u00e4ssw\u00f6rt \u{1f511}\n');
+      for (const byte of text) collector.stream.write(Buffer.from([byte]));
+      expect(forward.mock.calls.join('')).toBe(text.toString());
+      expect(collector.getOutput().stdout).toBe(text.toString());
+    });
+
     it('waits for the execution container to start before attaching', async () => {
       const log = jest
         .fn()

@@ -13,6 +13,7 @@ import {
 import {
   createSecretStream,
   redactConsoleText,
+  scrubJson,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
@@ -855,7 +856,8 @@ export class K6ExecutionService {
         durationMs: Date.now() - startTime,
         billableMs: totalBillableMs,
         billingVirtualUsers,
-        summary,
+        // Stored with the run, so it is masked like the uploaded summary.json.
+        summary: scrubJson(summary, redactionSecrets),
         thresholdsPassed,
         reportUrl,
         summaryUrl,

@@ -1597,7 +1597,7 @@ describe('K6ExecutionService', () => {
       },
     );
 
-    it('redacts a secret in a crossed threshold from the failure reason', async () => {
+    it('redacts a secret in a crossed threshold from the failure reason and the stored summary', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.readdir = jest.fn().mockResolvedValue([]);
       fs.readFile.mockResolvedValueOnce(
@@ -1606,6 +1606,15 @@ describe('K6ExecutionService', () => {
             'http_req_duration{url:https://api.test/?key=super-secret-value}': {
               thresholds: { 'p(95)<600': true },
             },
+            http_reqs: { count: 2, rate: 1.5 },
+          },
+          root_group: {
+            checks: { 'got super-secret-value': { passes: 1, fails: 0 } },
+            groups: [
+              {
+                name: `login ${Buffer.from('super-secret-value').toString('base64')}`,
+              },
+            ],
           },
         }),
       );
@@ -1656,6 +1665,18 @@ describe('K6ExecutionService', () => {
       expect(result.error).toBe(
         '1 threshold crossed: http_req_duration{url:https://api.test/?key=[SECRET]} p(95)<600. See the report for details.',
       );
+      expect(result.summary).toEqual({
+        metrics: {
+          'http_req_duration{url:https://api.test/?key=[SECRET]}': {
+            thresholds: { 'p(95)<600': true },
+          },
+          http_reqs: { count: 2, rate: 1.5 },
+        },
+        root_group: {
+          checks: { 'got [SECRET]': { passes: 1, fails: 0 } },
+          groups: [{ name: 'login [SECRET]' }],
+        },
+      });
     });
 
     it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {

@@ -14,6 +14,9 @@ export const stripAnsi = (text: string) => text.replace(ANSI, '');
 // only a script that hides a secret on purpose prints more inside one.
 const MAX_ANSI = 128;
 
+// Coloured text that is held back is searched again at every line up to this size, then only as it grows by a quarter.
+const MAX_LINE_BY_LINE = 16 * 1024;
+
 /** Where the escape at `start` ends, or -1 when the text stops inside it. */
 function ansiEnd(text: string, start: number, limit: number): number {
   if (start + 1 === text.length) return -1;
@@ -126,12 +129,13 @@ function consoleMasker(
     raw += chunk;
     hasAnsi ||= chunk.includes('\u001b');
     // A long secret printed in small pieces is not searched again for every piece while it still matches. With colour
-    // codes in it that check is not cheap, so then only a finished line is looked at right away.
+    // codes in it that check is not cheap, so then only a finished line is looked at right away, and not even that
+    // once much text is held back.
     if (
       !last &&
       raw.length < readAt &&
       (hasAnsi
-        ? !chunk.includes('\n')
+        ? raw.length > MAX_LINE_BY_LINE || !chunk.includes('\n')
         : plain.some((form) => form.startsWith(raw) && form !== raw))
     )
       return '';
@@ -282,7 +286,10 @@ const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
 // The unpadded base64 of a shorter secret ("MQ" for "1") would mask unrelated text.
 const MIN_UNPADDED_SECRET_LENGTH = 3;
 
-/** Raw, base64, URL-encoded, JSON-escaped and HTML-entity-escaped forms of each secret of at least `minLength`. */
+/**
+ * Raw, base64 (also inside a longer encoded text), URL-encoded, JSON-escaped and HTML-entity-escaped forms of each
+ * secret of at least `minLength`.
+ */
 export function secretRedactionVariants(
   secrets: Record<string, string>,
   minLength = MIN_REPORT_SECRET_LENGTH,
@@ -291,11 +298,26 @@ export function secretRedactionVariants(
   for (const value of Object.values(secrets)) {
     if (typeof value !== 'string' || value.length < minLength) continue;
     const url = encodeURIComponent(value);
+    const bytes = Buffer.from(value, 'utf8');
     out.add(value);
-    out.add(Buffer.from(value, 'utf8').toString('base64'));
+    out.add(bytes.toString('base64'));
     if (value.length >= MIN_UNPADDED_SECRET_LENGTH) {
-      out.add(Buffer.from(value, 'utf8').toString('base64url'));
-      out.add(Buffer.from(value, 'utf8').toString('base64').replace(/=+$/, ''));
+      out.add(bytes.toString('base64url'));
+      out.add(bytes.toString('base64').replace(/=+$/, ''));
+    }
+    if (value.length >= MIN_REPORT_SECRET_LENGTH) {
+      // Inside a longer encoded text, such as "user:secret" in a login header, base64 has three forms, by how many
+      // bytes come before the secret. The first and last character can also hold bits of the text around it.
+      for (const before of [0, 1, 2]) {
+        const inside = Buffer.concat([Buffer.alloc(before), bytes])
+          .toString('base64')
+          .slice(
+            Math.ceil((before * 8) / 6),
+            Math.floor(((before + bytes.length) * 8) / 6),
+          );
+        out.add(inside);
+        out.add(inside.replace(/\+/g, '-').replace(/\//g, '_'));
+      }
     }
     out.add(url);
     out.add(url.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()));
@@ -491,6 +513,24 @@ function scrubText(text: string, variants: string[]): string {
     at = stop;
   }
   return out;
+}
+
+/** Parsed JSON with the secrets in its texts and keys replaced, as in a report file. */
+export function scrubJson<T>(json: T, secrets: Record<string, string>): T {
+  const variants = secretRedactionVariants(secrets);
+  if (variants.length === 0) return json;
+  const scrub = (value: unknown): unknown => {
+    if (typeof value === 'string') return scrubText(value, variants);
+    if (Array.isArray(value)) return value.map(scrub);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        scrubText(key, variants),
+        scrub(item),
+      ]),
+    );
+  };
+  return scrub(json) as T;
 }
 
 const MARKER = '<template id="playwrightReportBase64">';

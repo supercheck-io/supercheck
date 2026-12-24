@@ -24,6 +24,7 @@ import * as tar from 'tar';
 import type * as k8s from '@kubernetes/client-node';
 import { PassThrough, Readable, Writable } from 'stream';
 import { finished } from 'stream/promises';
+import { StringDecoder } from 'string_decoder';
 import { CancellationService } from '../services/cancellation.service';
 import { inFlightCount, stopIntake, trackInFlight } from '../shutdown-intake';
 import {
@@ -2214,10 +2215,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let output = '';
     let suppressLive = false;
     let truncated = false;
+    // A chunk can end inside a character. Decoded alone, both halves are lost, and a secret with that character shows.
+    const decoder = new StringDecoder('utf8');
     const stream = new Writable({
       write: (chunk, _encoding, callback) => {
         const text = Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
+          ? decoder.write(chunk)
           : String(chunk);
         if (output.length < ContainerExecutorService.MAX_OUTPUT_BYTES) {
           const remaining =

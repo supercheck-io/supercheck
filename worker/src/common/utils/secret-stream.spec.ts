@@ -362,6 +362,33 @@ describe('redactConsoleText', () => {
     expect(out).toMatch(/^(https:\/\/x\.test\/\?k=|Basic )\[SECRET\] end$/);
   });
 
+  it.each(['base64', 'base64url'] as const)(
+    'masks a secret inside a longer text that is %s encoded, as in a basic login header',
+    (encoding) => {
+      const secret = 'p>ss?w0rd~~é';
+      for (const before of ['', 'u:', 'me:', 'user:'])
+        for (const after of ['', '\n', ':x', ':xy']) {
+          const text = Buffer.from(before + secret + after).toString(encoding);
+          const out = redactConsoleText(`Basic ${text} end`, { T: secret });
+          expect(out).toMatch(/^Basic [\w+/-]*\[SECRET\][\w+/=-]* end$/);
+          // What stays decodes to the text around the secret and at most a part of one character on each side.
+          const [head, tail] = out.slice(6, -4).split('[SECRET]');
+          expect(head.length).toBeLessThanOrEqual(
+            Math.ceil((Buffer.byteLength(before) * 8) / 6),
+          );
+          expect(tail.replace(/=+$/, '').length).toBeLessThanOrEqual(
+            Math.ceil((Buffer.byteLength(after) * 8) / 6) + 1,
+          );
+        }
+    },
+  );
+
+  it('does not look for a short secret inside longer encoded text', () => {
+    // "test1" inside "a test1" would be the five characters "ZXN0M".
+    const text = Buffer.from('a test1').toString('base64');
+    expect(redactConsoleText(text, { T: 'test1' })).toBe(text);
+  });
+
   it('masks unpadded base64 that has characters base64url replaces', () => {
     expect(redactConsoleText('fn5+YWJjZA end', { T: '~~~abcd' })).toBe(
       '[SECRET] end',
@@ -472,6 +499,20 @@ describe('live console output', () => {
     const started = performance.now();
     expect(await live({ T: secret }, pieces)).toBe('[SECRET]');
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('stays fast when a long secret is printed line by line in colour', async () => {
+    const lines = Array.from({ length: 2_000 }, (_, n) =>
+      `${n}`.padEnd(64, 'x'),
+    );
+    const cpu = process.cpuUsage();
+    const out = await live(
+      { T: lines.join('\n') },
+      lines.map((line, n) => `\u001b[31m${line}${n < 1_999 ? '\n' : ''}`),
+    );
+    expect(out).toBe('\u001b[31m[SECRET]\u001b[0m');
+    // About 0.3 s; searching everything again for every line takes over 10 s.
+    expect(process.cpuUsage(cpu).user / 1000).toBeLessThan(3000);
   });
 
   it.each([
