@@ -23,6 +23,7 @@ import { countMetric } from '../common/sentry-reporter';
  */
 
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { lastResultsOf } from './skipped-location';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HttpService } from '@nestjs/axios';
 import { Logger } from '@nestjs/common';
@@ -350,6 +351,9 @@ import { LocationService } from '../common/location/location.service';
 import { RedisService } from '../execution/services/redis.service';
 import { VariableResolverService } from '../common/services/variable-resolver.service';
 import * as schema from '../db/schema';
+jest.mock('./skipped-location', () => ({
+  lastResultsOf: jest.fn().mockResolvedValue({}),
+}));
 jest.mock('./maintenance', () => ({
   isMonitorInMaintenance: jest.fn().mockResolvedValue(false),
 }));
@@ -516,6 +520,21 @@ describe('MonitorService', () => {
     status: 'active',
     projectId: 'project-456',
     organizationId: 'org-789',
+  };
+
+  /** Uses the real location rule instead of the fixed answer, until the returned function is called. */
+  const withRealLocationRule = () => {
+    const rule = Object.assign(Object.create(LocationService.prototype), {
+      logger: { debug: jest.fn() },
+    }) as LocationService;
+    mockLocationService.calculateAggregatedStatus.mockImplementation(
+      (...args: Parameters<LocationService['calculateAggregatedStatus']>) =>
+        rule.calculateAggregatedStatus(...args),
+    );
+    return () =>
+      mockLocationService.calculateAggregatedStatus
+        .mockReset()
+        .mockReturnValue('up');
   };
 
   // The worker runs what the monitor row holds, so a test that queues a job for another type/target/config
@@ -5013,24 +5032,34 @@ describe('MonitorService', () => {
         execute.mockRestore();
       });
 
-      it('has no result when the lost location was failing and its monitor is down', async () => {
+      it('has no result when only the lost locations explain the new status', async () => {
+        const restoreRule = withRealLocationRule();
         const execute = jest.spyOn(service, 'executeMonitor');
         const lost = new CheckInterruptedError('lost');
-        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
-          id: 'monitor-1',
-          status: 'down',
-          config: null,
-        });
         jest
           .spyOn(service['locationService'], 'getEffectiveLocations')
           .mockReturnValue(['us-east', 'eu-central'] as never);
-        const up = { location: 'us-east', status: 'up', isUp: true };
-        const run = (last: { isUp: boolean } | undefined) => {
-          mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce(
-            last,
-          );
+        const run = (
+          status: string,
+          strategy: string | null,
+          isUp: boolean,
+          last: Promise<Record<string, boolean>>,
+        ) => {
+          mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+            id: 'monitor-1',
+            status,
+            config: strategy && {
+              locationConfig: {
+                enabled: true,
+                locations: ['us-east', 'eu-central'],
+                strategy,
+                threshold: 50,
+              },
+            },
+          });
+          jest.mocked(lastResultsOf).mockReturnValueOnce(last);
           execute
-            .mockResolvedValueOnce(up as never)
+            .mockResolvedValueOnce({ location: 'us-east', isUp } as never)
             .mockRejectedValueOnce(lost);
           return service.executeMonitorWithLocations({
             monitorId: 'monitor-1',
@@ -5038,37 +5067,29 @@ describe('MonitorService', () => {
             target: '',
           } as never);
         };
-        // us-east alone would read as a recovery of the outage in eu-central.
-        await expect(run({ isUp: false })).rejects.toBe(lost);
-        await expect(run({ isUp: true })).resolves.toEqual([up]);
-        execute.mockRestore();
-      });
-
-      it('judges a lost region by its last result that counted', async () => {
-        mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce({
-          id: 'monitor-1',
-          status: 'down',
-        });
-        const { findFirst } = mockDbService.db.query.monitorResults;
-        findFirst.mockResolvedValueOnce({ isUp: false });
-        await service.lostRegionDecides('monitor-1', 'eu-central');
-        const { where } = findFirst.mock.calls.at(-1)![0] as { where: never };
-        expect(new PgDialect().sqlToQuery(where).sql).toContain('superseded');
-      });
-
-      it('treats an unreadable last result as failing, and needs none while the monitor is up', async () => {
-        const { findFirst } = mockDbService.db.query.monitors;
-        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'down' });
-        mockDbService.db.query.monitorResults.findFirst.mockRejectedValueOnce(
-          new Error('db down'),
+        const was = (isUp: boolean) => Promise.resolve({ 'eu-central': isUp });
+        // us-east alone would read as a recovery of the outage in eu-central, or as an outage of both.
+        await expect(run('down', 'all', true, was(false))).rejects.toBe(lost);
+        await expect(run('up', 'majority', false, was(true))).rejects.toBe(
+          lost,
         );
+        await expect(run('up', null, false, was(true))).rejects.toBe(lost);
+        // The check that ran is not repeated because the database is away.
         await expect(
-          service.lostRegionDecides('monitor-1', 'eu-central'),
-        ).resolves.toBe(true);
-        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'up' });
+          run('up', 'all', false, Promise.reject(new Error('db down'))),
+        ).rejects.toBe(lost);
+        const checked = (isUp: boolean) => [{ location: 'us-east', isUp }];
+        await expect(run('up', 'all', false, was(true))).resolves.toEqual(
+          checked(false),
+        );
+        // No change of status: the last results are not even read.
         await expect(
-          service.lostRegionDecides('monitor-1', 'eu-central'),
-        ).resolves.toBe(false);
+          run('down', 'majority', false, was(true)),
+        ).resolves.toEqual(checked(false));
+        expect(lastResultsOf).toHaveBeenCalledTimes(5);
+        jest.mocked(lastResultsOf).mockReset().mockResolvedValue({});
+        execute.mockRestore();
+        restoreRule();
       });
 
       it('does not hold a finished or interrupted check while Redis is down', async () => {
@@ -5342,6 +5363,43 @@ describe('MonitorService', () => {
         redis.smembers.mockResolvedValue([]);
       });
 
+      it.each([
+        ['ends the legacy group without a verdict', true],
+        ['judges the legacy group', false],
+      ])(
+        '%s when the last result of the dropped region was %s',
+        async (_name, last) => {
+          const restoreRule = withRealLocationRule();
+          const aggregate = jest
+            .spyOn(service, 'saveMonitorResults')
+            .mockResolvedValue(undefined);
+          const redis = mockRedisService.getClient();
+          redis.smembers.mockResolvedValue(['us-east']);
+          persistedRows([{ ...result('eu-central'), isUp: false }]);
+          mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+            ...mockMonitor,
+            status: 'up',
+            config: {
+              locationConfig: {
+                enabled: true,
+                locations: ['eu-central', 'us-east'],
+                strategy: 'majority',
+                threshold: 50,
+              },
+            },
+          });
+          jest.mocked(lastResultsOf).mockResolvedValueOnce({ 'us-east': last });
+          await drop();
+          expect(aggregate).toHaveBeenCalledTimes(last ? 0 : 1);
+          const aborted = redis.set.mock.calls.some(
+            ([key]: [string]) => key === 'monitor:aggr:aborted:group-stale',
+          );
+          expect(aborted).toBe(last);
+          redis.smembers.mockResolvedValue([]);
+          restoreRule();
+        },
+      );
+
       it('fails the drop when the Redis transaction reports a command error, so closure retries', async () => {
         const redis = mockRedisService.getClient();
         const boom = new Error('READONLY');
@@ -5377,6 +5435,7 @@ describe('MonitorService', () => {
             }),
           }),
           update: jest.fn().mockReturnValue({ set }),
+          insert: jest.fn(),
         };
         mockDbService.db.transaction.mockImplementation(
           (cb: (t: typeof tx) => unknown) => cb(tx),
@@ -5389,13 +5448,12 @@ describe('MonitorService', () => {
         expectedLocations,
       });
 
-      it('shrinks an open cycle and wakes the control plane', async () => {
-        const { set } = txOver([cycle('open', ['eu-central', 'us-east'])]);
-        persistedRows([cycle('open', [])] as never);
+      it('shrinks an open cycle and tells the control plane in the same transaction', async () => {
+        const { set, tx } = txOver([cycle('open', ['eu-central', 'us-east'])]);
         const values = jest.fn().mockReturnValue({
           onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
         });
-        mockDbService.db.insert.mockReturnValue({ values });
+        tx.insert.mockReturnValue({ values });
         await drop(true);
         expect(set).toHaveBeenCalledWith({ expectedLocations: ['eu-central'] });
         expect(values).toHaveBeenCalledWith({

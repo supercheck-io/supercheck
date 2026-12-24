@@ -32,7 +32,7 @@ import type {
   monitorResultsSelectSchema,
 } from '../db/schema';
 import type { z } from 'zod';
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { monitorDownReason } from './monitor-down-reason';
 import { MonitorAlertService } from './services/monitor-alert.service';
 import { ValidationService } from '../common/validation/validation.service';
@@ -112,7 +112,7 @@ import {
   type GroupReceipt,
   GROUP_NOTIFICATION_BUSY,
 } from './monitor-evaluator';
-import { STALE_INTERVALS } from './stale-location-warning';
+import { lastResultsOf } from './skipped-location';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import {
   frozenFailureCounters,
@@ -682,7 +682,7 @@ export class MonitorService {
     // Synthetic locations share the organization's execution capacity in legacy mode.
     if (resolvedJobData.type === 'synthetic_test') {
       const results: MonitorExecutionResult[] = [];
-      let interrupted: CheckInterruptedError | undefined;
+      const interrupted = new Map<MonitoringLocation, CheckInterruptedError>();
       for (const location of locations) {
         try {
           const result = await this.executeMonitor(resolvedJobData, location);
@@ -690,12 +690,19 @@ export class MonitorService {
         } catch (error) {
           // Only this location has no result; the others still count.
           if (!(error instanceof CheckInterruptedError)) throw error;
-          if (await this.lostRegionDecides(jobData.monitorId, location))
-            throw error;
-          interrupted = error;
+          interrupted.set(location, error);
         }
       }
-      if (interrupted && results.length === 0) throw interrupted;
+      const [first] = interrupted.values();
+      if (
+        first &&
+        (results.length === 0 ||
+          // Unreadable: no result either, since a retry would run (and bill) the finished checks again.
+          (await this.skippedDecide(monitor, results, [
+            ...interrupted.keys(),
+          ]).catch(() => true)))
+      )
+        throw first;
       return results;
     }
 
@@ -710,70 +717,40 @@ export class MonitorService {
     return results.filter((r) => r !== null);
   }
 
-  /**
-   * True when a region whose check never ran would change the monitor's status by its absence: the others alone
-   * could report a recovery nobody observed, or a Down that this region's last good result rules out. Only a
-   * result from the last STALE_INTERVALS checks counts, so a region that stays away cannot hide a real change.
-   * Unknown counts as true.
-   */
-  async lostRegionDecides(
-    monitorId: string,
-    location: MonitoringLocation,
-    expectedLocations?: MonitoringLocation[],
+  /** True when these results change the monitor's status only because `skipped` never ran; see lastResultsOf. */
+  private async skippedDecide(
+    monitor: Pick<
+      typeof schema.monitors.$inferSelect,
+      'id' | 'frequencyMinutes' | 'config'
+    > & { status: string },
+    results: { location: string; isUp: boolean }[],
+    skipped: string[],
   ): Promise<boolean> {
-    try {
-      const monitor = await this.getMonitorById(monitorId);
-      if (monitor?.status !== 'down' && monitor?.status !== 'up') return false;
-      const since = new Date(
-        Date.now() -
-          STALE_INTERVALS * Math.max(monitor.frequencyMinutes ?? 0, 5) * 60_000,
-      );
-      const lastIsUp = async (region: MonitoringLocation) =>
-        (
-          await this.dbService.db.query.monitorResults.findFirst({
-            where: and(
-              eq(schema.monitorResults.monitorId, monitorId),
-              eq(schema.monitorResults.location, region),
-              gte(schema.monitorResults.checkedAt, since),
-              notSuperseded,
-            ),
-            orderBy: [desc(schema.monitorResults.checkedAt)],
-          })
-        )?.isUp;
-      const last = await lastIsUp(location);
-      if (monitor.status === 'down') return last === false;
-      const locationConfig = monitor.config?.locationConfig;
-      if (!last || !locationConfig?.enabled) return false;
-      const others = (
-        expectedLocations?.length
-          ? expectedLocations
-          : this.locationService.getEffectiveLocations(locationConfig)
-      ).filter((region) => region !== location);
-      const statuses = Object.fromEntries(
-        await Promise.all(
-          others.map(
-            async (region) =>
-              [region, (await lastIsUp(region)) ?? true] as const,
-          ),
+    if (skipped.length === 0) return false;
+    const locationConfig = monitor.config?.locationConfig;
+    const verdict = (extra: Record<string, boolean>) => {
+      const statuses = {
+        ...Object.fromEntries(
+          results.map((result) => [result.location, result.isUp]),
         ),
-      );
-      const verdict = (regions: MonitoringLocation[]) =>
-        this.locationService.calculateAggregatedStatus(
-          { ...statuses, [location]: true },
-          locationConfig,
-          regions,
-        );
-      return (
-        others.length > 0 &&
-        verdict(others) !== 'up' &&
-        verdict([...others, location]) === 'up'
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Unable to read the last result of ${monitorId}/${location}: ${getErrorMessage(error)}`,
-      );
-      return true;
-    }
+        ...extra,
+      };
+      const up =
+        locationConfig?.enabled && locationConfig.locations?.length
+          ? this.locationService.calculateAggregatedStatus(
+              statuses,
+              locationConfig,
+              Object.keys(statuses),
+            ) === 'up'
+          : Object.values(statuses).some(Boolean);
+      return up ? 'up' : 'down';
+    };
+    const alone = verdict({});
+    return (
+      alone !== monitor.status &&
+      alone !==
+        verdict(await lastResultsOf(this.dbService.db, monitor, skipped))
+    );
   }
 
   /**
@@ -1349,12 +1326,12 @@ export class MonitorService {
               : { expectedLocations: remaining },
           )
           .where(eq(schema.monitorCycles.id, executionGroupId));
-        return remaining.length === 0 ? ('done' as const) : ('shrunk' as const);
+        // Wakes the control plane (the remaining regions may already be complete) and tells it that this one was
+        // skipped, so in the same transaction.
+        if (remaining.length > 0)
+          await this.insertCycleArrival(tx, executionGroupId, location);
+        return 'done' as const;
       });
-      if (outcome === 'shrunk') {
-        // Wake the control plane: the remaining regions may already be complete.
-        await this.recordCycleArrival(executionGroupId, monitorId, location);
-      }
       if (outcome !== 'absent') return;
     }
     const redis = this.redisService.getClient();
@@ -1495,6 +1472,10 @@ export class MonitorService {
       if ((await redis.get(completedKey)) || (await redis.get(abortedKey)))
         return;
       await assertOwned();
+      if (await this.skippedDecide(monitor, aggregatedResults, [...dropped])) {
+        await redis.set(abortedKey, '1', 'EX', 7 * 86400);
+        return;
+      }
       await this.saveMonitorResults(aggregatedResults, {
         persisted: true,
         executionGroupId,
@@ -1560,17 +1541,7 @@ export class MonitorService {
           );
         return true;
       }
-      await this.dbService.db
-        .insert(schema.monitorCycleArrivals)
-        .values({ cycleId, location })
-        .onConflictDoUpdate({
-          target: [
-            schema.monitorCycleArrivals.cycleId,
-            schema.monitorCycleArrivals.location,
-          ],
-          // A retried region may report a different outcome; re-arm the hint.
-          set: { processedAt: null },
-        });
+      await this.insertCycleArrival(this.dbService.db, cycleId, location);
     } catch (error) {
       // The result is already saved; retry the hint without re-executing the check.
       this.logger.warn(
@@ -1579,6 +1550,24 @@ export class MonitorService {
       throw new MonitorAggregationBusyError();
     }
     return true;
+  }
+
+  private async insertCycleArrival(
+    db: Pick<DbService['db'], 'insert'>,
+    cycleId: string,
+    location: string,
+  ): Promise<void> {
+    await db
+      .insert(schema.monitorCycleArrivals)
+      .values({ cycleId, location })
+      .onConflictDoUpdate({
+        target: [
+          schema.monitorCycleArrivals.cycleId,
+          schema.monitorCycleArrivals.location,
+        ],
+        // A retried region may report a different outcome; re-arm the hint.
+        set: { processedAt: null },
+      });
   }
 
   private async withAggregationLease(

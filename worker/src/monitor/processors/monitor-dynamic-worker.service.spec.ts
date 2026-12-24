@@ -225,7 +225,6 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
         executeMonitor,
         skipDistributedMonitorGroup,
         dropStaleRegion,
-        lostRegionDecides: jest.fn().mockResolvedValue(false),
       });
       jest
         .spyOn(service as any, 'assertBrowserCapability')
@@ -253,50 +252,6 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       expect(job.moveToDelayed).not.toHaveBeenCalled();
       expect(job.updateData).toHaveBeenCalledWith(
         expect.objectContaining({ _regionDropped: true }),
-      );
-    },
-  );
-
-  it.each([true, false])(
-    'gives no verdict when leaving out the interrupted region would change the status (cycle: %s)',
-    async (monitorCycle) => {
-      const { service } = setup();
-      const skipDistributedMonitorGroup = jest
-        .fn()
-        .mockResolvedValue(undefined);
-      const dropStaleRegion = jest.fn();
-      const lostRegionDecides = jest.fn().mockResolvedValue(true);
-      Object.assign(service['monitorService'], {
-        executeMonitor: jest
-          .fn()
-          .mockRejectedValue(new CheckInterruptedError('lost')),
-        skipDistributedMonitorGroup,
-        dropStaleRegion,
-        lostRegionDecides,
-      });
-      jest
-        .spyOn(service as any, 'assertBrowserCapability')
-        .mockResolvedValue(undefined);
-      const job = {
-        name: EXECUTE_MONITOR_JOB_NAME,
-        data: {
-          monitorId: 'm1',
-          executionGroupId: 'g1',
-          executionLocation: 'eu',
-          expectedLocations: ['us', 'eu'],
-          monitorCycle,
-        },
-        updateData: jest.fn().mockResolvedValue(undefined),
-      };
-      expect(await service['processJob'](job as never)).toEqual([]);
-      // Without eu, us alone would read as a recovery.
-      expect(dropStaleRegion).not.toHaveBeenCalled();
-      expect(lostRegionDecides).toHaveBeenCalledWith('m1', 'eu', ['us', 'eu']);
-      expect(skipDistributedMonitorGroup).toHaveBeenCalledTimes(1);
-      expect(skipDistributedMonitorGroup).toHaveBeenCalledWith(
-        'm1',
-        'g1',
-        monitorCycle,
       );
     },
   );
@@ -428,7 +383,6 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
           .fn()
           .mockRejectedValue(new ExecutionCapacityError('busy')),
         dropStaleRegion,
-        lostRegionDecides: jest.fn().mockResolvedValue(false),
       });
       jest
         .spyOn(service as never, 'assertBrowserCapability')

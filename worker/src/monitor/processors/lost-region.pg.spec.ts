@@ -6,7 +6,6 @@ import postgres = require('postgres');
 import type { Job } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { LocationService } from '../../common/location/location.service';
 import * as schema from '../../db/schema';
 import type { DbService } from '../../db/db.service';
 import { ExecutionCapacityError } from '../../execution/services/execution-admission.service';
@@ -17,7 +16,6 @@ import {
   seedMonitor,
 } from '../../monitor-control/pg-test-database';
 import type { MonitorJobDataDto } from '../dto/monitor-job.dto';
-import { MonitorEvaluator } from '../monitor-evaluator';
 import { CheckInterruptedError, MonitorService } from '../monitor.service';
 import type { MonitorAlertService } from '../services/monitor-alert.service';
 import { MonitorDynamicWorkerService } from './monitor-dynamic-worker.service';
@@ -51,70 +49,66 @@ suite('A regional check that never ran (PostgreSQL)', () => {
       executionGroupId: group,
     });
 
-  /** The check before, then a new one in which only eu reports and us never runs. */
-  async function checkWithoutUs(options: {
-    strategy: 'all' | 'majority';
+  async function seed(options: {
+    strategy: 'all' | 'any' | 'majority';
     status: 'up' | 'down';
-    before: { eu: boolean; us: boolean };
-    eu: boolean;
-    error: Error;
-    usLastSeenMinutesAgo?: number;
+    locations: string[];
+    /** Without a location setting the check runs in the default locations. */
+    configured?: boolean;
   }) {
     ({ monitorId } = await seedMonitor(db, client));
-    const locations = ['eu', 'us'];
     await db
       .update(schema.monitors)
       .set({
         status: options.status,
         frequencyMinutes: 5,
-        config: {
-          locationConfig: {
-            enabled: true,
-            locations,
-            strategy: options.strategy,
-            threshold: 50,
-          },
-        },
+        config:
+          options.configured === false
+            ? {}
+            : {
+                locationConfig: {
+                  enabled: true,
+                  locations: options.locations,
+                  strategy: options.strategy,
+                  threshold: 50,
+                },
+              },
       })
       .where(eq(schema.monitors.id, monitorId));
-    const now = Date.now();
-    const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000);
-    await report('before', 'eu', options.before.eu, minutesAgo(5));
-    await report(
-      'before',
-      'us',
-      options.before.us,
-      minutesAgo(options.usLastSeenMinutesAgo ?? 5),
-    );
-    await db.insert(schema.monitorCycles).values({
-      id: 'now',
+  }
+
+  const openCycle = (
+    id: string,
+    at: number,
+    strategy: 'all' | 'any' | 'majority',
+    locations: string[],
+  ) =>
+    db.insert(schema.monitorCycles).values({
+      id,
       monitorId,
-      scheduledFor: new Date(now - 5_000),
-      deadlineAt: new Date(now + 300_000),
+      scheduledFor: new Date(at),
+      deadlineAt: new Date(at + 300_000),
       expectedLocations: locations,
-      strategy: options.strategy,
+      strategy,
       threshold: 50,
     });
-    await report('now', 'eu', options.eu, new Date(now - 1_000));
 
+  /** The worker's own path for a region whose check ends with `error`. */
+  async function skip(
+    group: string,
+    location: string,
+    locations: string[],
+    error: Error,
+  ) {
     const logger = { log: jest.fn(), warn: jest.fn(), debug: jest.fn() };
     const dbService = { db } as unknown as DbService;
-    const locationService = Object.create(
-      LocationService.prototype,
-    ) as LocationService;
-    Object.assign(locationService, { logger });
     const monitorService = Object.create(
       MonitorService.prototype,
     ) as MonitorService;
     Object.assign(monitorService, {
       dbService,
       logger,
-      evaluator: new MonitorEvaluator(
-        dbService,
-        {} as unknown as MonitorAlertService,
-      ),
-      locationService,
-      executeMonitor: jest.fn().mockRejectedValue(options.error),
+      executeMonitor: jest.fn().mockRejectedValue(error),
     });
     const worker = Object.create(
       MonitorDynamicWorkerService.prototype,
@@ -128,93 +122,257 @@ suite('A regional check that never ran (PostgreSQL)', () => {
     });
     await worker['processJob']({
       name: 'executeMonitorJob',
-      timestamp: now,
+      timestamp: Date.now(),
       data: {
         monitorId,
         type: 'synthetic_test',
         frequencyMinutes: 5,
-        executionGroupId: 'now',
-        executionLocation: 'us',
+        executionGroupId: group,
+        executionLocation: location,
         expectedLocations: locations,
         monitorCycle: true,
       },
       updateData: jest.fn().mockResolvedValue(undefined),
     } as unknown as Job<MonitorJobDataDto>);
+  }
 
-    const sendNotification = jest.fn().mockResolvedValue({ successful: 1 });
-    await new MonitorCycleService(
-      dbService,
-      { sendNotification } as unknown as MonitorAlertService,
+  const close = (id: string, at: number) =>
+    new MonitorCycleService(
+      { db } as unknown as DbService,
+      {
+        sendNotification: jest.fn().mockResolvedValue({ successful: 1 }),
+      } as unknown as MonitorAlertService,
       {
         isHeld: jest.fn().mockResolvedValue({ blocked: false }),
       } as unknown as BillingHoldService,
-    ).closeCycle('now', new Date(now));
-    const [cycle] = await db.select().from(schema.monitorCycles);
+    ).closeCycle(id, new Date(at));
+
+  const state = async (id: string) => {
+    const [cycle] = await db
+      .select()
+      .from(schema.monitorCycles)
+      .where(eq(schema.monitorCycles.id, id));
     const [monitor] = await db.select().from(schema.monitors);
-    // The guard answers "unknown" when it cannot read the last results, which would hide a mistake here.
-    expect(logger.warn).not.toHaveBeenCalledWith(
-      expect.stringContaining('Unable to read'),
-    );
-    return { cycle: cycle.status, monitor: monitor.status };
+    return {
+      cycle: cycle.status,
+      monitor: monitor.status,
+      failures: (
+        monitor.config as {
+          aggregatedAlertState?: { consecutiveFailureCount?: number };
+        } | null
+      )?.aggregatedAlertState?.consecutiveFailureCount,
+    };
+  };
+
+  /** One check: each step is a region that reports up or down, or whose check is skipped, in that order. */
+  async function check(options: {
+    strategy: 'all' | 'any' | 'majority';
+    status: 'up' | 'down';
+    before: Record<string, boolean>;
+    steps: [location: string, result: 'up' | 'down' | 'skipped'][];
+    error: Error;
+    configured?: boolean;
+    /** Age of the skipped regions' last result. */
+    minutesAgo?: number;
+    atDeadline?: boolean;
+  }) {
+    const locations = Object.keys(options.before);
+    await seed({ ...options, locations });
+    const now = Date.now();
+    for (const [location, isUp] of Object.entries(options.before))
+      await report(
+        'before',
+        location,
+        isUp,
+        new Date(now - (options.minutesAgo ?? 5) * 60_000),
+      );
+    await openCycle('now', now - 5_000, options.strategy, locations);
+    for (const [index, [location, result]] of options.steps.entries()) {
+      if (result === 'skipped')
+        await skip('now', location, locations, options.error);
+      else
+        await report(
+          'now',
+          location,
+          result === 'up',
+          new Date(now - 1_000 + index),
+        );
+      // The control plane may look after every step.
+      await close('now', now);
+    }
+    if (options.atDeadline) await close('now', now + 300_000);
+    const { cycle, monitor } = await state('now');
+    return { cycle, monitor };
   }
 
   describe.each([
     ['its runner was lost', new CheckInterruptedError('lost')],
-    ['the organization was at its limit', new ExecutionCapacityError('busy')],
+    ['there was no free run slot', new ExecutionCapacityError('busy')],
   ])('because %s', (_reason, error) => {
-    it('does not turn a tolerated failure elsewhere into downtime', async () => {
+    it.each([
+      ['reports first', ['eu', 'down'], ['us', 'skipped']],
+      ['reports last', ['us', 'skipped'], ['eu', 'down']],
+    ] as const)(
+      'does not turn a tolerated failure into downtime when the failing region %s',
+      async (_name, first, second) => {
+        for (const eu of [true, false])
+          await expect(
+            check({
+              strategy: 'majority',
+              status: 'up',
+              before: { eu, us: true },
+              steps: [[...first], [...second]],
+              error,
+            }),
+          ).resolves.toEqual({ cycle: 'aborted', monitor: 'up' });
+      },
+    );
+
+    it('counts every region that was skipped in the same check', async () => {
+      for (const strategy of ['majority', 'any'] as const)
+        await expect(
+          check({
+            strategy,
+            status: 'up',
+            before: { a: true, b: true, c: false },
+            steps: [
+              ['a', 'skipped'],
+              ['c', 'down'],
+              ['b', 'skipped'],
+            ],
+            error,
+          }),
+        ).resolves.toEqual({ cycle: 'aborted', monitor: 'up' });
+    });
+
+    it('also without a location setting', async () => {
       await expect(
-        checkWithoutUs({
-          strategy: 'majority',
+        check({
+          strategy: 'any',
           status: 'up',
           before: { eu: false, us: true },
-          eu: false,
+          steps: [
+            ['us', 'skipped'],
+            ['eu', 'down'],
+          ],
           error,
+          configured: false,
         }),
       ).resolves.toEqual({ cycle: 'aborted', monitor: 'up' });
     });
 
+    it('does not report a region without a result as down when the skipped one had been up', async () => {
+      await expect(
+        check({
+          strategy: 'majority',
+          status: 'up',
+          before: { eu: true, us: true },
+          steps: [['us', 'skipped']],
+          error,
+          atDeadline: true,
+        }),
+      ).resolves.toEqual({ cycle: 'aborted', monitor: 'up' });
+      expect(await db.select().from(schema.monitorResults)).toHaveLength(2);
+    });
+
     it('does not turn its own outage into a recovery', async () => {
       await expect(
-        checkWithoutUs({
+        check({
           strategy: 'all',
           status: 'down',
           before: { eu: true, us: false },
-          eu: true,
+          steps: [
+            ['us', 'skipped'],
+            ['eu', 'up'],
+          ],
           error,
         }),
       ).resolves.toEqual({ cycle: 'aborted', monitor: 'down' });
     });
 
-    it('leaves the verdict to the other region when that changes nothing', async () => {
+    it('waits for the regions still running before it reports a recovery', async () => {
+      const before = { a: false, b: false, c: false };
       await expect(
-        checkWithoutUs({
-          strategy: 'all',
-          status: 'up',
-          before: { eu: true, us: true },
-          eu: true,
+        check({
+          strategy: 'majority',
+          status: 'down',
+          before,
+          steps: [
+            ['a', 'skipped'],
+            ['b', 'up'],
+          ],
+          error,
+        }),
+      ).resolves.toEqual({ cycle: 'open', monitor: 'down' });
+      await expect(
+        check({
+          strategy: 'majority',
+          status: 'down',
+          before,
+          steps: [
+            ['a', 'skipped'],
+            ['b', 'up'],
+            ['c', 'up'],
+          ],
           error,
         }),
       ).resolves.toEqual({ cycle: 'closed', monitor: 'up' });
     });
 
+    it('leaves the verdict to the other regions when its last result changes nothing', async () => {
+      await expect(
+        check({
+          strategy: 'all',
+          status: 'up',
+          before: { eu: true, us: true },
+          steps: [
+            ['us', 'skipped'],
+            ['eu', 'down'],
+          ],
+          error,
+        }),
+      ).resolves.toEqual({ cycle: 'closed', monitor: 'down' });
+    });
+
     it.each([
-      ['an outage', 'majority', 'up', { eu: false, us: true }, false, 'down'],
-      ['a recovery', 'all', 'down', { eu: true, us: false }, true, 'up'],
+      ['an outage', 'majority', 'up', { eu: false, us: true }, 'down', 'down'],
+      ['a recovery', 'all', 'down', { eu: true, us: false }, 'up', 'up'],
     ] as const)(
       'no longer holds back %s once its last result is old',
       async (_name, strategy, status, before, eu, monitor) => {
         await expect(
-          checkWithoutUs({
+          check({
             strategy,
             status,
             before,
-            eu,
+            steps: [
+              ['us', 'skipped'],
+              ['eu', eu],
+            ],
             error,
-            usLastSeenMinutesAgo: 16,
+            minutesAgo: 16,
           }),
         ).resolves.toEqual({ cycle: 'closed', monitor });
       },
     );
+
+    it('keeps counting an outage towards its alert threshold while a region is skipped every time', async () => {
+      const locations = ['eu', 'us'];
+      await seed({ strategy: 'all', status: 'up', locations });
+      // All within the time in which the skipped region's last result still counts.
+      const start = Date.now() - 4 * 60_000;
+      const failures: (number | undefined)[] = [];
+      for (let index = 0; index < 4; index++) {
+        const at = start + index * 60_000;
+        await openCycle(`check-${index}`, at, 'all', locations);
+        if (index === 0)
+          await report('check-0', 'us', false, new Date(at + 1_000));
+        else await skip(`check-${index}`, 'us', locations, error);
+        await report(`check-${index}`, 'eu', false, new Date(at + 2_000));
+        await close(`check-${index}`, at + 3_000);
+        failures.push((await state(`check-${index}`)).failures);
+      }
+      expect(failures).toEqual([1, 2, 3, 4]);
+    });
   });
 });

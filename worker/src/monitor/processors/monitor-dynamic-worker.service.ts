@@ -749,16 +749,9 @@ export class MonitorDynamicWorkerService
         interrupted ||
         (job.data.monitorCycle && executionGroupId && executionLocation)
       ) {
-        // Only this region has no result and the others still count, unless its absence would change the status:
-        // the group then ends without a verdict. The last region left aborts it.
-        const noVerdict =
-          !!executionLocation &&
-          (await this.monitorService.lostRegionDecides(
-            monitorId,
-            executionLocation,
-            job.data.expectedLocations,
-          ));
-        await this.closeSkippedGroup(job, !noVerdict);
+        // Only this region has no result; the others still count. Whether they may change the status without it is
+        // decided when the group is judged. The last region left aborts it.
+        await this.closeSkippedGroup(job, true);
         return null;
       }
       return deferForCapacity(

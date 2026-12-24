@@ -16,6 +16,7 @@ import type { MonitorExecutionResult } from '../monitor/types/monitor-result.typ
 import { BillingHoldService } from './billing-hold.service';
 import { decideMonitorCycle } from './cycle-policy';
 import { nextOutageKey, nextSequenceCounters } from './sequence-counters';
+import { lastResultsOf } from '../monitor/skipped-location';
 import { markSuperseded, notSuperseded } from '../monitor/superseded-result';
 
 /** Bounded redelivery: repair backs off by one minute per failed attempt. */
@@ -146,31 +147,34 @@ export class MonitorCycleService {
         if (row) statuses[location] = row.isUp;
       }
 
-      const decision = decideMonitorCycle(
-        {
-          expectedLocations: expected,
-          strategy: cycle.strategy,
-          threshold: cycle.threshold,
-        },
-        statuses,
-        now.getTime() >= cycle.deadlineAt.getTime(),
-      );
+      const decide = (skipped: Record<string, boolean>) =>
+        decideMonitorCycle(
+          {
+            expectedLocations: [...expected, ...Object.keys(skipped)],
+            strategy: cycle.strategy,
+            threshold: cycle.threshold,
+          },
+          { ...statuses, ...skipped },
+          now.getTime() >= cycle.deadlineAt.getTime(),
+        );
+      const decision = decide({});
       if (!decision) return 'waiting';
 
       // Published jobs were never confirmed (crash between persist and addBulk) and nothing landed:
       // the regions were never asked, so "missing" would be a false outage. Never synthesize it.
       // Any result or arrival proves the jobs were published, so a stale flag then means nothing.
-      const [arrival] = cycle.publishPending
-        ? await tx
-            .select({ id: schema.monitorCycleArrivals.id })
-            .from(schema.monitorCycleArrivals)
-            .where(eq(schema.monitorCycleArrivals.cycleId, cycle.id))
-            .limit(1)
-        : [];
+      const changesStatus = decision.status !== monitor.status;
+      const arrivals =
+        cycle.publishPending || changesStatus
+          ? await tx
+              .select({ location: schema.monitorCycleArrivals.location })
+              .from(schema.monitorCycleArrivals)
+              .where(eq(schema.monitorCycleArrivals.cycleId, cycle.id))
+          : [];
       if (
         cycle.publishPending &&
         rows.length === 0 &&
-        !arrival &&
+        arrivals.length === 0 &&
         decision.closedBy === 'deadline'
       ) {
         this.logger.warn(
@@ -198,6 +202,24 @@ export class MonitorCycleService {
         );
         await this.finish(tx, cycleId, 'aborted', now);
         return 'aborted';
+      }
+
+      // A region that reported in without being expected any more is one whose check was skipped.
+      const skipped = arrivals
+        .map((arrival) => arrival.location)
+        .filter((location) => !expected.includes(location));
+      if (changesStatus && skipped.length > 0) {
+        const withSkipped = decide(
+          await lastResultsOf(tx, monitor, skipped, now),
+        );
+        if (!withSkipped) return 'waiting';
+        if (withSkipped.status !== decision.status) {
+          this.logger.warn(
+            `Cycle ${cycleId} closed without a verdict: ${decision.status} only because ${skipped.join(', ')} did not run`,
+          );
+          await this.finish(tx, cycleId, 'aborted', now);
+          return 'aborted';
+        }
       }
 
       const observedAt = decision.observed
