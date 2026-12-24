@@ -4789,6 +4789,13 @@ describe('MonitorService', () => {
             success: true,
             testId: 'run-1',
           });
+        else if (outcome === 'cluster' || outcome === 'output')
+          mockExecutionService.runSingleTest.mockResolvedValueOnce({
+            success: false,
+            testId: 'run-1',
+            error: `raw ${outcome} text`,
+            runnerFault: outcome,
+          });
         else
           mockExecutionService.runSingleTest.mockRejectedValueOnce(
             new Error(outcome),
@@ -4852,6 +4859,38 @@ describe('MonitorService', () => {
           'up',
           'skipped',
         ]);
+      });
+
+      it('treats a cluster fault like a lost runner, never as a site that is down', async () => {
+        const seen: unknown[] = [];
+        for (const outcome of ['cluster', WORKER_INTERRUPTED_ERROR, 'cluster'])
+          seen.push(await check(outcome));
+        expect(seen).toEqual(['skipped', 'skipped', 'error']);
+        expect(await check('ok')).toBe('up');
+        expect(await check('cluster')).toBe('skipped');
+      });
+
+      it('keeps raw cluster text out of the recorded error', async () => {
+        await check('cluster');
+        await check('cluster');
+        const execute = jest.spyOn(
+          service as unknown as {
+            executeSyntheticTest: () => Promise<{
+              details: { errorMessage: string };
+            }>;
+          },
+          'executeSyntheticTest',
+        );
+        await check('cluster');
+        const { details } = await execute.mock.results[0].value;
+        execute.mockRestore();
+        expect(details.errorMessage).toBe(
+          'Synthetic test execution error: The test runner failed before the test could finish',
+        );
+      });
+
+      it('records refused test files as an error at once, since every check would repeat it', async () => {
+        expect(await check('output')).toBe('error');
       });
 
       it('counts each location on its own, and only checks in a row', async () => {

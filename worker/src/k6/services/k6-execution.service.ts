@@ -457,7 +457,6 @@ export class K6ExecutionService {
       const k6OutputDir = this.K6_OUTPUT_DIR;
       const scriptFileName = 'test.js';
       const summaryFileName = 'summary.json';
-      const jsonOutputFileName = 'metrics.json';
       const reportDirName = 'report';
       const htmlReportFileName = 'index.html';
       const htmlExportFileName = 'report.html';
@@ -485,8 +484,6 @@ export class K6ExecutionService {
         'avg,min,med,max,p(90),p(95),p(99)',
         '--out',
         'web-dashboard',
-        '--out',
-        `json=${k6OutputDir}/${jsonOutputFileName}`, // JSON output for detailed network metrics
         `/tmp/${scriptFileName}`,
       ];
 
@@ -786,7 +783,7 @@ export class K6ExecutionService {
         }
       }
 
-      // HTML report and metrics.json are already in the extracted directory
+      // HTML report is already in the extracted directory
 
       // 7. Upload extracted reports to S3
       // Use k6_job bucket for scheduled jobs, k6_test bucket for playground runs
@@ -794,30 +791,33 @@ export class K6ExecutionService {
       const s3KeyPrefix = `${runId}`;
       const bucket = this.s3Service.getBucketForEntityType(entityType);
 
-      // The test ran and its summary is in memory: a report that cannot be stored must not turn it into a failed run.
-      let reportStored = false;
+      let baseUrl: string | null = null;
       try {
         // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
         await pruneK6Output(extractedReportsDir);
         // Fail closed: a scrub error aborts the upload.
         await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
-        await this.s3Service.uploadDirectory(
+        const uploaded = await this.s3Service.uploadDirectory(
           extractedReportsDir,
           s3KeyPrefix,
           bucket,
         );
-        reportStored = true;
-      } catch (error) {
+        // A few files may fail; the app opens report.html, so without it there is no report.
+        hasHtmlReport &&= uploaded.includes(
+          `${s3KeyPrefix}/${reportDirName}/${htmlExportFileName}`,
+        );
+        baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
+      } catch (uploadError) {
+        // The load test ran and its summary is in memory: keep the result, without links that open nothing.
         this.logger.error(
-          `[${runId}] Report could not be stored; the run keeps its result: ${getErrorMessage(error)}`,
+          `[${runId}] Failed to store the k6 report: ${getErrorMessage(uploadError)}`,
         );
       }
 
-      const baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
       const reportUrl =
-        reportStored && hasHtmlReport ? `${baseUrl}/index.html` : null;
-      const summaryUrl = reportStored ? `${baseUrl}/summary.json` : null;
-      const consoleUrl = reportStored ? `${baseUrl}/console.log` : null;
+        baseUrl && hasHtmlReport ? `${baseUrl}/index.html` : null;
+      const summaryUrl = baseUrl && `${baseUrl}/summary.json`;
+      const consoleUrl = baseUrl && `${baseUrl}/console.log`;
 
       // 7. Determine pass/fail by checking actual threshold results in summary.json
       // K6's exit code doesn't always accurately reflect threshold status
@@ -1333,7 +1333,7 @@ export class K6ExecutionService {
     // Check each metric's thresholds for failures
     // Each threshold has an "ok" property: true=passed, false=failed
     const summaryMetrics = summary.metrics as Record<string, unknown>;
-    for (const [metricName, metric] of Object.entries(summaryMetrics)) {
+    for (const metric of Object.values(summaryMetrics)) {
       if (!metric || typeof metric !== 'object') {
         continue;
       }
@@ -1343,15 +1343,14 @@ export class K6ExecutionService {
 
       // If this metric has thresholds, check if any failed
       if (thresholds && typeof thresholds === 'object') {
-        for (const [thresholdName, threshold] of Object.entries(
+        for (const threshold of Object.values(
           thresholds as Record<string, unknown>,
         )) {
           const thresholdData = threshold as Record<string, unknown> | null;
           // If ok is false, this threshold failed
           if (thresholdData && thresholdData.ok === false) {
-            this.logger.warn(
-              `Threshold failed: ${metricName} - ${thresholdName}`,
-            );
+            // No names: they come from the script and can hold a secret.
+            this.logger.warn('A k6 threshold failed');
             return false;
           }
         }

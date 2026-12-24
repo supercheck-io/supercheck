@@ -32,7 +32,7 @@ jest.mock('fs', () => {
 import {
   ExecutionService,
   getContentType,
-  ensureProperTraceConfiguration,
+  testsNotRunError,
   isWindows,
 } from './execution.service';
 import { redactConsoleText } from '../../common/utils/secret-stream';
@@ -119,93 +119,28 @@ describe('ExecutionService', () => {
     });
   });
 
-  describe('ensureProperTraceConfiguration', () => {
-    // Tests trace configuration injection for parallel execution safety
-    // Critical for preventing trace file conflicts in concurrent test runs
+  it.each([
+    'const browser = await chromium.launch();\nconst context = await browser.newContext();',
+    'await context.tracing.start({ screenshots: true });',
+  ])('runs a script exactly as it was written: %s', (script) => {
+    const service = Object.create(ExecutionService.prototype) as {
+      prepareSingleTest(id: string, script: string): { scriptContent: string };
+    };
+    expect(
+      service.prepareSingleTest('test-1', script).scriptContent.trim(),
+    ).toBe(script);
+  });
 
-    it('should throw error for undefined script', () => {
-      // Validates error handling for invalid inputs - prevents runtime crashes
-      // Suppress console.error for this test
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(
-          undefined as unknown as string,
-          'test-123',
-        ),
-      ).toThrow('Test script is undefined or invalid for test test-123');
-      consoleSpy.mockRestore();
-    });
-
-    it('should throw error for null script', () => {
-      // Null scripts should be rejected with clear error message
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(null as unknown as string, 'test-456'),
-      ).toThrow('Test script is undefined or invalid for test test-456');
-      consoleSpy.mockRestore();
-    });
-
-    it('should throw error for non-string script', () => {
-      // Non-string inputs should be rejected
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(123 as unknown as string, 'test-789'),
-      ).toThrow('Test script is undefined or invalid for test test-789');
-      consoleSpy.mockRestore();
-    });
-
-    it('should return script unchanged if no browser setup pattern found', () => {
-      // Scripts without browser setup should pass through unchanged
-      const script = 'console.log("hello");';
-      const result = ensureProperTraceConfiguration(script, 'test-123');
-      expect(result).toBe(script);
-    });
-
-    it('should add trace configuration after browser launch', () => {
-      // Tests injection of trace config for Playwright scripts
-      const script = `const browser = await chromium.launch();
-const page = await browser.newPage();`;
-      const result = ensureProperTraceConfiguration(script, 'test-abc');
-
-      expect(result).toContain('context.tracing.start');
-      expect(result).toContain('trace-test-abc');
-    });
-
-    it('should add directory to existing tracing config without dir', () => {
-      // If tracing exists but lacks directory, add it for isolation
-      const script = `await context.tracing.start({ screenshots: true, snapshots: true })`;
-      const result = ensureProperTraceConfiguration(script, 'test-def');
-
-      expect(result).toContain('dir:');
-      expect(result).toContain('trace-test-def');
-    });
-
-    it('should not modify script with complete tracing config', () => {
-      // Scripts with complete tracing config should not be modified
-      const script = `await context.tracing.start({ screenshots: true, dir: './custom-trace' })`;
-      const result = ensureProperTraceConfiguration(script, 'test-xyz');
-
-      expect(result).toBe(script);
-    });
-
-    it('should generate unique trace directory when testId is not provided', () => {
-      // When testId is missing, should still generate unique directory
-      const script = `const browser = await chromium.launch();`;
-      const result = ensureProperTraceConfiguration(script);
-
-      // Should contain a trace directory reference
-      expect(result).toContain('trace-');
-    });
-
-    it('should handle empty string script', () => {
-      // Empty string should throw since it's falsy
-      // Suppress console.error for this test
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() => ensureProperTraceConfiguration('', 'test-123')).toThrow(
-        'Test script is undefined or invalid',
-      );
-      consoleSpy.mockRestore();
-    });
+  it('names at most five tests that did not run', () => {
+    expect(testsNotRunError(['a', 'b'])).toBe(
+      'No test found in the script of: a, b',
+    );
+    expect(testsNotRunError(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(
+      'No test found in the script of: a, b, c, d, e and 2 more',
+    );
+    expect(testsNotRunError(['two\nlines'])).toBe(
+      'No test found in the script of: two lines',
+    );
   });
 });
 

@@ -59,6 +59,18 @@ import {
 // Helper function to check if running on Windows
 export const isWindows = process.platform === 'win32';
 
+/** A runner that exits 0 without a readable report. */
+export const NO_REPORT_ERROR =
+  'The tests ended without writing a report. A script that calls process.exit() can cause this.';
+
+/** Why a job failed although no test did. */
+export function testsNotRunError(names: string[]): string {
+  // On one line, or the run page and alerts would not show it on Cloud.
+  const shown = names.slice(0, 5).join(', ').replace(/\s+/g, ' ');
+  const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
+  return `No test found in the script of: ${shown}${more}`;
+}
+
 // Gets the content type based on file extension (simple version)
 export function getContentType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
@@ -87,54 +99,6 @@ export function getContentType(filePath: string): string {
   }
 }
 
-/**
- * Ensures the generated test has proper trace configuration
- * This helps prevent issues with trace file paths in parallel job executions
- */
-export function ensureProperTraceConfiguration(
-  testScript: string,
-  testId?: string,
-): string {
-  // Handle undefined or null testScript
-  if (!testScript || typeof testScript !== 'string') {
-    console.error(
-      `[ensureProperTraceConfiguration] Invalid testScript provided for test ${testId}: ${testScript}`,
-    );
-    throw new Error(`Test script is undefined or invalid for test ${testId}`);
-  }
-
-  // Use a unique trace directory based on testId to prevent conflicts in parallel execution
-  const traceDir = testId
-    ? `./trace-${testId.substr(0, 8)}`
-    : `./trace-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
-
-  // Add proper trace configuration if it doesn't exist
-  if (!testScript.includes('context.tracing.start')) {
-    // Look for browser setup pattern
-    const browserSetupRegex =
-      /(const\s+browser\s*=\s*await\s+chromium\.launch[\s\S]*?;)/;
-    if (browserSetupRegex.test(testScript)) {
-      return testScript.replace(
-        browserSetupRegex,
-        `$1\n\n  // Ensure traces are saved to a unique location to prevent conflicts during parallel execution\n  const context = await browser.newContext();\n  await context.tracing.start({ screenshots: true, snapshots: true, dir: '${traceDir}' });\n`,
-      );
-    }
-  }
-
-  // If script already includes tracing but without a custom directory, add the directory
-  if (
-    testScript.includes('context.tracing.start') &&
-    !testScript.includes('dir:')
-  ) {
-    return testScript.replace(
-      /(await\s+context\.tracing\.start\s*\(\s*\{[^}]*)\}/,
-      `$1, dir: '${traceDir}'}`,
-    );
-  }
-
-  return testScript;
-}
-
 /** Extra pod time after a single test's own limit, so its report is still written and exported. */
 const REPORT_EXPORT_GRACE_MS = 60_000;
 
@@ -146,6 +110,7 @@ interface PlaywrightExecutionResult {
   timedOut?: boolean;
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
+  runnerFault?: 'cluster' | 'output';
   started?: boolean;
   error: string | null;
   stdout: string;
@@ -705,7 +670,9 @@ export class ExecutionService implements OnModuleDestroy {
         // Playwright execution failed
         const specificError =
           execResult.error ||
-          'Playwright execution failed with an unknown error.';
+          (reportOutcome.foundReport
+            ? 'Playwright execution failed with an unknown error.'
+            : NO_REPORT_ERROR);
         this.logger.error(
           `[run-output] [${testId}] Playwright execution failed: ${specificError}`,
         );
@@ -765,6 +732,9 @@ export class ExecutionService implements OnModuleDestroy {
           stderr: execResult.stderr,
           executionTimeMs: execResult.executionTimeMs,
           billableMs,
+          ...(execResult.runnerFault
+            ? { runnerFault: execResult.runnerFault }
+            : {}),
         };
         this.logger.error(
           `[run-output] [Playwright Test] ${testId} failed: ${specificError} (${execResult.executionTimeMs ?? 0}ms)`,
@@ -1014,11 +984,7 @@ export class ExecutionService implements OnModuleDestroy {
           // would cause false-positive detection — see P1 bug fix)
           rawDecodedScripts.push(decodedScript);
 
-          // Ensure the script has proper trace configuration
-          const script = ensureProperTraceConfiguration(
-            this.prependVariableRuntimeHelpers(decodedScript),
-            testId,
-          );
+          const script = this.prependVariableRuntimeHelpers(decodedScript);
 
           // Prepare script for inline container execution
           // Prefix with zero-padded order number for correct sorting in Playwright report
@@ -1164,14 +1130,8 @@ export class ExecutionService implements OnModuleDestroy {
         this.logger.warn(
           `[${runId}] Report upload failed: ${uploadResult.error || 'Unknown error'}`,
         );
+        // A report that could not be stored says nothing about the tests: keep their result.
         s3Url = null;
-        // A report the worker could not rebuild says nothing about the tests: keep their result.
-        if (uploadResult.error !== 'Report build failed') {
-          overallSuccess = false;
-          finalError =
-            finalError ||
-            `Report upload failed: ${uploadResult.error || 'Unknown error'}`;
-        }
       }
 
       // Before publishing final status, calculate duration
@@ -1198,6 +1158,16 @@ export class ExecutionService implements OnModuleDestroy {
         report,
         unfinishedTests,
       );
+      // Playwright does not mention a file that holds no test, and passes the rest. With no entry at all the
+      // report says nothing about any test, so the run's own result stands.
+      const notRun = testScripts.filter((ts) => !testStatuses[ts.id]);
+      const someNotRun =
+        notRun.length > 0 && notRun.length < testScripts.length;
+      if (someNotRun) {
+        overallSuccess = false;
+        finalError ||= testsNotRunError(notRun.map((ts) => ts.name || ts.id));
+      }
+      if (!reportOutcome.foundReport) finalError ||= NO_REPORT_ERROR;
       const testRetries = await this.readJobTestRetries(
         extractedReportsDir,
         testScripts.map((ts) => ts.id),
@@ -1238,7 +1208,11 @@ export class ExecutionService implements OnModuleDestroy {
           return {
             testId: ts.id,
             success,
-            error: success ? null : finalError,
+            error: success
+              ? null
+              : someNotRun && !status
+                ? testsNotRunError([ts.name || ts.id])
+                : finalError,
             reportUrl: s3Url, // Link to the combined job report
           };
         }),
@@ -1508,6 +1482,7 @@ export class ExecutionService implements OnModuleDestroy {
           execResult.error &&
           (execResult.error.includes('code 137') ||
             execResult.error.includes('timed out') ||
+            execResult.runnerFault ||
             execResult.interrupted)
         ) {
           extractedError = execResult.error;
@@ -1552,6 +1527,7 @@ export class ExecutionService implements OnModuleDestroy {
         timedOut,
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
+        runnerFault: execResult.runnerFault,
         started: execResult.started,
         error: extractedError, // Use the extracted error message
         stdout: execResult.stdout,
@@ -2133,6 +2109,7 @@ export class ExecutionService implements OnModuleDestroy {
     timedOut?: boolean;
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
+    runnerFault?: 'cluster' | 'output';
     started?: boolean;
     stdout: string;
     stderr: string;
@@ -2244,6 +2221,7 @@ export class ExecutionService implements OnModuleDestroy {
       timedOut: containerResult.timedOut,
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
+      runnerFault: containerResult.runnerFault,
       started: containerResult.started,
       stdout: redactedStdout,
       stderr: redactedStderr,
@@ -2330,15 +2308,8 @@ export class ExecutionService implements OnModuleDestroy {
     testType?: string,
   ): { scriptContent: string; fileName: string } {
     try {
-      // Ensure proper trace configuration to avoid path issues
-      const enhancedScript = ensureProperTraceConfiguration(
-        decodeStoredTestScript(testScript),
-        testId,
-      );
-
-      // Return script content for inline container execution
       return {
-        scriptContent: enhancedScript,
+        scriptContent: decodeStoredTestScript(testScript),
         // `.agent.spec.ts` selects the agent project (no retries, no browser)
         fileName: `${testId}${testType === 'agent' ? '.agent' : ''}.spec.ts`,
       };

@@ -91,6 +91,31 @@ describe("POST /api/jobs/run", () => {
     expect(task.testScripts.map((t: { id: string }) => t.id)).toEqual(["saved-test"]);
   });
 
+  it("sends a test without a script too, so the run cannot pass without it, unless no test has one", async () => {
+    const run = () =>
+      POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
+    const { decodeTestScript } = jest.requireMock("@/lib/job-execution-utils");
+    (addJobToQueue as jest.Mock).mockClear();
+    tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
+    tables.jobTests = [{ id: "t1" }, { id: "t2" }];
+    tables.tests = [{ id: "t1", title: "T", script: "stored", type: "browser" }];
+
+    (decodeTestScript as jest.Mock).mockResolvedValueOnce("script").mockResolvedValueOnce("");
+    expect((await run()).status).toBe(200);
+    const task = (addJobToQueue as jest.Mock).mock.calls[0][0];
+    expect(task.testScripts).toEqual([
+      expect.objectContaining({ id: "t1", script: "script" }),
+      expect.objectContaining({ id: "t2", script: "" }),
+    ]);
+
+    (decodeTestScript as jest.Mock).mockResolvedValueOnce("").mockResolvedValueOnce("");
+    expect((await run()).status).toBe(400);
+    expect(addJobToQueue).toHaveBeenCalledTimes(1);
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "failed", errorDetails: "No valid test scripts found for the job." }),
+    );
+  });
+
   it("answers 503 AGENT_WORKERS_PENDING with Retry-After when the queue gate refuses an agent test", async () => {
     const { ExecutionQueueError } = jest.requireActual("@/lib/execution-errors");
     tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];

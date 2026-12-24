@@ -35,7 +35,7 @@ Pick any mix of browser, API, database and custom tests, up to 50 per job. A k6 
 
 ![Select Tests](/screenshots/create-job-select-tests.webp)
 
-Tests for the same browser run in the order you select them, so put critical tests first. A job that mixes browsers runs AI agent tests first, then Chromium, Firefox, Safari and mobile Safari. A Playwright job stops after five failures, and the remaining tests are not run.
+Tests for the same browser run in the order you select them, so put critical tests first. A job that mixes browsers runs AI agent tests first, then Chromium, Firefox, Safari and mobile Safari. A Playwright job stops after five failures, and the remaining tests are not run. A job fails if the script of a selected test is empty or has no `test()` in it.
 
 ### Schedule
 

@@ -425,6 +425,8 @@ describe('K6ExecutionService', () => {
         });
       });
       const call = executeK6Binary.mock.calls[0];
+      // Unbounded output nobody reads: on a long run it alone exceeds the artifact limit.
+      expect(JSON.stringify(call)).not.toContain('metrics.json');
       const [timeoutMs, hardDeadlineMs, expiresAtMs] = [
         call[6],
         call[9],
@@ -1524,7 +1526,9 @@ describe('K6ExecutionService', () => {
             .fn()
             .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
           getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-          uploadDirectory: jest.fn().mockResolvedValue(undefined),
+          uploadDirectory: jest
+            .fn()
+            .mockResolvedValue(['run-1/report/report.html']),
           getBaseUrlForEntity: jest
             .fn()
             .mockReturnValue('https://example.com/run'),
@@ -1558,13 +1562,12 @@ describe('K6ExecutionService', () => {
           script: 'export default function() {}',
           location: 'local',
         });
+        const result = await execution;
         if (exitCode === -1) {
-          // The test passed: only its report is missing.
-          const result = await execution;
+          // Lost storage says nothing about the target: the result stands, without links that open nothing.
           expect(result).toMatchObject({
             success: true,
             error: null,
-            thresholdsPassed: true,
             billableMs: 61_000,
             billingVirtualUsers: 10,
             reportUrl: null,
@@ -1575,7 +1578,6 @@ describe('K6ExecutionService', () => {
           expect(result.summary).not.toBeNull();
           return;
         }
-        const result = await execution;
         expect(result.success).toBe(exitCode === 0);
         // Only allowlisted k6 artifacts are uploaded; script-written files are pruned first.
         const { pruneK6Output } = jest.requireMock(
@@ -1633,7 +1635,9 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        uploadDirectory: jest
+          .fn()
+          .mockResolvedValue(['run-1/report/report.html']),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -1703,7 +1707,9 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        uploadDirectory: jest
+          .fn()
+          .mockResolvedValue(['run-1/report/report.html']),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -1785,7 +1791,9 @@ describe('K6ExecutionService', () => {
             .fn()
             .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
           getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-          uploadDirectory: jest.fn().mockResolvedValue(undefined),
+          uploadDirectory: jest
+            .fn()
+            .mockResolvedValue(['run-1/report/report.html']),
           getBaseUrlForEntity: jest
             .fn()
             .mockReturnValue('https://example.com/run'),
@@ -1897,7 +1905,9 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        uploadDirectory: jest
+          .fn()
+          .mockResolvedValue(['run-1/report/report.html']),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -1952,7 +1962,9 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        uploadDirectory: jest
+          .fn()
+          .mockResolvedValue(['run-1/report/report.html']),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -2108,6 +2120,114 @@ describe('K6ExecutionService', () => {
       },
     );
 
+    it('does not retry a sub-second run (started, zero billable time) whose result cannot be processed', async () => {
+      const fs = jest.requireMock('fs/promises');
+      fs.access.mockRejectedValue(new Error('missing HTML'));
+      fs.rename = jest.fn().mockResolvedValue(undefined);
+      fs.copyFile = jest.fn().mockResolvedValue(undefined);
+      Object.assign(mockS3Service, {
+        prepareFileVariables: jest
+          .fn()
+          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+        getBucketForEntityType: jest.fn(() => {
+          throw new Error('unexpected');
+        }),
+        getBaseUrlForEntity: jest
+          .fn()
+          .mockReturnValue('https://example.com/run'),
+      });
+      jest
+        .spyOn(service, 'allocateDashboardPort' as never)
+        .mockResolvedValue(0 as never);
+      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+        exitCode: 0,
+        billableMs: 0,
+        started: true,
+        stdout: '',
+        stderr: '',
+        error: null,
+        timedOut: false,
+        cancelled: false,
+      } as never);
+      try {
+        const error = await service
+          .runK6Test({
+            runId: 'run-1',
+            testId: 'test-1',
+            organizationId: 'org-1',
+            projectId: 'project-1',
+            tests: [],
+            script: 'export default function() {}',
+            location: 'local',
+          })
+          .catch((caught: unknown) => caught);
+        expect(error).toBeInstanceOf(UnrecoverableError);
+      } finally {
+        fs.access.mockResolvedValue(undefined);
+      }
+    });
+
+    it.each(['scrub fails', 'report.html is lost'])(
+      'keeps the result without a report link when %s',
+      async (reason) => {
+        const fs = jest.requireMock('fs/promises');
+        fs.access.mockResolvedValue(undefined);
+        fs.rename = jest.fn().mockResolvedValue(undefined);
+        fs.copyFile = jest.fn().mockResolvedValue(undefined);
+        const uploadDirectory = jest
+          .fn()
+          .mockResolvedValue(['run-1/report/index.html']);
+        Object.assign(mockS3Service, {
+          prepareFileVariables: jest
+            .fn()
+            .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+          getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+          uploadDirectory,
+          getBaseUrlForEntity: jest
+            .fn()
+            .mockReturnValue('https://example.com/run'),
+        });
+        Object.assign(mockDbService, {
+          storeReportMetadata: jest.fn().mockResolvedValue(undefined),
+        });
+        jest
+          .spyOn(service, 'allocateDashboardPort' as never)
+          .mockResolvedValue(0 as never);
+        jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+          exitCode: 0,
+          billableMs: 1000,
+          billingVirtualUsers: 1,
+          stdout: '',
+          stderr: '',
+          error: null,
+          timedOut: false,
+          cancelled: false,
+        } as never);
+        const scrubFails = reason === 'scrub fails';
+        const scrub = jest.spyOn(secretStream, 'scrubSecretsFromReportDir');
+        if (scrubFails) scrub.mockRejectedValue(new Error('disk'));
+        else scrub.mockResolvedValue(undefined);
+        const result = await service.runK6Test({
+          runId: 'run-1',
+          testId: 'test-1',
+          organizationId: 'org-1',
+          projectId: 'project-1',
+          tests: [],
+          script: 'export default function() {}',
+          location: 'local',
+        });
+        scrub.mockRestore();
+        // Files that could still hold a secret never leave the worker.
+        expect(uploadDirectory).toHaveBeenCalledTimes(scrubFails ? 0 : 1);
+        expect(result).toMatchObject({
+          success: true,
+          error: null,
+          reportUrl: null,
+          logsUrl: scrubFails ? null : 'https://example.com/run/console.log',
+        });
+      },
+    );
+
     it('scrubs the report directory with the run secrets before uploading', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
@@ -2118,7 +2238,9 @@ describe('K6ExecutionService', () => {
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
         getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockResolvedValue(undefined),
+        uploadDirectory: jest
+          .fn()
+          .mockResolvedValue(['run-1/report/report.html']),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -2152,9 +2274,10 @@ describe('K6ExecutionService', () => {
         .mockImplementation(async () => void order.push('scrub'));
       (
         mockS3Service as unknown as { uploadDirectory: jest.Mock }
-      ).uploadDirectory.mockImplementation(
-        async () => void order.push('upload'),
-      );
+      ).uploadDirectory.mockImplementation(async () => {
+        order.push('upload');
+        return [];
+      });
       await service.runK6Test({
         runId: 'run-1',
         testId: 'test-1',

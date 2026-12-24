@@ -76,6 +76,62 @@ describe('StalledJobHandlerService', () => {
     },
   );
 
+  it.each([
+    ['cancelled by the user', 'Cancellation requested by user', true, false],
+    [
+      'cancelled, with the API away',
+      'Cancellation requested by user',
+      true,
+      true,
+    ],
+    ['not cancelled', null, false, false],
+  ])(
+    'handles a live pod whose worker died: %s',
+    async (_name, errorDetails, stopped, apiAway) => {
+      const transaction = jest.fn();
+      const stopExecution = apiAway
+        ? jest.fn().mockRejectedValue(new Error('api away'))
+        : jest.fn().mockResolvedValue(undefined);
+      const run = {
+        id: 'run-id',
+        jobId: null,
+        status: 'running',
+        errorDetails,
+        startedAt: new Date(Date.now() - 5 * 60_000),
+        createdAt: new Date(),
+        location: null,
+        callbackHeartbeatAt: new Date(Date.now() - 180_000),
+        callbackFinishedAt: null,
+        callbackRevokedAt: null,
+      };
+      const chain = {
+        from: () => chain,
+        leftJoin: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        limit: async () => [run],
+      };
+      const service = new StalledJobHandlerService(
+        { db: { select: () => chain, transaction } } as never,
+        { get: jest.fn() } as never,
+        {
+          hasActiveExecution: jest.fn().mockResolvedValue(true),
+          stopExecution,
+        } as never,
+        { handleJobNotifications: jest.fn() } as never,
+      );
+      const state = service as unknown as {
+        redisClient: object;
+        checkAndHandleStalledJobs: () => Promise<void>;
+      };
+      state.redisClient = {};
+      await state.checkAndHandleStalledJobs();
+      expect(stopExecution.mock.calls).toEqual(stopped ? [['run-id']] : []);
+      // Closed by a later sweep, once the pod is gone.
+      expect(transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('awaits BullMQ queue shutdown before disconnecting Redis', async () => {
     const service = new StalledJobHandlerService(
       {} as any,

@@ -187,6 +187,8 @@ export const checkTimeoutSeconds = (
 export class CheckInterruptedError extends Error {}
 const MAX_CONSECUTIVE_INTERRUPTED_CHECKS = 3;
 const INTERRUPTED_CHECKS_TTL_SECONDS = 7 * 86400;
+const RUNNER_FAILED_ERROR =
+  'The test runner failed before the test could finish';
 
 @Injectable()
 export class MonitorService {
@@ -3697,7 +3699,8 @@ export class MonitorService {
         true,
         true,
       ); // Bypass concurrency check and use unique execution IDs for monitor executions
-      this.resetInterruptedChecks(interruptedKey);
+      if (testResult.runnerFault !== 'cluster')
+        this.resetInterruptedChecks(interruptedKey);
 
       // Use actual test execution time if available, otherwise fall back to total time
       const responseTimeMs =
@@ -3751,6 +3754,10 @@ export class MonitorService {
           );
       }
 
+      // Like a lost runner: no verdict on the target. The cause is in the worker's log, not shown to users.
+      if (testResult.runnerFault === 'cluster')
+        throw new Error(RUNNER_FAILED_ERROR);
+
       // A script can hold several agent tests: report their combined attempts.
       const agentRuns = testResult.agent ?? [];
       const attempts = agentRuns.reduce((n, t) => n + t.attempts, 0);
@@ -3797,7 +3804,8 @@ export class MonitorService {
         );
 
         return {
-          status: 'down',
+          // The test's files were refused, so its verdict is unknown: the monitor needs fixing, the target may be fine.
+          status: testResult.runnerFault ? 'error' : 'down',
           details: {
             testTitle: test.title,
             testType: test.type,
@@ -3824,13 +3832,17 @@ export class MonitorService {
       // The runner was lost mid-check, which says nothing about the target. Skipped, not retried: the test
       // already ran in part, and the next scheduled check covers it. A check that keeps losing its runner is
       // recorded as an error, so the monitor cannot stay silent.
-      if (getErrorMessage(error) !== WORKER_INTERRUPTED_ERROR)
+      const message = getErrorMessage(error);
+      if (
+        message !== WORKER_INTERRUPTED_ERROR &&
+        message !== RUNNER_FAILED_ERROR
+      )
         this.resetInterruptedChecks(interruptedKey);
       else if (
         (await this.countInterruptedCheck(interruptedKey)) <
         MAX_CONSECUTIVE_INTERRUPTED_CHECKS
       )
-        throw new CheckInterruptedError(WORKER_INTERRUPTED_ERROR);
+        throw new CheckInterruptedError(message);
       const responseTimeMs = Date.now() - startTime;
 
       // A crashed test rethrows its message, which can quote customer run output.
