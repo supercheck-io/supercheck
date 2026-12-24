@@ -482,6 +482,17 @@ export function sanitizeMonitorFields(body: Record<string, unknown>): void {
   }
 }
 
+/** A synthetic monitor's target names its test: a write that changes the test, or sends another target, keeps them equal. */
+export function keepSyntheticTarget(
+  update: { type?: unknown; target?: unknown; config?: unknown },
+  current: { type: string; config?: unknown },
+): void {
+  if ((update.type ?? current.type) !== "synthetic_test") return;
+  if (update.type === undefined && update.target === undefined && update.config === undefined) return;
+  const testId = ((update.config ?? current.config) as { testId?: unknown } | null | undefined)?.testId;
+  if (typeof testId === "string") update.target = testId;
+}
+
 /** Services throw plain `{ statusCode, message }` objects; map them to a response instead of a 500. */
 export function thrownStatusResponse(error: unknown): NextResponse | null {
   if (isExecutionQueueError(error)) return buildExecutionQueueErrorResponse(error);

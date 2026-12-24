@@ -43,6 +43,7 @@ import {
   assertKeptProvidersValid,
   enabledAlertConfigError,
   frequencyMinutesError,
+  keepSyntheticTarget,
   InvalidNotificationProvidersError,
   MonitorScheduleError,
   mergePatch,
@@ -276,6 +277,7 @@ export async function PUT(
     const resumeBlocked = await monitorResumeBlockedResponse(currentMonitor.organizationId, currentMonitor.status, rawData);
     if (resumeBlocked) return resumeBlocked;
 
+    keepSyntheticTarget(updateData, currentMonitor);
     const configurationValidation = validateMonitorConfiguration({
       type: updateData.type ?? currentMonitor.type,
       target: updateData.target ?? currentMonitor.target,
@@ -750,6 +752,7 @@ export async function PATCH(
       if (timeoutError) return NextResponse.json({ error: "Invalid configuration", details: timeoutError }, { status: 400 });
     }
 
+    keepSyntheticTarget(updatePayload, currentMonitor);
     const configurationValidation = validateMonitorConfiguration({
       type: updatePayload.type ?? currentMonitor.type,
       target: updatePayload.target ?? currentMonitor.target,

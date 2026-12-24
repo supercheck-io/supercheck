@@ -525,3 +525,43 @@ describe("SSL Check needs an https target", () => {
     expect(site("http://example.com", ssl, { target: "http://example.com", config: ssl })).toEqual({ success: true });
   });
 });
+
+describe("settings that would be ignored or could never work", () => {
+  it("refuses an unknown heartbeat key the client sent, not a stored one", () => {
+    const heartbeat = { schedule: { cron: "0 2 * * *" } };
+    const config = { heartbeat };
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, incomingConfig: config })).toMatchObject({
+      success: false,
+      details: "config.heartbeat.schedule is not supported. Use graceMinutes, cron, timezone",
+    });
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config })).toEqual({ success: true });
+  });
+
+  describe("ports Supercheck Cloud cannot reach", () => {
+    const selfHosted = process.env.SELF_HOSTED;
+    afterEach(() => {
+      if (selfHosted === undefined) delete process.env.SELF_HOSTED;
+      else process.env.SELF_HOSTED = selfHosted;
+    });
+    const port = (value: number, storedConfig?: unknown) =>
+      validateMonitorConfiguration({ type: "port_check", target: "example.com", incomingTarget: "example.com", config: { port: value, protocol: "tcp" }, incomingConfig: { port: value, protocol: "tcp" }, storedConfig });
+    const url = (target: string, incomingTarget?: string) =>
+      validateMonitorConfiguration({ type: "http_request", target, incomingTarget, config: {}, incomingConfig: {} });
+
+    it("are refused on Cloud when a write sets them", () => {
+      delete process.env.SELF_HOSTED;
+      expect(port(6443)).toMatchObject({ success: false, details: expect.stringContaining("cannot connect to port 6443") });
+      expect(url("https://example.com:9100/metrics", "https://example.com:9100/metrics")).toMatchObject({ success: false });
+      // Saved before: still editable.
+      expect(port(6443, { port: 6443 })).toEqual({ success: true });
+      expect(url("https://example.com:9100/metrics")).toEqual({ success: true });
+      for (const target of ["https://example.com", "https://example.com:8443/6443"]) expect(url(target, target)).toEqual({ success: true });
+      expect(port(6442)).toEqual({ success: true });
+    });
+
+    it("are accepted on a self-hosted server", () => {
+      process.env.SELF_HOSTED = "true";
+      expect(port(6443)).toEqual({ success: true });
+    });
+  });
+});

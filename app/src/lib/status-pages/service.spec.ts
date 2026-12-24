@@ -309,6 +309,21 @@ describe("status page service", () => {
       expect(update).not.toHaveBeenCalled();
     });
 
+    it("refuses a language no page can be shown in, but not a saved one sent back unchanged", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId, language: "en" });
+      expect(await updateStatusPageSettings(ctx, pageId, { language: "xx" })).toEqual({
+        ok: false,
+        code: "validation",
+        message: 'Status pages are not available in the language "xx"',
+      });
+      expect(update).not.toHaveBeenCalled();
+      for (const [saved, language] of [["en", "pt-BR"], ["en", "nb"], ["xx", "xx"]]) {
+        pageFindFirst.mockResolvedValue({ id: pageId, language: saved });
+        update.mockReturnValueOnce(makeChain());
+        expect((await updateStatusPageSettings(ctx, pageId, { language })).ok).toBe(true);
+      }
+    });
+
     it("still saves other settings when an older one-word custom domain is unchanged", async () => {
       pageFindFirst.mockResolvedValue({ id: pageId, customDomain: "intranet" });
       const chain = makeChain();

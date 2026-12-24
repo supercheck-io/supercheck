@@ -49,6 +49,7 @@ import { generateProxyUrl } from "@/lib/asset-proxy";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
+import { isSupportedStatusPageLanguage } from "@/lib/status-page-translations";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 
 const UNVERIFIED_DOMAIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -492,6 +493,10 @@ export async function updateStatusPageSettings(
         `[SECURITY] User ${userId} attempted to update status page ${statusPageId} without ownership`
       );
       return fail("not_found", "Status page not found or access denied");
+    }
+    // A saved unsupported code (shown in English) may be sent back unchanged by an unrelated edit.
+    if (settings.language && settings.language !== statusPage.language && !isSupportedStatusPageLanguage(settings.language)) {
+      return fail("validation", `Status pages are not available in the language "${settings.language}"`);
     }
 
     const updatePayload: Record<string, unknown> = {

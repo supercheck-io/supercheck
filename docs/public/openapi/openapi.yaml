@@ -7052,6 +7052,8 @@ paths:
                             type: array
                             items:
                               $ref: "#/components/schemas/AlertHistoryEntry"
+        "400":
+          description: Invalid pagination parameters
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7225,6 +7227,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusPageListResponse"
+        "400":
+          description: Invalid pagination parameters
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -9985,6 +9989,8 @@ paths:
                     type: integer
                   pageSize:
                     type: integer
+        "400":
+          description: Unknown priority or status filter
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -11874,6 +11880,12 @@ paths:
                         items:
                           type: string
                           format: uuid
+        "400":
+          description: Invalid maintenance window ID
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Window, service, monitor or status page not found in the active
             project

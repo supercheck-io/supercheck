@@ -260,7 +260,8 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
-    const { title, description, priority, type, script } = body;
+    const { description, priority, type, script } = body;
+    const title = typeof body.title === "string" ? body.title.trim() : body.title;
 
     // Validate required fields
     if (!title) {

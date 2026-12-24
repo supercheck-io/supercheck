@@ -54,7 +54,8 @@ const scheduleFields = {
 const titleSchema = z.string().trim().min(1, "Title is required").max(200, "Title must be at most 200 characters");
 const descriptionSchema = z.string().trim().max(2000, "Description must be at most 2000 characters");
 
-export const windowInputSchema = z.object({
+// Strict: a misspelled field on a create would be dropped, leaving a window that is not what the caller asked for.
+export const windowInputSchema = z.strictObject({
   title: titleSchema,
   description: descriptionSchema.nullish(),
   scope: z.enum(["project", "services", "monitors"]),
@@ -176,7 +177,14 @@ export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrenc
 const NOTHING_PICKED = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" } as const;
 const UNKNOWN_TARGET = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" } as const;
 
-async function resolveTargets(actor: StatusPageIncidentActor, scope: string, targets: z.output<typeof targetsSchema>) {
+async function resolveTargets(actor: StatusPageIncidentActor, scope: WindowRow["scope"], targets: z.output<typeof targetsSchema>) {
+  // Dropping them would leave a window that covers more, or less, than the caller asked for.
+  if ((scope !== "services" && targets.serviceIds.length > 0) || (scope !== "monitors" && targets.monitorIds.length > 0)) {
+    const error = scope === "project"
+      ? 'A window with scope "project" covers every monitor. To limit it, set scope to "services" or "monitors".'
+      : `A window with scope "${scope}" takes only ${scope === "services" ? "service" : "monitor"} IDs.`;
+    return { ok: false, code: "invalid", error, fieldErrors: { targets: error } } as const;
+  }
   if (scope === "project") return [];
   const ids = scope === "services" ? { serviceIds: targets.serviceIds, monitorIds: [] } : { serviceIds: [], monitorIds: targets.monitorIds };
   if (ids.serviceIds.length + ids.monitorIds.length === 0) return NOTHING_PICKED;
@@ -583,6 +591,8 @@ export async function updateMaintenanceWindow(
   const state = windowState(row, now);
   if (state === "completed" || state === "cancelled") return { ok: false, code: "conflict", error: "This window is over and cannot be edited" };
   const data = parsed.data;
+  // A body from GET is accepted (its read-only fields are ignored), but one with nothing to change is a mistake.
+  if (Object.values(data).every((value) => value === undefined)) return { ok: false, code: "invalid", error: `Nothing to update. Send at least one of: ${Object.keys(windowUpdateSchema.shape).join(", ")}` };
   const scheduleEdit = Object.keys(scheduleFields).some((key) => data[key as keyof typeof data] !== undefined);
   if (state === "active" && row.recurrence === "once" && scheduleEdit) return { ok: false, code: "conflict", error: "This window is in progress. End or extend it instead of changing its schedule." };
   const merged: WindowSchedule = { ...scheduleOf(row), ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };

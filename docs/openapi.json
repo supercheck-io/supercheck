@@ -10100,6 +10100,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid pagination parameters"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -10342,6 +10345,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid pagination parameters"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -14318,6 +14324,9 @@
               }
             }
           },
+          "400": {
+            "description": "Unknown priority or status filter"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -16990,6 +16999,15 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid maintenance window ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "description": "Window, service, monitor or status page not found in the active project"

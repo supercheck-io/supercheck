@@ -153,3 +153,10 @@ describe("GET /api/requirements pagination", () => {
     expect(mockOffset).toHaveBeenLastCalledWith(500);
   });
 });
+
+it.each([["priority", "urgent"], ["status", "passing"]])("GET refuses an unknown %s filter instead of listing nothing", async (key, value) => {
+  const res = await GET(new NextRequest(`http://localhost/api/requirements?${key}=${value}`));
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toMatch(new RegExp(`^${key} must be one of`));
+  expect(mockLimit).not.toHaveBeenCalled();
+});

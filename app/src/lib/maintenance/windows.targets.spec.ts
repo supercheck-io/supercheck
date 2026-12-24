@@ -53,6 +53,30 @@ describe("maintenance window targets", () => {
   });
 });
 
+it.each([
+  ["project", { monitorIds: [monitorId] }, 'set scope to "services" or "monitors"'],
+  ["project", { serviceIds: [monitorId] }, 'set scope to "services" or "monitors"'],
+  ["monitors", { monitorIds: [monitorId], serviceIds: [id] }, "takes only monitor IDs"],
+  ["services", { monitorIds: [monitorId], serviceIds: [id] }, "takes only service IDs"],
+])("refuses targets that scope %s would ignore (%j)", async (scope, targets, message) => {
+  const refused = { ok: false, code: "invalid", error: expect.stringContaining(message) };
+  await expect(createMaintenanceWindow(actor, { title: "Deploy", scope, targets, ...schedule } as never, "mcp")).resolves.toMatchObject(refused);
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { scope: scope as never, targets }, "api")).resolves.toMatchObject(refused);
+  // Without a scope the saved one, here the whole project, applies.
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { targets }, "mcp")).resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("covers every monitor") });
+  expect(resolveIncidentResources).not.toHaveBeenCalled();
+});
+
+it("refuses a create with a field it does not know and an update that changes nothing", async () => {
+  await expect(createMaintenanceWindow(actor, { title: "Deploy", scope: "project", ...schedule, monitorIds: [monitorId] } as never, "api"))
+    .resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("monitorIds") });
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { titel: "New" } as never, "api"))
+    .resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(/^Nothing to update\. Send at least one of: title, description, scope, targets/) });
+});
+
 it("create: over the subscriber notification limit, or without the limiter, nothing is written", async () => {
   const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });

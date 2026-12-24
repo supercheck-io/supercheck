@@ -70,7 +70,8 @@ export function fallbackBrief(
         "- Link a relevant monitor, job, run, alert, or connector evidence source.",
         "- Regenerate the brief after incident evidence is available.",
       ].join("\n"),
-      confidenceScore: 0.2,
+      // Nothing was assessed, so there is no confidence to state.
+      confidenceScore: null,
       citedEvidenceIds: [],
       provider: "fallback",
       modelId,

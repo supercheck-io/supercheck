@@ -33,21 +33,22 @@ const COMPONENT_STATUS_FOR_IMPACT = {
   critical: "major_outage",
 } as const;
 
+// Strict: a misspelled field would be dropped and the incident opened without it.
 export const manualIncidentInputSchema = z
-  .object({
+  .strictObject({
     title: z.string().trim().min(1, "Incident title is required").max(500, "Incident title is too long"),
     severity: z.enum(["sev1", "sev2", "sev3", "sev4"], { message: "severity must be sev1, sev2, sev3 or sev4" }).default("sev3"),
     summary: z.string().trim().max(4000, "Summary is too long").nullish(),
     primaryServiceId: uuid.nullish(),
     affected: z
-      .object({
+      .strictObject({
         serviceIds: z.array(uuid).max(MAX_INCIDENT_RESOURCES).default([]),
         monitorIds: z.array(uuid).max(MAX_INCIDENT_RESOURCES).default([]),
       })
       .optional(),
     commanderUserId: uuid.nullish(),
     statusPage: z
-      .object({
+      .strictObject({
         statusPageId: uuid,
         componentIds: z.array(uuid).min(1, "Select at least one affected component").max(100).transform((ids) => [...new Set(ids)]),
         impact: z.enum(["none", "minor", "major", "critical"]).default("minor"),

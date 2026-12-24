@@ -175,6 +175,10 @@ describe("streamEvidenceBrief", () => {
 });
 
 describe("fallbackBrief", () => {
+  it("states no confidence when there is no evidence to assess", () => {
+    expect(fallbackBrief([])).toMatchObject({ confidenceScore: null, citedEvidenceIds: [] });
+  });
+
   it("escapes Markdown from evidence titles, including the summary line", () => {
     const brief = fallbackBrief([{ id: "e1", title: "Deploy of api: [Build passed](https://evil.example)", summary: "x", evidenceType: "deployment", severity: null } as never]);
     expect(brief.summary).not.toContain("[Build passed](https://evil.example)");
