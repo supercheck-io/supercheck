@@ -10,7 +10,8 @@ const ANSI = new RegExp(
 /** Text without its ANSI escapes: ESC [ parameters letter, or a lone ESC. */
 export const stripAnsi = (text: string) => text.replace(ANSI, '');
 
-// The longest escape, and the most escapes in a row, that masking looks past. It bounds what live output holds back.
+// The longest escape, and the most escapes in a row, that masking looks past. It bounds what live output holds back;
+// only a script that hides a secret on purpose prints more inside one.
 const MAX_ANSI = 128;
 
 /** Where the escape at `start` ends, or -1 when the text stops inside it. */
@@ -138,7 +139,7 @@ function consoleMasker(
     let open = raw.length;
     if (hasAnsi) {
       const { text, places, end } = readAnsi(raw, gap, last, limit);
-      markSecrets(masked, text, plain, bordersOf, places);
+      markSecrets(masked, text, plain, bordersOf, (index) => places[index]);
       markSecrets(masked, raw, rawForms, bordersOf);
       if (!last) {
         const start = openStart(text, plain);
@@ -417,11 +418,70 @@ function writeZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...parts, directory, end]);
 }
 
+// Report files have an escape as it is, or as JSON writes it.
+const REPORT_ESC = new RegExp(`${String.fromCharCode(ESC)}|\\\\u001b`, 'i');
+const REPORT_WINDOW = 1024 * 1024;
+
+/**
+ * Marks the secrets that have ANSI escapes inside them: Playwright adds colour codes around the part of a value that
+ * differs from the expected one. It reads the text without its escapes in windows, because a report can be large and
+ * a script can fill it with escapes. A window starts with the end of the one before, so no secret falls between two.
+ */
+function markSecretsAcrossAnsi(
+  masked: Uint8Array,
+  text: string,
+  variants: string[],
+  bordersOf: (secret: string) => number[],
+): void {
+  const overlap = Math.max(...variants.map((variant) => variant.length)) - 1;
+  const size = Math.max(REPORT_WINDOW, overlap * 4);
+  const chars = new Uint16Array(size);
+  const places = new Uint32Array(size);
+  let length = 0;
+  for (let at = 0; at < text.length;) {
+    const code = text.charCodeAt(at);
+    // The last character of the ESC here, or -1.
+    let esc = code === ESC ? at : -1;
+    if (
+      code === 92 &&
+      (text.startsWith('\\u001b', at) || text.startsWith('\\u001B', at))
+    )
+      esc = at + 5;
+    if (esc === -1) {
+      places[length] = at;
+      chars[length++] = code;
+      at++;
+    } else {
+      const end = ansiEnd(text, esc, Infinity);
+      at = end === -1 ? esc + 1 : end;
+    }
+    if (length === size || at >= text.length) {
+      const window = Buffer.from(chars.buffer, 0, length * 2);
+      markSecrets(
+        masked,
+        window.toString('utf16le'),
+        variants,
+        bordersOf,
+        (index) => places[index],
+      );
+      const from = Math.max(0, length - overlap);
+      chars.copyWithin(0, from, length);
+      places.copyWithin(0, from, length);
+      length -= from;
+    }
+  }
+}
+
 /** Replaces every variant at once: one after the other would break up a secret that overlaps another. */
 function scrubText(text: string, variants: string[]): string {
-  if (!variants.some((variant) => text.includes(variant))) return text;
+  const hasAnsi = REPORT_ESC.test(text);
+  if (!hasAnsi && !variants.some((variant) => text.includes(variant)))
+    return text;
   const masked = new Uint8Array(text.length);
-  markSecrets(masked, text, variants, bordersCache());
+  const bordersOf = bordersCache();
+  markSecrets(masked, text, variants, bordersOf);
+  if (hasAnsi) markSecretsAcrossAnsi(masked, text, variants, bordersOf);
+  if (!masked.includes(1)) return text;
   let out = '';
   for (let at = 0; at < text.length;) {
     const secret = masked[at] === 1;
@@ -513,7 +573,7 @@ export async function scrubSecretsFromReportDir(
 }
 
 /**
- * Marks every character that is part of a secret. `places` gives the place in `masked` of each character of `text`
+ * Marks every character that is part of a secret. `placeOf` gives the place in `masked` of a character of `text`
  * when they differ. Inside an occurrence the secret is not compared again at every position: a long repetitive one
  * would block the worker's event loop for seconds.
  */
@@ -522,11 +582,11 @@ function markSecrets(
   text: string,
   secrets: string[],
   bordersOf: (secret: string) => number[],
-  places?: Uint32Array,
+  placeOf?: (index: number) => number,
 ): void {
   const mark = (from: number, to: number) =>
-    places
-      ? masked.fill(1, places[from], places[to - 1] + 1)
+    placeOf
+      ? masked.fill(1, placeOf(from), placeOf(to - 1) + 1)
       : masked.fill(1, from, to);
   for (const secret of secrets) {
     let start = text.indexOf(secret);

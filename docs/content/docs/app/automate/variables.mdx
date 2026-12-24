@@ -102,7 +102,7 @@ k6 does not support `readFile()`. Use `open(getFile('KEY'))` in the init context
 
 ### Secret protection
 
-Execution output masks secrets. Do not log them on purpose.
+Execution output masks secrets. Do not log them on purpose: masking cannot recognise a secret that a script reverses, splits up or encodes in another way.
 
 <Callout type="warn">
 Masking does not cover traces, screenshots, videos, or text files over 20 MB. If a test types a secret into a page, it can appear in those artifacts. Do not type secrets into pages whose reports you share.
@@ -111,8 +111,8 @@ Masking does not cover traces, screenshots, videos, or text files over 20 MB. If
 <Accordions>
 <Accordion title="What is masked" id="secret-masking">
 
-- Console output and errors, live and stored: any secret length, replaced with `[SECRET]`. Base64, URL-encoded and JSON-escaped forms too.
-- `.html`, `.json`, `.txt`, `.md` and `.xml` report files up to 20 MB: base64, URL-encoded and JSON-escaped forms too. Secrets shorter than 6 characters are skipped here, so use longer secrets.
+- Console output and errors, live and stored: any secret length, replaced with `[SECRET]`. Base64, URL-encoded and JSON-escaped forms too, and secrets with colour codes inside them.
+- `.html`, `.json`, `.txt`, `.md` and `.xml` report files up to 20 MB: the same forms. Secrets shorter than 6 characters are skipped here, so use longer secrets.
 - The Playwright HTML report, including the test data compressed inside it, up to 100 MB. A report that cannot be masked, or is larger, is not uploaded.
 - A script that uses an undecryptable secret fails with a message naming the key. k6 runs, and scripts that call `getSecret` with a non-literal key, read every project secret, so any undecryptable secret can fail them.
 

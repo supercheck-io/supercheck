@@ -101,6 +101,36 @@ describe('scrubSecretsFromReportDir', () => {
       );
   });
 
+  it('scrubs a secret with colour codes inside it, as Playwright shows the part of a value that differs', async () => {
+    const token = { TOKEN: 'tok-8f3kd92jQx71' };
+    const message =
+      'Expected: \u001b[32m"tok-8f3k\u001b[7mZ\u001b[27m92jQx71"\u001b[39m\nReceived: \u001b[31m"tok-8f3k\u001b[7md\u001b[27m92jQx71"\u001b[39m';
+    const masked = message.replace(/tok-8f3k\S{4}d\S{5}92jQx71/, '[SECRET]');
+    const long = '\u001b[1m'.repeat(1000);
+    const files = {
+      'report.json': [
+        JSON.stringify({ message }),
+        JSON.stringify({ message: masked }),
+      ],
+      'error.txt': [message, masked],
+      'long.txt': [
+        `a tok-${long}8f3kd92jQx71 b ${long}`,
+        `a [SECRET] b ${long}`,
+      ],
+      // Long texts are searched in parts of this size.
+      'border.txt': [
+        `${'x'.repeat(1024 * 1024 - 8)}tok-8f3k\u001b[7md\u001b[27m92jQx71 b`,
+        `${'x'.repeat(1024 * 1024 - 8)}[SECRET] b`,
+      ],
+      'clean.json': [JSON.stringify({ long }), JSON.stringify({ long })],
+    };
+    for (const [file, [text]] of Object.entries(files))
+      await fsp.writeFile(path.join(dir, file), text);
+    await scrubSecretsFromReportDir(dir, token);
+    for (const [file, [, expected]] of Object.entries(files))
+      expect(await fsp.readFile(path.join(dir, file), 'utf8')).toBe(expected);
+  });
+
   it('scrubs secrets inside the zip Playwright embeds in index.html', async () => {
     const zip = FIXTURE_ZIP;
     const page = (b64: string) =>
