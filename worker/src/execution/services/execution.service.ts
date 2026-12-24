@@ -58,6 +58,10 @@ import {
 // Helper function to check if running on Windows
 export const isWindows = process.platform === 'win32';
 
+/** A runner that exits 0 without a readable report. */
+export const NO_REPORT_ERROR =
+  'The tests ended without writing a report. A script that calls process.exit() can cause this.';
+
 /** Why a job failed although no test did. */
 export function testsNotRunError(names: string[]): string {
   const shown = names.slice(0, 5).join(', ');
@@ -667,7 +671,9 @@ export class ExecutionService implements OnModuleDestroy {
         // Playwright execution failed
         const specificError =
           execResult.error ||
-          'Playwright execution failed with an unknown error.';
+          (reportOutcome.foundReport
+            ? 'Playwright execution failed with an unknown error.'
+            : NO_REPORT_ERROR);
         this.logger.error(
           `[run-output] [${testId}] Playwright execution failed: ${specificError}`,
         );
@@ -1171,6 +1177,7 @@ export class ExecutionService implements OnModuleDestroy {
         overallSuccess = false;
         finalError ||= testsNotRunError(notRun.map((ts) => ts.name || ts.id));
       }
+      if (!reportOutcome.foundReport) finalError ||= NO_REPORT_ERROR;
       const testRetries = await this.readJobTestRetries(
         extractedReportsDir,
         testScripts.map((ts) => ts.id),

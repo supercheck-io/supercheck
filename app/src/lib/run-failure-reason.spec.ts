@@ -44,6 +44,7 @@ describe("publicRunFailureReason", () => {
       "The files this run produced are larger than 100 MB, so its report could not be saved",
       "The execution cluster stopped answering while the test was running",
       "No test found in the script of: Login, Checkout",
+      "The tests ended without writing a report. A script that calls process.exit() can cause this.",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
     }

@@ -16,7 +16,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
-- **Jobs with an empty test.** A job now fails, and names the test, when one of its scripts is empty or has no `test()` in it. It used to pass without running that test.
+- **Jobs with an empty test.** A job with several tests now fails, and names the test, when one of the scripts is empty or has no `test()` in it. It used to pass without running that test.
 - **SSL Check needs `https://`.** The API, CLI and config-as-code now refuse to turn **SSL Check** on for an `http://` target, where it never ran. Monitors already saved that way can still be edited. If someone else changes the target or **SSL Check** while you save, you are asked to reload and try again.
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.

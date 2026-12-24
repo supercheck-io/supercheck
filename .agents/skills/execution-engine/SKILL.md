@@ -74,9 +74,9 @@ flowchart LR
 - Workers resolve current scoped variables immediately before execution and redact values from output.
 - Large scripts/results/artifacts belong in bounded payload/storage paths, not oversized Redis values or unbounded process memory.
 - Artifact upload failures have explicit timeout/retry behavior and cannot leave runs permanently active.
-- A report that could not be built, scrubbed or stored says nothing about the test: the run keeps its result, with null links (Playwright and k6). An upload in which `index.html` failed counts as failed, because its link would open nothing.
+- A report that could not be built, scrubbed or stored says nothing about the test: the run keeps its result, with null links (Playwright and k6). Up to two files may fail in an upload that still succeeds, so a lost Playwright `index.html` fails the upload and a lost k6 `report/report.html` drops the report link.
 - A script runs exactly as saved, after the prepended variable helpers. `playwright.config.js` records traces, also for a browser the script launches itself, so never inject tracing code.
-- Playwright leaves a file without any `test()` out of its report and still exits 0. A job test with no entry in the report, while others have one, did not run: the job fails with `testsNotRunError`. The app therefore sends a test without a script to the worker instead of dropping it.
+- Playwright leaves a file without any `test()` out of its report and still exits 0. A job test with no entry in the report, while others have one, did not run: the job fails with `testsNotRunError`. A runner that exits 0 without a readable report fails with `NO_REPORT_ERROR`. The app therefore sends a test without a script to the worker instead of dropping it.
 
 ## Cancellation and failures
 

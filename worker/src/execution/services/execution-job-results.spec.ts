@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
-import { ExecutionService } from './execution.service';
+import { ExecutionService, NO_REPORT_ERROR } from './execution.service';
 
 const TIME_LIMIT_ERRORS = [
   { message: 'Timed out waiting 300s for the test suite to run' },
@@ -202,6 +202,16 @@ describe('Playwright job results', () => {
         success: false,
         error: 'No test found in the script of: b',
       },
+    ]);
+  });
+
+  it('says why a run failed that ended without a report', async () => {
+    // A script that calls process.exit(0): Playwright exits 0 and writes nothing.
+    const result = await runJob(null, { success: true, exitCode: 0 });
+    expect(result).toMatchObject({ success: false, error: NO_REPORT_ERROR });
+    expect(result.results.map((r) => r.error)).toEqual([
+      NO_REPORT_ERROR,
+      NO_REPORT_ERROR,
     ]);
   });
 

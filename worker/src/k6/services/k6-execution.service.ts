@@ -798,10 +798,14 @@ export class K6ExecutionService {
         await pruneK6Output(extractedReportsDir);
         // Fail closed: a scrub error aborts the upload.
         await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
-        await this.s3Service.uploadDirectory(
+        const uploaded = await this.s3Service.uploadDirectory(
           extractedReportsDir,
           s3KeyPrefix,
           bucket,
+        );
+        // A few files may fail; the app opens report.html, so without it there is no report.
+        hasHtmlReport &&= uploaded.includes(
+          `${s3KeyPrefix}/${reportDirName}/${htmlExportFileName}`,
         );
         baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
       } catch (uploadError) {

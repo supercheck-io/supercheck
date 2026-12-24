@@ -26,6 +26,7 @@ const APP_FAILURE_MESSAGES = new Set([
   "Execution cancelled (exit code 137)",
   "Timed out waiting for the test report",
   "No valid test scripts found for the job.",
+  "The tests ended without writing a report. A script that calls process.exit() can cause this.", // worker NO_REPORT_ERROR
   "Failed to validate k6 script",
   "Unable to prepare k6 script for execution",
   "Failed to prepare test scripts",
