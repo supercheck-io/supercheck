@@ -149,12 +149,13 @@ export class NotionConnector extends KnowledgeConnector {
         ...(query === "*" || !query ? {} : { query }),
         filter: { property: "object", value: "page" },
         sort: { direction: "descending", timestamp: "last_edited_time" },
-        page_size: limit,
+        page_size: limit + 1,
       },
     })) as { results?: unknown };
-    const pages = (
-      Array.isArray(payload.results) ? (payload.results as NotionPage[]) : []
-    ).slice(0, limit);
+    const pages = this.capped(
+      Array.isArray(payload.results) ? (payload.results as NotionPage[]) : [],
+      limit,
+    );
 
     // One shared deadline: body fetches get only what the search left.
     const remainingMs = deadline - Date.now();

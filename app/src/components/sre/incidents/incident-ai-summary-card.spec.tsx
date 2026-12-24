@@ -289,6 +289,19 @@ describe("IncidentAiSummaryCard compact layout", () => {
     expect(screen.queryByText(/Confidence/)).not.toBeInTheDocument();
   });
 
+  it("says why AI did not start by itself, until something was analysed", () => {
+    const props = { confidenceScore: null, investigationStatus: null, skippedReason: "Daily AI usage limit reached for the organization. It resets at 00:00 UTC." };
+    const { rerender } = render(<IncidentAiSummaryCard rootCauseSummary={null} {...props} runControls={<button type="button">Run investigation</button>} />);
+    expect(screen.getByText("AI did not start automatically. Daily AI usage limit reached for the organization. It resets at 00:00 UTC.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run investigation" })).toBeInTheDocument();
+    rerender(<IncidentAiSummaryCard rootCauseSummary="Pool exhausted" {...props} />);
+    expect(screen.queryByText(/did not start automatically/)).toBeNull();
+    // The reason is only given when no run started since the incident was reopened, so the failed run is an older one.
+    rerender(<IncidentAiSummaryCard rootCauseSummary={null} {...props} investigationStatus="failed" />);
+    expect(screen.getByText(/did not start automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/did not finish/)).toBeNull();
+  });
+
   it("puts the run controls in the empty state", () => {
     render(
       <IncidentAiSummaryCard rootCauseSummary={null} confidenceScore={null} investigationStatus={null} runControls={<button type="button">Run investigation</button>} />,

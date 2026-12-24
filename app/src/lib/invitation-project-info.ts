@@ -14,6 +14,20 @@ export function buildInvitationProjectInfo(role: string, projectNames: string[])
   return projectInfo;
 }
 
+/** The project ids an invitation was made for. Older invitations hold the list as JSON text. */
+export function invitedProjectIds(selectedProjects: unknown): string[] {
+  let ids = selectedProjects;
+  if (typeof ids === "string") {
+    try {
+      ids = JSON.parse(ids);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(ids)) return [];
+  return [...new Set(ids.filter((id): id is string => typeof id === "string").map((id) => id.trim()).filter(Boolean))];
+}
+
 /** 'expired' is never stored; derive it from expiresAt. (Re-inviting an address marks its stale pending invitation 'cancelled'.) */
 export function withEffectiveStatus<T extends { status: string; expiresAt: Date }>(invite: T): T {
   return invite.status === "pending" && invite.expiresAt.getTime() < Date.now() ? { ...invite, status: "expired" } : invite;

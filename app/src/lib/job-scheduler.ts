@@ -9,6 +9,7 @@ import { eq, isNotNull, and } from "drizzle-orm";
 import { commandClient } from "./bullmq-clients";
 import { assertExecutionQueueReady, getQueues } from "./queue";
 import { getNextRunDate } from "@/lib/cron-utils";
+import { cronHasNoSuchDay } from "@/lib/job-cron-validation";
 import {
   createDataLifecycleService,
   setDataLifecycleInstance,
@@ -191,7 +192,8 @@ async function syncJobSchedules(
     else current.set(jobId, entry);
   }
 
-  const needsRepair = candidates.filter((job) => !!job.cron && (job.scheduledJobId !== job.id || legacyByJob.has(job.id) || !schedulerIsCurrent(current.get(job.id), job.cron, lost)));
+  // A schedule stored before such days were refused can never be registered: trying again each sweep only reports errors.
+  const needsRepair = candidates.filter((job) => !!job.cron && !hasNoSuchDay(job.cron) && (job.scheduledJobId !== job.id || legacyByJob.has(job.id) || !schedulerIsCurrent(current.get(job.id), job.cron, lost)));
   const cursor = options.cursor ?? "";
   const at = needsRepair.findIndex((job) => job.id > cursor);
   const todo = (at < 0 ? needsRepair : [...needsRepair.slice(at), ...needsRepair.slice(0, at)]).slice(0, options.batch ?? needsRepair.length);
@@ -231,6 +233,14 @@ async function syncJobSchedules(
     console.error("[JobScheduler] Failed to remove orphaned delayed ticks:", error);
   }
   return { initialized, failed, lockLost: false, cursor: lastId };
+}
+
+function hasNoSuchDay(cron: string): boolean {
+  try {
+    return cronHasNoSuchDay(cron);
+  } catch {
+    return false;
+  }
 }
 
 /**

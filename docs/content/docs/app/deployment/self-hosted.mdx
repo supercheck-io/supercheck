@@ -159,7 +159,7 @@ Edit `.env` in `deploy/docker`, then run `sudo docker compose up -d --force-recr
 | `ALLOWED_EMAIL_DOMAINS` | empty | Comma-separated signup allowlist, for example `acme.com,acme.org` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, `SMTP_USER`, `SMTP_PASSWORD` | unset (`SMTP_PORT` `587`) | Email for alerts and invitations. `SMTP_FROM_EMAIL` is required; set `SMTP_USER` and `SMTP_PASSWORD` only when the server requires authentication |
 | `AI_PROVIDER`, `AI_MODEL`, `OPENAI_API_KEY` | `openai`, empty (each provider's default, such as `gpt-6-luna` for OpenAI or `deepseek/deepseek-v4.1-flash-1214` for OpenRouter), unset | AI features and AI SRE. Other providers: [Docker environment reference](https://github.com/supercheck-io/supercheck/blob/v1.8.1/deploy/docker/README.md#environment-variables) |
-| `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses (cloud metadata and link-local addresses stay blocked) |
+| `ALLOW_INTERNAL_TARGETS` | `false` | `true` lets monitors target private, loopback and reserved addresses, and lets webhook notifications go to private addresses (cloud metadata and link-local addresses stay blocked) |
 | `SRE_ENABLED` | `true` | Turns AI SRE on or off |
 
 Invited users verify their email before joining when SMTP is configured; without SMTP, they sign up from the invite link and join directly. When no invitation email is sent, the invite dialog gives you a link to copy and share.
@@ -293,13 +293,15 @@ sudo bash backup.sh
 
 This saves the database, storage, Private Agent state (when enabled), `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (and Traefik while certificates are copied) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
 
-To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage, Private Agent state and database:
+To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current settings, storage, Private Agent state and database:
 
 ```bash
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 ```
 
-The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
+The server keeps its own project name, addresses and ports (`COMPOSE_PROJECT_NAME`, `*_BIND_ADDR` and `*_HOST_PORT` in `.env`), and the restore lists the values it did not take from the backup. If you have [remote workers](/docs/app/deployment/multi-server#configure-the-main-server) and moved to a new server, set `*_BIND_ADDR` to its private address and update the address in each worker's `.env`.
+
+Nothing changes until every check passes, and you can run a failed restore again. The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
 
 For daily backups (old backups are not deleted; prune them so the disk does not fill):
 
@@ -317,10 +319,21 @@ External PostgreSQL, Redis or S3 are not covered; use your provider's backups.
 | Code | Meaning | Next step |
 |---|---|---|
 | `0` | Installed and healthy | Open the printed URL |
-| `1` | A step failed | The installer prints the last log lines; the full log is `/var/log/supercheck/install.log`. Fix the cause and re-run |
+| `1` | A step failed | The installer prints the last log lines; the full log is `/var/log/supercheck/install.log`. Fix the cause and re-run. A large upgrade can take several minutes to start. If the installer stops with "app is unhealthy", wait until `sudo docker compose ps` shows the app as healthy, then run the same command again |
 | `2` | Bad usage | Check the options with `bash install.sh --help` |
-| `3` | Running, but `/api/health` reports a problem | Run `curl http://localhost:3000/api/health` (or your `APP_HOST_PORT`) to see which dependency fails, then `sudo docker compose logs --tail=100 app worker` |
+| `3` | Running, but a final check reports a problem | If the worker cannot reach the test sandbox, run the command the installer prints (see [Test runs cannot start](#sandbox-blocked)). Otherwise run `curl http://localhost:3000/api/health` (or your `APP_HOST_PORT`) to see which dependency fails, then `sudo docker compose logs --tail=100 app worker` |
 | `130` | Interrupted (Ctrl+C or a termination signal) | Re-run the same command to resume |
+
+</Accordion>
+<Accordion title="Test runs cannot start" id="sandbox-blocked">
+
+A firewall on the server, such as `ufw`, can keep the worker from reaching the test sandbox while everything else works. Check it from `deploy/docker`:
+
+```bash
+sudo bash setup-k3s.sh --check-worker
+```
+
+If the worker is blocked, this prints the firewall rule to add. Check again after `docker compose down`, because Docker can then give the worker a different network.
 
 </Accordion>
 <Accordion title="HTTPS certificate is not issued" id="acme-failure">

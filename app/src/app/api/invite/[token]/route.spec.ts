@@ -393,6 +393,7 @@ describe("invitation privacy and acceptance", () => {
       .mockReturnValueOnce(selectRows([{ max: 10 }]))
       .mockReturnValueOnce(selectRows([{ count: 1 }]))
       .mockReturnValueOnce(selectRows([{ role: "org_admin" }]))
+      .mockReturnValueOnce(selectRows([])) // no project of another organization
       .mockReturnValue(selectRows([{ id: "22222222-2222-4222-8222-222222222222" }]));
     expect((await POST(new NextRequest("http://localhost/api/invite/11111111-1111-4111-8111-111111111111", { method: "POST" }), context)).status).toBe(200);
     const values = tx.insert.mock.results[0].value.values;

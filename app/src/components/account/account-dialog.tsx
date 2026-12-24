@@ -7,6 +7,7 @@ import { useAppConfig } from "@/hooks/use-app-config";
 import { UserAvatar } from "@/components/ui/user-cell";
 import { Avatar, AvatarImage } from "@/components/ui/avatar";
 import { AVATAR_PRESETS, defaultAvatarFor, isAvatarPreset } from "@/lib/avatar-presets";
+import { nameSchema } from "@/lib/validations/auth";
 import { cn } from "@/lib/utils";
 import * as RadioGroup from "@radix-ui/react-radio-group";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,8 @@ function ProfileTab({ onClose }: { onClose: () => void }) {
   const fileInput = useRef<HTMLInputElement>(null);
 
   const trimmed = name.trim();
-  const nameError = trimmed.length < 1 ? "Name is required" : trimmed.length > 100 ? "Name must be 100 characters or fewer" : null;
+  const nameCheck = nameSchema.safeParse(trimmed);
+  const nameError = nameCheck.success ? null : nameCheck.error.issues[0].message;
   const nameDirty = trimmed !== (user?.name ?? "");
   // The picture shown today: an uploaded photo, a chosen preset, or the default preset for the name.
   const current = user?.image ?? defaultAvatarFor(user?.id || user?.name || user?.email || "");

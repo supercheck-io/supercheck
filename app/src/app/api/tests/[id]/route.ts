@@ -264,6 +264,16 @@ export async function PUT(
       .returning()
       .catch(rethrowNameConflict("test", body.title ?? existingTest.title));
 
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId: context.organizationId,
+      action: "test_updated",
+      resource: "test",
+      resourceId: testId,
+      metadata: { testTitle: updatedTest.title, testType: updatedTest.type, testPriority: updatedTest.priority, projectId: context.project.id, projectName: context.project.name },
+      success: true,
+    });
+
     return NextResponse.json({ ...updatedTest, script: decodeStoredTestScript(updatedTest.script) });
   } catch (error) {
     if (error instanceof NameConflictError) {

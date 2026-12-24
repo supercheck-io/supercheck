@@ -24,13 +24,24 @@ for (const type of ['playwright', 'k6'] as const) {
     for (const [flag, value] of [['--job', options.job], ['--left-run', options.leftRun], ['--right-run', options.rightRun]] as const) {
       if (value !== undefined && !isUuid(value.toLowerCase())) throw new CLIError(`${flag} must be a UUID.`, ExitCode.ConfigError)
     }
-    const { data } = await withSpinner(`Fetching ${type} analytics`, () =>
-      createAuthenticatedClient().get<Record<string, unknown>>(`/api/analytics/${encodeURIComponent(type)}`, {
+    const client = createAuthenticatedClient()
+    const data = await withSpinner(`Fetching ${type} analytics`, async () => {
+      const { data } = await client.get<Record<string, unknown>>(`/api/analytics/${encodeURIComponent(type)}`, {
         period: options.period,
         jobId: options.job,
         leftRunId: options.leftRun,
         rightRunId: options.rightRun,
-      }))
+      })
+      // The server answers an unknown ID with zeros; ask for the resource itself, which answers 404.
+      if (options.job && Array.isArray(data.jobs) && !data.jobs.some((job: { id?: string }) => job.id === options.job!.toLowerCase())) {
+        await client.get(`/api/jobs/${encodeURIComponent(options.job)}`)
+        throw new CLIError(`Job ${options.job} is not a ${type} job. Use \`supercheck analytics ${type === 'k6' ? 'playwright' : 'k6'}\`.`, ExitCode.ConfigError)
+      }
+      if (options.leftRun && options.rightRun && data.comparison === null) {
+        for (const id of [options.leftRun, options.rightRun]) await client.get(`/api/runs/${encodeURIComponent(id)}`)
+      }
+      return data
+    })
     if (getOutputFormat() !== 'table') return outputDetail(data)
     // Table view: summary fields first, then the trend series as rows (outputDetail would collapse them to counts).
     const series = ['chartData', 'frequencyData'] as const

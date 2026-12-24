@@ -4,16 +4,17 @@ class NulCharacterError extends Error {}
 
 function rejectNul(key: string, value: unknown) {
   if (key.includes("\u0000") || (typeof value === "string" && value.includes("\u0000"))) throw new NulCharacterError();
-  return value;
+  return typeof value === "string" ? value.toWellFormed() : value;
 }
 
 function replaceNul(_key: string, value: unknown) {
-  return typeof value === "string" ? value.replaceAll("\u0000", "\uFFFD") : value;
+  return typeof value === "string" ? value.replaceAll("\u0000", "\uFFFD").toWellFormed() : value;
 }
 
 /**
  * Reads a JSON body while enforcing the cap on the stream, so chunked bodies cannot skip Content-Length.
  * Postgres text cannot hold NUL, so by default a body with one is refused here instead of failing later as a 500.
+ * Half of an emoji, left by a client that cuts text at a length, cannot be stored either and becomes U+FFFD.
  * `nul: "replace"` puts U+FFFD in its place, for senders that only pass on text they collected; `nul: "keep"` is for
  * routes that clean the text themselves.
  */

@@ -118,6 +118,28 @@ describe('S3Service file variable handling', () => {
     expect(uploadedKeys).toEqual(['execution-123/report/index.html']);
     expect(sdkClient.send).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['index.html', false],
+    ['data/index.html', true],
+    ['data/a.png', true],
+  ])('when only %s fails to upload, succeeds: %s', async (lost, succeeds) => {
+    const service = createService();
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 's3-service-'));
+    await fs.mkdir(path.join(tempDir, 'data'));
+    for (const file of ['index.html', 'data/index.html', 'data/a.png'])
+      await fs.writeFile(path.join(tempDir, file), 'x');
+    jest
+      .spyOn(service, 'uploadFile')
+      .mockImplementation(async (_localFilePath, s3Key) => {
+        if (s3Key === `run/report/${lost}`) throw new Error('storage busy');
+        return s3Key;
+      });
+    const upload = service.uploadDirectory(tempDir, 'run/report', 'bucket');
+    if (succeeds) await expect(upload).resolves.toHaveLength(2);
+    else await expect(upload).rejects.toThrow('index.html failed to upload');
+    await fs.rm(tempDir, { recursive: true, force: true });
+  });
 });
 
 describe('S3Service first-boot bucket creation', () => {

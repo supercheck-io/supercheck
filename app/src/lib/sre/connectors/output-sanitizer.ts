@@ -17,6 +17,9 @@ const REDACTION_PATTERNS: Array<[RegExp, string]> = [
   // Field names ending in a secret word, any case or prefix ("clientSecret", "db_password"), so "tokenizer" or
   // "token_count" stay readable; bounded so the scan stays linear.
   [/("[A-Za-z0-9_-]{0,40}(?:token|api[_-]?key|secret|password|passwd|pwd|credentials?|authorization)"\s*:\s*)"(?:\\.|[^"\\])*"/gi, '$1"[REDACTED]"'],
+  // {"name":"DB_PASSWORD","value":"..."} pairs, as Kubernetes and CI tools list variables; also inside a quoted JSON string or cut off at the end.
+  [/("(?:name|key)"\s*:\s*"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)"\s*,\s*"value"\s*:\s*)"(?:\\.|[^"\\])*(?:"|\\?$)/gi, '$1"[REDACTED]"'],
+  [/(\\"(?:name|key)\\"\s*:\s*\\"[A-Za-z0-9_.-]{0,60}(?:token|api[_-]?key|[_-]key|secret|password|passwd|pwd|credentials?)\\"\s*,\s*\\"value\\"\s*:\s*)\\"(?:\\\\(?:\\["\\]|[^\\])|[^"\\])*(?:\\"|\\*$)/gi, '$1\\"[REDACTED]\\"'],
   // Query parameters, including presigned storage URL signatures.
   [/([?&](?:token|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|secret|password|x-amz-(?:signature|credential|security-token)|signature|sig)=)[^&#\s]+/gi, "$1[REDACTED]"],
   [/\b(Authorization:\s*Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, "$1[REDACTED]"],
@@ -63,6 +66,20 @@ export function redactConnectorText(value: string): string {
       ? `${value.slice(0, MAX_REDACTION_INPUT_CHARS)} [TRUNCATED]`
       : value;
   return REDACTION_PATTERNS.reduce((current, [pattern, replacement]) => current.replace(pattern, replacement), bounded.replaceAll("\u0000", "\uFFFD"));
+}
+
+/** Saved evidence can hold secrets that the patterns of its day did not know, so it is cleaned again when it is read. */
+export function redactStoredEvidence<
+  T extends { title: string; summary?: string | null; rawContentExcerpt?: string | null; sourceUri?: string; citationQuery?: string | null },
+>(item: T): T {
+  return {
+    ...item,
+    title: redactConnectorText(item.title),
+    ...(item.summary && { summary: redactConnectorText(item.summary) }),
+    ...(item.rawContentExcerpt && { rawContentExcerpt: redactConnectorText(item.rawContentExcerpt) }),
+    ...(item.sourceUri && { sourceUri: redactConnectorText(item.sourceUri) }),
+    ...(item.citationQuery && { citationQuery: redactConnectorText(item.citationQuery) }),
+  };
 }
 
 const MIN_EXACT_SECRET_CHARS = 6;
@@ -168,5 +185,15 @@ function redactEvidenceItem(item: ConnectorEvidenceItem, secrets: readonly strin
       ...item.citation,
       query: redact(item.citation.query),
     },
+    metadata: {
+      ...item.metadata,
+      severity: item.metadata.severity && evidenceSeverity(item.metadata.severity),
+      tags: item.metadata.tags?.map(redact),
+    },
   };
+}
+
+/** Log levels are free text ("Information", "NOTICE_LEVEL_7"); the evidence table keeps at most 10 characters. */
+function evidenceSeverity(value: string) {
+  return /^info/i.test(value) ? "info" : value.replaceAll("\u0000", "").slice(0, 10);
 }

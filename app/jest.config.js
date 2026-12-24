@@ -218,9 +218,9 @@ const customJestConfig = {
 // for better-auth ESM-only modules in v1.4.x
 module.exports = async () => {
   const jestConfig = await createJestConfig(customJestConfig)();
-  // Transform ESM modules from better-auth, @better-auth, react-markdown (unified ecosystem), their ESM deps, and domutils (email plain text)
+  // Transform ESM modules from better-auth, @better-auth, @assistant-ui/react (and its ESM deps), react-markdown (unified ecosystem), their ESM deps, and domutils (email plain text)
   jestConfig.transformIgnorePatterns = [
-    "/node_modules/(?!(better-auth|@better-auth|rou3|better-call|@noble|jose|nanostores|react-markdown|remark-[^/]+|unified|unist-[^/]+|mdast-[^/]+|micromark[^/]*|hast-[^/]+|vfile[^/]*|devlop|bail|trough|is-plain-obj|property-information|space-separated-tokens|comma-separated-tokens|decode-named-character-reference|character-entities[^/]*|html-url-attributes|trim-lines|ccount|markdown-table|longest-streak|zwitch|stringify-entities|estree-util-[^/]+|escape-string-regexp|domutils|dom-serializer|domelementtype|domhandler|entities)/)",
+    "/node_modules/(?!(better-auth|@better-auth|@assistant-ui|assistant-stream|assistant-cloud|safe-content-frame|nanoid|rou3|better-call|@noble|jose|nanostores|react-markdown|remark-[^/]+|unified|unist-[^/]+|mdast-[^/]+|micromark[^/]*|hast-[^/]+|vfile[^/]*|devlop|bail|trough|is-plain-obj|property-information|space-separated-tokens|comma-separated-tokens|decode-named-character-reference|character-entities[^/]*|html-url-attributes|trim-lines|ccount|markdown-table|longest-streak|zwitch|stringify-entities|estree-util-[^/]+|escape-string-regexp|domutils|dom-serializer|domelementtype|domhandler|entities)/)",
     "^.+\\.module\\.(css|sass|scss)$",
   ];
   return jestConfig;

@@ -591,7 +591,11 @@ export class MonitorAlertService {
     monitorId: string,
     type: 'recovery' | 'failure',
     reason: string,
-    metadata: Record<string, unknown> = {},
+    {
+      // When a recovery held by a maintenance window was first due.
+      recoveredAt: heldSince,
+      ...metadata
+    }: Record<string, unknown> = {},
     /** Identifies this alert of its outage, so concurrent or retried evaluations send it once per provider. */
     claim?: AlertClaim,
   ) {
@@ -730,7 +734,11 @@ export class MonitorAlertService {
     const dashboardUrl = `${baseUrl}/monitors/${monitor.id}`;
     const outageSeconds =
       type === 'recovery'
-        ? await this.outageSeconds(monitor.id, claim, observedAt)
+        ? await this.outageSeconds(
+            monitor.id,
+            claim,
+            typeof heldSince === 'string' ? new Date(heldSince) : observedAt,
+          )
         : undefined;
 
     const notificationPayload: NotificationPayload = {

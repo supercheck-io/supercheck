@@ -136,7 +136,10 @@ it("loads all chats' messages in one bounded query instead of one per chat", asy
           orderBy: async () => [
             row("m1", conversations[0].id, "user", "hi"),
             row("m2", conversations[1].id, "user", "yo"),
-            row("m3", conversations[0].id, "assistant", "cut", [{ type: "interrupted" }]),
+            row("m3", conversations[0].id, "assistant", "cut", [
+              { type: "interrupted" },
+              { type: "citations", items: [{ id: `connector_${"a".repeat(12)}`, title: "Pod", rawContentExcerpt: '{"name":"DB_PASSWORD","value":"hunter2"}' }] },
+            ]),
           ],
         }),
       }),
@@ -150,6 +153,8 @@ it("loads all chats' messages in one bounded query instead of one per chat", asy
       { conversationId: conversations[1].id, messages: [{ id: "m2" }] },
     ],
   });
+  expect(JSON.stringify(result)).toContain("[REDACTED]"); // secrets saved before redaction knew them
+  expect(JSON.stringify(result)).not.toContain("hunter2");
   const query = new PgDialect().sqlToQuery(messageWhere.mock.calls[0][0]);
   expect(query.params).toEqual(expect.arrayContaining(conversations.map((c) => c.id)));
   expect(query.sql).toContain("@>"); // superseded replies are filtered out

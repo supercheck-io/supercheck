@@ -15,7 +15,7 @@
 # This is a thin wrapper around init-secrets.sh and setup-k3s.sh, which remain the source of
 # truth. Safe to re-run: it preserves secrets and keeps private backups when settings change.
 #
-# Exit codes: 0 installed and healthy, 1 failed, 2 bad usage, 3 installed but the health check reports a problem.
+# Exit codes: 0 installed and healthy, 1 failed, 2 bad usage, 3 installed but a final check reports a problem.
 #
 # Network access: Docker apt repository (only if Docker is missing), GitHub (source, k3s, gVisor)
 # and ghcr.io (images). Nothing is sent anywhere else and there is no telemetry.
@@ -809,6 +809,23 @@ check_ports() {
 
 # ─── Main ───────────────────────────────────────────────────────────────────
 
+# The app's health check cannot see whether the worker reaches the sandbox: a host firewall such as
+# ufw blocks only that connection, and then every test run fails on an otherwise healthy install.
+check_worker_sandbox() {
+  local script result line
+  script="$(compose_dir)/setup-k3s.sh"
+  grep -q -- '--check-worker' "$script" || return 0                     # an older release has no check
+  [[ -n "$(dc ps --status running -q worker 2>/dev/null)" ]] || return 0 # the workers run on other servers
+  if result="$(bash "$script" --check-worker 2>&1)"; then
+    ok "The worker can reach the test sandbox"
+    return 0
+  fi
+  printf '%s\n' "$result" >>"$LOG_FILE"
+  warn "Running, but test runs cannot start:"
+  while IFS= read -r line; do printf '    %s\n' "$line"; done <<<"$result"
+  return 1
+}
+
 main() {
   printf '\n%s  Supercheck self-hosted installer%s\n' "$BOLD" "$RESET"
   printf '%s  Version %s · about 10 minutes, mostly image downloads%s\n' "$DIM" "$VERSION" "$RESET"
@@ -1063,6 +1080,7 @@ main() {
     else
       die "The app did not answer on http://127.0.0.1:${APP_PORT}." "Inspect with: cd $(compose_dir) && sudo docker compose logs --tail=100 app worker"
     fi
+    check_worker_sandbox || HEALTHY=false
   fi
 
   if [[ "$DRY_RUN" != true && "$MODE" == "public" && -n "$DOMAIN" ]]; then check_public_https "$DOMAIN"; fi
@@ -1082,7 +1100,7 @@ main() {
   elif [[ "$HEALTHY" == true ]]; then
     printf '\n%s  Supercheck is ready.%s %s(%ss)%s\n\n' "$GREEN$BOLD" "$RESET" "$DIM" "$SECONDS" "$RESET"
   else
-    printf '\n%s  Supercheck is running, but the health check reported a problem (see above).%s %s(%ss)%s\n\n' "$YELLOW$BOLD" "$RESET" "$DIM" "$SECONDS" "$RESET"
+    printf '\n%s  Supercheck is running, but a final check reported a problem (see above).%s %s(%ss)%s\n\n' "$YELLOW$BOLD" "$RESET" "$DIM" "$SECONDS" "$RESET"
   fi
   printf '  Open        %s%s%s\n' "$BOLD" "$URL" "$RESET"
   if [[ "$MODE" == "local" ]]; then

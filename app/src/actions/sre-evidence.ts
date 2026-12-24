@@ -9,6 +9,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { checkSreEvidenceBriefRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
+import { isSreEnabled } from "@/sre/lib/feature-gates";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 const generateBriefSchema = z.object({
@@ -38,6 +39,8 @@ export async function generateSreEvidenceBrief(input: {
     if (!parsed.success) {
       return { success: false, error: "Invalid incident ID" };
     }
+
+    if (!isSreEnabled()) return { success: false, error: "AI SRE is disabled" };
 
     const { userId, organizationId, orgPendingDeletion, project } = await requireProjectContext();
     const canInvestigate = checkPermissionWithContext(

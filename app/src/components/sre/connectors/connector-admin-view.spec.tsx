@@ -390,7 +390,7 @@ describe("ConnectorAdminView", () => {
         connectorName: "Kubernetes prod",
         evidence: [],
         truncated: false,
-        errorCode: "HTTP 401",
+        errorCode: "connector_credential_unreadable",
         resultHash: null,
         createdAt: "2026-07-21T09:59:59.000Z",
         startedAt: "2026-07-21T10:00:00.000Z",
@@ -447,6 +447,7 @@ describe("ConnectorAdminView", () => {
         "The job failed before any evidence was returned. Review the sanitized error above.",
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText("The stored credential cannot be read. Enter it again")).toBeInTheDocument();
     expect(
       screen.queryByText(/job has not completed yet/i),
     ).not.toBeInTheDocument();

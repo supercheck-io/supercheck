@@ -291,6 +291,7 @@ export async function POST(request: NextRequest) {
       error instanceof Error ? error.message : "Unknown error";
     const isAuthError =
       error instanceof AuthError ||
+      authErrorStatus(error) === 403 ||
       errorMessage.includes("Authentication") ||
       errorMessage.includes("Unauthorized");
     const isRateLimitError =

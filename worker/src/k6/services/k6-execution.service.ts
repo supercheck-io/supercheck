@@ -12,9 +12,13 @@ import {
 } from '../../common/billable-ms';
 import {
   createSecretStream,
+  redactConsoleText,
+  scrubJson,
+  type JsonFieldNames,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
+import { limitLiveOutput } from '../../common/utils/live-output-limit';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { execa } from 'execa';
@@ -144,6 +148,17 @@ export interface K6ExecutionResult {
   error: string | null;
   consoleOutput: string | null;
 }
+
+/** k6's own names in summary.json that the run's numbers are read from. */
+const K6_SUMMARY_FIELDS: JsonFieldNames = {
+  metrics: {
+    http_reqs: { count: {}, rate: {} },
+    http_req_duration: { avg: {}, 'p(95)': {}, 'p(99)': {} },
+    http_req_failed: { passes: {}, rate: {} },
+    vus: { max: {}, value: {} },
+    vus_max: { max: {}, value: {} },
+  },
+};
 
 /** Reject nonsense env values (e.g. "60m" parses to 60) that would kill runs instantly. */
 const MIN_EXECUTION_TIMEOUT_MS = 1000;
@@ -455,7 +470,6 @@ export class K6ExecutionService {
       const k6OutputDir = this.K6_OUTPUT_DIR;
       const scriptFileName = 'test.js';
       const summaryFileName = 'summary.json';
-      const jsonOutputFileName = 'metrics.json';
       const reportDirName = 'report';
       const htmlReportFileName = 'index.html';
       const htmlExportFileName = 'report.html';
@@ -483,8 +497,6 @@ export class K6ExecutionService {
         'avg,min,med,max,p(90),p(95),p(99)',
         '--out',
         'web-dashboard',
-        '--out',
-        `json=${k6OutputDir}/${jsonOutputFileName}`, // JSON output for detailed network metrics
         `/tmp/${scriptFileName}`,
       ];
 
@@ -615,18 +627,15 @@ export class K6ExecutionService {
       const interrupted = execResult.interrupted === true;
       interruptedRun = interrupted;
 
-      execResult.stdout = this.redactSecretsFromText(
+      execResult.stdout = redactConsoleText(
         execResult.stdout,
         redactionSecrets,
       );
-      execResult.stderr = this.redactSecretsFromText(
+      execResult.stderr = redactConsoleText(
         execResult.stderr,
         redactionSecrets,
       );
-      execResult.error = this.redactSecretsFromText(
-        execResult.error,
-        redactionSecrets,
-      );
+      execResult.error = redactConsoleText(execResult.error, redactionSecrets);
 
       const timedOut = execResult.timedOut;
       const exitCode = execResult.exitCode;
@@ -787,7 +796,7 @@ export class K6ExecutionService {
         }
       }
 
-      // HTML report and metrics.json are already in the extracted directory
+      // HTML report is already in the extracted directory
 
       // 7. Upload extracted reports to S3
       // Use k6_job bucket for scheduled jobs, k6_test bucket for playground runs
@@ -795,20 +804,36 @@ export class K6ExecutionService {
       const s3KeyPrefix = `${runId}`;
       const bucket = this.s3Service.getBucketForEntityType(entityType);
 
-      // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
-      await pruneK6Output(extractedReportsDir);
-      // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
-      await this.s3Service.uploadDirectory(
-        extractedReportsDir,
-        s3KeyPrefix,
-        bucket,
-      );
+      let baseUrl: string | null = null;
+      let reportStored = false;
+      let htmlStored = false;
+      try {
+        // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
+        await pruneK6Output(extractedReportsDir);
+        // Fail closed: a scrub error aborts the upload.
+        await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
+        const uploaded = await this.s3Service.uploadDirectory(
+          extractedReportsDir,
+          s3KeyPrefix,
+          bucket,
+        );
+        // A few files may fail. The k6 view opens report.html, every other link its copy index.html.
+        const stored = (name: string) =>
+          uploaded.includes(`${s3KeyPrefix}/${reportDirName}/${name}`);
+        reportStored = hasHtmlReport && stored(htmlExportFileName);
+        htmlStored = reportStored || stored(htmlReportFileName);
+        baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
+      } catch (uploadError) {
+        // The load test ran and its summary is in memory: keep the result, without links that open nothing.
+        this.logger.error(
+          `[${runId}] Failed to store the k6 report: ${getErrorMessage(uploadError)}`,
+        );
+      }
 
-      const baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
-      const reportUrl = hasHtmlReport ? `${baseUrl}/index.html` : null;
-      const summaryUrl = `${baseUrl}/summary.json`;
-      const consoleUrl = `${baseUrl}/console.log`;
+      const reportUrl =
+        baseUrl && reportStored ? `${baseUrl}/index.html` : null;
+      const summaryUrl = baseUrl && `${baseUrl}/summary.json`;
+      const consoleUrl = baseUrl && `${baseUrl}/console.log`;
 
       // 7. Determine pass/fail by checking actual threshold results in summary.json
       // K6's exit code doesn't always accurately reflect threshold status
@@ -837,7 +862,7 @@ export class K6ExecutionService {
       const executionError =
         (summary && !timedOut && !interrupted && !execResult.cancelled
           ? // Threshold names and URL tags come from the script, so they can hold a secret.
-            this.redactSecretsFromText(
+            redactConsoleText(
               k6FailureReason(summary, exitCode),
               redactionSecrets,
             )
@@ -857,7 +882,8 @@ export class K6ExecutionService {
         durationMs: Date.now() - startTime,
         billableMs: totalBillableMs,
         billingVirtualUsers,
-        summary,
+        // Stored with the run, so it is masked like the uploaded summary.json.
+        summary: scrubJson(summary, redactionSecrets, K6_SUMMARY_FIELDS),
         thresholdsPassed,
         reportUrl,
         summaryUrl,
@@ -887,7 +913,9 @@ export class K6ExecutionService {
           entityType,
           reportPath: `${s3KeyPrefix}/report`,
           status: reportStatus,
-          s3Url: reportUrl ?? undefined,
+          // The app finds summary.json and console.log through this too, so losing one HTML copy must not clear it.
+          // It also links the report from it, so with neither copy stored there is nothing to give.
+          s3Url: baseUrl && htmlStored ? `${baseUrl}/index.html` : undefined,
         });
       } catch (metadataError) {
         this.logger.warn(
@@ -931,18 +959,18 @@ export class K6ExecutionService {
       };
 
       // After the container started, a retry would run the test again against the customer's target.
-      throw attachBillableMs(
+      // Not metered (no billable time attached): the customer has nothing for this run.
+      if (
         (containerStarted || totalBillableMs > 0) &&
-          !(error instanceof UnrecoverableError)
-          ? interruptedRun
-            ? new RunInterruptedError(WORKER_INTERRUPTED_ERROR)
-            : new UnrecoverableError(
-                `k6 finished but its results could not be saved: ${getErrorMessage(error)}`,
-              )
-          : error,
-        totalBillableMs,
-        billingVirtualUsers,
-      );
+        !(error instanceof UnrecoverableError)
+      ) {
+        throw interruptedRun
+          ? new RunInterruptedError(WORKER_INTERRUPTED_ERROR)
+          : new UnrecoverableError(
+              `k6 finished but its results could not be saved: ${getErrorMessage(error)}`,
+            );
+      }
+      throw attachBillableMs(error, totalBillableMs, billingVirtualUsers);
     } finally {
       this.activeK6Runs.delete(uniqueRunId);
 
@@ -1121,17 +1149,20 @@ export class K6ExecutionService {
         this.decodeSecretsFromRuntimeEnv(overrideEnv),
         overrideEnv,
       );
-      const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
-        try {
-          await this.redisService
-            .getClient()
-            .publish(`k6:run:${runId}:console`, text);
-        } catch (error) {
-          this.logger.warn(
-            `[${runId}] Failed to publish streaming chunk: ${getErrorMessage(error)}`,
-          );
-        }
-      });
+      const consoleStream = createSecretStream(
+        runtimeSecrets,
+        limitLiveOutput(async (text) => {
+          try {
+            await this.redisService
+              .getClient()
+              .publish(`k6:run:${runId}:console`, text);
+          } catch (error) {
+            this.logger.warn(
+              `[${runId}] Failed to publish streaming chunk: ${getErrorMessage(error)}`,
+            );
+          }
+        }),
+      );
       const containerResult =
         await this.containerExecutorService.executeInContainer(
           null, // No host script path - using inline content
@@ -1196,18 +1227,15 @@ export class K6ExecutionService {
         stopReason && containerResult.exitCode === 0
           ? 1
           : containerResult.exitCode;
-      const stdout = this.redactSecretsFromText(
+      const stdout = redactConsoleText(
         containerResult.stdout,
         runtimeSecrets,
+        containerResult.stdoutTruncated,
       );
-      const stderr = this.redactSecretsFromText(
-        containerResult.stderr,
-        runtimeSecrets,
-      );
+      const stderr = redactConsoleText(containerResult.stderr, runtimeSecrets);
       if (workloadTimer) clearTimeout(workloadTimer);
       const redactedError =
-        stopReason ??
-        this.redactSecretsFromText(containerResult.error, runtimeSecrets);
+        stopReason ?? redactConsoleText(containerResult.error, runtimeSecrets);
 
       // Persist stdout + stderr to console.log so it can be fetched/archived later
       try {
@@ -1326,7 +1354,7 @@ export class K6ExecutionService {
     // Check each metric's thresholds for failures
     // Each threshold has an "ok" property: true=passed, false=failed
     const summaryMetrics = summary.metrics as Record<string, unknown>;
-    for (const [metricName, metric] of Object.entries(summaryMetrics)) {
+    for (const metric of Object.values(summaryMetrics)) {
       if (!metric || typeof metric !== 'object') {
         continue;
       }
@@ -1336,15 +1364,14 @@ export class K6ExecutionService {
 
       // If this metric has thresholds, check if any failed
       if (thresholds && typeof thresholds === 'object') {
-        for (const [thresholdName, threshold] of Object.entries(
+        for (const threshold of Object.values(
           thresholds as Record<string, unknown>,
         )) {
           const thresholdData = threshold as Record<string, unknown> | null;
           // If ok is false, this threshold failed
           if (thresholdData && thresholdData.ok === false) {
-            this.logger.warn(
-              `Threshold failed: ${metricName} - ${thresholdName}`,
-            );
+            // No names: they come from the script and can hold a secret.
+            this.logger.warn('A k6 threshold failed');
             return false;
           }
         }
@@ -1529,47 +1556,6 @@ globalThis.getFile = function getFile(key) {
     // Always first: imports are hoisted, so the helpers never need to go after the script's own. Looking for
     // the end of the import block broke scripts whose imports have no semicolons.
     return `${k6EncodingImport}${helperCode}\n${script}`;
-  }
-
-  private redactSecretsFromText(
-    text: string | null | undefined,
-    secrets: Record<string, string>,
-  ): string {
-    if (text == null) {
-      return '';
-    }
-
-    const secretValues = Object.values(secrets).filter(
-      (value) => typeof value === 'string' && value.length > 0,
-    );
-
-    if (secretValues.length === 0) {
-      return text;
-    }
-
-    const uniqueSecrets = Array.from(new Set(secretValues)).sort(
-      (first, second) => second.length - first.length,
-    );
-
-    try {
-      const pattern = new RegExp(
-        uniqueSecrets
-          .map((secret) => this.escapeRegexPattern(secret))
-          .join('|'),
-        'g',
-      );
-      return text.replace(pattern, '[SECRET]');
-    } catch {
-      let redacted = text;
-      for (const secret of uniqueSecrets) {
-        redacted = redacted.split(secret).join('[SECRET]');
-      }
-      return redacted;
-    }
-  }
-
-  private escapeRegexPattern(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   /**

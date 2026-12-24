@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
@@ -20,6 +20,7 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { runCancelledSql } from "@/lib/run-status-filter";
+import { linkStatusPageIncidentsToSreIncident } from "@/lib/status-page-reconciliation";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
@@ -845,7 +846,8 @@ async function triggersAllowResolve(tx: Executor, incidentId: string) {
     .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
     .where(and(eq(sreIncidentAlerts.incidentId, incidentId), eq(sreIncidentAlerts.role, "trigger")));
   return {
-    recovered: triggers.length > 0 && triggers.every((trigger) => trigger.recoverable && (trigger.status === "resolved" || !trigger.counts)),
+    // An SSL alert never recovers, so it is resolved only once its monitor was deleted.
+    recovered: triggers.length > 0 && triggers.every((trigger) => trigger.status === "resolved" || (trigger.recoverable && !trigger.counts)),
     autoResolve: triggers.every((trigger) => trigger.autoResolve !== "false"),
   };
 }
@@ -857,6 +859,14 @@ function describeDuration(ms: number) {
   const rest = minutes % 60;
   return `${hours}h${rest ? ` ${rest}m` : ""}`;
 }
+
+/**
+ * In a query on sre_incidents: a recovery at `at` counts for the incident's current open period. A person who reopens
+ * an incident has already seen the recovery before it, so only a later one may end it. No alert since the reopen tells
+ * their reopen from an automatic one, whose own recovery can be older than the moment its failure was processed.
+ */
+export const recoveryInCurrentOpenPeriod = (at: SQL) =>
+  or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`);
 
 /**
  * Handle a recovery signal for a monitor/job: auto-resolve open, unacknowledged
@@ -886,6 +896,7 @@ export async function applySourceRecovery(
       and(
         linkedSourceMatch(source),
         ne(sreIncidents.status, "resolved"),
+        recoveryInCurrentOpenPeriod(sql`${source.recoveredAt.toISOString()}::timestamptz`),
         // Never end what a person declared because a check that joined it recovered.
         or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
       ),
@@ -1055,13 +1066,14 @@ export async function applySourceRecovery(
 /**
  * The monitor or job behind open incidents is being deleted, so nothing can ever recover them: resolve them (also
  * acknowledged ones) with a system note and end their firing alerts. Runs inside the deletion request transaction.
+ * An incident that groups other checks stays open, with a note, while one of them still fails; the last one ends it.
  * No notification is sent: the deletion is a deliberate user action, and the history stays on the incident.
  * Lock order: callers hold any status page components first, then SRE incidents are locked here (see createStatusPageIncident).
  */
 export async function resolveIncidentsOfDeletedSource(tx: Executor, source: SourceRef & { targetName: string }) {
   const now = new Date();
   const open = await tx
-    .select({ id: sreIncidents.id })
+    .select({ id: sreIncidents.id, role: sreIncidentAlerts.role, acknowledgedAt: sreIncidents.acknowledgedAt })
     .from(sreIncidentAlerts)
     .innerJoin(sreIncidents, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
@@ -1069,12 +1081,14 @@ export async function resolveIncidentsOfDeletedSource(tx: Executor, source: Sour
       and(
         eq(sreIncidents.organizationId, source.organizationId),
         eq(sreIncidents.projectId, source.projectId),
-        eq(sreIncidentAlerts.role, "trigger"),
+        // Same rule as a recovery: a check that joined what a person declared never ends it.
+        or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
         eq(sreAlertEvents.sourceType, source.sourceType),
         eq(sreAlertEvents.sourceId, source.sourceId),
         ne(sreIncidents.status, "resolved"),
       ),
-    );
+    )
+    .orderBy(sreIncidentAlerts.role); // "related" before "trigger": the map below keeps the last
   await tx
     .update(sreAlertEvents)
     .set({ status: "resolved", resolvedAt: now })
@@ -1088,7 +1102,20 @@ export async function resolveIncidentsOfDeletedSource(tx: Executor, source: Sour
       ),
     );
   const summary = `Resolved automatically: ${source.targetName} was deleted.`;
-  for (const id of new Set(open.map((row) => row.id))) {
+  for (const { id, role, acknowledgedAt } of new Map(open.map((row) => [row.id, row])).values()) {
+    const [failing] = await tx.select({ id: sreIncidents.id }).from(sreIncidents).where(and(eq(sreIncidents.id, id), incidentHasFailingCheck()));
+    // A check that only joined follows the check that opened the incident, as when it recovers.
+    const triggers = role === "trigger" ? null : await triggersAllowResolve(tx, id);
+    if (failing || (triggers && (acknowledgedAt || !triggers.recovered || !triggers.autoResolve))) {
+      await tx.insert(sreIncidentTimelineEvents).values({
+        incidentId: id,
+        eventType: "state_change",
+        eventData: { state: "source_deleted", comment: `${source.targetName} was deleted${failing ? "; another check is still failing" : ""}` },
+        actorType: "system",
+        createdAt: now,
+      });
+      continue;
+    }
     const [updated] = await tx
       .update(sreIncidents)
       .set({
@@ -1339,6 +1366,10 @@ export async function reopenRecentlyAutoResolved(
     actorType: "system",
     createdAt: now,
   });
+  // A public outage posted while the incident was closed belongs to it now, so resolving it can close that post too.
+  if (source.sourceType === "monitor") {
+    await linkStatusPageIncidentsToSreIncident(tx, { sreIncidentId: latest.id, organizationId: source.organizationId, projectId: source.projectId, monitorId: source.sourceId });
+  }
   // The incident is open again, so an owner who lost access while it was closed must not stay on it.
   const cleared = await clearUnassignableOwners(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   return {

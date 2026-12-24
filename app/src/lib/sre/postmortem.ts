@@ -63,9 +63,9 @@ function boundedBullets(lines: Array<{ text: string; omitted?: number }>) {
   return bullet(withGap()).slice(0, 4000);
 }
 
-// Activity rows that are noise in a post-mortem: briefs are restated by investigations, and edits or reassignment are bookkeeping.
+// Activity rows that are noise in a post-mortem: briefs are restated by investigations; edits, reassignment and AI that did not start are bookkeeping.
 const SKIPPED_AI_FINDINGS = new Set(["native_evidence_brief", "native_evidence_brief_failed"]);
-const SKIPPED_STATES = new Set(["assigned", "commander_changed", "incident_updated"]);
+const SKIPPED_STATES = new Set(["assigned", "commander_changed", "incident_updated", "triage_skipped"]);
 const DETAIL_LENGTH = 160;
 
 type TimelineRow = Pick<SreIncidentTimelineItem, "eventType" | "eventData"> & { at: Date };

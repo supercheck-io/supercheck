@@ -4,6 +4,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { notFound } from "next/navigation";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { Suspense } from "react";
+import { isUuid } from "@/lib/uuid";
 import { getBackTarget } from "@/lib/run-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -31,18 +32,11 @@ export default async function RunPage({ params, searchParams }: Params) {
   const { id } = await params;
   const back = getBackTarget((await searchParams).from);
 
-  let run;
-  try {
-    const { project } = await requireProjectContext();
-    run = await getRun(id, { projectId: project.id });
-  } catch (error) {
-    console.error("Error fetching run:", error);
-    notFound();
-  }
-
-  if (!run) {
-    notFound();
-  }
+  if (!isUuid(id)) notFound();
+  // A failed load goes to the error page, where it can be tried again.
+  const { project } = await requireProjectContext();
+  const run = await getRun(id, { projectId: project.id });
+  if (!run) notFound();
 
   const jobLabel =
     run.jobName && run.jobName.length > 20

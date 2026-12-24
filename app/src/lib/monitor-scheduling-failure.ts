@@ -2,13 +2,14 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import type { LocationConfig, MonitorConfig, MonitoringLocation } from "@/db/schema";
 import { monitors, monitorResults } from "@/db/schema";
 import { db } from "@/utils/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { queueLogger as logger } from "@/lib/queue";
 import { getFirstVisibleProjectRestrictionCode } from "@/lib/location-registry";
-import { resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
+import { isMonitorLocationResolutionError, resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
 
 /**
- * Mark a monitor as DOWN when the scheduler cannot enqueue execution jobs.
+ * Mark a monitor as DOWN when its location setup leaves nowhere to run it, which the customer has to fix.
+ * Any other failure to enqueue (Redis, database) is ours: the target was not checked, so nothing is recorded.
  *
  * In addition to updating the monitor status, we insert a monitor_results row
  * for the monitor's first configured location. Per-location failure history
@@ -22,6 +23,10 @@ export async function recordSchedulingFailure(
   monitorId: string,
   errorMessage: string
 ): Promise<void> {
+  if (!isMonitorLocationResolutionError(errorMessage)) {
+    logger.error({ monitorId, errorMessage }, "Monitor check could not be queued; status left unchanged");
+    return;
+  }
   try {
     const now = new Date();
 
@@ -31,7 +36,8 @@ export async function recordSchedulingFailure(
       }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor())).for("update");
       if (!current) return;
       await transaction.update(monitors).set({
-        status: 'down', lastCheckAt: now, updatedAt: now,
+        // Not updatedAt: that is the time of the last edit, and an open edit form is refused when it moved.
+        status: 'down', lastCheckAt: now,
         lastStatusChangeAt: current.status === "down" ? undefined : now,
       }).where(eq(monitors.id, monitorId));
       return current;
@@ -44,7 +50,7 @@ export async function recordSchedulingFailure(
 
     // Read the latest result to maintain consecutive failure counting
     const lastResult = await db.query.monitorResults.findFirst({
-      where: eq(monitorResults.monitorId, monitorId),
+      where: and(eq(monitorResults.monitorId, monitorId), sql`${monitorResults.details} -> 'superseded' is distinct from 'true'::jsonb`),
       orderBy: [desc(monitorResults.checkedAt)],
       columns: {
         location: true,

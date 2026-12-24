@@ -22,6 +22,7 @@ import { monitorConfigForRead, monitorResultForRead, monitorTargetForRead } from
 import { alertSeverity } from "@/lib/sre/alert-severity";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 
 const DEFAULT_LOOKBACK_MINUTES = 120;
 const DEFAULT_FORWARD_BUFFER_MINUTES = 10;
@@ -62,6 +63,7 @@ export type NativeEvidenceCollection = {
     status: string;
     primaryServiceId: string | null;
     createdAt: Date;
+    reopenedAt: Date | null;
   };
   window: NativeEvidenceWindow;
   evidence: NativeEvidenceCandidate[];
@@ -80,8 +82,7 @@ function safeJson(value: unknown) {
 }
 
 export function redact(value: string) {
-  return value
-    .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]")
+  return redactConnectorText(value)
     .replace(/Basic\s+[A-Za-z0-9+/]+=*/gi, "Basic [REDACTED]")
     .replace(
       /(authorization|api[_-]?key|token|password|secret|cookie)(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s,}]+)/gi,
@@ -96,8 +97,10 @@ function excerpt(value: unknown) {
 
 function addEvidence(
   target: NativeEvidenceCandidate[],
-  input: Omit<NativeEvidenceCandidate, "citationResultHash">
+  item: Omit<NativeEvidenceCandidate, "citationResultHash">
 ) {
+  // Alert text and run errors can hold credentials: clean every text field here, not only the excerpt.
+  const input = { ...item, title: redact(item.title), summary: redact(item.summary) };
   const citationResultHash = hash(
     JSON.stringify({
       sourceUri: input.sourceUri,
@@ -145,6 +148,7 @@ export async function collectNativeEvidence(input: {
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
     })
     .from(sreIncidents)
     .where(
@@ -251,7 +255,10 @@ export async function collectNativeEvidence(input: {
   }
 
   const primaryAlert = linkedAlerts[0];
-  const window = resolveWindow(primaryAlert?.firedAt ?? null, incident.createdAt);
+  const startedAt = incident.reopenedAt ?? incident.createdAt;
+  // After a manual reopen the linked alerts belong to the earlier outage, so the reopen time is the anchor.
+  const alertIsCurrent = primaryAlert && (!incident.reopenedAt || primaryAlert.firedAt.getTime() >= startedAt.getTime() - DEFAULT_LOOKBACK_MINUTES * 60_000);
+  const window = resolveWindow(alertIsCurrent ? primaryAlert.firedAt : null, startedAt);
   const evidence: NativeEvidenceCandidate[] = [];
   const monitorIds = Array.from(
     new Set(linkedAlerts.flatMap((alert) => alert.sourceType === "monitor" && alert.sourceId ? [alert.sourceId] : []))
@@ -527,7 +534,7 @@ export async function collectNativeEvidence(input: {
 
   // Deploys go first: the brief keeps only the first items, and a busy monitor would otherwise push the likely cause out.
   const deploys: NativeEvidenceCandidate[] = [];
-  await addDeployEvidence(deploys, input, incident, window);
+  await addDeployEvidence(deploys, input, { primaryServiceId: incident.primaryServiceId, startedAt }, window);
 
   return { incident, window, evidence: [...deploys, ...evidence] };
 }
@@ -536,7 +543,7 @@ export async function collectNativeEvidence(input: {
 async function addDeployEvidence(
   evidence: NativeEvidenceCandidate[],
   scope: { organizationId: string; projectId: string; incidentId: string },
-  incident: { primaryServiceId: string | null; createdAt: Date },
+  incident: { primaryServiceId: string | null; startedAt: Date },
   window: NativeEvidenceWindow,
 ) {
   const affected = await listIncidentResources(scope, scope.incidentId);
@@ -544,7 +551,7 @@ async function addDeployEvidence(
     ...new Set([incident.primaryServiceId, ...affected.filter((r) => r.type === "service").map((r) => r.id)].filter((id): id is string => !!id)),
   ];
   if (serviceIds.length === 0) return;
-  const start = new Date(Math.min(incident.createdAt.getTime(), window.since.getTime() + DEFAULT_LOOKBACK_MINUTES * 60_000) - DEPLOY_LOOKBACK_HOURS * 3_600_000);
+  const start = new Date(Math.min(incident.startedAt.getTime(), window.since.getTime() + DEFAULT_LOOKBACK_MINUTES * 60_000) - DEPLOY_LOOKBACK_HOURS * 3_600_000);
   const deploys = await db
     .select({
       id: sreServiceDeployments.id,
@@ -577,9 +584,9 @@ async function addDeployEvidence(
     .limit(MAX_DEPLOY_EVIDENCE);
 
   for (const deploy of deploys) {
-    const minutesBefore = Math.round((incident.createdAt.getTime() - deploy.deployedAt.getTime()) / 60_000);
+    const minutesBefore = Math.round((incident.startedAt.getTime() - deploy.deployedAt.getTime()) / 60_000);
     const timing = minutesBefore >= 0 ? `${minutesBefore} minutes before the incident started` : `${-minutesBefore} minutes after the incident started`;
-    const label = redact(deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy");
+    const label = deploy.version ?? deploy.commitSha?.slice(0, 12) ?? "a deploy";
     addEvidence(evidence, {
       sourceUri: `/services/${deploy.serviceId}`,
       title: `Deploy of ${deploy.serviceName}: ${label} (${deploy.status.replaceAll("_", " ")})`,

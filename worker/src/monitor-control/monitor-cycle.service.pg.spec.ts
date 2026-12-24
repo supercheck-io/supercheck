@@ -465,6 +465,91 @@ suite('MonitorCycleService (PostgreSQL)', () => {
     expect((await cycleRow('c6')).resultStatus).toBe('up');
   });
 
+  describe('a result its cycle never judged, for a monitor with one location', () => {
+    const minutes = (n: number) => new Date(t0.getTime() + n * 60_000);
+    // Stored the way a worker does, so the alert counters are the ones production writes.
+    async function store(cycle: string, isUp: boolean, checkedAt: Date) {
+      const worker = Object.assign(Object.create(MonitorService.prototype), {
+        dbService: { db },
+        logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      }) as MonitorService;
+      await worker.saveDistributedMonitorResult(
+        {
+          monitorId,
+          location: 'eu',
+          checkedAt,
+          status: isUp ? 'up' : 'down',
+          isUp,
+          responseTimeMs: 100,
+          details: {},
+        } as never,
+        {
+          executionGroupId: cycle,
+          expectedLocations: ['eu'] as never,
+          monitorCycle: true,
+        },
+      );
+      const rows = await db
+        .select()
+        .from(schema.monitorResults)
+        .where(eq(schema.monitorResults.executionGroupId, cycle));
+      return rows.find(
+        (row) => !(row.details as { synthetic?: boolean } | null)?.synthetic,
+      )!;
+    }
+    const open = (id: string, start: number) =>
+      openCycle(id, {
+        locations: ['eu'],
+        scheduledFor: minutes(start),
+        deadlineAt: minutes(start + 5),
+      });
+
+    it('does not count when it lands after the deadline closed the cycle', async () => {
+      await open('missed', 0);
+      expect(await service.closeCycle('missed', minutes(6))).toBe('closed');
+      await store('missed', true, minutes(7));
+      await open('next', 10);
+      const next = await store('next', true, minutes(10));
+      expect(next.consecutiveSuccessCount).toBe(1);
+      expect(next.details?.recoverySequence).toBe(true);
+    });
+
+    it('does not count when a newer cycle was judged first', async () => {
+      await open('older', 0);
+      await open('newer', 2);
+      await store('newer', false, minutes(2));
+      expect(await service.closeCycle('newer', minutes(3))).toBe('closed');
+      await store('older', true, minutes(4));
+      expect(await service.closeCycle('older', minutes(4))).toBe('superseded');
+      await open('next', 10);
+      const next = await store('next', false, minutes(10));
+      expect(next.consecutiveFailureCount).toBe(2);
+    });
+
+    it('still counts when it was judged and its save is retried', async () => {
+      await open('judged', 0);
+      await store('judged', false, minutes(1));
+      expect(await service.closeCycle('judged', minutes(1))).toBe('closed');
+      const worker = Object.assign(Object.create(MonitorService.prototype), {
+        dbService: { db },
+        logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      }) as MonitorService;
+      const [row] = await db
+        .select()
+        .from(schema.monitorResults)
+        .where(eq(schema.monitorResults.executionGroupId, 'judged'));
+      await worker.saveDistributedMonitorResult(row as never, {
+        executionGroupId: 'judged',
+        expectedLocations: ['eu'] as never,
+        monitorCycle: true,
+        persisted: true,
+      });
+      await open('next', 10);
+      const next = await store('next', false, minutes(10));
+      expect(next.consecutiveFailureCount).toBe(2);
+    });
+  });
+
   it('keeps a late result diagnostic and never re-evaluates a closed cycle', async () => {
     await openCycle('c7', { strategy: 'all' });
     await report('c7', 'eu', true);

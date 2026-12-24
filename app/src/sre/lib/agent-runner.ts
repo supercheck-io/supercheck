@@ -48,7 +48,8 @@ export class SreAgentEmptyResponseError extends Error {
 }
 
 export class SreAgentIncompleteResponseError extends Error {
-  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage) {
+  /** `text`: what the model wrote before it was cut off. Never a finished report; the chat may show it as partial. */
+  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage, readonly text = "") {
     super(`SRE agent did not complete successfully (${finishReason})`);
     this.name = "SreAgentIncompleteResponseError";
   }
@@ -138,7 +139,7 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
   // A token limit, content filter, or exhausted tool budget leaves a partial
   // report. Only a normal completion may become a completed investigation.
   if (finishReason !== "stop") {
-    throw new SreAgentIncompleteResponseError(finishReason, runUsage);
+    throw new SreAgentIncompleteResponseError(finishReason, runUsage, text.trim());
   }
   const normalizedText = text.trim();
   if (!normalizedText) {

@@ -1,4 +1,4 @@
-import { connectorCredentialSecrets, redactConnectorText, redactExactSecrets, sanitizeConnectorEvidence } from "./output-sanitizer";
+import { connectorCredentialSecrets, redactConnectorText, redactExactSecrets, redactStoredEvidence, sanitizeConnectorEvidence } from "./output-sanitizer";
 import { type ConnectorEvidenceItem } from "./connector-base";
 
 const item: ConnectorEvidenceItem = {
@@ -130,6 +130,24 @@ describe("sanitizeConnectorEvidence", () => {
     // A three-character overlap is too common to treat as a secret.
     const [plain] = sanitizeConnectorEvidence([{ ...item, title: "status Opa" }], {}, ["Opaque9Q7xZZ"]).items;
     expect(plain.title).toBe("status Opa");
+  });
+
+  it.each([
+    ["Information", "info"],
+    ["INFORMATIONAL", "info"],
+    ["error", "error"],
+    ["NOTICE_LEVEL_7", "NOTICE_LEV"],
+    ["warn\u0000ing", "warning"],
+  ])("stores log level %j within the 10 characters the database keeps", (severity, expected) => {
+    const [row] = sanitizeConnectorEvidence([{ ...item, metadata: { ...item.metadata, severity } }]).items;
+    expect(row.metadata.severity).toBe(expected);
+  });
+
+  it("cleans tags like every other text", () => {
+    const tags = ["app:api", `token:ghp_${"a1".repeat(18)}`, "service:check\u0000out"];
+    const [row] = sanitizeConnectorEvidence([{ ...item, metadata: { ...item.metadata, tags } }]).items;
+    expect(row.metadata.tags?.[0]).toBe("app:api");
+    expect(JSON.stringify(row.metadata.tags)).not.toMatch(/ghp_|\\u0000/);
   });
 
   it("enforces row limits", () => {
@@ -271,4 +289,53 @@ it("redacts the leading part of a secret that a provider cut short and marked wi
     expect(text).toBe(`Splunk rejected the search: session [REDACTED]${mark}`);
   }
   expect(redactExactSecrets("Loading... done", [secret])).toBe("Loading... done");
+});
+
+describe("secrets stored as name and value pairs", () => {
+  it.each([
+    JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] }),
+    JSON.stringify({ annotation: JSON.stringify({ env: [{ name: "stripeApiKey", value: "hunter2 \"x\" y" }] }) }),
+    JSON.stringify([{ name: "AWS_SECRET_ACCESS_KEY", value: "hunter2/abc" }], null, 2),
+  ])("hides the value in %s", (text) => {
+    const out = redactConnectorText(text);
+    expect(out).not.toMatch(/hunter2|prod-pw|\/abc/);
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("hides a value that was cut off when the text was saved", () => {
+    const plain = JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] });
+    const quoted = JSON.stringify({ annotation: plain });
+    for (const text of [plain, quoted]) {
+      for (let end = text.indexOf("hunter2") + 1; end <= text.length; end += 1) {
+        expect(redactConnectorText(text.slice(0, end))).not.toMatch(/value\\*"\s*:\s*\\*"(?!\[REDACTED\])./);
+      }
+    }
+  });
+
+  it("keeps values of ordinary names", () => {
+    const text = JSON.stringify([{ name: "LOG_LEVEL", value: "debug" }, { name: "token_count", value: "12" }, { name: "route", value: "/health" }]);
+    expect(redactConnectorText(text)).toBe(text);
+  });
+});
+
+it.each([
+  '\\"name\\":\\"A_TOKEN\\",\\"value\\":\\"' + "\\".repeat(60_000),
+  '"name":"A_TOKEN","value":"' + "\\".repeat(60_000),
+  '"name":"' + "A_TOKEN_".repeat(8_000),
+])("stays fast on hostile name and value pairs (%#)", (text) => {
+  const startedAt = performance.now();
+  redactConnectorText(text);
+  expect(performance.now() - startedAt).toBeLessThan(1_000);
+});
+
+describe("redactStoredEvidence", () => {
+  const id = "01a2a127-746e-7ae3-81bf-168decaf19b4";
+  it.each([
+    [`/alerts?tab=sre-alerts&fingerprint=${"a1".repeat(32)}`, `sre_alert_events.id = ${id}`],
+    [`/monitors/${id}?result=${id}`, `monitor_results.id = ${id}`],
+    ["https://loki.example.com/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D", `private_agent_jobs.id = ${id}; evidence.id = connector_ab12`],
+  ])("keeps the link %s and its query as they are", (sourceUri, citationQuery) => {
+    const stored = { title: "Checkout", sourceUri, citationQuery };
+    expect(redactStoredEvidence(stored)).toEqual(stored);
+  });
 });

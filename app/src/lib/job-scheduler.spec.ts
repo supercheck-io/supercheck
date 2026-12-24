@@ -315,6 +315,12 @@ describe("repairJobSchedules", () => {
     expect(queue.getJobSchedulers).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a stored schedule that can never run alone instead of failing on it every sweep", async () => {
+    selects.push([listed("a", { cron: "0 0 31 2,4 *", scheduledJobId: null }), listed("b")], fresh(), [jobRow("b")]);
+    await expect(repairJobSchedules()).resolves.toEqual({ repaired: 1, failed: 0 });
+    expect(upserted()).toEqual(["scheduled-job-b"]);
+  });
+
   it("keeps going after one job fails", async () => {
     selects.push([listed("b", { scheduledJobId: null }), listed("c", { scheduledJobId: null })], fresh(), [], fresh(), [jobRow("c")]); // b vanished inside scheduleJob
     await expect(repairJobSchedules()).resolves.toEqual({ repaired: 1, failed: 1 });

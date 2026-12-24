@@ -1,6 +1,9 @@
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
 
+/** Time each vetted address gets to connect; Node's 250 ms default fails a far-away dual-stack host. */
+export const CONNECT_ATTEMPT_MS = 2_000;
+
 /**
  * Return a DNS lookup function that only ever answers with addresses already
  * approved by the outbound-address policy. With `options.all` (Node's

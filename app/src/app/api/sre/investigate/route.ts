@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { createLogger } from "@/lib/logger/index";
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { assertCanStartSreInvestigation, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
@@ -11,7 +11,7 @@ import { checkSreInvestigationRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isSreInvestigationAgentEnabled } from "@/sre/lib/feature-gates";
 import { investigationGuidanceSchema } from "@/lib/sre/feedback-note";
 import { completeSreIncidentInvestigation, startSreIncidentInvestigation } from "@/sre/lib/investigation-runner";
-import { requireSreSameOriginRequest } from "../_auth";
+import { requireSreSameOriginRequest, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -25,13 +25,6 @@ const investigateRequestSchema = z.object({
 const investigationLogger = createLogger({ module: "sre-investigate-api" }) as {
   error: (data: unknown, msg?: string) => void;
 };
-
-function authErrorResponse(error: unknown) {
-  return NextResponse.json(
-    { error: isAuthError(error) ? "Authentication required" : "Unable to authorize SRE investigation" },
-    { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-  );
-}
 
 function featureDisabledResponse() {
   return NextResponse.json(
@@ -54,7 +47,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return authErrorResponse(error);
+    return sreAuthErrorResponse(error, "Unable to authorize SRE investigation");
   }
 
   if (!isSreInvestigationAgentEnabled()) {

@@ -13,6 +13,8 @@
 # Upgrades: re-run this script. It is idempotent and refreshes the execution
 # policy (NetworkPolicy, quota, RBAC). To refresh only those manifests without
 # touching K3s or gVisor, run: sudo bash setup-k3s.sh --execution-plane-only
+# Once the worker is running, check that it can start tests on this server:
+#   sudo bash setup-k3s.sh --check-worker
 # An installed K3s keeps its version. To upgrade it, see
 # https://supercheck.io/docs/app/deployment/self-hosted#upgrade-k3s
 #
@@ -109,6 +111,77 @@ warn_outdated_k3s() {
   warn "Upgrade it when no tests are running: https://supercheck.io/docs/app/deployment/self-hosted#upgrade-k3s"
 }
 
+# Where every Compose file mounts the worker kubeconfig.
+KUBECONFIG_MOUNT=/run/secrets/supercheck-kubeconfig
+
+worker_containers() {
+  docker ps -q --filter "volume=${KUBECONFIG_MOUNT}" 2>/dev/null || true
+}
+
+# The worker starts tests through the Kubernetes API on this server's own address. That connection
+# passes the host firewall, unlike Docker-published ports, so ufw can block it while everything else
+# looks healthy. Try it from inside each running worker. Prints the result, and returns 1 with the
+# fix when no test could start. It never changes the firewall.
+check_worker_access() {
+  local ids id name source mounted server port firewall networks subnet
+  local again="Then check again: sudo bash $0 --check-worker"
+  ids="$(worker_containers)"
+  if [[ -z "$ids" ]]; then
+    echo "No running worker was found. Start Supercheck, then check again: sudo bash $0 --check-worker"
+    return 1
+  fi
+  for id in $ids; do
+    name="$(docker inspect -f '{{.Name}}' "$id")"
+    name="${name#/}"
+    if ! mounted="$(docker exec "$id" cat "$KUBECONFIG_MOUNT" 2>/dev/null)"; then
+      echo "${name} is not running or cannot read its sandbox credentials. See: sudo docker logs ${name}"
+      echo "$again"
+      return 1
+    fi
+    # A running container keeps the file it started with after this script replaces it.
+    source="$(docker inspect -f "{{range .Mounts}}{{if eq .Destination \"${KUBECONFIG_MOUNT}\"}}{{.Source}}{{end}}{{end}}" "$id")"
+    if [[ "$mounted" != "$(cat "$source")" ]]; then
+      echo "${name} still uses the sandbox credentials from before the last setup. Restart it with:"
+      echo "  sudo docker restart ${name}"
+      echo "$again"
+      return 1
+    fi
+    server="$(sed -n 's/^ *server: *//p' "$source" | head -n1)"
+    port="${server##*:}"
+    # Any HTTP answer proves the path is open. This request carries no credentials.
+    if docker exec "$id" curl -sk --noproxy '*' --connect-timeout 5 --max-time 10 \
+      --retry 2 --retry-connrefused -o /dev/null "$server"; then
+      echo "${name} can reach the test sandbox at ${server}"
+      continue
+    fi
+    echo "${name} cannot reach the test sandbox at ${server}, so no test can start."
+    if ! curl -sk --noproxy '*' --max-time 10 -o /dev/null "$server"; then
+      echo "K3s does not answer on this server either. Check it with: sudo systemctl status k3s"
+      echo "If the address of this server changed, run this script again without options."
+      return 1
+    fi
+    networks="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .NetworkID}}{{end}}' "$id")"
+    firewall="$(LC_ALL=C ufw status 2>/dev/null || true)"
+    if [[ "$firewall" == "Status: active"* ]]; then
+      echo "The ufw firewall is on. Allow the worker's network with:"
+    else
+      echo "Allow TCP port ${port} in the firewall of this server, from the worker's network:"
+    fi
+    # shellcheck disable=SC2086 # one argument per network
+    docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' $networks |
+      while read -r subnet; do
+        [[ "$subnet" == *.* ]] || continue # the address in the kubeconfig is IPv4
+        if [[ "$firewall" == "Status: active"* ]]; then
+          echo "  sudo ufw allow from ${subnet} to any port ${port} proto tcp"
+        else
+          echo "  ${subnet}"
+        fi
+      done
+    echo "$again"
+    return 1
+  done
+}
+
 # ─── Execution-plane manifests (idempotent; also run alone by --execution-plane-only) ───
 
 apply_runtimeclass() {
@@ -168,7 +241,7 @@ metadata:
 spec:
   hard:
     requests.cpu: "4"
-    requests.memory: "8Gi"
+    requests.memory: "12Gi"
     limits.cpu: "8"
     limits.memory: "16Gi"
     count/jobs.batch: "10"
@@ -376,11 +449,13 @@ apply_execution_plane() {
 }
 
 EXECUTION_PLANE_ONLY=false
+CHECK_WORKER=false
 for arg in "$@"; do
   case "$arg" in
     --execution-plane-only) EXECUTION_PLANE_ONLY=true ;;
+    --check-worker) CHECK_WORKER=true ;;
     *)
-      error "Unknown argument: $arg (supported: --execution-plane-only)"
+      error "Unknown argument: $arg (supported: --execution-plane-only, --check-worker)"
       exit 64
       ;;
   esac
@@ -429,6 +504,11 @@ UNIT
 if [[ $EUID -ne 0 ]]; then
   error "This script must be run as root (use sudo)"
   exit 1
+fi
+
+if [[ "$CHECK_WORKER" == true ]]; then
+  check_worker_access || exit 1
+  exit 0
 fi
 
 OS=$(uname -s)
@@ -804,7 +884,15 @@ info "Next steps:"
 info "  1. Follow the deployment guide: https://supercheck.io/docs/app/deployment/self-hosted"
 info "  2. Or start the stack from deploy/docker (for HTTPS, set COMPOSE_PROFILES=https,"
 info "     APP_DOMAIN and ACME_EMAIL in .env first): sudo docker compose up -d"
+info "  3. Once the worker is running, check that it can start tests:"
+info "     sudo bash $0 --check-worker"
 info ""
 info "Admin access:       sudo k3s kubectl get nodes (admin kubeconfig is root-only)"
 info "Worker kubeconfig:  ${WORKER_KUBECONFIG}"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+# On a re-run the worker is already up. The setup itself succeeded, so only warn.
+if [[ -n "$(worker_containers)" ]] && ! WORKER_ACCESS="$(check_worker_access)"; then
+  warn "The running worker cannot start tests:"
+  echo "$WORKER_ACCESS"
+fi

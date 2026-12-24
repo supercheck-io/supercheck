@@ -447,3 +447,19 @@ it("on a saved custom webhook, a URL change asks for the headers again or {} for
   fireEvent.change(screen.getByLabelText(/^URL/), { target: { value: "https://new.example.com/hook" } });
   expect(screen.getByText(/enter the headers under Advanced again, or \{\} for none/)).toBeInTheDocument();
 });
+
+describe("NotificationProviderForm channel name", () => {
+  it("starts from the channel's name, not the older copy inside its config", async () => {
+    const onSuccess = jest.fn();
+    render(
+      <NotificationProviderForm
+        onSuccess={onSuccess}
+        initialData={{ id: "p1", type: "email", name: "Renamed by API", config: { name: "Old name", emails: "ops@example.com" } } as never}
+      />,
+    );
+    expect(screen.getByPlaceholderText(/On-call alerts/)).toHaveValue("Renamed by API");
+    fireEvent.click(screen.getByRole("button", { name: /Update channel|Save/ }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(onSuccess.mock.calls[0][0].config.name).toBe("Renamed by API");
+  });
+});

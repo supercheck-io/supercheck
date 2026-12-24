@@ -22,14 +22,15 @@ jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: jest.fn() })
 jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthError: () => false }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 
-import { processSreBackgroundAlertTriageJob, recordTriageSkipped } from "./background-alert-triage";
+import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
+import { getTriageSkippedReason, recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
 import { resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
-import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
+import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 
 const execFileAsync = promisify(execFile);
 const name = `alert_incidents_${randomUUID().replaceAll("-", "")}`;
@@ -1027,12 +1028,27 @@ it("links a new monitor incident to the open automatic status update for its com
     .values({ statusPageId: page.id, name: "Checkout down", status: "investigating", impact: "major", sourceComponentId: component.id } as never)
     .returning();
 
+  const expectLinked = async (statusIncidentId: string) => {
+    const [row] = await incidents();
+    const [sre] = await mockDatabase.select({ link: schema.sreIncidents.statusPageIncidentId }).from(schema.sreIncidents).where(eq(schema.sreIncidents.id, row.id));
+    const [pub] = await mockDatabase.select({ link: schema.incidents.sreIncidentId }).from(schema.incidents).where(eq(schema.incidents.id, statusIncidentId));
+    expect(sre.link).toBe(statusIncidentId);
+    expect(pub.link).toBe(row.id);
+  };
   await alert("monitor_failure", minutes(0));
-  const [row] = await incidents();
-  const [sre] = await mockDatabase.select({ link: schema.sreIncidents.statusPageIncidentId }).from(schema.sreIncidents).where(eq(schema.sreIncidents.id, row.id));
-  const [pub] = await mockDatabase.select({ link: schema.incidents.sreIncidentId }).from(schema.incidents).where(eq(schema.incidents.id, statusIncident.id));
-  expect(sre.link).toBe(statusIncident.id);
-  expect(pub.link).toBe(row.id);
+  await expectLinked(statusIncident.id);
+
+  // The failure returns and reopens the incident: the outage the page has posted meanwhile belongs to it too.
+  await alert("monitor_recovery", minutes(10));
+  await mockDatabase.update(schema.incidents).set({ status: "resolved" }).where(eq(schema.incidents.id, statusIncident.id));
+  await mockDatabase.update(schema.sreIncidents).set({ statusPageIncidentId: null });
+  const [again] = await mockDatabase
+    .insert(schema.incidents)
+    .values({ statusPageId: page.id, name: "Checkout down", status: "investigating", impact: "major", sourceComponentId: component.id } as never)
+    .returning();
+  await alert("monitor_failure", minutes(20));
+  expect(await incidents()).toEqual([expect.objectContaining({ status: "triggered" })]);
+  await expectLinked(again.id);
 });
 
 it("opens one incident when a failure is delivered to several channels", async () => {
@@ -1131,6 +1147,52 @@ it("records a skipped AI triage once per open period, also when two writers race
   expect(await skips()).toHaveLength(2);
 });
 
+it.each([
+  ["daily_limit", /Daily AI usage limit/],
+  ["daily_limit_unavailable", /could not be checked/],
+  ["org_concurrency_limit", /Too many AI runs/],
+  ["ai_not_configured", /No AI provider/],
+  ["billing", /spending cap/],
+  ["subscription_required", /subscription is required/],
+  ["disabled", null],
+  ["already_investigated", null],
+  [undefined, null],
+])("records a refused automatic investigation: %s", async (reason, comment) => {
+  await alert("monitor_failure", minutes(0));
+  const [row] = await incidents();
+  await recordAutoInvestigationRefused(row.id, { reason, message: reason === "billing" ? "Your organization has reached its spending cap." : undefined });
+  const events = (await mockDatabase.select().from(schema.sreIncidentTimelineEvents))
+    .map((event) => event.eventData as { state?: string; comment?: string })
+    .filter((data) => data.state === "triage_skipped");
+  expect(events).toEqual(comment ? [expect.objectContaining({ comment: expect.stringMatching(comment) })] : []);
+});
+
+it("gives the skip reason only for the current open period and only while no AI run started in it", async () => {
+  await alert("monitor_failure", minutes(0));
+  const { sreIncidents, sreInvestigationRuns } = schema;
+  const reason = async () => getTriageSkippedReason((await mockDatabase.select().from(sreIncidents))[0]);
+  expect(await reason()).toBeNull();
+  const [{ id }] = await incidents();
+  await recordTriageSkipped(id, "daily_limit");
+  expect(await reason()).toMatch(/Daily AI usage limit/);
+
+  const [run] = await mockDatabase
+    .insert(sreInvestigationRuns)
+    .values({ organizationId: orgId, projectId, incidentId: id, agentType: "triage", status: "running", modelId: "test" })
+    .returning();
+  expect(await reason()).toBeNull();
+  await mockDatabase.update(sreInvestigationRuns).set({ status: "failed" }).where(eq(sreInvestigationRuns.id, run.id));
+  expect(await reason()).toBeNull();
+
+  // An evidence brief is not the automatic analysis.
+  await mockDatabase.update(sreInvestigationRuns).set({ agentType: "sre_ai" }).where(eq(sreInvestigationRuns.id, run.id));
+  expect(await reason()).toMatch(/Daily AI usage limit/);
+  await mockDatabase.update(sreIncidents).set({ status: "resolved" });
+  expect(await reason()).toBeNull();
+  await mockDatabase.update(sreIncidents).set({ status: "triggered", reopenedAt: new Date(Date.now() + 1000) });
+  expect(await reason()).toBeNull();
+});
+
 it("does not count an alert again when its deferred job is replayed after a newer alert", async () => {
   await alert("monitor_failure", minutes(0));
   await alert("monitor_failure", minutes(5));
@@ -1200,4 +1262,47 @@ it("raises a declared incident's severity when a more severe alert of a listed m
   const rows = await incidents();
   expect(rows).toHaveLength(1);
   expect(rows[0].severity).toBe("sev2");
+});
+
+it("opens on the service the monitor watches, not on one that only depends on it", async () => {
+  const [search, payments] = await mockDatabase
+    .insert(schema.sreServices)
+    .values(["Search", "Payments"].map((serviceName) => ({ organizationId: orgId, projectId, name: serviceName, slug: serviceName.toLowerCase(), status: "active" as const })))
+    .returning({ id: schema.sreServices.id });
+  // Linked to the dependent service first, so the order of the rows alone would pick it.
+  await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: search.id, resourceType: "monitor", resourceId: monitorId, relationship: "depends_on" });
+  await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: payments.id, resourceType: "monitor", resourceId: monitorId, relationship: "monitors" });
+  await alert("monitor_failure", minutes(0));
+  const [row] = await mockDatabase.select({ serviceId: schema.sreIncidents.primaryServiceId }).from(schema.sreIncidents);
+  expect(row.serviceId).toBe(payments.id);
+});
+
+describe("automatic triage that keeps failing", () => {
+  let starts = 0;
+  beforeEach(() => {
+    process.env.SRE_AUTOMATION_ENABLED = "true";
+    starts = 0;
+    jest.mocked(completeSreIncidentTriage).mockResolvedValue(undefined as never);
+    jest.mocked(startSreIncidentTriage).mockImplementation((async (input: { incidentId: string }) => {
+      starts++;
+      const [run] = await mockDatabase
+        .insert(schema.sreInvestigationRuns)
+        .values({ organizationId: orgId, projectId, incidentId: input.incidentId, agentType: "triage", status: "failed", modelId: "m", origin: "auto" })
+        .returning();
+      return { success: true, investigationRunId: run.id, run, incident: {}, startedAt: Date.now() };
+    }) as never);
+  });
+  afterEach(() => jest.mocked(startSreIncidentTriage).mockReset());
+
+  it.each([false, true])("stops after three attempts per incident and says so once (project opt-in: %s)", async (optIn) => {
+    if (optIn) {
+      await mockDatabase.insert(schema.notificationPolicies).values({ organizationId: orgId, projectId, autoInvestigateOnOpen: true, autoInvestigateEnabledAt: new Date(Date.now() - 86_400_000) } as never);
+      await mockDatabase.update(schema.monitors).set({ alertConfig: { enabled: true, incidentSeverity: "sev4" } as never }).where(eq(schema.monitors.id, monitorId));
+    }
+    for (let i = 0; i < 6; i++) await alert("monitor_failure", minutes(i));
+    const [only, ...others] = await incidents();
+    expect(others).toEqual([]);
+    expect(starts).toBe(3);
+    expect((await states(only.id)).filter((state) => state === "triage_skipped")).toHaveLength(1);
+  });
 });

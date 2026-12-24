@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LoginForm } from "./login-form";
 
 jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: () => null }));
@@ -33,5 +33,15 @@ describe("LoginForm on Cloud", () => {
     render(<LoginForm {...base} startTrial inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
     expect(screen.getByText("Welcome to Acme")).toBeInTheDocument();
     expect(screen.queryByText("Start your free trial")).not.toBeInTheDocument();
+  });
+
+  // An error that only goes away on blur moves the button out from under the click that causes the blur.
+  it("removes an error as soon as the text is corrected, before the field loses focus", async () => {
+    render(<LoginForm {...base} />);
+    const password = screen.getByLabelText("Password");
+    fireEvent.blur(password);
+    expect(await screen.findByText("Password is required")).toBeInTheDocument();
+    fireEvent.change(password, { target: { value: "x" } });
+    await waitFor(() => expect(screen.queryByText("Password is required")).not.toBeInTheDocument());
   });
 });

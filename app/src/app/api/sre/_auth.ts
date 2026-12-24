@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { authErrorResponse, isAuthError, requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { checkSreIncidentUpdateRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -47,11 +47,9 @@ type SreApiAuthResult =
       response: NextResponse;
     };
 
-function authErrorResponse(error: unknown) {
-  return NextResponse.json(
-    { error: isAuthError(error) ? "Authentication required" : "Unable to authorize SRE API request" },
-    { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-  );
+/** Names the real reason (expired token, no access to the project, project changed); anything else stays generic. */
+export function sreAuthErrorResponse(error: unknown, fallback = "Unable to authorize SRE API request") {
+  return isAuthError(error) ? authErrorResponse(error) : NextResponse.json({ error: fallback }, { status: 500 });
 }
 
 export function requireSreSameOriginRequest(request: NextRequest) {
@@ -70,7 +68,7 @@ export async function requireSreApiPermissions(
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return { success: false, response: authErrorResponse(error) };
+    return { success: false, response: sreAuthErrorResponse(error) };
   }
 
   const deniedPermission = permissions.find(

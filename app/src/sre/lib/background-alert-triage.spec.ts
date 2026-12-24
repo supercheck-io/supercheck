@@ -29,7 +29,10 @@ jest.mock("@/lib/sre/incident-lifecycle", () => ({
 jest.mock("@/lib/sre/incident-resources", () => ({ findOpenIncidentListingMonitor: jest.fn().mockResolvedValue(null) }));
 jest.mock("@/lib/status-page-reconciliation", () => ({ linkStatusPageIncidentsToSreIncident: jest.fn().mockResolvedValue([]) }));
 jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(), completeSreIncidentTriage: jest.fn() }));
-jest.mock("@/sre/lib/auto-investigate", () => ({ maybeAutoInvestigateOnOpen: jest.fn().mockResolvedValue({ handled: false }) }));
+jest.mock("@/sre/lib/auto-investigate", () => ({
+  maybeAutoInvestigateOnOpen: jest.fn().mockResolvedValue({ handled: false }),
+  automaticAttemptsUsedUp: jest.fn().mockResolvedValue(false),
+}));
 
 const selectQueue: unknown[][] = [];
 const inserts: unknown[] = [];

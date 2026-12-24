@@ -23,6 +23,7 @@ import { countMetric } from '../common/sentry-reporter';
  */
 
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { lastResultsOf } from './skipped-location';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HttpService } from '@nestjs/axios';
 import { Logger } from '@nestjs/common';
@@ -99,6 +100,8 @@ jest.mock('net', () => {
       | 'refused-timeout'
       | 'enotfound',
     // Per-attempt outcomes for createConnection (ping), consumed in order before `behavior`.
+    /** The first argument of the last Socket.connect (the port check). */
+    lastConnect: undefined as unknown,
     attempts: [] as Array<{
       outcome: 'connect' | 'refused' | 'mixed' | 'timeout' | 'enotfound';
       delayMs?: number;
@@ -109,6 +112,7 @@ jest.mock('net', () => {
     destroy = jest.fn();
     // Accepts both connect(port, host, cb) and connect(options, cb).
     connect = jest.fn((...args: unknown[]) => {
+      state.lastConnect = args[0];
       const callback = args.find((a) => typeof a === 'function') as
         (() => void) | undefined;
       process.nextTick(() => {
@@ -347,6 +351,9 @@ import { LocationService } from '../common/location/location.service';
 import { RedisService } from '../execution/services/redis.service';
 import { VariableResolverService } from '../common/services/variable-resolver.service';
 import * as schema from '../db/schema';
+jest.mock('./skipped-location', () => ({
+  lastResultsOf: jest.fn().mockResolvedValue({}),
+}));
 jest.mock('./maintenance', () => ({
   isMonitorInMaintenance: jest.fn().mockResolvedValue(false),
 }));
@@ -513,6 +520,21 @@ describe('MonitorService', () => {
     status: 'active',
     projectId: 'project-456',
     organizationId: 'org-789',
+  };
+
+  /** Uses the real location rule instead of the fixed answer, until the returned function is called. */
+  const withRealLocationRule = () => {
+    const rule = Object.assign(Object.create(LocationService.prototype), {
+      logger: { debug: jest.fn() },
+    }) as LocationService;
+    mockLocationService.calculateAggregatedStatus.mockImplementation(
+      (...args: Parameters<LocationService['calculateAggregatedStatus']>) =>
+        rule.calculateAggregatedStatus(...args),
+    );
+    return () =>
+      mockLocationService.calculateAggregatedStatus
+        .mockReset()
+        .mockReturnValue('up');
   };
 
   // The worker runs what the monitor row holds, so a test that queues a job for another type/target/config
@@ -1450,6 +1472,17 @@ describe('MonitorService', () => {
       });
     });
 
+    it('bounds each address attempt within the SSL check timeout', async () => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      tls.connect.mockClear();
+      await service['executeSslCheck']('https://example.com', {
+        timeoutSeconds: 3,
+      });
+      expect(tls.connect.mock.calls[0][0]).toMatchObject({
+        autoSelectFamilyAttemptTimeout: 1000,
+      });
+    });
+
     it('keeps credentials in the target URL out of the logs', async () => {
       const logged: unknown[] = [];
       for (const level of ['debug', 'log', 'warn', 'error'] as const)
@@ -2242,6 +2275,16 @@ describe('MonitorService', () => {
         expect(result).toMatchObject({ status: 'down', isUp: false });
       });
 
+      it('bounds each address attempt within the ping timeout', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.attempts.push({ outcome: 'connect' });
+        await runCheck({ ...pingJob, config: { timeoutSeconds: 3 } });
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject({
+          autoSelectFamilyAttemptTimeout: 1000,
+        });
+      });
+
       it('times only the attempt that answered', async () => {
         netState.attempts.push(
           { outcome: 'timeout', delayMs: 300 },
@@ -2263,6 +2306,18 @@ describe('MonitorService', () => {
           expect(result).toMatchObject({ status: 'timeout', isUp: false });
         },
       );
+
+      // 3 s check: 1 s per address, so a dead first address still leaves time for the next one.
+      it('bounds each address attempt of the connect and the liveness probe', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.behavior = 'error';
+        netState.attempts.push({ outcome: 'connect' }, { outcome: 'connect' });
+        await runCheck(portJob({ expectClosed: true, timeoutSeconds: 3 }));
+        const bounded = { autoSelectFamilyAttemptTimeout: 1000 };
+        expect(net.__state.lastConnect).toMatchObject(bounded);
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject(bounded);
+      });
 
       it('does not start a liveness probe unless expectClosed is set', async () => {
         const net = jest.requireMock('net');
@@ -2428,6 +2483,113 @@ describe('MonitorService', () => {
         const result = await runCheck(httpJob);
         expect(result).toMatchObject({ status: 'down', isUp: false });
         expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
+
+      it('HTTP: a retry the worker cannot run keeps the first DNS error', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        const manager = service['resourceManager'];
+        const acquire = manager.acquireConnection.bind(manager);
+        jest
+          .spyOn(manager, 'acquireConnection')
+          .mockImplementationOnce(acquire)
+          .mockImplementationOnce(() => {
+            throw new Error('Memory limit exceeded: 600MB > 512MB');
+          });
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+      });
+
+      // The worker's own limit says nothing about the target, but a monitor must not stay silent for good either.
+      it.each([
+        ['memory', 'http_request', { maxMemoryUsageMB: 0 }],
+        ['connection', 'website', { maxConcurrentConnections: 0 }],
+      ])(
+        'skips a check over the worker %s limit twice, then records an error (%s)',
+        async (_name, type, limit) => {
+          const redis = mockRedisService.getClient();
+          const strike = (count: number) =>
+            redis.multi.mockReturnValueOnce({
+              incr: jest.fn().mockReturnThis(),
+              expire: jest.fn().mockReturnThis(),
+              exec: jest.fn().mockResolvedValue([[null, count]]),
+            });
+          const manager = service['resourceManager'];
+          const { limits } = manager.getResourceStats();
+          const before = { ...limits };
+          const job = { ...httpJob, type } as never;
+          redis.del.mockClear();
+          manager.updateLimits(limit);
+          try {
+            for (const count of [1, 2]) {
+              strike(count);
+              await expect(runCheck(job)).rejects.toBeInstanceOf(
+                CheckInterruptedError,
+              );
+            }
+            strike(3);
+            const recorded = await runCheck(job);
+            expect(recorded).toMatchObject({ status: 'error', isUp: false });
+            // Says whose fault it is, without the worker's own numbers.
+            expect(recorded?.details?.errorMessage).toMatch(/did not run/);
+            expect(JSON.stringify(recorded)).not.toMatch(/limit|MB/);
+            expect(requestPinnedMonitorTarget).not.toHaveBeenCalled();
+            expect(redis.del).not.toHaveBeenCalled();
+          } finally {
+            manager.updateLimits(before);
+          }
+          // A check that ran ends the row.
+          await runCheck(job);
+          expect(redis.del).toHaveBeenCalledWith(
+            expect.stringMatching(/^monitor:interrupted:/),
+          );
+        },
+      );
+
+      it.each([
+        ['ping_host', () => pingJob],
+        ['port_check', () => portJob()],
+        [
+          'mcp_server',
+          () => ({
+            ...mockJobData,
+            type: 'mcp_server' as const,
+            target: 'https://mcp.example.com/mcp',
+          }),
+        ],
+      ])(
+        'a finished %s check ends the row of skipped checks',
+        async (_type, job) => {
+          const redis = mockRedisService.getClient();
+          redis.del.mockClear();
+          netState.attempts.push({ outcome: 'connect' });
+          jest.mocked(executeMcpCheck).mockResolvedValueOnce({
+            status: 'up',
+            details: {},
+            isUp: true,
+          } as never);
+          await runCheck(job());
+          jest.mocked(executeMcpCheck).mockReset();
+          expect(redis.del).toHaveBeenCalledWith(
+            expect.stringMatching(/^monitor:interrupted:/),
+          );
+        },
+      );
+
+      it('records when the check started, before its first attempt', async () => {
+        const attempts: number[] = [];
+        const before = Date.now();
+        jest.mocked(requestPinnedMonitorTarget).mockImplementationOnce(() => {
+          attempts.push(Date.now());
+          return Promise.reject(code('ENOTFOUND'));
+        });
+        const result = await runCheck(httpJob);
+        const started = result?.details?.startedAtMs as number;
+        expect(started).toBeGreaterThanOrEqual(before);
+        expect(started).toBeLessThanOrEqual(attempts[0]);
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
@@ -3294,6 +3456,47 @@ describe('MonitorService', () => {
       expect(aggregate).not.toHaveBeenCalled();
       await expect(service['saveMonitorResultToDb'](row)).resolves.toBe(true);
     });
+    it('saves a result once the database is reachable again within a minute', async () => {
+      jest.useFakeTimers();
+      try {
+        const refused = Object.assign(new Error('Failed query'), {
+          cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+        });
+        const start = Date.now();
+        const save = jest
+          .spyOn(service as any, 'saveMonitorResultToDb')
+          .mockImplementation(() =>
+            Date.now() - start < 40_000
+              ? Promise.reject(refused)
+              : Promise.resolve(true),
+          );
+        const aggregate = jest
+          .spyOn(service, 'saveMonitorResults')
+          .mockResolvedValue(undefined);
+        const saved = service
+          .saveDistributedMonitorResult(
+            {
+              monitorId: mockMonitor.id,
+              location: 'eu',
+              checkedAt: new Date(),
+              status: 'up',
+              isUp: true,
+            },
+            {},
+          )
+          .then(
+            () => 'saved',
+            (error: Error) => error.message,
+          );
+        await jest.advanceTimersByTimeAsync(60_000);
+        await expect(saved).resolves.toBe('saved');
+        expect(aggregate).toHaveBeenCalledTimes(1);
+        // Every try names the same row, so a commit whose answer was lost is found again.
+        expect(new Set(save.mock.calls.map((call) => call[2])).size).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
     it('saves a result whose output holds NUL characters, which Postgres cannot store', async () => {
       const save = jest
         .spyOn(service as any, 'saveMonitorResultToDb')
@@ -3596,7 +3799,10 @@ describe('MonitorService', () => {
       const tx = {
         select: (fields?: Record<string, unknown>) => ({
           from: (table: unknown) => ({
+            limit: () => limited([]),
             where: () => ({
+              // The order check's subquery; ordering is covered in monitor-group-evaluation.pg.spec.ts.
+              groupBy: () => ({ as: () => ({}) }),
               limit: () => {
                 if (table === schema.monitors) return limited([monitor]);
                 if (table === schema.monitorGroupEvaluations) {
@@ -4496,6 +4702,64 @@ describe('MonitorService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['is back within a minute', 1],
+      ['stays away', Infinity],
+    ])(
+      'keeps the result of a finished synthetic check when the database %s',
+      async (_case, failures) => {
+        jest.useFakeTimers();
+        try {
+          mockDbService.getTestById.mockResolvedValue({
+            id: 'test-1',
+            title: 'Health',
+            script: 'test("health", async () => {});',
+          });
+          let calls = 0;
+          mockDbService.db.query.monitors.findFirst.mockImplementation(() =>
+            ++calls <= failures
+              ? Promise.reject(
+                  Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+                )
+              : Promise.resolve({ organizationId: 'org-1' }),
+          );
+          mockUsageTrackerService.completeRunWithUsage
+            .mockClear()
+            .mockResolvedValue(undefined);
+          mockUsageTrackerService.trackPlaywrightExecution.mockResolvedValue(
+            undefined,
+          );
+          mockExecutionService.runSingleTest.mockResolvedValue({
+            success: true,
+            executionTimeMs: 1500,
+            billableMs: 1500,
+            testId: 'test-1-execution-unique',
+            reportUrl: null,
+          });
+          const check = (
+            service as unknown as {
+              executeSyntheticTest: (
+                id: string,
+                config: { testId: string },
+              ) => Promise<unknown>;
+            }
+          ).executeSyntheticTest('monitor-1', { testId: 'test-1' });
+          await jest.advanceTimersByTimeAsync(70_000);
+          await expect(check).resolves.toMatchObject({
+            status: 'up',
+            isUp: true,
+            responseTimeMs: 1500,
+          });
+          expect(
+            mockUsageTrackerService.completeRunWithUsage,
+          ).toHaveBeenCalledTimes(failures === 1 ? 1 : 0);
+        } finally {
+          jest.useRealTimers();
+          mockDbService.db.query.monitors.findFirst.mockReset();
+        }
+      },
+    );
+
     it('returns an error without running the test when variable resolution fails', async () => {
       mockDbService.getTestById.mockResolvedValue({
         id: 'test-1',
@@ -4613,6 +4877,13 @@ describe('MonitorService', () => {
             success: true,
             testId: 'run-1',
           });
+        else if (outcome === 'cluster' || outcome === 'output')
+          mockExecutionService.runSingleTest.mockResolvedValueOnce({
+            success: false,
+            testId: 'run-1',
+            error: `raw ${outcome} text`,
+            runnerFault: outcome,
+          });
         else
           mockExecutionService.runSingleTest.mockRejectedValueOnce(
             new Error(outcome),
@@ -4678,6 +4949,38 @@ describe('MonitorService', () => {
         ]);
       });
 
+      it('treats a cluster fault like a lost runner, never as a site that is down', async () => {
+        const seen: unknown[] = [];
+        for (const outcome of ['cluster', WORKER_INTERRUPTED_ERROR, 'cluster'])
+          seen.push(await check(outcome));
+        expect(seen).toEqual(['skipped', 'skipped', 'error']);
+        expect(await check('ok')).toBe('up');
+        expect(await check('cluster')).toBe('skipped');
+      });
+
+      it('keeps raw cluster text out of the recorded error', async () => {
+        await check('cluster');
+        await check('cluster');
+        const execute = jest.spyOn(
+          service as unknown as {
+            executeSyntheticTest: () => Promise<{
+              details: { errorMessage: string };
+            }>;
+          },
+          'executeSyntheticTest',
+        );
+        await check('cluster');
+        const { details } = await execute.mock.results[0].value;
+        execute.mockRestore();
+        expect(details.errorMessage).toBe(
+          'Synthetic test execution error: The test runner failed before the test could finish',
+        );
+      });
+
+      it('records refused test files as an error at once, since every check would repeat it', async () => {
+        expect(await check('output')).toBe('error');
+      });
+
       it('counts each location on its own, and only checks in a row', async () => {
         await check(WORKER_INTERRUPTED_ERROR);
         await check(WORKER_INTERRUPTED_ERROR);
@@ -4729,24 +5032,34 @@ describe('MonitorService', () => {
         execute.mockRestore();
       });
 
-      it('has no result when the lost location was failing and its monitor is down', async () => {
+      it('has no result when only the lost locations explain the new status', async () => {
+        const restoreRule = withRealLocationRule();
         const execute = jest.spyOn(service, 'executeMonitor');
         const lost = new CheckInterruptedError('lost');
-        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
-          id: 'monitor-1',
-          status: 'down',
-          config: null,
-        });
         jest
           .spyOn(service['locationService'], 'getEffectiveLocations')
           .mockReturnValue(['us-east', 'eu-central'] as never);
-        const up = { location: 'us-east', status: 'up', isUp: true };
-        const run = (last: { isUp: boolean } | undefined) => {
-          mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce(
-            last,
-          );
+        const run = (
+          status: string,
+          strategy: string | null,
+          isUp: boolean,
+          last: Promise<Record<string, boolean>>,
+        ) => {
+          mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+            id: 'monitor-1',
+            status,
+            config: strategy && {
+              locationConfig: {
+                enabled: true,
+                locations: ['us-east', 'eu-central'],
+                strategy,
+                threshold: 50,
+              },
+            },
+          });
+          jest.mocked(lastResultsOf).mockReturnValueOnce(last);
           execute
-            .mockResolvedValueOnce(up as never)
+            .mockResolvedValueOnce({ location: 'us-east', isUp } as never)
             .mockRejectedValueOnce(lost);
           return service.executeMonitorWithLocations({
             monitorId: 'monitor-1',
@@ -4754,25 +5067,29 @@ describe('MonitorService', () => {
             target: '',
           } as never);
         };
-        // us-east alone would read as a recovery of the outage in eu-central.
-        await expect(run({ isUp: false })).rejects.toBe(lost);
-        await expect(run({ isUp: true })).resolves.toEqual([up]);
-        execute.mockRestore();
-      });
-
-      it('treats an unreadable last result as failing, and needs none while the monitor is up', async () => {
-        const { findFirst } = mockDbService.db.query.monitors;
-        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'down' });
-        mockDbService.db.query.monitorResults.findFirst.mockRejectedValueOnce(
-          new Error('db down'),
+        const was = (isUp: boolean) => Promise.resolve({ 'eu-central': isUp });
+        // us-east alone would read as a recovery of the outage in eu-central, or as an outage of both.
+        await expect(run('down', 'all', true, was(false))).rejects.toBe(lost);
+        await expect(run('up', 'majority', false, was(true))).rejects.toBe(
+          lost,
         );
+        await expect(run('up', null, false, was(true))).rejects.toBe(lost);
+        // The check that ran is not repeated because the database is away.
         await expect(
-          service.lostRegionWasFailing('monitor-1', 'eu-central'),
-        ).resolves.toBe(true);
-        findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'up' });
+          run('up', 'all', false, Promise.reject(new Error('db down'))),
+        ).rejects.toBe(lost);
+        const checked = (isUp: boolean) => [{ location: 'us-east', isUp }];
+        await expect(run('up', 'all', false, was(true))).resolves.toEqual(
+          checked(false),
+        );
+        // No change of status: the last results are not even read.
         await expect(
-          service.lostRegionWasFailing('monitor-1', 'eu-central'),
-        ).resolves.toBe(false);
+          run('down', 'majority', false, was(true)),
+        ).resolves.toEqual(checked(false));
+        expect(lastResultsOf).toHaveBeenCalledTimes(5);
+        jest.mocked(lastResultsOf).mockReset().mockResolvedValue({});
+        execute.mockRestore();
+        restoreRule();
       });
 
       it('does not hold a finished or interrupted check while Redis is down', async () => {
@@ -5046,6 +5363,43 @@ describe('MonitorService', () => {
         redis.smembers.mockResolvedValue([]);
       });
 
+      it.each([
+        ['ends the legacy group without a verdict', true],
+        ['judges the legacy group', false],
+      ])(
+        '%s when the last result of the dropped region was %s',
+        async (_name, last) => {
+          const restoreRule = withRealLocationRule();
+          const aggregate = jest
+            .spyOn(service, 'saveMonitorResults')
+            .mockResolvedValue(undefined);
+          const redis = mockRedisService.getClient();
+          redis.smembers.mockResolvedValue(['us-east']);
+          persistedRows([{ ...result('eu-central'), isUp: false }]);
+          mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+            ...mockMonitor,
+            status: 'up',
+            config: {
+              locationConfig: {
+                enabled: true,
+                locations: ['eu-central', 'us-east'],
+                strategy: 'majority',
+                threshold: 50,
+              },
+            },
+          });
+          jest.mocked(lastResultsOf).mockResolvedValueOnce({ 'us-east': last });
+          await drop();
+          expect(aggregate).toHaveBeenCalledTimes(last ? 0 : 1);
+          const aborted = redis.set.mock.calls.some(
+            ([key]: [string]) => key === 'monitor:aggr:aborted:group-stale',
+          );
+          expect(aborted).toBe(last);
+          redis.smembers.mockResolvedValue([]);
+          restoreRule();
+        },
+      );
+
       it('fails the drop when the Redis transaction reports a command error, so closure retries', async () => {
         const redis = mockRedisService.getClient();
         const boom = new Error('READONLY');
@@ -5081,6 +5435,7 @@ describe('MonitorService', () => {
             }),
           }),
           update: jest.fn().mockReturnValue({ set }),
+          insert: jest.fn(),
         };
         mockDbService.db.transaction.mockImplementation(
           (cb: (t: typeof tx) => unknown) => cb(tx),
@@ -5093,13 +5448,12 @@ describe('MonitorService', () => {
         expectedLocations,
       });
 
-      it('shrinks an open cycle and wakes the control plane', async () => {
-        const { set } = txOver([cycle('open', ['eu-central', 'us-east'])]);
-        persistedRows([cycle('open', [])] as never);
+      it('shrinks an open cycle and tells the control plane in the same transaction', async () => {
+        const { set, tx } = txOver([cycle('open', ['eu-central', 'us-east'])]);
         const values = jest.fn().mockReturnValue({
           onConflictDoUpdate: jest.fn().mockResolvedValue(undefined),
         });
-        mockDbService.db.insert.mockReturnValue({ values });
+        tx.insert.mockReturnValue({ values });
         await drop(true);
         expect(set).toHaveBeenCalledWith({ expectedLocations: ['eu-central'] });
         expect(values).toHaveBeenCalledWith({
@@ -5183,11 +5537,13 @@ describe('MonitorService', () => {
           from: jest.fn().mockReturnThis(),
           where: jest.fn().mockReturnThis(),
           orderBy: jest.fn().mockResolvedValue([]),
-          limit: jest
-            .fn()
-            .mockResolvedValue(
-              rows.map((row) => ({ monitorId: mockMonitor.id, ...row })),
-            ),
+          limit: jest.fn().mockResolvedValue(
+            rows.map((row) => ({
+              monitorId: mockMonitor.id,
+              expectedLocations: group.expectedLocations,
+              ...row,
+            })),
+          ),
         });
       }
 

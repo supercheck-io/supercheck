@@ -142,6 +142,7 @@ export function StatusPageDetail({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [confirmAction, setConfirmAction] = useState<PendingAction | null>(null);
   const [appUrl, setAppUrl] = useState<string>();
+  const [settingsDirty, setSettingsDirty] = useState(false);
 
   useEffect(() => {
     setAppUrl(window.location.origin);
@@ -583,12 +584,18 @@ export function StatusPageDetail({
           <SubscribersTab statusPageId={statusPage.id} canUpdate={canUpdate} />
         </TabsContent>
 
-        <TabsContent value="settings" className="space-y-4">
+        {/* Stays mounted, hidden, while it holds unsaved changes, so another tab does not discard them. */}
+        <TabsContent
+          value="settings"
+          forceMount={settingsDirty || undefined}
+          className="space-y-4 data-[state=inactive]:hidden"
+        >
           <SettingsTab
             statusPage={statusPage}
             canUpdate={canUpdate}
             statusPageDomain={statusPageDomain}
             statusPageCnameTarget={statusPageCnameTarget}
+            onDirtyChange={setSettingsDirty}
           />
         </TabsContent>
       </Tabs>

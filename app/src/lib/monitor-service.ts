@@ -193,10 +193,12 @@ export function secretStateUnchanged(table: typeof monitorTable, snapshot: Secre
 
 /** The monitor's target, SSL Check or secret references changed after the request read it; its checks ran on stale data. */
 export class MonitorTargetChangedError extends Error {
-  constructor() {
-    super("This monitor was changed by someone else. Reload it and try again.");
+  constructor(message = "This monitor was changed by someone else. Reload it and try again.") {
+    super(message);
   }
 }
+/** A save that sent the `updatedAt` it loaded, over a monitor changed since. Same wording as for jobs. */
+export const MONITOR_CONFLICT_ERROR = "Monitor changed since you opened it — reload";
 
 export async function updateMonitorHandler(
   monitorId: string,

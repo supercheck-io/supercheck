@@ -32,9 +32,10 @@ jest.mock('fs', () => {
 import {
   ExecutionService,
   getContentType,
-  ensureProperTraceConfiguration,
+  testsNotRunError,
   isWindows,
 } from './execution.service';
+import { redactConsoleText } from '../../common/utils/secret-stream';
 import { LIMITED_RUN_OVERHEAD_MS } from './execution-admission.service';
 
 describe('ExecutionService', () => {
@@ -118,93 +119,28 @@ describe('ExecutionService', () => {
     });
   });
 
-  describe('ensureProperTraceConfiguration', () => {
-    // Tests trace configuration injection for parallel execution safety
-    // Critical for preventing trace file conflicts in concurrent test runs
+  it.each([
+    'const browser = await chromium.launch();\nconst context = await browser.newContext();',
+    'await context.tracing.start({ screenshots: true });',
+  ])('runs a script exactly as it was written: %s', (script) => {
+    const service = Object.create(ExecutionService.prototype) as {
+      prepareSingleTest(id: string, script: string): { scriptContent: string };
+    };
+    expect(
+      service.prepareSingleTest('test-1', script).scriptContent.trim(),
+    ).toBe(script);
+  });
 
-    it('should throw error for undefined script', () => {
-      // Validates error handling for invalid inputs - prevents runtime crashes
-      // Suppress console.error for this test
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(
-          undefined as unknown as string,
-          'test-123',
-        ),
-      ).toThrow('Test script is undefined or invalid for test test-123');
-      consoleSpy.mockRestore();
-    });
-
-    it('should throw error for null script', () => {
-      // Null scripts should be rejected with clear error message
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(null as unknown as string, 'test-456'),
-      ).toThrow('Test script is undefined or invalid for test test-456');
-      consoleSpy.mockRestore();
-    });
-
-    it('should throw error for non-string script', () => {
-      // Non-string inputs should be rejected
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() =>
-        ensureProperTraceConfiguration(123 as unknown as string, 'test-789'),
-      ).toThrow('Test script is undefined or invalid for test test-789');
-      consoleSpy.mockRestore();
-    });
-
-    it('should return script unchanged if no browser setup pattern found', () => {
-      // Scripts without browser setup should pass through unchanged
-      const script = 'console.log("hello");';
-      const result = ensureProperTraceConfiguration(script, 'test-123');
-      expect(result).toBe(script);
-    });
-
-    it('should add trace configuration after browser launch', () => {
-      // Tests injection of trace config for Playwright scripts
-      const script = `const browser = await chromium.launch();
-const page = await browser.newPage();`;
-      const result = ensureProperTraceConfiguration(script, 'test-abc');
-
-      expect(result).toContain('context.tracing.start');
-      expect(result).toContain('trace-test-abc');
-    });
-
-    it('should add directory to existing tracing config without dir', () => {
-      // If tracing exists but lacks directory, add it for isolation
-      const script = `await context.tracing.start({ screenshots: true, snapshots: true })`;
-      const result = ensureProperTraceConfiguration(script, 'test-def');
-
-      expect(result).toContain('dir:');
-      expect(result).toContain('trace-test-def');
-    });
-
-    it('should not modify script with complete tracing config', () => {
-      // Scripts with complete tracing config should not be modified
-      const script = `await context.tracing.start({ screenshots: true, dir: './custom-trace' })`;
-      const result = ensureProperTraceConfiguration(script, 'test-xyz');
-
-      expect(result).toBe(script);
-    });
-
-    it('should generate unique trace directory when testId is not provided', () => {
-      // When testId is missing, should still generate unique directory
-      const script = `const browser = await chromium.launch();`;
-      const result = ensureProperTraceConfiguration(script);
-
-      // Should contain a trace directory reference
-      expect(result).toContain('trace-');
-    });
-
-    it('should handle empty string script', () => {
-      // Empty string should throw since it's falsy
-      // Suppress console.error for this test
-      const consoleSpy = jest.spyOn(console, 'error').mockImplementation();
-      expect(() => ensureProperTraceConfiguration('', 'test-123')).toThrow(
-        'Test script is undefined or invalid',
-      );
-      consoleSpy.mockRestore();
-    });
+  it('names at most five tests that did not run', () => {
+    expect(testsNotRunError(['a', 'b'])).toBe(
+      'No test found in the script of: a, b',
+    );
+    expect(testsNotRunError(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(
+      'No test found in the script of: a, b, c, d, e and 2 more',
+    );
+    expect(testsNotRunError(['two\nlines'])).toBe(
+      'No test found in the script of: two lines',
+    );
   });
 });
 
@@ -258,6 +194,34 @@ describe('Playwright console publication', () => {
     ).toBe(true);
     expect(result.success).toBe(true);
     expect(result.stdout).toBe('hello [SECRET] world');
+  });
+
+  it('publishes a bounded amount for a script that never stops printing', async () => {
+    const service = Object.create(
+      ExecutionService.prototype,
+    ) as ExecutionService;
+    const publish = jest.fn().mockResolvedValue(1);
+    Object.assign(service, {
+      logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      redisService: { getClient: () => ({ publish }) },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        executeInContainer: async (
+          _path: unknown,
+          _args: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          for (let i = 0; i < 20; i++)
+            await options.onStdoutChunk('x'.repeat(1024 * 1024));
+          return { success: true, stdout: '', stderr: '', duration: 100 };
+        },
+      },
+    });
+    await service['executeCommandSafely']('npx', ['playwright', 'test'], {
+      runId: 'run-1',
+      inlineScriptContent: 'test()',
+    });
+    expect(publish).toHaveBeenCalledTimes(10);
   });
 });
 
@@ -458,6 +422,56 @@ describe('single Playwright execution outcome', () => {
     ).resolves.toMatchObject({ success: false, ...example.expected });
   });
 
+  it('masks an encoded secret in the stored output, the error and the live console', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executeCommandSafely: (...args: unknown[]) => Promise<unknown>;
+    };
+    const live: string[] = [];
+    Object.assign(service, {
+      logger: { log: jest.fn(), debug: jest.fn(), error: jest.fn() },
+      redisService: {
+        getClient: () => ({
+          publish: async (_channel: string, text: string) => live.push(text),
+        }),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        executeInContainer: async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          await options.onStdoutChunk('GET /?t=p%40ss');
+          await options.onStdoutChunk('%2Fword\n');
+          return {
+            success: false,
+            stdout: 'GET /?t=p%40ss%2Fword\np%40ss',
+            stdoutTruncated: true,
+            stderr: 'Basic cEBzcy93b3Jk',
+            error: 'p@ss\u001b[31m/word',
+            duration: 1,
+          };
+        },
+      },
+    });
+    const result = await service.executeCommandSafely('npx', [], {
+      runId: 'run-1',
+      inlineScriptContent: 'test()',
+      env: {
+        SUPERCHECK_SECRETS_B64: Buffer.from(
+          JSON.stringify({ PASSWORD: 'p@ss/word' }),
+        ).toString('base64'),
+      },
+    });
+    expect(result).toMatchObject({
+      // The start of a secret at the cut is dropped.
+      stdout: 'GET /?t=[SECRET]\n\n[Supercheck output truncated at 10 MiB]\n',
+      stderr: 'Basic [SECRET]',
+      error: '[SECRET]\u001b[0m',
+    });
+    expect(live.join('')).toBe('GET /?t=[SECRET]\n');
+  });
+
   it('passes a timeout on to the job result', async () => {
     const service = Object.create(
       ExecutionService.prototype,
@@ -625,10 +639,6 @@ describe('single Playwright execution outcome', () => {
     const message = `${'x'.repeat(190)} ${secret} tail`;
     const service = Object.create(ExecutionService.prototype) as unknown as {
       playwrightFailures: (dir: string) => Promise<string[]>;
-      redactSecretsFromText: (
-        text: string,
-        secrets: Record<string, string>,
-      ) => string;
     };
     Object.assign(service, {
       loadPlaywrightReport: async () => ({
@@ -652,9 +662,9 @@ describe('single Playwright execution outcome', () => {
     });
     const [reason] = await service.playwrightFailures('/tmp/reports');
     expect(reason).toBe(`login: ${message}`);
-    expect(
-      service.redactSecretsFromText(reason, { TOKEN: secret }),
-    ).not.toContain(secret.slice(0, 8));
+    expect(redactConsoleText(reason, { TOKEN: secret })).not.toContain(
+      secret.slice(0, 8),
+    );
   });
 
   it('redacts a secret with several lines before it keeps the first line of an error', async () => {
@@ -730,6 +740,9 @@ describe('single Playwright execution outcome', () => {
         [colored, colored],
         ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
         ['alpha-token\nomega', 'alpha\u001b[2K-to\u001b[?25lken\nomega'],
+        // As many codes in a row as live output looks past, and one more.
+        ['private-token', `private-${'\u001b[31m'.repeat(25)}token`],
+        ['private-token', `private-${'\u001b[31m'.repeat(26)}token`],
         // Starts inside another secret (SHORT), which must not hide its beginning.
         ['1-private\nomega', '31-private\nomega'],
       ]) {

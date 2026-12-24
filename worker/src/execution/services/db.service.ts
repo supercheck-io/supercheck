@@ -4,6 +4,7 @@ import {
   withPendingJobAlert,
   type PendingJobAlert,
 } from './pending-job-alert';
+import { isTransientDbError, retryWhileDatabaseIsAway } from './db-retry';
 import { canPersistRunCallback } from './run-callback';
 import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -44,39 +45,7 @@ import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.serv
 // Re-export from canonical location for backward compatibility.
 // All new code should import directly from '../../db/db.constants'.
 export { DB_PROVIDER_TOKEN };
-
-const REPORT_WRITE_ATTEMPTS = 3;
-// SQLSTATE serialization/deadlock/shutdown codes plus postgres.js and Node connection codes; class 08 is checked by prefix.
-const TRANSIENT_DB_CODES = new Set([
-  '40001',
-  '40P01',
-  '57P01',
-  '57P02',
-  '57P03',
-  'CONNECTION_CLOSED',
-  'CONNECTION_ENDED',
-  'CONNECTION_DESTROYED',
-  'CONNECT_TIMEOUT',
-  'ECONNRESET',
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
-
-/** Drizzle wraps driver errors, so walk the cause chain for a transient code. */
-export function isTransientDbError(error: unknown): boolean {
-  let current = error;
-  for (let depth = 0; current && depth < 5; depth++) {
-    const code = (current as { code?: unknown }).code;
-    if (
-      typeof code === 'string' &&
-      (TRANSIENT_DB_CODES.has(code) || code.startsWith('08'))
-    )
-      return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
+export { isTransientDbError };
 
 @Injectable()
 export class DbService implements OnModuleInit {
@@ -107,7 +76,7 @@ export class DbService implements OnModuleInit {
   }
 
   /**
-   * Stores or updates report metadata. Transient DB errors are retried; a final failure is logged, never thrown.
+   * Stores or updates report metadata. Waits while the database is briefly away; a final failure is logged, never thrown.
    */
   async storeReportMetadata(metadata: ReportMetadata): Promise<void> {
     const { entityId, entityType, status } = metadata;
@@ -116,26 +85,18 @@ export class DbService implements OnModuleInit {
     );
 
     // Callers never rethrow from here: a throw would send execution.service into its catch, which rewrites a passed report to 'failed'.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.writeReportMetadata(metadata);
-        return;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (attempt < REPORT_WRITE_ATTEMPTS && isTransientDbError(error)) {
-          this.logger.warn(
-            `Retrying report metadata write for ${entityType}/${entityId} (attempt ${attempt} failed): ${message}`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
-          continue;
-        }
-        this.logger.error(
-          `Error storing report metadata for ${entityType}/${entityId} after ${attempt} attempt(s): ${message}`,
-          error instanceof Error ? error.stack : undefined,
-        );
-        return;
-      }
-    }
+    await retryWhileDatabaseIsAway(
+      () => this.writeReportMetadata(metadata),
+      (error, attempt) =>
+        this.logger.warn(
+          `Retrying report metadata write for ${entityType}/${entityId} (attempt ${attempt} failed): ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    ).catch((error: unknown) =>
+      this.logger.error(
+        `Error storing report metadata for ${entityType}/${entityId}: ${error instanceof Error ? error.message : String(error)}`,
+        error instanceof Error ? error.stack : undefined,
+      ),
+    );
   }
 
   private async writeReportMetadata(metadata: ReportMetadata): Promise<void> {
@@ -288,7 +249,7 @@ export class DbService implements OnModuleInit {
     await this.dbInstance
       .update(runs)
       .set({
-        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::text::jsonb`,
+        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(replaceNul(patch))}::text::jsonb`,
       })
       .where(eq(runs.id, runId));
   }

@@ -9,13 +9,16 @@ import { createLogger } from "@/lib/logger/index";
 import { decryptConnectorCredential } from "@/lib/sre/connectors";
 import { resolveMcpToolCall } from "@/lib/sre/connectors/providers/mcp";
 import { redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
+import { requeueInterruptedJobs } from "@/lib/sre/private-agent-job-requeue";
 import { db } from "@/utils/db";
 import { authenticatePrivateAgent, unauthorized } from "../auth";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-const LEASE_TTL_MS = 5 * 60_000;
+const MAX_LEASE_TTL_MS = 5 * 60_000;
+// Time for the agent to report a result, including retries while this app restarts.
+const LEASE_REPORT_MS = 45_000;
 const MAX_QUEUED_AGE_MS = 10 * 60_000;
 const MAX_LONG_POLL_MS = 25_000;
 const LONG_POLL_INTERVAL_MS = 1_000;
@@ -31,6 +34,12 @@ const leaseRequestSchema = z.object({
 
 function generateLeaseToken() {
   return `scl_${crypto.randomBytes(32).toString("hex")}`;
+}
+
+/** Long enough for the query (a connector sends up to three requests), short enough that a lost agent does not hold it for minutes. */
+function leaseTtlMs(jobSpec: { budget?: { maxSeconds?: unknown } } | null) {
+  const maxSeconds = Number(jobSpec?.budget?.maxSeconds);
+  return maxSeconds > 0 ? Math.min(maxSeconds * 3_000 + LEASE_REPORT_MS, MAX_LEASE_TTL_MS) : MAX_LEASE_TTL_MS;
 }
 
 function sleep(ms: number) {
@@ -62,7 +71,14 @@ export async function POST(request: NextRequest) {
         await tx
           .update(privateAgents)
           .set({ lastHeartbeatAt: now, updatedAt: now })
-          .where(and(eq(privateAgents.id, auth.agent.id), ne(privateAgents.status, "disabled")));
+          .where(
+            and(
+              eq(privateAgents.id, auth.agent.id),
+              ne(privateAgents.status, "disabled"),
+              // A poll that started before the token was rotated says nothing about the agent with the new token.
+              sql`EXISTS (SELECT 1 FROM private_agent_credentials c WHERE c.id = ${auth.credential.id} AND c.revoked_at IS NULL)`
+            )
+          );
         await tx
           .update(privateAgentCredentials)
           .set({ lastUsedAt: now })
@@ -76,7 +92,6 @@ export async function POST(request: NextRequest) {
       const leaseToken = generateLeaseToken();
       const leaseTokenHash = hashApiKey(leaseToken);
       const now = new Date();
-      const leaseExpiresAt = new Date(now.getTime() + LEASE_TTL_MS);
 
       const leasedJob = await db.transaction(async (tx) => {
         // The credential was checked at request start; a disable or rotate may have revoked it since.
@@ -87,23 +102,17 @@ export async function POST(request: NextRequest) {
           .limit(1);
         if (!activeCredential) return null;
 
-        await tx
-          .update(privateAgentJobs)
-          .set({
-            status: "queued",
-            leaseTokenHash: null,
-            leaseExpiresAt: null,
-            startedAt: null,
-          })
-          .where(
-            and(
-              eq(privateAgentJobs.privateAgentId, auth.agent.id),
-              eq(privateAgentJobs.organizationId, auth.agent.organizationId),
-              eq(privateAgentJobs.jobClass, "sre_connector_query"),
-              inArray(privateAgentJobs.status, ["leased", "running"]),
-              lte(privateAgentJobs.leaseExpiresAt, now)
-            )
-          );
+        await requeueInterruptedJobs(
+          tx,
+          and(
+            eq(privateAgentJobs.privateAgentId, auth.agent.id),
+            eq(privateAgentJobs.organizationId, auth.agent.organizationId),
+            eq(privateAgentJobs.jobClass, "sre_connector_query"),
+            inArray(privateAgentJobs.status, ["leased", "running"]),
+            lte(privateAgentJobs.leaseExpiresAt, now)
+          ),
+          now
+        );
 
         // Never hand work or credentials to an agent for a disabled connector or a job that waited too long.
         const queued = and(
@@ -152,6 +161,7 @@ export async function POST(request: NextRequest) {
           return null;
         }
 
+        const leaseExpiresAt = new Date(now.getTime() + leaseTtlMs(job.jobSpec));
         const [updated] = await tx
           .update(privateAgentJobs)
           .set({
@@ -182,7 +192,7 @@ export async function POST(request: NextRequest) {
         return updated ?? null;
       });
 
-      return leasedJob ? { leasedJob, leaseToken, leaseExpiresAt } : null;
+      return leasedJob ? { leasedJob, leaseToken, leaseTokenHash } : null;
     };
 
     // Same filter as the lease select, so a probe hit is the only way an idle tick can lead to a lease.
@@ -206,14 +216,25 @@ export async function POST(request: NextRequest) {
     const deadline = Date.now() + parsedBody.waitMs;
     let leased = await tryLeaseJob();
     let lastFullCheck = Date.now();
-    while (!leased && Date.now() < deadline) {
+    // An agent that restarted has closed this request: a job leased for it would be lost until the lease ends.
+    while (!leased && Date.now() < deadline && !request.signal.aborted) {
       await sleep(Math.min(LONG_POLL_INTERVAL_MS, deadline - Date.now()));
       // Every lease still goes through tryLeaseJob, which re-checks the credential, so a revoked credential
       // never leases; the skipped ticks only delay requeueing expired leases and failing stale jobs by <= FULL_CHECK_INTERVAL_MS.
       if (Date.now() - lastFullCheck >= FULL_CHECK_INTERVAL_MS || (await hasQueuedWork())) {
         lastFullCheck = Date.now();
-        leased = await tryLeaseJob();
+        if (!request.signal.aborted) leased = await tryLeaseJob();
       }
+    }
+
+    if (request.signal.aborted) {
+      if (leased) {
+        await db
+          .update(privateAgentJobs)
+          .set({ status: "queued", leaseTokenHash: null, leaseExpiresAt: null, startedAt: null })
+          .where(and(eq(privateAgentJobs.id, leased.leasedJob.id), eq(privateAgentJobs.leaseTokenHash, leased.leaseTokenHash)));
+      }
+      return NextResponse.json({ job: null });
     }
 
     if (!leased) {
@@ -221,7 +242,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ job: null });
     }
 
-    const { leasedJob, leaseToken, leaseExpiresAt } = leased;
+    const { leasedJob, leaseToken } = leased;
+    const failLeased = async (errorCode: string) => {
+      await db
+        .update(privateAgentJobs)
+        .set({ status: "failed", completedAt: new Date(), errorCode })
+        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.privateAgentId, auth.agent.id)));
+      return NextResponse.json({ job: null });
+    };
 
     const credentialRow = leasedJob.connectorId
       ? await db.query.externalConnectorCredentials.findFirst({
@@ -231,35 +259,30 @@ export async function POST(request: NextRequest) {
       : null;
     if (credentialRow?.expiresAt && credentialRow.expiresAt <= new Date()) {
       // Never hand an expired secret to the agent; fail the job so the investigation can proceed without it.
-      await db
-        .update(privateAgentJobs)
-        .set({ status: "failed", completedAt: new Date(), errorCode: "connector_credential_expired" })
-        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.privateAgentId, auth.agent.id)));
-      return NextResponse.json({ job: null });
+      return failLeased("connector_credential_expired");
     }
 
-    const credential = credentialRow
-      ? {
+    let credential = null;
+    if (credentialRow) {
+      try {
+        credential = {
           credentialType: credentialRow.credentialType,
           value: decryptConnectorCredential(credentialRow.encryptedCredential, {
             organizationId: leasedJob.organizationId,
             projectId: leasedJob.projectId,
             connectorId: leasedJob.connectorId ?? "",
           }),
-        }
-      : null;
+        };
+      } catch (error) {
+        logger.error({ error, connectorId: leasedJob.connectorId }, "Stored connector credential cannot be read");
+        return failLeased("connector_credential_unreadable");
+      }
+    }
 
     // MCP jobs are stored with the query-redacted endpoint; the agent dials the full URL from the credential.
     const fullEndpoint = credential?.value?.endpointUrl;
     const isMcp = leasedJob.jobSpec?.connectorType === "mcp";
     const storedEndpoint = leasedJob.jobSpec?.endpointUrl;
-    const failLeased = async (errorCode: string) => {
-      await db
-        .update(privateAgentJobs)
-        .set({ status: "failed", completedAt: new Date(), errorCode })
-        .where(and(eq(privateAgentJobs.id, leasedJob.id), eq(privateAgentJobs.privateAgentId, auth.agent.id)));
-      return NextResponse.json({ job: null });
-    };
     // Only the redacted form is unrecoverable; a job queued before redaction still holds its full URL and leases as is.
     const storedIsRedacted =
       typeof storedEndpoint === "string" && storedEndpoint.includes("?") && redactEndpointQuery(storedEndpoint) === storedEndpoint;
@@ -292,7 +315,7 @@ export async function POST(request: NextRequest) {
         jobSpec,
         jobSpecHash: leasedJob.jobSpecHash,
         policyDecisionHash: leasedJob.policyDecisionHash,
-        leaseExpiresAt: leasedJob.leaseExpiresAt?.toISOString() ?? leaseExpiresAt.toISOString(),
+        leaseExpiresAt: (leasedJob.leaseExpiresAt ?? new Date(Date.now() + leaseTtlMs(leasedJob.jobSpec))).toISOString(),
         credential,
       },
       leaseToken,

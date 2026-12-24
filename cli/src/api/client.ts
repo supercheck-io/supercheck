@@ -320,8 +320,8 @@ export class ApiClient {
     return this.request<T>('POST', path, { body, ...options })
   }
 
-  async put<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>> {
-    return this.request<T>('PUT', path, { body })
+  async put<T = unknown>(path: string, body?: unknown, options?: { retries?: number }): Promise<ApiResponse<T>> {
+    return this.request<T>('PUT', path, { body, ...options })
   }
 
   async patch<T = unknown>(path: string, body?: unknown): Promise<ApiResponse<T>> {

@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ComponentProps } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { SettingsTab } from "./settings-tab";
-import { updateStatusPageSettings } from "@/actions/update-status-page-settings";
+import { resetBrandingToDefaults, updateStatusPageSettings } from "@/actions/update-status-page-settings";
 
 jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: true }) }));
@@ -65,5 +66,130 @@ describe("saving a custom domain", () => {
     expect(toast.error).toHaveBeenCalledWith("Failed to save settings", { description: "Invalid" });
     expect(screen.queryByText(/held by another status page/)).not.toBeInTheDocument();
     expect(screen.queryByText("_supercheck-challenge.status.acme.test")).not.toBeInTheDocument();
+  });
+});
+
+describe("someone else edits the same page", () => {
+  type Page = ComponentProps<typeof SettingsTab>["statusPage"];
+  const key = ["statusPage", "page", "detail"];
+  const mockUpdate = jest.mocked(updateStatusPageSettings);
+  const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
+
+  // Like the real screen: the page comes from the detail query, `server` is what that query returns.
+  const open = (over: Partial<Page> = {}) => {
+    let server: Page = { ...base, ...over };
+    let failing = false;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(key, { statusPage: server });
+    function Screen() {
+      const { data } = useQuery({ queryKey: key, queryFn: async () => {
+        if (failing) throw new Error("offline");
+        return { statusPage: server };
+      }, staleTime: Infinity });
+      return <SettingsTab statusPage={{ ...data!.statusPage }} canUpdate />;
+    }
+    render(<QueryClientProvider client={client}><Screen /></QueryClientProvider>);
+    return {
+      fail: () => { failing = true; },
+      store: (saved: Partial<Page>) => { server = { ...server, ...saved }; },
+      refetch: () => act(() => client.invalidateQueries({ queryKey: key })),
+    };
+  };
+  const field = (name: string) => document.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+  const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+  const save = async () => {
+    const calls = mockUpdate.mock.calls.length;
+    fireEvent.click(await screen.findByRole("button", { name: /save/i }));
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalledTimes(calls + 1));
+    return mockUpdate.mock.calls[calls][0];
+  };
+  const saved = () => waitFor(() => expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument());
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUpdate.mockResolvedValue({ success: true, message: "ok" });
+  });
+
+  it("sends only the changed fields, with the values they had when the form was loaded", async () => {
+    open({ headline: "Old" });
+    type("headline", "New");
+    type("pageDescription", "Text");
+    expect(await save()).toEqual({
+      statusPageId: "page", headline: "New", pageDescription: "Text", expected: { headline: "Old", pageDescription: null },
+    });
+  });
+
+  it("shows the other person's change after a save that did not touch it", async () => {
+    const { store } = open({ headline: "Old" });
+    store({ headline: "Theirs" });
+    type("pageDescription", "Mine");
+    mockUpdate.mockImplementation(async () => { store({ pageDescription: "Mine" }); return { success: true, message: "ok" }; });
+    await save();
+    await saved();
+    await waitFor(() => expect(field("headline")).toHaveValue("Theirs"));
+    expect(field("pageDescription")).toHaveValue("Mine");
+  });
+
+  it("keeps the typed text and shows the reason when the save is refused", async () => {
+    open({ headline: "Old" });
+    mockUpdate.mockResolvedValue({ success: false, code: "stale", message: "Changed by someone else." });
+    type("headline", "Mine");
+    await save();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to save settings", { description: "Changed by someone else." }));
+    expect(field("headline")).toHaveValue("Mine");
+    // A refetch must not turn the other value into "what was loaded", or a second click would overwrite it.
+    expect(await save()).toMatchObject({ expected: { headline: "Old" } });
+  });
+
+  it("does not take over a newer value of a field that is being edited", async () => {
+    const { store, refetch } = open({ headline: "Old" });
+    type("headline", "Mine");
+    store({ headline: "Theirs" });
+    await refetch();
+    expect(field("headline")).toHaveValue("Mine");
+    expect(await save()).toMatchObject({ headline: "Mine", expected: { headline: "Old" } });
+  });
+
+  it("follows a newer stored value while nothing is typed", async () => {
+    const { store, refetch } = open({ headline: "Cached" });
+    store({ headline: "Stored" });
+    await refetch();
+    await waitFor(() => expect(field("headline")).toHaveValue("Stored"));
+    expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+    type("headline", "New");
+    expect(await save()).toMatchObject({ expected: { headline: "Stored" } });
+  });
+
+  it("can save the same fields twice in a row, also when the refresh after the first save failed", async () => {
+    const { fail } = open({ headline: "Old", supportUrl: "mailto:old@example.com" });
+    fail();
+    type("headline", "First");
+    type("supportUrl", "first@example.com");
+    await save();
+    await saved();
+    type("headline", "");
+    type("supportUrl", "second@example.com");
+    expect(await save()).toMatchObject({
+      headline: "", supportUrl: "second@example.com", expected: { headline: "First", supportUrl: "mailto:first@example.com" },
+    });
+    await saved();
+    type("headline", "Third");
+    expect(await save()).toEqual({ statusPageId: "page", headline: "Third", expected: { headline: null } });
+  });
+
+  it("can change a colour right after a branding reset", async () => {
+    const { store } = open({ cssGreens: "#111111" });
+    jest.mocked(resetBrandingToDefaults).mockImplementation(async () => {
+      store({ cssGreens: "#2ecc71" });
+      return { success: true, message: "ok" };
+    });
+    type("name", "Typed");
+    fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+    await waitFor(() => expect(field("cssGreens")).toHaveValue("#2ecc71"));
+    expect(field("name")).toHaveValue("Typed");
+    type("cssGreens", "#00ff00");
+    expect(await save()).toEqual({
+      statusPageId: "page", name: "Typed", cssGreens: "#00ff00", expected: { name: "Status", cssGreens: "#2ecc71" },
+    });
   });
 });

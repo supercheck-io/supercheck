@@ -11,6 +11,7 @@ jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: () => mockRequireAuthContext(),
   isAuthError: (error: unknown) => error instanceof Error && error.message.startsWith("auth:"),
   authErrorStatus: () => 401,
+  authErrorResponse: () => NextResponse.json({ error: "Authentication required" }, { status: 401 }),
 }));
 jest.mock("@/lib/services/subscription-service", () => ({ subscriptionService: {}, SubscriptionAccessDeniedError: class extends Error {} }));
 jest.mock("@/lib/deletion/org-state", () => ({

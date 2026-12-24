@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useQuery, useIsRestoring } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { RequirementForm } from "@/components/requirements/requirement-form";
 import { getRequirement } from "@/actions/requirements";
+import { PageErrorState } from "@/components/shared/page-error-state";
 import { RequirementFormSkeleton } from "@/components/requirements/requirement-form-skeleton";
 import React from "react";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
@@ -17,8 +18,7 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
     const id = resolvedParams.id;
 
     // Fetch requirement
-    const isRestoring = useIsRestoring();
-    const { data: requirement, isPending, isFetching } = useQuery({
+    const { data: requirement, isFetchedAfterMount, isError, isFetching, refetch } = useQuery({
         queryKey: ["requirement", id],
         queryFn: () => getRequirement(id),
         enabled: !!id,
@@ -26,8 +26,8 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
         refetchOnWindowFocus: false,
         refetchOnMount: "always",   // Always refetch on page visit for latest data
         refetchOnReconnect: false,
+        meta: { persist: false },   // A restored copy would count as fetched on this visit
     });
-    const isLoading = isPending && isFetching && !isRestoring;
 
     const breadcrumbs = [
         { label: "Home", href: "/" },
@@ -35,7 +35,8 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
         { label: "Edit Requirement", isCurrentPage: true },
     ];
 
-    if (isLoading) {
+    // The form is filled once, and saving an earlier visit's copy over a newer change is refused.
+    if (!isFetchedAfterMount) {
         return (
             <div data-fit-fill className="flex flex-1 flex-col">
                 <PageBreadcrumbs items={breadcrumbs} />
@@ -44,8 +45,20 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
         );
     }
 
-    if (!requirement) {
-        return <div>Requirement not found</div>;
+    if (isError || !requirement) {
+        return (
+            <div data-fit-fill className="flex flex-1 flex-col">
+                <PageBreadcrumbs items={breadcrumbs} />
+                <PageErrorState
+                    noun="requirement"
+                    message={requirement === null ? "Requirement not found or access denied" : null}
+                    backHref={REQUIREMENTS_PATH}
+                    backLabel="Back to requirements"
+                    onRetry={() => void refetch()}
+                    retrying={isFetching}
+                />
+            </div>
+        );
     }
 
     return (
@@ -66,6 +79,7 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
                     externalUrl: requirement.externalUrl,
                     externalProvider: requirement.externalProvider,
                 }}
+                updatedAt={requirement.updatedAt}
                 onCancel={() => router.push(REQUIREMENTS_PATH)}
             />
         </div>

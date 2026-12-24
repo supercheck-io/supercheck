@@ -3,6 +3,7 @@ import { z } from "zod";
 import { externalConnectors, sreInvestigationToolCalls } from "@/db/schema";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
 import {
+  ConnectorCredentialUnreadableError,
   assertEndpointAllowedForExecution,
   enforceConnectorPolicy,
   hashConnectorPayload,
@@ -207,16 +208,21 @@ export async function executeMcpToolCall(input: {
   });
 
   if (waitResult.state === "missing" || waitResult.state === "failed") {
-    const expired =
-      waitResult.state === "failed" &&
-      waitResult.job.errorCode === "connector_credential_expired";
-    const toolError =
-      waitResult.state === "failed" && waitResult.job.errorCode === "mcp_tool_error";
-    const message = expired
-      ? "Connector credential expired - re-authenticate the connector"
-      : toolError
-        ? "The MCP tool reported an error for these arguments"
-        : "MCP tool call failed";
+    const errorCode = waitResult.state === "failed" ? waitResult.job.errorCode : null;
+    // Both are fixable with other arguments, so the connector stays usable.
+    const toolError = errorCode === "mcp_tool_error" || errorCode === "mcp_response_too_large";
+    const message =
+      errorCode === "connector_credential_expired"
+        ? "Connector credential expired - re-authenticate the connector"
+        : errorCode === "connector_credential_unreadable"
+          ? new ConnectorCredentialUnreadableError().message
+          : errorCode === "mcp_response_too_large"
+            ? "The MCP tool's answer was too large. Ask for less data, for example with a narrower filter or a lower limit"
+            : errorCode === "mcp_result_unknown"
+              ? "The Private Agent stopped before it reported the result, so the tool may or may not have run. Check its effect before calling it again"
+            : toolError
+              ? "The MCP tool reported an error for these arguments"
+              : "MCP tool call failed";
     await audit("agent.mcp.call_tool", {
       status: "error",
       errorMessage:

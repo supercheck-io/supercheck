@@ -268,7 +268,7 @@ describe("AI SRE tools", () => {
     ["triage_incident", () => requireSreSubscription.mockResolvedValue({ json: async () => ({ error: "Subscribe" }) }), "subscription_required"],
     ["triage_incident", () => requireSreSubscription.mockResolvedValue({ status: 503, json: async () => ({ error: "Try again" }) }), "unavailable"],
     ["triage_incident", () => limiters.triage.mockResolvedValue({ allowed: false }), "rate_limited"],
-    ["generate_incident_brief", () => limiters.brief.mockResolvedValue({ allowed: false, unavailable: true }), "rate_limited"],
+    ["generate_incident_brief", () => limiters.brief.mockResolvedValue({ allowed: false, unavailable: true }), "unavailable"],
     ["investigate_incident", () => checkSreDailyTokenLimit.mockResolvedValue({ allowed: false }), "daily_limit"],
     ["investigate_incident", () => assertCanStartSreInvestigation.mockRejectedValue(new (FakeBillingError as unknown as new (c: string) => Error)("no_credits")), "subscription_required"],
     ["triage_incident", () => withSreTriageAdmission.mockRejectedValue(new (FakeBillingError as unknown as new (c: string) => Error)("trial_limit")), "subscription_required"],
@@ -299,6 +299,17 @@ describe("AI SRE tools", () => {
     found();
     await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).resolves.toMatchObject({ accepted: true, investigationRunId: "brief-run" });
     expect(afterCallbacks).toHaveLength(1);
+  });
+  it("a brief over the daily AI limit still starts, as in the app: it is written from the evidence alone", async () => {
+    found();
+    checkSreDailyTokenLimit.mockResolvedValue({ allowed: false });
+    await expect(tools().get("generate_incident_brief")!.run({ incidentId: id })).resolves.toMatchObject({ accepted: true });
+  });
+  it.each([[409, "conflict"], [404, "not_found"], [402, "subscription_required"]])("an investigation that could not start (%s) is refused as %s", async (status, code) => {
+    found();
+    startSreIncidentInvestigation.mockResolvedValue({ success: false, status, error: "nope" });
+    await expect(tools().get("investigate_incident")!.run({ incidentId: id })).rejects.toMatchObject({ code, message: "nope" });
+    expect(afterCallbacks).toHaveLength(0);
   });
   it("briefs need a plan, not a trial", async () => {
     found();

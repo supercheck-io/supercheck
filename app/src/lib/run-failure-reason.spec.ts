@@ -41,6 +41,10 @@ describe("publicRunFailureReason", () => {
       "The job was deleted while this run was in progress.",
       "Execution timed out - marked as stalled by automatic recovery",
       "Execution capacity was full and the run could not be confirmed as not started, so it was not retried",
+      "The files this run produced are larger than 100 MB, so its report could not be saved",
+      "The execution cluster stopped answering while the test was running",
+      "No test found in the script of: Login, Checkout",
+      "The tests ended without writing a report. A script that calls process.exit() can cause this.",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
     }
@@ -171,7 +175,7 @@ describe("worker job-alert allow-list", () => {
   it("matches only what the app also keeps, for each of its patterns", () => {
     const block = /const WORKER_FAILURE_PATTERNS = \[([\s\S]*?)\n\];/.exec(source)?.[1] ?? "";
     const patterns = [...block.matchAll(/^\s*\/(\^.+\$)\/,$/gm)].map((m) => m[1]);
-    expect(patterns).toHaveLength(2);
+    expect(patterns).toHaveLength(3);
     const app = jest.requireActual<typeof import("node:fs")>("node:fs").readFileSync(`${__dirname}/run-failure-reason.ts`, "utf8");
     for (const p of patterns) expect({ p, inApp: app.includes(`/${p}/`) }).toEqual({ p, inApp: true });
   });

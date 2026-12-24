@@ -34,6 +34,7 @@ export async function GET() {
       queries: queriesResult.queries,
       setupOptions: setupOptionsResult.options,
     },
-    { status: success ? 200 : 403 }
+    // Permissions were checked above, so a failure here is ours.
+    { status: success ? 200 : 500 }
   );
 }

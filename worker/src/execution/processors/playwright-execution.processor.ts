@@ -15,6 +15,10 @@ import {
 import { PLAYWRIGHT_QUEUE } from '../constants';
 import { ExecutionService } from '../services/execution.service';
 import { DbService } from '../services/db.service';
+import {
+  isTransientDbError,
+  retryWhileDatabaseIsAway,
+} from '../services/db-retry';
 import { JobNotificationService } from '../services/job-notification.service';
 import type { PendingJobAlert } from '../services/pending-job-alert';
 import { UsageTrackerService } from '../services/usage-tracker.service';
@@ -36,6 +40,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { jobs } from '../../db/schema';
 import { ErrorHandler } from '../../common/utils/error-handler';
+import { getErrorMessage } from '../../common/validation/data-sanitizer';
 import { getBillableMs } from '../../common/billable-ms';
 import { consumesWorkerQueue } from '../../common/worker-queues';
 import { GlobalQueueCapabilityGuard } from '../../common/location/global-queue-guard';
@@ -227,18 +232,25 @@ export class PlaywrightExecutionProcessor
     }
   }
 
-  /** Retries only the save of an already-produced result; gives up with a non-retryable error. */
+  /**
+   * Retries only the save of an already-produced result, for a minute while the database is away; gives up with a
+   * non-retryable error.
+   */
   private async persistWithRetry(
     runId: string,
     persist: () => Promise<unknown>,
   ): Promise<void> {
     for (let attempt = 1; ; attempt++) {
       try {
-        await persist();
+        await retryWhileDatabaseIsAway(persist, (error) =>
+          this.logger.warn(
+            `[${runId}] Saving result waits for the database: ${getErrorMessage(error)}`,
+          ),
+        );
         return;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        if (attempt >= PERSIST_ATTEMPTS) {
+        if (attempt >= PERSIST_ATTEMPTS || isTransientDbError(error)) {
           // The stalled-run sweep marks the run error; a retry here would execute it again.
           throw new ResultNotPersistedError(
             `[${runId}] Result could not be saved after ${attempt} attempts and the run will not be re-executed: ${message}`,

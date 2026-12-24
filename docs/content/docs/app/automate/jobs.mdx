@@ -35,11 +35,11 @@ Pick any mix of browser, API, database and custom tests, up to 50 per job. A k6 
 
 ![Select Tests](/screenshots/create-job-select-tests.webp)
 
-Tests for the same browser run in the order you select them, so put critical tests first. A job that mixes browsers runs AI agent tests first, then Chromium, Firefox, Safari and mobile Safari. A Playwright job stops after five failures, and the remaining tests are not run.
+Tests for the same browser run in the order you select them, so put critical tests first. A job that mixes browsers runs AI agent tests first, then Chromium, Firefox, Safari and mobile Safari. A Playwright job stops after five failures, and the remaining tests are not run. A job fails if the script of a selected test is empty or has no `test()` in it.
 
 ### Schedule
 
-Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule empty for manual runs. Schedules are five-field cron expressions (minute, hour, day of month, month, day of week) in UTC. The CLI and API accept any cron, down to one minute.
+Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule empty for manual runs. Schedules are five-field cron expressions (minute, hour, day of month, month, day of week) in UTC. The CLI and API accept any cron that can run, down to one minute.
 
 <Accordions>
 <Accordion title="Common cron examples" id="cron-examples">
@@ -60,7 +60,7 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 
 | Setting | Description |
 |---------|-------------|
-| **Job failures** | Notify when any test in the job fails |
+| **Job failures** | Notify when any test in the job fails, or when a scheduled or queued run cannot start (not when the plan's allowance is used up) |
 | **Job success completion** | Notify when all tests pass (optional) |
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
 | **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
@@ -233,7 +233,7 @@ k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `star
 <Accordions>
 <Accordion title="Notification contents" id="notification-contents">
 
-Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on.
+Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on. A run that is cancelled, [interrupted](/docs/app/automate/runs#run-status) by Supercheck, or refused because the plan's allowance is used up sends no alert.
 
 </Accordion>
 <Accordion title="Deleting jobs" id="deleting-jobs">

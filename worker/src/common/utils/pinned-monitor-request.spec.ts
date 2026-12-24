@@ -393,6 +393,113 @@ describe('pinned HTTP monitor requests', () => {
     ).rejects.toThrow('aborted');
   });
 
+  // A retry runs on the remaining budget in seconds, which times 1000 is not always a whole number.
+  it('accepts a fractional timeout', async () => {
+    (mockLookup as jest.Mock).mockResolvedValueOnce([
+      { address: '203.0.114.10', family: 4 },
+    ]);
+    const execute = jest.fn().mockResolvedValueOnce(response());
+    await expect(
+      requestPinnedMonitorTarget(
+        { url: 'https://monitor.example/', timeout: 29_000.5 },
+        { allowInternalTargets: false, maxRedirects: 5 },
+        execute,
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
+  it.each([
+    [30_000, 2000],
+    [3000, 1000],
+  ])(
+    'leaves a %s ms check time for the next address after a %s ms attempt',
+    async (timeout, attempt) => {
+      (mockLookup as jest.Mock).mockResolvedValueOnce([
+        { address: '203.0.114.10', family: 4 },
+      ]);
+      const execute = jest.fn().mockResolvedValueOnce(response());
+      await requestPinnedMonitorTarget(
+        { url: 'https://monitor.example/', timeout },
+        { allowInternalTargets: false, maxRedirects: 5 },
+        execute,
+      );
+      const config = execute.mock.calls[0][0] as AxiosRequestConfig;
+      for (const agent of [config.httpAgent, config.httpsAgent])
+        expect(agent).toMatchObject({
+          options: { autoSelectFamilyAttemptTimeout: attempt },
+        });
+    },
+  );
+
+  // The URL check before this only reads the hostname as written; these are what keep names and hops safe.
+  it.each([
+    ['loopback', '127.0.0.1', 4],
+    ['private', '10.0.0.5', 4],
+    ['private', '172.16.0.1', 4],
+    ['private', '192.168.1.1', 4],
+    ['shared', '100.64.0.1', 4],
+    ['link-local', '169.254.10.1', 4],
+    ['metadata', '169.254.169.254', 4],
+    ['loopback', '::1', 6],
+    ['unique local', 'fd12::1', 6],
+    ['link-local', 'fe80::1', 6],
+    ['mapped private', '::ffff:10.0.0.5', 6],
+  ])(
+    'refuses a public-looking name that resolves to a %s address %s',
+    async (_kind, address, family) => {
+      (mockLookup as jest.Mock).mockResolvedValueOnce([{ address, family }]);
+      const execute = jest.fn();
+      await expect(
+        requestPinnedMonitorTarget(
+          { url: 'https://localhost.example.com/' },
+          { allowInternalTargets: false, maxRedirects: 5 },
+          execute,
+        ),
+      ).rejects.toThrow('private or reserved');
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    'https://user@example.com/',
+    'https://user:pass@example.com/a@b',
+    'ftp://example.com/',
+    'file:///etc/passwd',
+  ])('never sends %s', async (url) => {
+    const execute = jest.fn();
+    await expect(
+      requestPinnedMonitorTarget(
+        { url },
+        { allowInternalTargets: true, maxRedirects: 5 },
+        execute,
+      ),
+    ).rejects.toThrow(/credentials|HTTP or HTTPS/);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'http://127.0.0.1/',
+    'http://[::1]/',
+    'http://169.254.169.254/latest/meta-data',
+    'ftp://example.com/',
+    'https://user:pass@example.com/',
+  ])('refuses a redirect to %s', async (location) => {
+    (mockLookup as jest.Mock).mockResolvedValueOnce([
+      { address: '203.0.114.10', family: 4 },
+    ]);
+    const execute = jest
+      .fn()
+      .mockResolvedValueOnce(response(302, { location }));
+    await expect(
+      requestPinnedMonitorTarget(
+        { url: 'https://monitor.example/' },
+        { allowInternalTargets: false, maxRedirects: 5 },
+        execute,
+      ),
+    ).rejects.toThrow(/private or reserved|unsupported URL/);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('retains the explicit internal-target opt-in', async () => {
     (mockLookup as jest.Mock).mockResolvedValueOnce([
       { address: '10.0.0.5', family: 4 },

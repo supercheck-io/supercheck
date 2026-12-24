@@ -11,6 +11,7 @@ export const STATE_LABELS: Record<string, string> = {
   resolved: "Resolved",
   recovered: "Recovered",
   source_recovered: "One check recovered",
+  source_deleted: "One check deleted",
   reopened: "Reopened",
   failure_returned: "Failure returned",
   alert_correlated: "Alert linked",

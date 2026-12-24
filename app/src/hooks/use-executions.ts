@@ -64,7 +64,7 @@ const requestGenerations = new Map<string, number>();
 // response may land while a newer request is still in flight (slow requests must not starve the cache).
 const writtenGenerations = new Map<string, number>();
 
-export async function getExecutionsData(projectId?: string | null): Promise<{
+export async function getExecutionsData(projectId?: string | null, fresh = false): Promise<{
   running: ExecutionItem[];
   queued: ExecutionItem[];
   runningCapacity: number;
@@ -74,6 +74,11 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
   
   // Use a default key if no projectId provided (though caller should provide it)
   const cacheKey = projectId || "unknown";
+  if (fresh) {
+    // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
+    if (executionsCache[cacheKey]) executionsCache[cacheKey].timestamp = 0;
+    pendingFetches.delete(cacheKey);
+  }
 
   if (executionsCache[cacheKey] && (now - executionsCache[cacheKey].timestamp) < CACHE_TTL) {
     return {
@@ -188,22 +193,14 @@ const emit = () => listeners.forEach((listener) => listener());
 
 async function refreshProject(projectId: string | null, forceRefresh = false): Promise<void> {
   const key = projectId || "unknown";
-  if (forceRefresh) {
-    // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
-    if (executionsCache[key]) executionsCache[key].timestamp = 0;
-    pendingFetches.delete(key);
-  }
-  const dataPromise = getExecutionsData(projectId);
-  const generation = requestGenerations.get(key) ?? 0;
-  const data = await dataPromise;
-  // A newer response already landed and emitted; this one is stale.
-  if ((writtenGenerations.get(key) ?? 0) > generation) return;
+  const data = await getExecutionsData(projectId, forceRefresh);
   if (!data && !executionsCache[key]) {
     // A failed first load still settles (empty, default capacity) instead of loading forever.
     executionsCache[key] = {
       running: [], queued: [], runningCapacity: DEFAULT_RUNNING_CAPACITY, queuedCapacity: DEFAULT_QUEUED_CAPACITY, timestamp: 0,
     };
   }
+  // The cache holds the newest answer, also when a direct caller's request overtook this one.
   emit();
 }
 
@@ -240,15 +237,23 @@ function openStream() {
   }
 }
 
+function closeStream() {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  eventSource?.close();
+  eventSource = null;
+}
+
+// Browsers allow six connections per site over plain HTTP (a local self-hosted install), shared by all tabs. A hidden
+// tab therefore holds none, and refreshes when it is shown again.
 function onVisibilityChange() {
-  if (document.visibilityState === "visible") {
-    refreshAll(false);
-    if (!eventSource) openStream();
-  }
+  if (document.visibilityState === "hidden") return closeStream();
+  refreshAll(true);
+  if (!eventSource) openStream();
 }
 
 function start() {
-  openStream();
+  if (document.visibilityState !== "hidden") openStream();
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
   // Periodic poll as safety net: if SSE events are missed or cache
@@ -261,11 +266,10 @@ function start() {
 function stop() {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
-  for (const timer of [reconnectTimer, debounceTimer]) if (timer) clearTimeout(timer);
+  if (debounceTimer) clearTimeout(debounceTimer);
   if (pollTimer) clearInterval(pollTimer);
-  reconnectTimer = debounceTimer = pollTimer = null;
-  eventSource?.close();
-  eventSource = null;
+  debounceTimer = pollTimer = null;
+  closeStream();
   reconnectAttempts = 0;
 }
 

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   useQuery,
   useQueryClient,
@@ -197,7 +198,7 @@ export function createDataHook<
   };
 
   function useList(options: ListQueryOptions & { [key: string]: unknown } = {}) {
-    const { currentProject } = useProjectContext();
+    const { currentProject, loading: projectLoading, error: projectError, refreshProjects } = useProjectContext();
     const projectId = currentProject?.id ?? null;
     const queryClient = useQueryClient();
     const isRestoring = useIsRestoring();
@@ -218,8 +219,15 @@ export function createDataHook<
       // Note: Removed placeholderData to ensure fresh data is shown immediately after fetch
     });
 
+    // Until the project is known there is no request: that is loading, or the lookup's own failure, never an empty list.
+    const waitsForProject = enabled && !projectId;
+    const lookupError = useMemo(
+      () => (waitsForProject && projectError ? new Error(projectError) : null),
+      [waitsForProject, projectError],
+    );
+
     const invalidate = () =>
-      queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+      waitsForProject ? refreshProjects() : queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
 
     // Simple loading state: only true when no data AND actively fetching
     // React Query handles cache lookup automatically - if data exists, query.data is set
@@ -231,14 +239,14 @@ export function createDataHook<
       items: query.data?.data ?? [],
       total: query.data?.pagination?.total ?? 0,
       pagination: query.data?.pagination,
-      isLoading: isInitialLoading,
+      isLoading: isInitialLoading || (waitsForProject && Boolean(projectLoading)),
       isPending: query.isPending,
       isRestoring,
       isRefetching: query.isRefetching,
       isFetching: query.isFetching,
       hasData,
-      error: query.error as Error | null,
-      refetch: query.refetch,
+      error: (query.error as Error | null) ?? lookupError,
+      refetch: waitsForProject ? refreshProjects : query.refetch,
       invalidate,
     };
   }

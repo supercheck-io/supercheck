@@ -364,8 +364,13 @@ export async function requireProjectContext(): Promise<ProjectAuthContext> {
      // A requested project the caller cannot use fails exactly like one that does not exist, so the answer never
      // reveals that another organization's project id is real.
      // Only a foreign project is folded into the missing-project answer; session and database failures keep their own.
-     if (requestedProjectId && ctx.error === "Not a member of this project's organization") {
-       throw new ProjectAccessDeniedError("Access denied: You do not have access to the requested project.");
+     if (ctx.error === "Not a member of this project's organization") {
+       throw new ProjectAccessDeniedError(
+         requestedProjectId
+           ? "Access denied: You do not have access to the requested project."
+           // No project requested: the session still points at one whose organization removed this person.
+           : "Access denied: You no longer have access to this project."
+       );
      }
      throw new Error(ctx.error || "Authentication failed");
   }

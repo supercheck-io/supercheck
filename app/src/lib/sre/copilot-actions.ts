@@ -8,7 +8,8 @@ import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { PROPOSE_TOOL_PREFIX, REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
-import { windowState } from "@/lib/maintenance/windows";
+import { occurrenceAtOrAfter } from "@/lib/maintenance/occurrence";
+import { PAST_START, scopeTargetsError, startsInPast, windowState } from "@/lib/maintenance/windows";
 import { isSreMessageSuperseded } from "@/sre/lib/session-store";
 import { db } from "@/utils/db";
 
@@ -196,6 +197,12 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
       } catch {
         throw new CopilotActionError("invalid", "That time zone is not valid; use an IANA name such as Europe/Berlin.");
       }
+      // The same rules the action applies, so a card that can only fail is never shown.
+      const now = new Date();
+      const start = { recurrence: "once" as const, timezone: args.timezone as string, startsOn: args.startsOn as string, localStartTime: args.localStartTime as string, durationMinutes: args.durationMinutes as number };
+      if (startsInPast("once", occurrenceAtOrAfter(start, now), now)) throw new CopilotActionError("invalid", PAST_START);
+      const scopeError = scopeTargetsError(args.scope as "project" | "services" | "monitors", { serviceIds: args.serviceIds as string[], monitorIds: args.monitorIds as string[] });
+      if (scopeError) throw new CopilotActionError("invalid", scopeError);
       const targets =
         args.scope === "monitors"
           ? await namesOf(monitors, args.monitorIds as string[], context)
@@ -353,12 +360,12 @@ export async function getCopilotAction(context: CopilotActionContext, actionId: 
 async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>) {
   type Handler = (args: unknown) => Promise<{ structuredContent?: Record<string, unknown>; isError?: boolean }>;
   let handler: Handler | undefined;
-  let shape: z.ZodRawShape = {};
+  let schema: z.ZodObject | undefined;
   const collector = {
-    registerTool(name: string, config: { inputSchema?: z.ZodRawShape }, registered: Handler) {
+    registerTool(name: string, config: { inputSchema: z.ZodObject }, registered: Handler) {
       if (name !== tool) return;
       handler = registered;
-      shape = config.inputSchema ?? {};
+      schema = config.inputSchema;
     },
   };
   registerMcpTools(collector as unknown as McpServer, {
@@ -370,13 +377,13 @@ async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionT
     clientId: "copilot",
     scopes: [MCP_READ_SCOPE, MCP_INCIDENTS_WRITE_SCOPE],
   });
-  if (!handler) throw new Error(`MCP tool ${tool} is not registered`);
+  if (!handler || !schema) throw new Error(`MCP tool ${tool} is not registered`);
   const mcpArgs =
     tool === "create_maintenance_window"
       ? { ...args, recurrence: "once", description: null }
       : args;
   // McpServer validates arguments before calling a handler; do the same, so MCP limits and defaults apply.
-  const parsed = z.object(shape).safeParse(mcpArgs);
+  const parsed = schema.safeParse(mcpArgs);
   if (!parsed.success) return { isError: true, structuredContent: { message: parsed.error.issues[0]?.message ?? "Invalid action" } };
   return handler(parsed.data);
 }
@@ -389,6 +396,13 @@ const DONE: Record<CopilotActionTool, string> = {
   end_maintenance_window: "Ended",
   extend_maintenance_window: "Extended",
   cancel_maintenance_window: "Cancelled",
+};
+
+/** Someone else was first: the incident already was in the asked state, so this action did nothing. */
+const UNCHANGED: Partial<Record<CopilotActionTool, string>> = {
+  acknowledge_incident: "Already acknowledged. Nothing was changed.",
+  assign_incident: "Already set that way. Nothing was changed.",
+  resolve_incident: "Already resolved. Nothing was changed, and your summary was not saved.",
 };
 
 /**
@@ -414,6 +428,7 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
       const tool = claimed.tool as CopilotActionTool;
       let status: SreCopilotActionStatus = "failed";
       let outcome = "The action could not be completed.";
+      let unchanged = false;
       try {
         if (!isCopilotActionTool(tool)) throw new Error("unknown tool");
         const result = await runThroughMcp(context, tool, claimed.args);
@@ -423,15 +438,16 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
           outcome = typeof content.message === "string" ? clip(content.message, 300) : outcome;
         } else {
           status = "succeeded";
+          unchanged = content.changed === false;
           const overlaps = Array.isArray(content.overlapsWith) ? content.overlapsWith.length : 0;
-          outcome = `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
+          outcome = (unchanged && UNCHANGED[tool]) || `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
         }
       } catch (error) {
         console.error("Copilot action failed", tool, error instanceof Error ? error.name : "error");
       }
       const [row] = await db
         .update(sreCopilotActions)
-        .set({ status, result: { outcome } })
+        .set({ status, result: { outcome, ...(unchanged ? { unchanged } : {}) } })
         .where(eq(sreCopilotActions.id, claimed.id))
         .returning();
       return toView(row, now);
@@ -456,7 +472,7 @@ export async function recentCopilotActionOutcomes(conversationId: string, userId
   // Tool, target id and status only: titles and messages can carry text from alerts, and this goes into the prompt.
   return rows.map((row) => {
     const target = typeof row.args.id === "string" ? ` ${row.args.id}` : "";
-    return `${row.tool}${target}: ${toView(row).status}`;
+    return `${row.tool}${target}: ${row.result?.unchanged === true ? "changed nothing, it was already done" : toView(row).status}`;
   });
 }
 

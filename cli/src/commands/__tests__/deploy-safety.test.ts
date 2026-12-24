@@ -7,7 +7,7 @@ jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAut
 jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config: {} }) }))
 const buildLocal = jest.fn<() => unknown[]>(() => [])
 jest.unstable_mockModule('../../utils/resources.js', () => ({ buildLocalResources: buildLocal, fetchRemoteResources: async () => [remote], getApiEndpoint: () => '/api/monitors' }))
-jest.unstable_mockModule('../../utils/reconcile.js', () => ({ reconcile: () => [{ action: 'delete', ...remote, remote }], formatChangePlan: plan, formatKeptRemote: kept }))
+jest.unstable_mockModule('../../utils/reconcile.js', () => ({ reconcile: () => [{ action: 'delete', ...remote, remote }], formatChangePlan: plan, formatKeptRemote: kept, keepsStoredSecret: () => false, reportSecretsNotCompared: () => ({}), changeSummary: (change: unknown) => change }))
 jest.unstable_mockModule('../../utils/discovery.js', () => ({ discoverFiles: () => [] }))
 jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_text: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), success: jest.fn(), debug: jest.fn(), newline: jest.fn(), header: jest.fn() } }))

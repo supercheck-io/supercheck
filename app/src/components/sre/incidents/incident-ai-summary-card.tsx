@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { IconTile } from "@/components/sre/incidents/incident-ui";
 import { reportHeadline } from "@/lib/sre/evidence-brief-summary";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { stripEvidenceIdLists } from "@/sre/lib/investigation-output";
 
 type IncidentAiSummaryCardProps = {
@@ -28,6 +29,10 @@ type IncidentAiSummaryCardProps = {
   onOpenInvestigation?: () => void;
   /** Run controls shown when nothing has been analysed yet, so the first run starts from the card. */
   runControls?: React.ReactNode;
+  /** Why no AI run started by itself, shown while nothing has been analysed yet. */
+  skippedReason?: string | null;
+  /** The text is from before the incident was last reopened. */
+  beforeReopen?: boolean;
   /** What produced the text: only an investigation carries a confidence rating. */
   source?: "investigation" | "brief" | "triage";
   /** A resolved incident has no next step to take; the checks stay on the Investigation tab. */
@@ -107,6 +112,21 @@ export function rootCauseFromBrief(detail: Pick<SreIncidentDetail, "incident" | 
   return !detail.latestInvestigation;
 }
 
+type Analysis = Pick<SreIncidentDetail, "incident" | "latestInvestigation" | "triageSummary" | "triageBeforeReopen">;
+
+/**
+ * The investigation whose result the page shows. After a reopen, an earlier one stays as the previous conclusion
+ * (`previous`) until the new outage has a result of its own; one that never finished is not worth keeping.
+ */
+export function shownInvestigation(detail: Analysis): { run: SreIncidentDetail["latestInvestigation"]; previous: boolean } {
+  const run = detail.latestInvestigation;
+  if (!run || !beforeReopen(detail.incident, run)) return { run, previous: false };
+  const newer = detail.incident.rootCauseSummary || (detail.triageSummary && !detail.triageBeforeReopen);
+  return run.status === "completed" && !newer ? { run, previous: true } : { run: null, previous: false };
+}
+
+export const PREVIOUS_CONCLUSION = "Previous conclusion, from before this incident was reopened";
+
 export function IncidentAiSummaryCard({
   rootCauseSummary,
   confidenceScore,
@@ -115,23 +135,28 @@ export function IncidentAiSummaryCard({
   feedback,
   onOpenInvestigation,
   runControls,
+  skippedReason = null,
   source = "investigation",
   resolved = false,
   inconclusiveHint,
+  beforeReopen: previous = false,
 }: IncidentAiSummaryCardProps) {
   const running = investigationStatus === "running";
-  const failed = investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out";
   const structured = investigation?.structured ?? null;
   // The card shows one paragraph; the full report is on the Investigation tab.
   const headline = reportHeadline(getInvestigationConclusion(investigation, rootCauseSummary));
+  // With a skip reason, the unfinished run is from before the incident was reopened.
+  const failed =
+    !(skippedReason && !headline) &&
+    (investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out");
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
   // The run's own score first: the incident row can lag behind a run that just completed.
   const confidence = confidenceLabel(structured ? String(structured.confidence) : rootCauseSummary ? confidenceScore : null);
   // Runs before structured output stored no score; show no rating rather than a misleading one.
   const unrated = !structured && (!rootCauseSummary || confidenceScore === null);
-  const rated = source === "investigation" && investigationStatus === "completed" && !unrated;
+  const rated = !previous && source === "investigation" && investigationStatus === "completed" && !unrated;
   const stepCount = investigation?.steps.length ?? 0;
-  const nextCheck = resolved ? null : (structured?.nextChecks[0] ?? null);
+  const nextCheck = resolved || previous ? null : (structured?.nextChecks[0] ?? null);
 
   return (
     <Card data-testid="incident-ai-summary" className="flex shrink-0 flex-col gap-3 py-4 shadow-none">
@@ -176,6 +201,7 @@ export function IncidentAiSummaryCard({
         {headline ? (
           <div className="space-y-1.5">
             {/* The Inconclusive badge says the same when the run is rated. */}
+            {previous && <p className="text-xs text-muted-foreground">{PREVIOUS_CONCLUSION}</p>}
             {inconclusive && !rated && (
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                 No root cause established
@@ -196,7 +222,9 @@ export function IncidentAiSummaryCard({
         ) : (
           !running && !failed && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">No AI analysis yet.</p>
+              <p className="min-w-0 text-sm text-muted-foreground">
+                {skippedReason ? `AI did not start automatically. ${skippedReason}` : "No AI analysis yet."}
+              </p>
               {runControls}
             </div>
           )

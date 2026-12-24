@@ -314,6 +314,7 @@ export default function EditMonitorPage({
         description={`Update ${monitor.name} configuration`}
         alertConfig={monitor.alertConfig}
         initialConfig={monitor.config}
+        updatedAt={monitor.updatedAt}
       />
     </div>
   );

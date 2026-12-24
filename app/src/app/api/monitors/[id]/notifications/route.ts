@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from "next/server";
@@ -125,7 +126,7 @@ export async function POST(
     if (!isUuid((await context.params).id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     const monitor = await db.query.monitors.findFirst({
       where: and(eq(monitors.id, id), liveMonitor()),
-      columns: { organizationId: true, projectId: true },
+      columns: { organizationId: true, projectId: true, name: true },
     });
 
     if (!monitor) {
@@ -225,6 +226,15 @@ export async function POST(
       );
     }
 
+    await logAuditEvent({
+      userId,
+      organizationId: monitor.organizationId ?? undefined,
+      action: "monitor_channel_linked",
+      resource: "monitor",
+      resourceId: id,
+      metadata: { monitorName: monitor.name, notificationProviderId, projectId: monitor.projectId },
+      success: true,
+    });
     return NextResponse.json(newLink, { status: 201 });
   } catch (error) {
     if (isAuthError(error)) {
@@ -267,7 +277,7 @@ export async function DELETE(
     if (!isUuid((await context.params).id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
     const monitor = await db.query.monitors.findFirst({
       where: and(eq(monitors.id, id), liveMonitor()),
-      columns: { organizationId: true, projectId: true },
+      columns: { organizationId: true, projectId: true, name: true },
     });
 
     if (!monitor) {
@@ -322,6 +332,15 @@ export async function DELETE(
       return NextResponse.json({ error: "Link not found" }, { status: 404 });
     }
 
+    await logAuditEvent({
+      userId,
+      organizationId: monitor.organizationId ?? undefined,
+      action: "monitor_channel_unlinked",
+      resource: "monitor",
+      resourceId: id,
+      metadata: { monitorName: monitor.name, notificationProviderId, projectId: monitor.projectId },
+      success: true,
+    });
     return NextResponse.json({ success: true });
   } catch (error) {
     if (isAuthError(error)) {

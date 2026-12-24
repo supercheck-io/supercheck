@@ -124,9 +124,12 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
   const eventSourcesRef = useRef<Map<string, EventSource>>(new Map());
   const activeRunsRef = useRef<ActiveRunsMap>({});
   const globalEventSourceRef = useRef<EventSource | null>(null);
+  const connectRef = useRef<(() => void) | null>(null);
   const runToJobMapRef = useRef<
     Map<string, { jobId: string; jobName?: string }>
   >(new Map());
+  // Runs whose result arrived: a list loaded just before must not show them as running again.
+  const endedRunsRef = useRef<Set<string>>(new Set());
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const queryClient = useQueryClient();
@@ -178,9 +181,28 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const disconnect = useCallback(() => {
+    globalEventSourceRef.current?.close();
+    globalEventSourceRef.current = null;
+    if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+    reconnectTimeoutRef.current = null;
+  }, []);
+
+  // Browsers allow six connections per site over plain HTTP (a local self-hosted install), shared by all tabs. A
+  // hidden tab holds one only until the runs it follows have ended, whose results it still has to announce.
+  const canDisconnect = useCallback(
+    () =>
+      document.visibilityState === "hidden" &&
+      Object.keys(activeRunsRef.current).length === 0,
+    []
+  );
+
   useEffect(() => {
     activeRunsRef.current = activeRuns;
-  }, [activeRuns]);
+    if (canDisconnect()) disconnect();
+    // The tab was hidden just before the run it started was confirmed.
+    else if (!globalEventSourceRef.current) connectRef.current?.();
+  }, [activeRuns, canDisconnect, disconnect]);
 
   // Define startJobRun as a useCallback before it's used in useEffect
   const startJobRun = useCallback(
@@ -255,7 +277,11 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       if (
         ["completed", "passed", "failed", "error", "blocked"].includes(status)
       ) {
-        setJobStatus(jobId, payload.status);
+        endedRunsRef.current.add(runId);
+        const activeRun = activeRunsRef.current[jobId];
+        // The late result of an earlier run says nothing about the one that is active now.
+        if (!activeRun || activeRun.runId === runId)
+          setJobStatus(jobId, payload.status);
         // Every finished job run (scheduled, other tab or this one) changes the list's Last Run and the job page.
         // Active queries only: every project run ends here, and hidden caches refetch when they mount.
         if (payload.hasJobId === true) {
@@ -264,29 +290,34 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
           // The job page's run history and summary follow this job's runs query.
           queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
         }
-        if (activeRunsRef.current[jobId]?.runId === runId) {
-          const jobName = activeRunsRef.current[jobId]?.jobName || jobId;
+        const active = activeRun?.runId === runId;
+        // A run that was forgotten because the list no longer had it is still announced: its result can follow later.
+        if (active || mapped) {
+          const jobName =
+            mapped?.jobName || activeRunsRef.current[jobId]?.jobName || jobId;
 	          const passed = status === "completed" || status === "passed";
 	          const isError = status === "error";
 	          const isBlocked = status === "blocked";
 
-          // Remove from active runs
-          setActiveRuns((prev) => {
-            const newRuns = { ...prev };
-            delete newRuns[jobId];
-            activeRunsRef.current = newRuns;
-            return newRuns;
-          });
+          if (active) {
+            // Remove from active runs
+            setActiveRuns((prev) => {
+              const newRuns = { ...prev };
+              delete newRuns[jobId];
+              activeRunsRef.current = newRuns;
+              return newRuns;
+            });
 
-          // Remove from running jobs
-          setRunningJobs((prev) => {
-            const newSet = new Set(prev);
-            newSet.delete(jobId);
-            if (newSet.size === 0) {
-              setIsAnyJobRunning(false);
-            }
-            return newSet;
-          });
+            // Remove from running jobs
+            setRunningJobs((prev) => {
+              const newSet = new Set(prev);
+              newSet.delete(jobId);
+              if (newSet.size === 0) {
+                setIsAnyJobRunning(false);
+              }
+              return newSet;
+            });
+          }
 
           runToJobMapRef.current.delete(runId);
 
@@ -337,36 +368,75 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
     [setJobStatus, startJobRun, queryClient]
   );
 
+  // Lets the job rows show what the server says again, for runs whose result this tab missed.
+  const forgetRuns = useCallback(
+    (ended: { jobId: string; runId: string }[]) => {
+      const jobIds = new Set(ended.map(({ jobId }) => jobId));
+      const without = <T,>(byJob: Record<string, T>) =>
+        Object.fromEntries(
+          Object.entries(byJob).filter(([jobId]) => !jobIds.has(jobId))
+        );
+      setActiveRuns(without);
+      setJobStatuses(without);
+      setRunningJobs((prev) => {
+        const left = new Set([...prev].filter((jobId) => !jobIds.has(jobId)));
+        if (left.size === 0) setIsAnyJobRunning(false);
+        return left;
+      });
+      for (const queryKey of [JOBS_QUERY_KEY, JOB_QUERY_KEY, RUNS_QUERY_KEY])
+        queryClient.invalidateQueries({ queryKey });
+    },
+    [queryClient]
+  );
+
   useEffect(() => {
     let isMounted = true;
-
-    const cleanupGlobalEventSource = () => {
-      if (globalEventSourceRef.current) {
-        globalEventSourceRef.current.close();
-        globalEventSourceRef.current = null;
-      }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = null;
-      }
-    };
+    let latestLoad = 0;
 
     // This function uses module-level cache, so multiple components calling it
     // will share the same cached data within 5 seconds
-    const fetchRunningJobs = async () => {
+    const fetchRunningJobs = async (fresh: boolean) => {
+      if (!projectId) return;
+      const load = ++latestLoad;
       try {
-        const data = await getExecutionsData(projectId);
+        // The stream does not repeat what was sent while it was down, so a followed run missing from a list
+        // loaded after now has ended.
+        const followed = Object.values(activeRunsRef.current);
+        // Once more after a failed request: an older answer is no longer used.
+        const data =
+          (await getExecutionsData(projectId, fresh || followed.length > 0)) ??
+          (await getExecutionsData(projectId, true));
         if (!data) {
           return;
         }
 
-        if (!isMounted) {
+        // An overtaken answer may name a run that the newer one already knows has ended.
+        if (!isMounted || load !== latestLoad) {
           return;
         }
 
-        // Filter to only job executions (not playground) and map to expected format
+        const live = new Set(
+          [...data.running, ...data.queued].map((item) => item.runId)
+        );
+        const ended = followed.filter(
+          ({ jobId, runId }) =>
+            !live.has(runId) && activeRunsRef.current[jobId]?.runId === runId
+        );
+        if (ended.length > 0) forgetRuns(ended);
+
+        // A hidden tab follows no new run.
+        if (document.visibilityState === "hidden") return;
+
+        // Filter to only job executions (not playground) and map to expected format. Organization-wide roles also get
+        // the runs of other projects, whose end the stream does not send.
         const runningJobsData = data.running
-          .filter((item) => item.source === 'job' && item.jobId)
+          .filter(
+            (item) =>
+              item.source === 'job' &&
+              item.jobId &&
+              item.projectId === projectId &&
+              !endedRunsRef.current.has(item.runId)
+          )
           .map((item) => ({
             jobId: item.jobId!,
             runId: item.runId,
@@ -395,19 +465,27 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
     };
 
     const connectToGlobalEvents = () => {
-      cleanupGlobalEventSource();
+      disconnect();
+      if (canDisconnect()) return;
 
       const source = new EventSource("/api/job-status/events");
       globalEventSourceRef.current = source;
 
       source.onopen = () => {
         reconnectAttemptsRef.current = 0;
-        void fetchRunningJobs();
+        // Anew: a run in an older list may have ended before this connection could tell.
+        void fetchRunningJobs(true);
       };
 
       source.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data) as JobStatusSSEPayload;
+          // A hidden tab follows no new run; it catches up when it is shown.
+          if (
+            document.visibilityState === "hidden" &&
+            !(data.runId && runToJobMapRef.current.has(data.runId))
+          )
+            return;
           handleGlobalJobEvent(data);
         } catch (parseError) {
           console.error(
@@ -440,14 +518,30 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       };
     };
 
-    void fetchRunningJobs();
+    const onVisibilityChange = () => {
+      if (canDisconnect()) disconnect();
+      if (document.visibilityState === "hidden") return;
+      // Runs may have started or ended meanwhile: drop the remembered results and load the lists again.
+      setJobStatuses({});
+      for (const queryKey of [JOBS_QUERY_KEY, JOB_QUERY_KEY, RUNS_QUERY_KEY])
+        queryClient.invalidateQueries({ queryKey });
+      // A new connection loads the running jobs when it opens.
+      if (globalEventSourceRef.current) void fetchRunningJobs(true);
+      else connectToGlobalEvents();
+    };
+
+    void fetchRunningJobs(false);
+    connectRef.current = connectToGlobalEvents;
     connectToGlobalEvents();
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       isMounted = false;
-      cleanupGlobalEventSource();
+      connectRef.current = null;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      disconnect();
     };
-  }, [handleGlobalJobEvent, setJobStatus, startJobRun, projectId]);
+  }, [handleGlobalJobEvent, setJobStatus, startJobRun, forgetRuns, projectId, queryClient, canDisconnect, disconnect]);
 
   // Clean up event sources on unmount
   useEffect(() => {

@@ -6,15 +6,7 @@ import { and, desc, eq, or, sql } from "drizzle-orm";
 import { detectTimeoutError } from "@/lib/timeout-utils";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 
-export const isCancellationError = (
-  details: string | null | undefined
-): boolean => {
-  const normalized = details?.toLowerCase() ?? "";
-  return (
-    normalized.includes("cancellation") ||
-    normalized.includes("cancelled")
-  );
-};
+export { isCancellationError } from "@/lib/run-cancellation-marker";
 
 export function buildTimeoutResponse(
   entityType: string,

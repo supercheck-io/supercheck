@@ -176,10 +176,9 @@ test.describe("AI SRE incident, brief, and investigation lifecycle @aisre @criti
       await expect(
         viewerPage.getByRole("button", { name: "Acknowledge", exact: true }),
       ).toHaveCount(0);
-      // Viewers keep the menu for the read-only Copilot, and nothing that changes the incident.
-      await viewerPage.getByRole("button", { name: "More actions", exact: true }).click();
-      await expect(viewerPage.getByRole("menuitem")).toHaveText(["Ask Copilot"]);
-      await viewerPage.keyboard.press("Escape");
+      // Viewers get the read-only Copilot, and no menu that changes the incident.
+      await expect(viewerPage.getByRole("link", { name: "Ask Copilot", exact: true })).toBeVisible();
+      await expect(viewerPage.getByRole("button", { name: "More actions", exact: true })).toHaveCount(0);
       await expect(
         viewerPage.getByRole("group", { name: "Feedback on this investigation" }),
       ).toHaveCount(0);

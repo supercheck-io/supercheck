@@ -1,9 +1,10 @@
 import { isMonitorInMaintenance } from './maintenance';
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, inArray } from 'drizzle-orm';
 import { liveMonitor } from '../db/deletion-visibility';
 import type { z } from 'zod';
+import { markSuperseded, notSuperseded } from './superseded-result';
 import { DbService } from '../db/db.service';
 import * as schema from '../db/schema';
 import type {
@@ -74,6 +75,8 @@ export type AggregatedAlertState = {
    */
   recoveryHeldAt?: string;
   recoveryHeldKey?: string;
+  /** When the held recovery was first due. The outage ended then, not at the check that sends the alert later. */
+  recoveredAt?: string;
 };
 
 /**
@@ -225,6 +228,9 @@ export class MonitorEvaluator {
             ...(typeof rawAlertState.recoveryHeldKey === 'string'
               ? { recoveryHeldKey: rawAlertState.recoveryHeldKey }
               : {}),
+            ...(typeof rawAlertState.recoveredAt === 'string'
+              ? { recoveredAt: rawAlertState.recoveredAt }
+              : {}),
           }
         : {}),
     };
@@ -339,6 +345,9 @@ export class MonitorEvaluator {
             ...(previousState.recoveryHeldKey
               ? { recoveryHeldKey: previousState.recoveryHeldKey }
               : {}),
+            ...(previousState.recoveredAt
+              ? { recoveredAt: previousState.recoveredAt }
+              : {}),
           }
         : {}),
     };
@@ -410,6 +419,7 @@ export class MonitorEvaluator {
   private async persistRecoveryHold(
     monitorId: string,
     heldAt: string,
+    recoveredAt: string,
     outageKey: string | undefined,
     sameOutage: boolean,
   ): Promise<boolean> {
@@ -417,7 +427,7 @@ export class MonitorEvaluator {
       await this.dbService.db
         .update(schema.monitors)
         .set({
-          config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
+          config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text, 'recoveredAt', ${recoveredAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
         })
         .where(
           and(
@@ -556,7 +566,10 @@ export class MonitorEvaluator {
             })
           : undefined) ??
         (await this.dbService.db.query.monitorResults.findFirst({
-          where: eq(schema.monitorResults.monitorId, monitorId),
+          where: and(
+            eq(schema.monitorResults.monitorId, monitorId),
+            notSuperseded,
+          ),
           orderBy: [desc(schema.monitorResults.checkedAt)],
         }));
     }
@@ -587,6 +600,7 @@ export class MonitorEvaluator {
         : undefined;
     // The recovery of an outage that sent a failure alert (not recorded as a short or maintenance-only blip).
     let alertedOutageRecovery = false;
+    let heldRecoveredAt: string | undefined;
 
     // Determine alert type and whether thresholds are met
     let shouldSendAlert = false;
@@ -729,6 +743,7 @@ export class MonitorEvaluator {
         Number.isFinite(heldAtMs) &&
         Date.now() - heldAtMs < holdMs &&
         heldState?.recoveryHeldKey === outageKey;
+      if (recoveryHeldRecently) heldRecoveredAt = heldState?.recoveredAt;
 
       const recoveryDue =
         consecutiveSuccessCount >= recoveryThreshold &&
@@ -817,6 +832,7 @@ export class MonitorEvaluator {
         ...(options.observedAt
           ? { observedAt: options.observedAt.toISOString() }
           : {}),
+        ...(heldRecoveredAt ? { recoveredAt: heldRecoveredAt } : {}),
       };
 
       // Without alerts there is nothing to deliver: the failure only reaches the incident queue.
@@ -844,6 +860,8 @@ export class MonitorEvaluator {
       // first up check after the window. One whose outage sent nothing has no alert to follow up.
       if (maintenanceSuppressed && alertedOutageRecovery) {
         const heldAt = new Date().toISOString();
+        const recoveredAt =
+          heldRecoveredAt ?? options.observedAt?.toISOString() ?? heldAt;
         // A manual run's state is not group-owned yet: it is written whole, with the hold.
         const held =
           isMultiLocationEvaluation &&
@@ -852,11 +870,13 @@ export class MonitorEvaluator {
             ? await this.persistAggregatedAlertState(monitorId, {
                 ...aggregatedAlertState,
                 recoveryHeldAt: heldAt,
+                recoveredAt,
                 ...(outageKey ? { recoveryHeldKey: outageKey } : {}),
               })
             : await this.persistRecoveryHold(
                 monitorId,
                 heldAt,
+                recoveredAt,
                 outageKey,
                 isMultiLocationEvaluation,
               );
@@ -979,6 +999,36 @@ export class MonitorEvaluator {
     );
   }
 
+  /**
+   * The group behind the monitor's current status. A check from one location stores no group ID, only its check time;
+   * an ID from when the monitor had several locations stays in the config, so it is not read then.
+   */
+  private async lastEvaluatedGroupId(
+    tx: Parameters<Parameters<DbService['db']['transaction']>[0]>[0],
+    monitor: typeof schema.monitors.$inferSelect,
+    multiLocation: boolean,
+  ): Promise<string | null | undefined> {
+    const stored = multiLocation
+      ? (
+          monitor.config as {
+            aggregatedAlertState?: { executionGroupId?: string };
+          } | null
+        )?.aggregatedAlertState?.executionGroupId
+      : undefined;
+    if (stored || !monitor.lastCheckAt) return stored;
+    const [last] = await tx
+      .select({ groupId: schema.monitorResults.executionGroupId })
+      .from(schema.monitorResults)
+      .where(
+        and(
+          eq(schema.monitorResults.monitorId, monitor.id),
+          eq(schema.monitorResults.checkedAt, monitor.lastCheckAt),
+        ),
+      )
+      .limit(1);
+    return last?.groupId;
+  }
+
   async prepareGroupEvaluation(
     monitorId: string,
     executionGroupId: string,
@@ -1056,6 +1106,64 @@ export class MonitorEvaluator {
         )
         .limit(1);
       if (!row) throw new Error('Persisted aggregation group is missing');
+      // A group that started before the last evaluated one arrived late and must not overwrite the newer
+      // status. Compared by each group's earliest check start (checkedAt is when it finished), since a slow
+      // cycle can finish after a later one began. It is dropped only when that is certain: a region of the
+      // last group without a start may have begun first, while one missing here can only make this group older.
+      // Only regions both groups have count: a group missing its prompt region would look later than it was.
+      // With none in common (the monitor moved to another location) the groups are compared as a whole.
+      const lastGroupId = await this.lastEvaluatedGroupId(
+        tx,
+        monitor,
+        this.isMultiLocationEvaluation(monitor.config, resultCount),
+      );
+      if (lastGroupId && lastGroupId !== executionGroupId) {
+        const startedAt = (groupId: string) =>
+          sql`min((${schema.monitorResults.details}->>'startedAtMs')::bigint) filter (where ${schema.monitorResults.executionGroupId} = ${groupId})`;
+        const starts = tx
+          .select({
+            current: startedAt(executionGroupId).as('current_start'),
+            last: startedAt(lastGroupId).as('last_start'),
+            known: sql<
+              boolean | null
+            >`bool_and(${schema.monitorResults.details}->>'startedAtMs' is not null) filter (where ${schema.monitorResults.executionGroupId} = ${lastGroupId})`.as(
+              'known',
+            ),
+          })
+          .from(schema.monitorResults)
+          .where(
+            and(
+              eq(schema.monitorResults.monitorId, monitorId),
+              inArray(schema.monitorResults.executionGroupId, [
+                executionGroupId,
+                lastGroupId,
+              ]),
+            ),
+          )
+          .groupBy(schema.monitorResults.location)
+          .as('starts');
+        const [order] = await tx
+          .select({
+            older: sql<boolean>`bool_and(${starts.known}) and coalesce(
+              min(${starts.current}) filter (where ${starts.last} is not null) < min(${starts.last}) filter (where ${starts.current} is not null),
+              min(${starts.current}) < min(${starts.last}))`,
+          })
+          .from(starts)
+          .limit(1);
+        if (order?.older) {
+          this.logger.warn(
+            JSON.stringify({
+              event: 'monitor_group_evaluation_stale',
+              action: 'dropped_superseded',
+              monitorId,
+              executionGroupId,
+              checkedAt: checkedAt.toISOString(),
+            }),
+          );
+          await markSuperseded(tx, monitorId, executionGroupId);
+          return null;
+        }
+      }
       // A stale group is dropped only when the monitor already holds an equal or newer check (a duplicate
       // whose receipt aged out, or one superseded by a later cycle). Otherwise it is the latest news the
       // monitor has, so it is evaluated normally and alerts follow the usual rules.

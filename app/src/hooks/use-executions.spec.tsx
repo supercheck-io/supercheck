@@ -80,6 +80,30 @@ describe("useExecutions", () => {
     }
   });
 
+  // Browsers allow six connections per site over plain HTTP, so hidden tabs must not hold any.
+  it("closes the stream while the tab is hidden, and refreshes and reopens it when shown again", async () => {
+    const visibility = jest.spyOn(document, "visibilityState", "get");
+    const show = (state: DocumentVisibilityState) => act(async () => { visibility.mockReturnValue(state); document.dispatchEvent(new Event("visibilitychange")); });
+    const view = render(<Probe id="a" />);
+    await act(async () => {});
+    const first = FakeEventSource.instances.at(-1)!;
+    await show("hidden");
+    expect(first.closed).toBe(true);
+    fetchMock.mockClear();
+    await show("visible");
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[1].closed).toBe(false);
+    expect(fetchMock).toHaveBeenCalled();
+    view.unmount();
+    // A tab opened in the background connects once it is looked at.
+    visibility.mockReturnValue("hidden");
+    const background = render(<Probe id="b" />);
+    await act(async () => {});
+    expect(FakeEventSource.instances).toHaveLength(2);
+    background.unmount();
+    visibility.mockRestore();
+  });
+
   it("settles with empty counts when the first load fails", async () => {
     // A failed request must not leave the indicator loading forever (a project with no cached entry yet).
     mockProjectId = "p-failing";
@@ -146,6 +170,32 @@ it("keeps the newest forced refresh when an older request resolves later", async
     jest.useRealTimers();
     mockProjectId = "p1";
   }
+});
+
+it("shows the newest data when a direct caller's request overtook the one of the display", async () => {
+  mockProjectId = "p-overtaken";
+  try {
+    const answers: ((value: unknown) => void)[] = [];
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const view = render(<Probe id="overtaken" />);
+    const direct = getExecutionsData("p-overtaken", true);
+    const answer = (running: object[]) => ({ ok: true, json: async () => ({ running, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { answers[1](answer([])); await direct; });
+    await act(async () => { answers[0](answer(running)); });
+    await waitFor(() => expect(view.getByTestId("overtaken")).toHaveTextContent("0/2"));
+    view.unmount();
+  } finally {
+    mockProjectId = "p1";
+  }
+});
+
+it("loads the list anew instead of from the cache when asked for a fresh one", async () => {
+  await getExecutionsData("p-fresh");
+  await getExecutionsData("p-fresh");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await getExecutionsData("p-fresh", true);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it("shows a slow response while a newer refresh is still in flight", async () => {

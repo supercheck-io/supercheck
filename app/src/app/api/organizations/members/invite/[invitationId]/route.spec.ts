@@ -51,6 +51,29 @@ it("keeps the project assignment text in a resent invitation email", async () =>
   expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectInfo: expect.stringContaining("Alpha") }));
 });
 
+it("does not resend an invitation whose projects were all deleted, and says what to do", async () => {
+  (db.select as jest.Mock).mockReset()
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }) }) })
+    .mockReturnValue({ from: () => ({ where: async () => [] }) });
+  const sendEmail = jest.fn(async () => ({ success: true }));
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });
+  const res = await POST(req("POST"), ctx);
+  expect(res.status).toBe(400);
+  expect((await res.json()).error).toBe("The projects in this invitation were deleted. Cancel it and invite this person again.");
+  expect(sendEmail).not.toHaveBeenCalled();
+  expect(insertWithinPlanLimit).not.toHaveBeenCalled(); // no seat reserved again
+  expect(evalMock).not.toHaveBeenCalled();
+});
+
+it("reads the projects of an older invitation that stores them as JSON text", async () => {
+  (db.select as jest.Mock).mockReset()
+    .mockReturnValueOnce({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, selectedProjects: JSON.stringify(invite.selectedProjects) }] }) }) }) })
+    .mockReturnValue({ from: () => ({ where: async () => [{ name: "Alpha" }] }) });
+  (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail: async () => ({ success: true }) });
+  expect((await POST(req("POST"), ctx)).status).toBe(200);
+  expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({ projectInfo: expect.stringContaining("Alpha") }));
+});
+
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {
   const prev = { a: process.env.NEXT_PUBLIC_APP_URL, b: process.env.APP_URL, c: process.env.BETTER_AUTH_URL };
   delete process.env.NEXT_PUBLIC_APP_URL;
@@ -125,7 +148,7 @@ describe("resend slot is released when no email goes out", () => {
     expect(zremMock).toHaveBeenCalledWith(expect.stringContaining("resend"), reservedToken());
   });
   it.each([[{ ok: false, busy: true }, 503], [{ ok: false, check: { error: "full" } }, 403]])("after the seat check refuses an expired invitation (%j)", async (result, status) => {
-    (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }) }) });
+    (db.select as jest.Mock).mockReset().mockReturnValue({ from: () => ({ innerJoin: () => ({ where: () => ({ limit: async () => [{ ...invite, expiresAt: new Date(Date.now() - 1000) }] }) }), where: async () => [{ name: "Alpha" }] }) });
     (insertWithinPlanLimit as jest.Mock).mockResolvedValue(result);
     const sendEmail = jest.fn();
     (EmailService.getInstance as jest.Mock).mockReturnValue({ sendEmail });

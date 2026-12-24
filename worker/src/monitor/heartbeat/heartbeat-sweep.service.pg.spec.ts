@@ -36,13 +36,24 @@ suite('heartbeat sweep (PostgreSQL)', () => {
   let presetProvider: string;
 
   let sendDelayMs = 0;
-  let onSend: (() => void) | undefined;
+  let channelsDown = false;
+  let onSend: (() => void | Promise<void>) | undefined;
   const sent: string[] = [];
   const notificationService = {
     sendNotificationToMultipleProviders: jest.fn(
       async (providers: Array<{ id: string }>, payload: { type: string }) => {
-        onSend?.();
+        await onSend?.();
         if (sendDelayMs) await new Promise((r) => setTimeout(r, sendDelayMs));
+        if (channelsDown)
+          return {
+            success: 0,
+            failed: providers.length,
+            results: providers.map((provider) => ({
+              provider,
+              success: false,
+              error: 'HTTP 500',
+            })),
+          };
         for (const provider of providers)
           sent.push(`${payload.type}:${provider.id}`);
         return {
@@ -117,6 +128,7 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     usage.shouldBlockExecution.mockResolvedValue({ blocked: false });
     sent.length = 0;
     sendDelayMs = 0;
+    channelsDown = false;
     onSend = undefined;
     await client`TRUNCATE monitors, organization CASCADE`;
     const [org] = await db
@@ -347,6 +359,258 @@ suite('heartbeat sweep (PostgreSQL)', () => {
     );
     // The ping ends the miss episode, so the next miss is not held back by the old one.
     expect(monitor.heartbeatState).not.toHaveProperty('lastMissedAt');
+  });
+
+  describe('when no channel accepts the alert', () => {
+    const leaseRunsOut = (id: string) =>
+      setState(id, { leaseUntil: new Date(Date.now() - 1000).toISOString() });
+
+    it.each(['missed', 'fail'])(
+      'sends the Down alert of a %s run again, without a second result',
+      async (kind) => {
+        const id = await seedHeartbeat({
+          pingAgoMin: kind === 'missed' ? 80 : 5,
+        });
+        if (kind === 'fail') await ping(id, 'fail');
+        channelsDown = true;
+        await newSweep().sweep();
+        const [first] = await results(id);
+        expect(first).toMatchObject({ isUp: false });
+        expect((await monitorRow(id)).status).toBe('down');
+
+        channelsDown = false;
+        await newSweep().sweep();
+        expect(sent).toEqual([]); // the lease spaces the attempts
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+
+        expect(sent.sort()).toEqual(
+          [
+            `monitor_failure:${customProvider}`,
+            `monitor_failure:${presetProvider}`,
+          ].sort(),
+        );
+        const rows = await results(id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].alertsSentForFailure).toBe(1);
+        const state = (await monitorRow(id)).heartbeatState;
+        expect(state).not.toHaveProperty('alertRetry');
+        expect(state).not.toHaveProperty('leaseUntil');
+        if (kind === 'missed')
+          expect(state?.lastMissedAt).toBe(first.checkedAt.toISOString());
+        await newSweep().sweep();
+        expect(sent).toHaveLength(2);
+      },
+    );
+
+    it('sends the Recovered alert again', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 80 });
+      await newSweep().sweep();
+      sent.length = 0;
+      await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(sent).toContain(`monitor_recovery:${customProvider}`);
+      expect(await results(id)).toHaveLength(2);
+    });
+
+    it.each([true, false])(
+      'sends the Down alert of a /fail that a ping followed at once (recovery alerts on: %s)',
+      async (alertOnRecovery) => {
+        const id = await seedHeartbeat({ pingAgoMin: 5 });
+        await client`UPDATE monitors SET alert_config = alert_config || ${JSON.stringify({ alertOnRecovery })}::jsonb WHERE id = ${id}`;
+        await ping(id, 'fail');
+        await ping(id);
+        channelsDown = true;
+        await newSweep().sweep();
+        expect((await monitorRow(id)).status).toBe('up');
+        channelsDown = false;
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+        await newSweep().sweep();
+
+        expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+          `monitor_failure:${customProvider}`,
+          ...(alertOnRecovery ? [`monitor_recovery:${customProvider}`] : []),
+        ]);
+        expect((await results(id)).map((row) => row.isUp)).toEqual([
+          false,
+          true,
+        ]);
+        const monitor = await monitorRow(id);
+        expect(monitor.status).toBe('up');
+        expect(monitor.heartbeatState).not.toHaveProperty('alertRetry');
+        expect(monitor.heartbeatState).not.toHaveProperty('leaseUntil');
+      },
+    );
+
+    it('leaves the heartbeat Up while it sends the alert of an overtaken /fail again', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      // A linked status page follows the monitor's status, and sending can take minutes.
+      const during: string[] = [];
+      onSend = async () => {
+        during.push((await monitorRow(id)).status);
+      };
+      for (let i = 0; i < 2; i++) {
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+      }
+      channelsDown = false;
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(new Set(during)).toEqual(new Set(['up']));
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
+    });
+
+    it('counts the attempts for the /fail, however many pings arrive meanwhile', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      channelsDown = true;
+      for (const attempts of [1, 2, 3, 4, undefined]) {
+        await ping(id);
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+        expect(
+          (await monitorRow(id)).heartbeatState?.alertRetry?.attempts,
+        ).toBe(attempts);
+      }
+    });
+
+    it('keeps trying the Recovered alert when the Down alert took all its attempts', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      channelsDown = true;
+      for (let i = 0; i < 4; i++) {
+        await newSweep().sweep();
+        await leaseRunsOut(id);
+      }
+      await ping(id);
+      // The channel is back for the Down alert only.
+      let sends = 0;
+      onSend = () => {
+        channelsDown = ++sends > 1;
+      };
+      await newSweep().sweep();
+      onSend = undefined;
+      channelsDown = false;
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
+    });
+
+    // Both as the app does it.
+    const moveDeadline = (id: string) =>
+      client`UPDATE monitors SET heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
+    const pauseAndResume = async (id: string) => {
+      await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
+      await leaseRunsOut(id);
+      await client`UPDATE monitors SET status = 'pending' WHERE id = ${id}`;
+      await moveDeadline(id);
+    };
+
+    it.each([
+      ['overtaken by a ping', true, 'up'],
+      ['that is the newest ping', false, 'pending'],
+    ])(
+      'forgets a /fail from before a pause %s',
+      async (_name, overtaken, status) => {
+        const id = await seedHeartbeat({ pingAgoMin: 5 });
+        await ping(id, 'fail');
+        if (overtaken) await ping(id);
+        channelsDown = true;
+        await newSweep().sweep();
+        channelsDown = false;
+        const stored = (await results(id)).length;
+        await pauseAndResume(id);
+        await newSweep().sweep();
+        expect(sent).toEqual([]);
+        expect((await monitorRow(id)).status).toBe(status);
+        expect(await results(id)).toHaveLength(stored);
+      },
+    );
+
+    it('still says that an outage announced before a pause is over', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      await leaseRunsOut(id);
+      // The Down alert gets through late, the Recovered alert not before the pause.
+      let sends = 0;
+      onSend = () => {
+        channelsDown = ++sends > 1;
+      };
+      await newSweep().sweep();
+      onSend = undefined;
+      channelsDown = false;
+      await pauseAndResume(id);
+      for (let i = 0; i < 2; i++) {
+        await ping(id);
+        await newSweep().sweep();
+      }
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
+    });
+
+    it('goes on with a /fail when only the deadline was moved', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      // Cancelling the deletion of an organization keeps the status of its monitors.
+      await moveDeadline(id);
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(sent).toContain(`monitor_failure:${customProvider}`);
+    });
+
+    it('goes on with a ping that arrives before the next attempt', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 80 });
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      await ping(id);
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect((await monitorRow(id)).status).toBe('up');
+      expect((await results(id)).map((row) => row.isUp)).toEqual([false, true]);
+      expect((await monitorRow(id)).heartbeatState).not.toHaveProperty(
+        'alertRetry',
+      );
+    });
+
+    it('gives up after five attempts and waits for the next interval', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 80 });
+      channelsDown = true;
+      for (let i = 0; i < 7; i++) {
+        await newSweep().sweep();
+        await leaseRunsOut(id);
+      }
+      expect(
+        notificationService.sendNotificationToMultipleProviders,
+      ).toHaveBeenCalledTimes(5);
+      expect(await results(id)).toHaveLength(1);
+      expect((await monitorRow(id)).heartbeatState).toHaveProperty(
+        'lastMissedAt',
+      );
+    });
   });
 
   it('/fail goes down at once', async () => {

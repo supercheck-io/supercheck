@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isCloudHosted } from "@/lib/feature-flags";
 import { HEARTBEAT_MAX_GRACE_MINUTES } from "@/lib/heartbeat/state";
 import { validateHeartbeatSchedule } from "@/lib/heartbeat/schedule";
 
@@ -331,6 +332,20 @@ export function validateHeaders(headers: unknown): MonitorValidationResult {
   return { success: true };
 }
 
+/** Ports the Supercheck Cloud locations cannot connect to: a check there would report every service as down. */
+const CLOUD_UNREACHABLE_PORTS = [2379, 2380, 6443, 9100, 9345, 10250, 10255];
+
+/** The port a check connects to, when this write sets it. A saved monitor stays editable otherwise. */
+function sentPort(incomingTarget: unknown, incomingConfig: unknown, storedConfig: unknown): number | null {
+  if (typeof incomingTarget === "string" && /^https?:/i.test(incomingTarget) && URL.canParse(incomingTarget)) return Number(new URL(incomingTarget).port);
+  const port = isRecord(incomingConfig) ? incomingConfig.port : undefined;
+  return typeof port === "number" && port !== (isRecord(storedConfig) ? storedConfig.port : undefined) ? port : null;
+}
+
+const HEARTBEAT_KEYS = ["graceMinutes", "cron", "timezone"];
+/** Heartbeat settings that are easy to place directly in `config`, where nothing reads them. */
+const MISPLACED_HEARTBEAT_KEYS = [...HEARTBEAT_KEYS, "cronExpression"];
+
 /** Matches the monitors.target varchar(2048) column. */
 export const MAX_TARGET_LENGTH = 2048;
 
@@ -374,6 +389,11 @@ export function validateMonitorConfiguration({
     }
   }
 
+  const port = sentPort(incomingTarget, incomingConfig, storedConfig);
+  if (port && CLOUD_UNREACHABLE_PORTS.includes(port) && isCloudHosted()) {
+    return invalid("Invalid monitor target", `Supercheck Cloud cannot connect to port ${port}, so a check there would always fail. Use another port`);
+  }
+
   // Only headers the client sent: stored legacy headers must not block a pause or rename.
   if (isRecord(incomingConfig) && incomingConfig.headers !== undefined) {
     const headersResult = validateHeaders(incomingConfig.headers);
@@ -405,6 +425,12 @@ export function validateMonitorConfiguration({
     if (target !== undefined && target !== null && target !== "") {
       return invalid("Invalid monitor target", "target must be empty for heartbeat monitors");
     }
+    const misplaced = isRecord(incomingConfig)
+      ? MISPLACED_HEARTBEAT_KEYS.find((key) => incomingConfig[key] != null && !(isRecord(storedConfig) && key in storedConfig))
+      : undefined;
+    if (misplaced) {
+      return invalid("Invalid monitor configuration", `config.${misplaced} is not supported. Use ${HEARTBEAT_KEYS.join(", ")} inside config.heartbeat`);
+    }
     const heartbeat = monitorConfig.heartbeat;
     if (heartbeat !== undefined && heartbeat !== null) {
       const grace = isRecord(heartbeat) ? heartbeat.graceMinutes : undefined;
@@ -416,6 +442,14 @@ export function validateMonitorConfiguration({
           "Invalid monitor configuration",
           `config.heartbeat.graceMinutes must be a whole number between 1 and ${HEARTBEAT_MAX_GRACE_MINUTES}`,
         );
+      }
+      // A misplaced schedule would be ignored and the monitor would expect a ping at its default interval.
+      // A key saved before this rule is sent back by every edit and must not block it.
+      const sent = isRecord(incomingConfig) && isRecord(incomingConfig.heartbeat) ? incomingConfig.heartbeat : {};
+      const stored = isRecord(storedConfig) && isRecord(storedConfig.heartbeat) ? storedConfig.heartbeat : {};
+      const unknownKey = Object.keys(sent).find((key) => !HEARTBEAT_KEYS.includes(key) && !(key in stored));
+      if (unknownKey) {
+        return invalid("Invalid monitor configuration", `config.heartbeat.${unknownKey} is not supported. Use ${HEARTBEAT_KEYS.join(", ")}`);
       }
       const scheduleError = validateHeartbeatSchedule(heartbeat.cron, heartbeat.timezone);
       if (scheduleError) return invalid("Invalid monitor configuration", scheduleError);

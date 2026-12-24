@@ -24,6 +24,7 @@ import {
     TableCell,
     TableHead,
     TableHeader,
+    TableMessageRow,
     TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -191,11 +192,9 @@ export function RequirementTestDataTable({
                                 </TableRow>
                             ))
                         ) : (
-                            <TableRow>
-                                <TableCell colSpan={columns.length} className="h-24 text-center">
-                                    No linked tests found.
-                                </TableCell>
-                            </TableRow>
+                            <TableMessageRow colSpan={columns.length}>
+                                No linked tests found.
+                            </TableMessageRow>
                         )}
                     </TableBody>
                 </Table>

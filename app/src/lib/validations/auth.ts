@@ -7,6 +7,7 @@ import { z } from "zod";
  */
 export const signupEmailSchema = z
   .string()
+  .trim()
   .min(1, "Email is required")
   .email("Please enter a valid email address")
   .max(255, "Email must be 255 characters or less");
@@ -35,17 +36,22 @@ export const passwordSchema = z
   );
 
 /**
- * Name validation schema
+ * A person's name in any language. The verification email greets the person by it, at an address nobody has
+ * confirmed yet, so nothing that a mail app would turn into a link is accepted. The length is checked before
+ * trimming, because the server stores the name as it was sent.
  */
 export const nameSchema = z
   .string()
+  .max(100, "Name must be 100 characters or less")
+  .trim()
   .min(1, "Name is required")
   .min(2, "Name must be at least 2 characters")
-  .max(100, "Name must be 100 characters or less")
   .regex(
-    /^[a-zA-Z\s\-']+$/,
-    "Name can only contain letters, spaces, hyphens, and apostrophes"
-  );
+    // With the joiners of Persian and Indic names (U+200C, U+200D) and the Catalan middle dot.
+    /^(?=.*\p{L})[\p{L}\p{M}\p{N}\p{Zs}\u200C\u200D\-'’.,()·]+$/u,
+    "Name can only contain letters, numbers, spaces, hyphens, apostrophes, periods, commas and parentheses"
+  )
+  .regex(/^(?!.*\.[\p{L}\p{M}\p{N}\u200C\u200D]{2})/u, "Put a space after the period in your name");
 
 /**
  * Login form schema

@@ -1,3 +1,5 @@
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import type * as schema from '../db/schema';
 import { evaluateAgentRunWarning } from './agent-run-warning';
@@ -64,6 +66,25 @@ describe('evaluateAgentRunWarning', () => {
       'Agent run failed (2 of 3 before an incident); pass rate 60% over 10 attempts',
       'agent_run_failed:outage-7',
     );
+  });
+
+  it('counts the streak without results that arrived too late to count', async () => {
+    const where = jest.fn();
+    const chain: Record<string, unknown> = {};
+    chain.from = () => chain;
+    chain.where = (condition: SQL) => {
+      where(condition);
+      return chain;
+    };
+    chain.orderBy = () => chain;
+    chain.limit = () => Promise.resolve([]);
+    const db = {
+      select: () => chain,
+    } as unknown as PostgresJsDatabase<typeof schema>;
+    await evaluateAgentRunWarning(db, alerts, 'm1', [failedAgent]);
+    expect(
+      new PgDialect().sqlToQuery(where.mock.calls[0][0] as SQL).sql,
+    ).toContain('superseded');
   });
 
   it('falls back to the result id as the streak key, and omits the pass rate without one', async () => {
