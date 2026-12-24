@@ -1689,7 +1689,8 @@ describe('K6ExecutionService', () => {
       mockVariableResolverService.resolveProjectVariables.mockResolvedValueOnce(
         {
           variables: {},
-          secrets: { TOKEN: 'super-secret-value' },
+          // A secret spelled like a k6 field must not hide the numbers read from it.
+          secrets: { TOKEN: 'super-secret-value', WORD: 'http_reqs' },
           files: {},
         },
       );
@@ -1700,7 +1701,8 @@ describe('K6ExecutionService', () => {
         organizationId: 'org-1',
         projectId: 'project-1',
         tests: [],
-        script: "export default function() { getSecret('TOKEN'); }",
+        script:
+          "export default function() { getSecret('TOKEN'); getSecret('WORD'); }",
         location: 'local',
       });
 

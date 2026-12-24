@@ -515,20 +515,34 @@ function scrubText(text: string, variants: string[]): string {
   return out;
 }
 
-/** Parsed JSON with the secrets in its texts and keys replaced, as in a report file. */
-export function scrubJson<T>(json: T, secrets: Record<string, string>): T {
+/**
+ * Parsed JSON with the secrets in its texts and keys replaced, as in a report file. `fieldNames` are the names of the
+ * format itself: they hold nothing of the script's, and a reader needs them.
+ */
+export function scrubJson<T>(
+  json: T,
+  secrets: Record<string, string>,
+  fieldNames: ReadonlySet<string> = new Set(),
+): T {
   const variants = secretRedactionVariants(secrets);
   if (variants.length === 0) return json;
   const scrub = (value: unknown): unknown => {
     if (typeof value === 'string') return scrubText(value, variants);
     if (Array.isArray(value)) return value.map(scrub);
     if (value === null || typeof value !== 'object') return value;
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [
-        scrubText(key, variants),
-        scrub(item),
-      ]),
-    );
+    const entries = new Map<string, unknown>();
+    const repeats = new Map<string, number>();
+    for (const [key, item] of Object.entries(value)) {
+      const name = fieldNames.has(key) ? key : scrubText(key, variants);
+      let unique = name;
+      // Names that differed only in a secret are the same now; every entry stays.
+      for (let n = repeats.get(name) ?? 2; entries.has(unique); n++) {
+        unique = `${name} (${n})`;
+        repeats.set(name, n + 1);
+      }
+      entries.set(unique, scrub(item));
+    }
+    return Object.fromEntries(entries);
   };
   return scrub(json) as T;
 }

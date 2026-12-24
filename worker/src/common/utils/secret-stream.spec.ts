@@ -7,6 +7,7 @@ import {
   readZip,
   OUTPUT_TRUNCATED_NOTE,
   redactConsoleText,
+  scrubJson,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from './secret-stream';
@@ -276,6 +277,39 @@ describe('scrubSecretsFromReportDir', () => {
     ).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('big.html'));
     warn.mockRestore();
+  });
+});
+
+describe('scrubJson', () => {
+  const secrets = { A: 'token-alpha', B: 'token-bravo', C: 'metrics' };
+
+  it('keeps every entry whose name differs only in a secret', () => {
+    expect(
+      scrubJson(
+        {
+          'time{t:token-alpha}': 1,
+          'time{t:token-bravo}': 2,
+          'time{t:[SECRET]} (2)': 3,
+          time: 4,
+        },
+        secrets,
+      ),
+    ).toEqual({
+      'time{t:[SECRET]}': 1,
+      'time{t:[SECRET]} (2)': 2,
+      'time{t:[SECRET]} (2) (2)': 3,
+      time: 4,
+    });
+  });
+
+  it('keeps the names that belong to the format, and only as a whole', () => {
+    expect(
+      scrubJson(
+        { metrics: { 'my metrics': 'metrics' } },
+        secrets,
+        new Set(['metrics']),
+      ),
+    ).toEqual({ metrics: { 'my [SECRET]': '[SECRET]' } });
   });
 });
 

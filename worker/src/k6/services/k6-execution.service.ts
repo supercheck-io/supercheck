@@ -148,6 +148,24 @@ export interface K6ExecutionResult {
   consoleOutput: string | null;
 }
 
+/** k6's own names in summary.json that the run's numbers are read from. */
+const K6_SUMMARY_FIELDS = new Set([
+  'metrics',
+  'http_reqs',
+  'http_req_duration',
+  'http_req_failed',
+  'vus',
+  'vus_max',
+  'count',
+  'rate',
+  'avg',
+  'max',
+  'value',
+  'passes',
+  'p(95)',
+  'p(99)',
+]);
+
 /** Reject nonsense env values (e.g. "60m" parses to 60) that would kill runs instantly. */
 const MIN_EXECUTION_TIMEOUT_MS = 1000;
 
@@ -871,7 +889,7 @@ export class K6ExecutionService {
         billableMs: totalBillableMs,
         billingVirtualUsers,
         // Stored with the run, so it is masked like the uploaded summary.json.
-        summary: scrubJson(summary, redactionSecrets),
+        summary: scrubJson(summary, redactionSecrets, K6_SUMMARY_FIELDS),
         thresholdsPassed,
         reportUrl,
         summaryUrl,
