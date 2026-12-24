@@ -208,11 +208,13 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 </Accordion>
 <Accordion title="tests.playwright and tests.k6" id="tests-playwright">
 
-| Field | Type | Description |
-|---|---|---|
-| `tests.playwright.testMatch` | `string` | Glob pattern for Playwright test files |
-| `tests.playwright.browser` | `string` | Browser for local execution (`chromium`, `firefox`, or `webkit`; default `chromium`) |
-| `tests.k6.testMatch` | `string` | Glob pattern for k6 test files |
+The whole section is optional. Anything you leave out uses the default.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `tests.playwright.testMatch` | `string` | `_supercheck_/playwright/**/*.pw.ts` | Glob pattern for Playwright test files |
+| `tests.playwright.browser` | `string` | `chromium` | Browser for local execution (`chromium`, `firefox`, or `webkit`) |
+| `tests.k6.testMatch` | `string` | `_supercheck_/k6/**/*.k6.ts` | Glob pattern for k6 test files |
 
 </Accordion>
 <Accordion title="jobs[]" id="jobs">

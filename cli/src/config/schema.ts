@@ -79,13 +79,23 @@ export function unknownAlertConfigKeys(config: { monitors?: Array<{ name: string
 
 // --- Playwright & k6 ---
 
+export const DEFAULT_TEST_MATCH = { playwright: '_supercheck_/playwright/**/*.pw.ts', k6: '_supercheck_/k6/**/*.k6.ts' }
+
+/** Where test files are looked for. A config without a `tests` section uses the defaults: "no patterns" would read as "no local tests", and `deploy --delete` would remove them all. */
+export function testPatterns(config: { tests?: { playwright?: { testMatch?: string }; k6?: { testMatch?: string } } }): { playwright: string; k6: string } {
+  return {
+    playwright: config.tests?.playwright?.testMatch ?? DEFAULT_TEST_MATCH.playwright,
+    k6: config.tests?.k6?.testMatch ?? DEFAULT_TEST_MATCH.k6,
+  }
+}
+
 export const playwrightTestConfigSchema = z.object({
-  testMatch: z.string().default('_supercheck_/playwright/**/*.pw.ts'),
+  testMatch: z.string().default(DEFAULT_TEST_MATCH.playwright),
   browser: z.enum(['chromium', 'firefox', 'webkit']).default('chromium'),
 }).strict()
 
 export const k6TestConfigSchema = z.object({
-  testMatch: z.string().default('_supercheck_/k6/**/*.k6.ts'),
+  testMatch: z.string().default(DEFAULT_TEST_MATCH.k6),
 }).strict()
 
 export const testsConfigSchema = z.object({

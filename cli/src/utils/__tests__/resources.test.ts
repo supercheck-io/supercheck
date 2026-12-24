@@ -293,6 +293,21 @@ describe('buildLocalResources', () => {
     expect(resources[0]?.type).toBe('job')
     expect(resources[0]?.definition.status).toBeUndefined()
   })
+
+  // Without this, `deploy --delete` planned to remove every remote test.
+  it.each([
+    ['no tests section', {}],
+    ['only a playwright section', { tests: { playwright: {} } }],
+    ['only a k6 section', { tests: { k6: {} } }],
+  ])('finds the scripts in the default folders with %s', (_name, extra) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'supercheck-resources-'))
+    for (const [folder, file] of [['playwright', 'home.pw.ts'], ['k6', 'load.k6.ts']]) {
+      mkdirSync(join(cwd, '_supercheck_', folder), { recursive: true })
+      writeFileSync(join(cwd, '_supercheck_', folder, file), 'export default function () {}\n')
+    }
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'o', project: 'p' }, ...extra })
+    expect(buildLocalResources(config, cwd).map((resource) => resource.name).sort()).toEqual(['k6/load.k6.ts', 'playwright/home.pw.ts'])
+  })
 })
 
 describe('fetchRemoteResources requirement scope', () => {

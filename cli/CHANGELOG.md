@@ -38,6 +38,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
 - **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
+- **Configs without a `tests` section.** Test files in the default `_supercheck_/` folders are now found by every command. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests.
 
 ## [0.9.0] - 2026-12-19
 

@@ -8,6 +8,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { ApiClient } from '../api/client.js'
 import { loadConfig } from '../config/loader.js'
+import { testPatterns } from '../config/schema.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { logger } from '../utils/logger.js'
 import { getOutputFormat, output, outputDetail, outputMutation, outputPagination } from '../output/formatter.js'
@@ -462,10 +463,7 @@ jobCommand
         throw new CLIError(`Job ${options.id} has no tests.`, ExitCode.GeneralError)
       }
 
-      const patterns = {
-        playwright: config.tests?.playwright?.testMatch,
-        k6: config.tests?.k6?.testMatch,
-      }
+      const patterns = testPatterns(config)
 
       const localTests = resolveJobLocalTests(cwd, tests, patterns)
 

@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSy
 import { resolve, dirname } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { tryLoadConfig } from '../config/loader.js'
+import { testPatterns } from '../config/schema.js'
 import { getStoredBaseUrl, getStoredOrganization, getStoredProject } from '../auth/store.js'
 import { logger } from '../utils/logger.js'
 import { ensureGitignoreEntries } from '../utils/gitignore.js'
@@ -747,11 +748,11 @@ export function generateConfigContent(opts: {
   parts.push('  // Test file patterns — Playwright (.pw.ts) and k6 (.k6.ts) scripts')
   parts.push('  tests: {')
   parts.push('    playwright: {')
-  parts.push(`      testMatch: ${JSON.stringify(opts.tests?.playwright?.testMatch ?? '_supercheck_/playwright/**/*.pw.ts')},`)
+  parts.push(`      testMatch: ${JSON.stringify(testPatterns(opts).playwright)},`)
   parts.push(`      browser: ${JSON.stringify(opts.tests?.playwright?.browser ?? 'chromium')},`)
   parts.push('    },')
   parts.push('    k6: {')
-  parts.push(`      testMatch: ${JSON.stringify(opts.tests?.k6?.testMatch ?? '_supercheck_/k6/**/*.k6.ts')},`)
+  parts.push(`      testMatch: ${JSON.stringify(testPatterns(opts).k6)},`)
   parts.push('    },')
   parts.push('  },')
 
@@ -986,8 +987,7 @@ export const pullCommand = new Command('pull')
     const obsoletePaths = new Map<string, string>()
     if (existing) {
       const state = managedState(client, context, existing.configPath)
-      const patterns = { playwright: existing.config.tests?.playwright?.testMatch, k6: existing.config.tests?.k6?.testMatch }
-      for (const file of discoverFiles(cwd, patterns)) {
+      for (const file of discoverFiles(cwd, testPatterns(existing.config))) {
         const name = file.relativePath.replace(/^_supercheck_\//, '')
         try {
           const id = state.resolve('test', name)

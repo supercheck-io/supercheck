@@ -1,5 +1,6 @@
 import { ensureGitignoreEntries } from './gitignore.js'
 import { CLIError, ExitCode } from './errors.js'
+import { DEFAULT_TEST_MATCH } from '../config/schema.js'
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -17,7 +18,7 @@ export function createTempPlaywrightConfig(cwd: string, testMatch?: string | str
   ensureGitignoreEntries(cwd)
   const dir = mkdtempSync(join(cwd, '.supercheck-playwright-'))
   const filePath = join(dir, 'playwright.supercheck.config.mjs')
-  const match = testMatch ?? '_supercheck_/playwright/**/*.pw.ts'
+  const match = testMatch ?? DEFAULT_TEST_MATCH.playwright
 
   const contents = [
     "import { defineConfig } from '@playwright/test'",
