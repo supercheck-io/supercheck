@@ -14,6 +14,7 @@ import {
   createSecretStream,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
+  redactSecretsInJson,
 } from '../../common/utils/secret-stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -867,7 +868,8 @@ export class K6ExecutionService {
         durationMs: Date.now() - startTime,
         billableMs: totalBillableMs,
         billingVirtualUsers,
-        summary,
+        // Stored, shown and sent to AI analysis. The verdict above reads the original names.
+        summary: redactSecretsInJson(summary, redactionSecrets),
         thresholdsPassed,
         reportUrl,
         summaryUrl,
@@ -1336,7 +1338,7 @@ export class K6ExecutionService {
     // Check each metric's thresholds for failures
     // Each threshold has an "ok" property: true=passed, false=failed
     const summaryMetrics = summary.metrics as Record<string, unknown>;
-    for (const [metricName, metric] of Object.entries(summaryMetrics)) {
+    for (const metric of Object.values(summaryMetrics)) {
       if (!metric || typeof metric !== 'object') {
         continue;
       }
@@ -1346,15 +1348,14 @@ export class K6ExecutionService {
 
       // If this metric has thresholds, check if any failed
       if (thresholds && typeof thresholds === 'object') {
-        for (const [thresholdName, threshold] of Object.entries(
+        for (const threshold of Object.values(
           thresholds as Record<string, unknown>,
         )) {
           const thresholdData = threshold as Record<string, unknown> | null;
           // If ok is false, this threshold failed
           if (thresholdData && thresholdData.ok === false) {
-            this.logger.warn(
-              `Threshold failed: ${metricName} - ${thresholdName}`,
-            );
+            // No names: they come from the script and can hold a secret.
+            this.logger.warn('A k6 threshold failed');
             return false;
           }
         }

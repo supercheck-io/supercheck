@@ -8,6 +8,7 @@ import {
   readZip,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
+  redactSecretsInJson,
 } from './secret-stream';
 
 describe('secret console stream', () => {
@@ -294,4 +295,20 @@ describe('maskSecrets', () => {
     // About 20 ms; comparing the secret again at every position takes seconds.
     expect(performance.now() - started).toBeLessThan(1000);
   });
+});
+
+it('removes secrets from parsed JSON, in keys, lists and nested values', () => {
+  const input = {
+    'url:https://x/?key=super%20secret': [{ note: 'is super secret' }, 3, null],
+    count: 12,
+    short: 'ab',
+  };
+  expect(
+    redactSecretsInJson(input, { A: 'super secret', SHORT: 'ab' }),
+  ).toEqual({
+    'url:https://x/?key=[SECRET]': [{ note: 'is [SECRET]' }, 3, null],
+    count: 12,
+    short: 'ab',
+  });
+  expect(redactSecretsInJson(null, { A: 'super secret' })).toBeNull();
 });

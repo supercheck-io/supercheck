@@ -137,6 +137,9 @@ describe('ExecutionService', () => {
     expect(testsNotRunError(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(
       'No test found in the script of: a, b, c, d, e and 2 more',
     );
+    expect(testsNotRunError(['two\nlines'])).toBe(
+      'No test found in the script of: two lines',
+    );
   });
 });
 

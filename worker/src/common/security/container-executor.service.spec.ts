@@ -2234,6 +2234,42 @@ describe('ContainerExecutorService', () => {
       }
     });
 
+    it.each([
+      ['Error', undefined],
+      ['OOMKilled', 'OOMKilled'],
+      ['StartError', 'Cancellation requested by user'],
+    ])(
+      'ignores a termination message the script can write (%s)',
+      async (reason, message) => {
+        service['coreApi'] = {
+          readNamespacedPod: jest.fn().mockResolvedValue({
+            status: {
+              containerStatuses: [
+                {
+                  name: 'execution',
+                  state: {
+                    terminated: {
+                      exitCode: 1,
+                      reason,
+                      message: 'Cancellation requested by user',
+                    },
+                  },
+                },
+              ],
+            },
+          }),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        const outcome = await service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          5_000,
+          { startedAtMs: null, finishedAtMs: null },
+          jest.fn(),
+        );
+        expect(outcome.message).toBe(message);
+      },
+    );
+
     it('checks for completion once more before reporting a timeout', async () => {
       const base = Date.UTC(2024, 0, 1);
       let now = base;

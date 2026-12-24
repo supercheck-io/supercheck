@@ -2717,9 +2717,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             pod.status?.conditions?.some(
               (c) => c.type === 'DisruptionTarget' && c.status === 'True',
             ) === true,
+          // A script that ran can write its own termination message, so only a container that did not run has one.
           message:
-            terminated.message ||
-            (terminated.reason === 'Error' ? undefined : terminated.reason),
+            terminated.reason === 'Error'
+              ? undefined
+              : terminated.reason === 'OOMKilled'
+                ? terminated.reason
+                : terminated.message || terminated.reason,
         };
       }
 

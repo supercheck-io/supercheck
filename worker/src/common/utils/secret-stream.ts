@@ -114,6 +114,25 @@ export function secretRedactionVariants(
     .sort((a, b) => b.length - a.length);
 }
 
+/** A copy of parsed JSON without the secrets, in its keys too: k6 puts threshold names and URL tags there. */
+export function redactSecretsInJson<T>(
+  value: T,
+  secrets: Record<string, string>,
+): T {
+  const variants = secretRedactionVariants(secrets);
+  if (variants.length === 0) return value;
+  const text = (s: string) => maskSecrets(s, variants);
+  const walk = (node: unknown): unknown => {
+    if (typeof node === 'string') return text(node);
+    if (Array.isArray(node)) return node.map(walk);
+    if (node === null || typeof node !== 'object') return node;
+    return Object.fromEntries(
+      Object.entries(node).map(([key, child]) => [text(key), walk(child)]),
+    );
+  };
+  return walk(value) as T;
+}
+
 // Playwright's HTML reporter keeps the whole report (test errors, steps) as a deflated zip inside this
 // <template> in index.html, where a plain text replace can never match a secret.
 const EMBEDDED_REPORT =

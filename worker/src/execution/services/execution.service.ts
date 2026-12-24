@@ -64,7 +64,8 @@ export const NO_REPORT_ERROR =
 
 /** Why a job failed although no test did. */
 export function testsNotRunError(names: string[]): string {
-  const shown = names.slice(0, 5).join(', ');
+  // On one line, or the run page and alerts would not show it on Cloud.
+  const shown = names.slice(0, 5).join(', ').replace(/\s+/g, ' ');
   const more = names.length > 5 ? ` and ${names.length - 5} more` : '';
   return `No test found in the script of: ${shown}${more}`;
 }
