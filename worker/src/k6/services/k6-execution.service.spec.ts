@@ -2250,6 +2250,17 @@ describe('K6ExecutionService', () => {
           reportUrl: null,
           logsUrl: scrubFails ? null : 'https://example.com/run/console.log',
         });
+        // Without this location the app refuses the summary and console files too.
+        expect(
+          (mockDbService as unknown as { storeReportMetadata: jest.Mock })
+            .storeReportMetadata,
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({
+            s3Url: scrubFails
+              ? undefined
+              : 'https://example.com/run/index.html',
+          }),
+        );
       },
     );
 

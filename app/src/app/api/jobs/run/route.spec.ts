@@ -98,7 +98,8 @@ describe("POST /api/jobs/run", () => {
     (addJobToQueue as jest.Mock).mockClear();
     tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
     tables.jobTests = [{ id: "t1" }, { id: "t2" }];
-    tables.tests = [{ id: "t1", title: "T", script: "stored", type: "browser" }];
+    // Nothing stored: the route must not skip the row before decoding it.
+    tables.tests = [{ id: "t1", title: "T", script: null, type: "browser" }];
 
     (decodeTestScript as jest.Mock).mockResolvedValueOnce("script").mockResolvedValueOnce("");
     expect((await run()).status).toBe(200);
