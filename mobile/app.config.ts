@@ -30,7 +30,8 @@ const config: ExpoConfig = {
   ios: {
     bundleIdentifier: "io.supercheck.app",
     supportsTablet: true,
-    icon: { light: "./assets/icon.png", dark: "./assets/icon-dark.png", tinted: "./assets/icon-tinted.png" },
+    // The same icon in dark mode, which iOS would otherwise recolour.
+    icon: { light: "./assets/icon.png", dark: "./assets/icon.png" },
     config: { usesNonExemptEncryption: false },
     // Apple does not read the manifests of statically linked packages, so their reasons are repeated here (PrivacyInfo.xcprivacy in each).
     privacyManifests: {
@@ -48,7 +49,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: "io.supercheck.app",
-    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/adaptive-icon-monochrome.png", backgroundColor: "#0b0b0d" },
+    adaptiveIcon: { foregroundImage: "./assets/adaptive-icon.png", monochromeImage: "./assets/adaptive-icon.png", backgroundColor: "#16a34a" },
     // The session is in the keystore and would not survive a restore anyway.
     allowBackup: false,
     // In Expo's template, but not used by this app.
