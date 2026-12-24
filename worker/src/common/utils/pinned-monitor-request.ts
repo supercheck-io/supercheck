@@ -268,7 +268,10 @@ export async function requestPinnedMonitorTarget(
   // wall-clock time, so a slow-drip response or a long redirect chain cannot outlive it.
   let requestConfig: AxiosRequestConfig<unknown> =
     typeof initialConfig.timeout === 'number' && initialConfig.timeout > 0
-      ? { ...initialConfig, signal: AbortSignal.timeout(initialConfig.timeout) }
+      ? {
+          ...initialConfig,
+          signal: AbortSignal.timeout(Math.ceil(initialConfig.timeout)),
+        }
       : initialConfig;
 
   for (let redirectCount = 0; ; redirectCount += 1) {

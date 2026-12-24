@@ -393,6 +393,21 @@ describe('pinned HTTP monitor requests', () => {
     ).rejects.toThrow('aborted');
   });
 
+  // A retry runs on the remaining budget in seconds, which times 1000 is not always a whole number.
+  it('accepts a fractional timeout', async () => {
+    (mockLookup as jest.Mock).mockResolvedValueOnce([
+      { address: '203.0.114.10', family: 4 },
+    ]);
+    const execute = jest.fn().mockResolvedValueOnce(response());
+    await expect(
+      requestPinnedMonitorTarget(
+        { url: 'https://monitor.example/', timeout: 29_000.5 },
+        { allowInternalTargets: false, maxRedirects: 5 },
+        execute,
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
   it('retains the explicit internal-target opt-in', async () => {
     (mockLookup as jest.Mock).mockResolvedValueOnce([
       { address: '10.0.0.5', family: 4 },
