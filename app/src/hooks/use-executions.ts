@@ -64,7 +64,7 @@ const requestGenerations = new Map<string, number>();
 // response may land while a newer request is still in flight (slow requests must not starve the cache).
 const writtenGenerations = new Map<string, number>();
 
-export async function getExecutionsData(projectId?: string | null): Promise<{
+export async function getExecutionsData(projectId?: string | null, fresh = false): Promise<{
   running: ExecutionItem[];
   queued: ExecutionItem[];
   runningCapacity: number;
@@ -74,6 +74,11 @@ export async function getExecutionsData(projectId?: string | null): Promise<{
   
   // Use a default key if no projectId provided (though caller should provide it)
   const cacheKey = projectId || "unknown";
+  if (fresh) {
+    // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
+    if (executionsCache[cacheKey]) executionsCache[cacheKey].timestamp = 0;
+    pendingFetches.delete(cacheKey);
+  }
 
   if (executionsCache[cacheKey] && (now - executionsCache[cacheKey].timestamp) < CACHE_TTL) {
     return {
@@ -188,12 +193,7 @@ const emit = () => listeners.forEach((listener) => listener());
 
 async function refreshProject(projectId: string | null, forceRefresh = false): Promise<void> {
   const key = projectId || "unknown";
-  if (forceRefresh) {
-    // Expire the entry (kept, so readers never see "loading" again) and drop any in-flight request.
-    if (executionsCache[key]) executionsCache[key].timestamp = 0;
-    pendingFetches.delete(key);
-  }
-  const dataPromise = getExecutionsData(projectId);
+  const dataPromise = getExecutionsData(projectId, forceRefresh);
   const generation = requestGenerations.get(key) ?? 0;
   const data = await dataPromise;
   // A newer response already landed and emitted; this one is stale.

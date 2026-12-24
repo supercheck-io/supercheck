@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { JobProvider, JobStatusDisplay } from "./job-context";
 import { JOB_QUERY_KEY, JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
+import { getExecutionsData } from "@/hooks/use-executions";
 
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }) }));
 jest.mock("@/hooks/use-executions", () => ({ getExecutionsData: jest.fn(async () => ({ running: [], queued: [] })) }));
@@ -70,15 +71,80 @@ describe("in a hidden tab", () => {
     view.unmount();
   });
 
-  it("stays connected while it follows a run, so the result still arrives", () => {
+  it("stays connected until the run it follows has ended, so the result still arrives", () => {
     const client = new QueryClient();
     const view = render(<QueryClientProvider client={client}><JobProvider><JobStatusDisplay jobId="j-1" dbStatus="failed" /></JobProvider></QueryClientProvider>);
     send({ runId: "r-3", jobId: "j-1", status: "running", hasJobId: true });
     const source = FakeEventSource.last!;
     show("hidden");
     expect(source.closed).toBe(false);
+    // Runs that start meanwhile are not followed: a busy project would keep the connection open for good.
+    send({ runId: "r-4", jobId: "j-2", status: "running", hasJobId: true });
+    expect(source.closed).toBe(false);
     send({ runId: "r-3", jobId: "j-1", status: "passed", hasJobId: true });
     expect(screen.getByText("Passed")).toBeInTheDocument();
+    expect(source.closed).toBe(true);
+    view.unmount();
+  });
+
+  it("catches up when shown again before the run it follows has ended", () => {
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    const view = render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
+    send({ runId: "r-5", jobId: "j-1", status: "running", hasJobId: true });
+    const source = FakeEventSource.last!;
+    show("hidden");
+    invalidate.mockClear();
+    (getExecutionsData as jest.Mock).mockClear();
+    show("visible");
+    expect(FakeEventSource.last).toBe(source);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
+    expect(getExecutionsData).toHaveBeenCalled();
+    view.unmount();
+  });
+});
+
+describe("when the connection was lost", () => {
+  const item = (runId: string, jobId: string) => ({ runId, jobId, jobName: jobId, source: "job" });
+  const list = (running: object[], queued: object[] = []) => (getExecutionsData as jest.Mock).mockResolvedValue({ running, queued });
+  const reconnect = () => act(async () => { FakeEventSource.last!.onopen!(); });
+  const mount = async (client: QueryClient) => {
+    const view = render(
+      <QueryClientProvider client={client}><JobProvider>
+        <JobStatusDisplay jobId="j-1" dbStatus="failed" /><JobStatusDisplay jobId="j-2" dbStatus="failed" />
+      </JobProvider></QueryClientProvider>,
+    );
+    await act(async () => {});
+    return view;
+  };
+  afterEach(() => list([]));
+
+  it("stops showing a run that ended meanwhile, and keeps one that still waits", async () => {
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    const view = await mount(client);
+    send({ runId: "r-1", jobId: "j-1", status: "running", hasJobId: true });
+    send({ runId: "r-2", jobId: "j-2", status: "running", hasJobId: true });
+    expect(screen.getAllByText("Running")).toHaveLength(2);
+    list([], [item("r-2", "j-2")]);
+    await reconnect();
+    expect(screen.getAllByText("Running")).toHaveLength(1);
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    // The cached list may be older than the run, so it was loaded anew.
+    expect(getExecutionsData).toHaveBeenLastCalledWith(undefined, true);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
+    view.unmount();
+  });
+
+  it("does not bring back a run whose result arrived while the list was loading", async () => {
+    const view = await mount(new QueryClient());
+    let answer!: (data: object) => void;
+    (getExecutionsData as jest.Mock).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await reconnect();
+    send({ runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true });
+    await act(async () => answer({ running: [item("r-1", "j-1")], queued: [] }));
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
     view.unmount();
   });
 });

@@ -172,6 +172,14 @@ it("keeps the newest forced refresh when an older request resolves later", async
   }
 });
 
+it("loads the list anew instead of from the cache when asked for a fresh one", async () => {
+  await getExecutionsData("p-fresh");
+  await getExecutionsData("p-fresh");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await getExecutionsData("p-fresh", true);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
 it("shows a slow response while a newer refresh is still in flight", async () => {
   jest.useFakeTimers();
   mockProjectId = "p-slow";
