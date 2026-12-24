@@ -2010,16 +2010,18 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it.each(['scrub fails', 'report.html is lost'])(
+    it.each([
+      ['scrub fails', [], false],
+      ['report.html is lost', ['run-1/report/index.html'], true],
+      ['both HTML copies are lost', ['run-1/summary.json'], false],
+    ])(
       'keeps the result without a report link when %s',
-      async (reason) => {
+      async (reason, uploaded, located) => {
         const fs = jest.requireMock('fs/promises');
         fs.access.mockResolvedValue(undefined);
         fs.rename = jest.fn().mockResolvedValue(undefined);
         fs.copyFile = jest.fn().mockResolvedValue(undefined);
-        const uploadDirectory = jest
-          .fn()
-          .mockResolvedValue(['run-1/report/index.html']);
+        const uploadDirectory = jest.fn().mockResolvedValue(uploaded);
         Object.assign(mockS3Service, {
           prepareFileVariables: jest
             .fn()
@@ -2068,15 +2070,13 @@ describe('K6ExecutionService', () => {
           reportUrl: null,
           logsUrl: scrubFails ? null : 'https://example.com/run/console.log',
         });
-        // Without this location the app refuses the summary and console files too.
+        // The app links a report from this location, and refuses the summary and console files without it.
         expect(
           (mockDbService as unknown as { storeReportMetadata: jest.Mock })
             .storeReportMetadata,
         ).toHaveBeenCalledWith(
           expect.objectContaining({
-            s3Url: scrubFails
-              ? undefined
-              : 'https://example.com/run/index.html',
+            s3Url: located ? 'https://example.com/run/index.html' : undefined,
           }),
         );
       },
