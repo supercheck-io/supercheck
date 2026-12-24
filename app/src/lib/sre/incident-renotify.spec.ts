@@ -73,8 +73,8 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
   const updates: Array<Record<string, unknown>> = [];
   const inserts: Array<Record<string, unknown>> = [];
   let channelRows: unknown[] = [];
-  const reminder = (over: Record<string, unknown> = {}) => ({ id: "i1", organization_id: "org-a", project_id: "p1", n: 2, failures: 0, max: 3, ...over });
-  const escalation = (over: Record<string, unknown> = {}) => ({ id: "e1", organization_id: "org-a", project_id: "p1", escalate_channel_id: "c1", escalate_user_id: null, failures: 0, ...over });
+  const reminder = (over: Record<string, unknown> = {}) => ({ id: "i1", organization_id: "org-a", project_id: "p1", n: 2, attempt: 1, period: null, max: 3, ...over });
+  const escalation = (over: Record<string, unknown> = {}) => ({ id: "e1", organization_id: "org-a", project_id: "p1", escalate_channel_id: "c1", escalate_user_id: null, attempt: 1, period: null, ...over });
   const now = new Date("2026-11-14T10:00:00Z");
   const reminderSent = { renotifiedAt: now, renotifyCount: 2, renotifyFailures: 0, renotifyRetryAt: null };
   const escalationSent = { escalatedAt: now, escalateFailures: 0, escalateRetryAt: null };
@@ -127,13 +127,13 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
   });
 
   it("backs off longer each time and gives up after 5 failures with a timeline note", async () => {
-    reminderClaims.push([reminder({ failures: 3 })]);
+    reminderClaims.push([reminder({ attempt: 4 })]);
     notifyIncidentEvent.mockResolvedValueOnce(false);
     await renotifyUnacknowledgedIncidents(now);
     expect(updates[0]).toMatchObject({ renotifyFailures: 4, renotifyRetryAt: new Date(now.getTime() + 16 * 60_000) });
 
     updates.length = 0;
-    reminderClaims.push([reminder({ failures: 4 })]);
+    reminderClaims.push([reminder({ attempt: 5 })]);
     notifyIncidentEvent.mockResolvedValueOnce(false);
     await renotifyUnacknowledgedIncidents(now);
     // The reminder is used up; failures are cleared for the next one.
@@ -153,17 +153,17 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
   });
 
   it("clears the failure count after a successful retry", async () => {
-    reminderClaims.push([reminder({ failures: 2 })]);
+    reminderClaims.push([reminder({ attempt: 3 })]);
     await renotifyUnacknowledgedIncidents(now);
     expect(updates).toEqual([reminderSent]);
   });
 
-  it("releases without sending while held for maintenance or over the org cap, without touching failures", async () => {
+  it("releases without sending while held for maintenance or over the org cap, without counting an attempt", async () => {
     mockHeld.mockResolvedValueOnce(true);
     reminderClaims.push([reminder()]);
     await renotifyUnacknowledgedIncidents(now);
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
-    expect(updates).toEqual([{ renotifyRetryAt: null }]);
+    expect(updates).toEqual([{ renotifyFailures: 0, renotifyRetryAt: null }]);
 
     updates.length = 0;
     for (let i = 0; i < ORG_SENDS_PER_HOUR; i++) await recordOrgIncidentSend("org-a", now);
@@ -173,7 +173,7 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     expect(await renotifyUnacknowledgedIncidents(now)).toBe(1);
     expect(notifyIncidentEvent).toHaveBeenCalledTimes(1);
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "escalated" }));
-    expect(updates).toEqual([escalationSent, { renotifyRetryAt: null }]);
+    expect(updates).toEqual([escalationSent, { renotifyFailures: 0, renotifyRetryAt: null }]);
     // The capped org is left out of the next claim.
     expect(claimParams.at(-1)).toContain("org-a");
   });
@@ -204,27 +204,39 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     escalationClaims.push([escalation()]);
     expect(await renotifyUnacknowledgedIncidents(now)).toBe(0);
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
-    expect(updates).toEqual([{ escalateRetryAt: null }]);
+    expect(updates).toEqual([{ escalateFailures: 0, escalateRetryAt: null }]);
   });
 
   it("dates each claim from its own moment: a tick that runs for minutes must not hand out claims that already ran out", async () => {
-    const clock = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    jest.useFakeTimers({ now });
     try {
       escalationClaims.push([escalation()], [escalation({ id: "e2" })]);
       notifyIncidentEvent.mockImplementationOnce(async () => {
-        clock.mockReturnValue(1_000_000 + 10 * 60_000);
+        jest.setSystemTime(now.getTime() + 10 * 60_000);
         return true;
       });
-      await renotifyUnacknowledgedIncidents(now);
-      const lease = (params: unknown[]) => new Date(String(params[0])).getTime() - now.getTime();
+      await renotifyUnacknowledgedIncidents();
+      const lease = (params: unknown[]) => new Date(String(params.at(-1))).getTime() - now.getTime();
       expect(claimParams.slice(0, 2).map(lease)).toEqual([5 * 60_000, 15 * 60_000]);
+      const keys = notifyIncidentEvent.mock.calls.map(([input]) => input.dedupeDiscriminator);
+      expect(keys).toEqual([`escalate:${now.getTime()}`, `escalate:${now.getTime() + 10 * 60_000}`]);
     } finally {
-      clock.mockRestore();
+      jest.useRealTimers();
     }
   });
 
+  it("gives up without sending when five attempts never finished", async () => {
+    escalationClaims.push([escalation({ attempt: 6 })]);
+    const stats = { failed: 0 };
+    await renotifyUnacknowledgedIncidents(now, stats);
+    expect(notifyIncidentEvent).not.toHaveBeenCalled();
+    expect(updates).toEqual([escalationSent]);
+    expect(stats.failed).toBe(1);
+    expect(inserts).toEqual([expect.objectContaining({ eventData: expect.objectContaining({ kind: "escalation", failed: true, attempts: 5 }) })]);
+  });
+
   it.each([
-    ["a last failed try", () => notifyIncidentEvent.mockResolvedValueOnce(false), escalation({ failures: 4 })],
+    ["a last failed try", () => notifyIncidentEvent.mockResolvedValueOnce(false), escalation({ attempt: 5 })],
     ["a removed target", () => { channelRows = []; }, escalation()],
   ])("writes no timeline note for %s when a reopen took the incident back meanwhile", async (_name, arrange, row) => {
     arrange();
@@ -252,7 +264,7 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     escalationClaims.push([row]);
     await renotifyUnacknowledgedIncidents(now);
     expect(notifyIncidentEvent).not.toHaveBeenCalled();
-    expect(updates).toEqual([{ escalatedAt: now, escalateRetryAt: null }]);
+    expect(updates).toEqual([escalationSent]);
     expect(inserts).toEqual([expect.objectContaining({ eventType: "notification", eventData: expect.objectContaining({ kind: "escalation", reached: 0 }) })]);
   });
 
@@ -265,17 +277,17 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
     expect(updates).toEqual([{ escalateFailures: 1, escalateRetryAt: new Date(now.getTime() + 2 * 60_000) }]);
 
     updates.length = 0;
-    escalationClaims.push([escalation({ failures: 4 })]);
+    escalationClaims.push([escalation({ attempt: 5 })]);
     notifyIncidentEvent.mockResolvedValueOnce(false);
     await renotifyUnacknowledgedIncidents(now);
     expect(updates).toEqual([escalationSent]);
     expect(inserts).toEqual([expect.objectContaining({ eventData: expect.objectContaining({ kind: "escalation", failed: true, attempts: 5 }) })]);
   });
 
-  it("releases an escalation, without counting a failure, when the target lookup throws", async () => {
+  it("releases an escalation, without counting an attempt, when the target lookup throws", async () => {
     db.select = jest.fn(() => { throw new Error("db down"); });
     escalationClaims.push([escalation()]);
     await renotifyUnacknowledgedIncidents(now);
-    expect(updates).toEqual([{ escalateRetryAt: null }]);
+    expect(updates).toEqual([{ escalateFailures: 0, escalateRetryAt: null }]);
   });
 });

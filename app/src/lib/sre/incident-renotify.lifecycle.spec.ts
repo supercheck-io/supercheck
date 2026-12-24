@@ -18,7 +18,22 @@ jest.mock("@/lib/queue", () => ({
   queueLogger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
 const mockExecute = jest.fn();
-jest.mock("@/utils/db", () => ({ db: { execute: (...a: unknown[]) => mockExecute(...a) } }));
+const mockUpdated = jest.fn();
+jest.mock("@/utils/db", () => ({
+  db: {
+    execute: (...a: unknown[]) => mockExecute(...a),
+    update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => (mockUpdated(values), [{ id: "e" }]) }) }) }),
+  },
+}));
+const mockNotify = jest.fn();
+jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
+jest.mock("@/lib/sre/incident-maintenance", () => ({ incidentHeldForMaintenance: async () => false }));
+jest.mock("./incident-lifecycle", () => ({ isAssignableUser: async () => true }));
+const mockReportProblem = jest.fn();
+jest.mock("@/lib/sentry-lazy", () => ({
+  checkedTick: (_slug: string, _schedule: unknown, run: () => unknown) => run(),
+  reportProblem: (...a: unknown[]) => mockReportProblem(...a),
+}));
 const mockSweep = jest.fn();
 jest.mock("@/sre/lib/incident-sweep", () => ({ sweepSreIncidents: () => mockSweep() }));
 
@@ -31,6 +46,7 @@ describe("incident-renotify lifecycle", () => {
     mockQueueClose.mockResolvedValue(undefined);
     mockWorkerClose.mockResolvedValue(undefined);
     mockExecute.mockReset().mockResolvedValue([]);
+    mockNotify.mockReset().mockResolvedValue(true);
     mockSweep.mockReset().mockResolvedValue(undefined);
   });
 
@@ -115,6 +131,34 @@ describe("incident-renotify lifecycle", () => {
       await jest.advanceTimersByTimeAsync(60_000);
       expect(mockExecute).toHaveBeenCalledTimes(3);
       release([]);
+    });
+
+    const escalation = (id: string) => [{ id, organization_id: "o", project_id: "p", escalate_channel_id: null, escalate_user_id: "u", attempt: 1, period: null }];
+
+    it("on shutdown finishes and records the page being sent, and starts no other", async () => {
+      mockExecute.mockResolvedValueOnce(escalation("e1")).mockResolvedValue(escalation("e2"));
+      let finish: (sent: boolean) => void = () => undefined;
+      mockNotify.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(60_000);
+      const closing = shutdownIncidentRenotifyScheduler();
+      finish(true);
+      await closing;
+      expect(mockNotify).toHaveBeenCalledTimes(1);
+      expect(mockUpdated).toHaveBeenCalledWith(expect.objectContaining({ escalatedAt: expect.any(Date) }));
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["reports a tick in which every page failed", [false, false], 1],
+      ["does not report a tick in which some page went out", [false, true], 0],
+    ])("%s", async (_name, outcomes, reports) => {
+      mockExecute.mockResolvedValueOnce(escalation("e1")).mockResolvedValueOnce(escalation("e2"));
+      for (const sent of outcomes) mockNotify.mockResolvedValueOnce(sent);
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockNotify).toHaveBeenCalledTimes(2);
+      expect(mockReportProblem).toHaveBeenCalledTimes(reports);
     });
 
     it("waits for the running tick on shutdown, so a page being sent is not sent twice", async () => {

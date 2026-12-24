@@ -359,6 +359,36 @@ describe("a send that never finishes", () => {
     expect((await row(id)).renotify_count).toBe(2);
   });
 
+  it("gives up after five attempts that never finished, and says so on the timeline", async () => {
+    await policy({ escalate: 30, user: randomUUID() });
+    const id = await incident();
+    for (let attempt = 0; attempt < 5; attempt++) await dieDuringSend(30 + attempt * 6);
+    await renotifyUnacknowledgedIncidents(at(60));
+    expect(sends("escalated")).toHaveLength(5);
+    expect((await row(id)).escalated_at).not.toBeNull();
+    const [note] = await client`SELECT event_data FROM sre_incident_timeline_events WHERE incident_id = ${id}`;
+    expect(note.event_data).toMatchObject({ kind: "escalation", failed: true, attempts: 5, reached: 0 });
+  });
+
+  it.each([
+    ["escalation", { escalate: 15 }, "escalated_at"],
+    ["reminder", { first: 15 }, "renotified_at"],
+  ] as const)("a slow %s that succeeds after its claim ran out still counts, so it is not repeated for ever", async (_kind, schedule, column) => {
+    await policy({ ...schedule, user: randomUUID() });
+    const id = await incident();
+    let finish: (sent: boolean) => void = () => undefined;
+    notifyIncidentEvent.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const slow = renotifyUnacknowledgedIncidents(at(15));
+    while (notifyIncidentEvent.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    // A second replica takes over and is slow too.
+    await dieDuringSend(21);
+    finish(true);
+    await slow;
+    expect((await row(id))[column]).not.toBeNull();
+    expect(await renotifyUnacknowledgedIncidents(at(40))).toBe(0);
+    expect(notifyIncidentEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("leaves the claim to run out when the outcome cannot be saved, and goes on with the other incidents", async () => {
     await policy({ escalate: 30, user: randomUUID() });
     const [first, second] = [await incident(), await incident({ openedAt: at(1) })];
@@ -401,4 +431,35 @@ it("takes turns between organizations, so one with many open incidents does not 
   await incident({ org: otherOrg, project: otherProject, openedAt: at(11) });
   await renotifyUnacknowledgedIncidents(at(60));
   expect(sends("escalated").map(([input]) => ((input as { organizationId: string }).organizationId === org ? "a" : "b")).join("")).toBe("ababaa");
+});
+
+it.each([
+  ["escalations", { escalate: 30 }],
+  ["reminders", { first: 30 }],
+] as const)("sends every due page when the table grew since it was last analyzed (%s)", async (_kind, schedule) => {
+  await policy({ ...schedule, user: randomUUID() });
+  await client`DELETE FROM sre_incidents`;
+  await incident();
+  // Planned for one row, a claim could take every due incident and send only the first.
+  await client`ANALYZE sre_incidents`;
+  for (let i = 0; i < 6; i++) await incident({ openedAt: at(i) });
+  expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(7);
+  expect(new Set(notifyIncidentEvent.mock.calls.map(([input]) => (input as { incidentId: string }).incidentId)).size).toBe(7);
+});
+
+it("an escalation that becomes due during a long tick goes out before the remaining reminders", async () => {
+  await policy({ first: 15 });
+  await policy({ escalate: 30, user: randomUUID() }, otherProject, otherOrg);
+  // Real clock here: what is due is judged at each claim, not when the tick began.
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  await incident({ openedAt: minutesAgo(22) });
+  await incident({ openedAt: minutesAgo(21) });
+  await incident({ openedAt: minutesAgo(20) });
+  const late = await incident({ org: otherOrg, project: otherProject, openedAt: minutesAgo(10) });
+  notifyIncidentEvent.mockImplementationOnce(async () => {
+    await client`UPDATE sre_incidents SET created_at = ${minutesAgo(30).toISOString()} WHERE id = ${late}`;
+    return true;
+  });
+  await renotifyUnacknowledgedIncidents();
+  expect(notifyIncidentEvent.mock.calls.map(([input]) => (input as { event: string }).event)).toEqual(["unacknowledged", "escalated", "unacknowledged", "unacknowledged"]);
 });
