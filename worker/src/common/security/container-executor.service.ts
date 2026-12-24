@@ -3283,12 +3283,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         else resolve();
       };
       const timeout = setTimeout(() => {
+        // The code marks it as the cluster's fault: the text alone reads like the test's own timeout.
+        finish(
+          Object.assign(
+            new Error(`${operation} timed out after ${timeoutMs}ms`),
+            { code: 'ETIMEDOUT' },
+          ),
+        );
         try {
           socket.close();
         } catch {
           // Socket may already be closing.
         }
-        finish(new Error(`${operation} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
       socket.on('close', () => finish());

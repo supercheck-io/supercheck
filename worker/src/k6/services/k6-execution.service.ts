@@ -794,6 +794,7 @@ export class K6ExecutionService {
 
       let baseUrl: string | null = null;
       let reportStored = false;
+      let htmlStored = false;
       try {
         // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
         await pruneK6Output(extractedReportsDir);
@@ -804,12 +805,11 @@ export class K6ExecutionService {
           s3KeyPrefix,
           bucket,
         );
-        // A few files may fail; the app opens report.html, so without it there is no report.
-        reportStored =
-          hasHtmlReport &&
-          uploaded.includes(
-            `${s3KeyPrefix}/${reportDirName}/${htmlExportFileName}`,
-          );
+        // A few files may fail. The k6 view opens report.html, every other link its copy index.html.
+        const stored = (name: string) =>
+          uploaded.includes(`${s3KeyPrefix}/${reportDirName}/${name}`);
+        reportStored = hasHtmlReport && stored(htmlExportFileName);
+        htmlStored = reportStored || stored(htmlReportFileName);
         baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
       } catch (uploadError) {
         // The load test ran and its summary is in memory: keep the result, without links that open nothing.
@@ -901,8 +901,9 @@ export class K6ExecutionService {
           entityType,
           reportPath: `${s3KeyPrefix}/report`,
           status: reportStatus,
-          // The app also finds summary.json and console.log through this, so a lost report.html must not clear it.
-          s3Url: baseUrl && hasHtmlReport ? `${baseUrl}/index.html` : undefined,
+          // The app finds summary.json and console.log through this too, so losing one HTML copy must not clear it.
+          // It also links the report from it, so with neither copy stored there is nothing to give.
+          s3Url: baseUrl && htmlStored ? `${baseUrl}/index.html` : undefined,
         });
       } catch (metadataError) {
         this.logger.warn(

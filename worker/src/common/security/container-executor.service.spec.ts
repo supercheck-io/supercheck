@@ -20,6 +20,7 @@ import { PassThrough, Writable } from 'stream';
 import { registerIntakeStopper, trackInFlight } from '../shutdown-intake';
 import {
   CLUSTER_LOST_ERROR,
+  isClusterUnavailable,
   EXECUTION_QUOTA_ERROR,
   CLUSTER_UNAVAILABLE_ERROR,
   EXECUTION_OUTPUT_TOO_LARGE_ERROR,
@@ -4389,6 +4390,16 @@ describe('ContainerExecutorService', () => {
         else await expect(signal).rejects.toThrow('before its command ended');
       },
     );
+
+    it('counts a stuck exec connection as the cluster being unavailable', async () => {
+      jest.useFakeTimers();
+      const stuck = service['waitForExecSocket'](
+        openSocket(),
+        'transfer',
+      ).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(isClusterUnavailable(await stuck)).toBe(true);
+    });
 
     describe('the signal that lets a finished pod exit', () => {
       const lost = () =>
