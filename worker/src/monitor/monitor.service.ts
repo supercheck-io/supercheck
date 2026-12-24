@@ -336,6 +336,7 @@ export class MonitorService {
     let testExecutionId: string | undefined;
     let testReportS3Url: string | undefined;
     const interruptedKey = `monitor:interrupted:${jobData.monitorId}:${location ?? ''}`;
+    const startedAtMs = Date.now();
 
     try {
       switch (jobData.type) {
@@ -573,7 +574,8 @@ export class MonitorService {
           return _exhaustiveCheck;
         }
       }
-      if (jobData.type === 'http_request' || jobData.type === 'website')
+      // A synthetic check resets its own count: it can end here without having run.
+      if (jobData.type !== 'synthetic_test')
         this.resetInterruptedChecks(interruptedKey);
     } catch (error) {
       // A busy organization slot is not a target failure; let the processor
@@ -620,6 +622,8 @@ export class MonitorService {
       details: {
         ...details,
         location: this.locationService.getLocationDisplayName(location),
+        // Orders overlapping cycles: responseTimeMs covers one request, not the certificate check or a retry.
+        startedAtMs,
       },
       isUp,
       error: executionError,
@@ -667,35 +671,28 @@ export class MonitorService {
       `Executing monitor ${jobData.monitorId} from ${locations.length} location(s): ${locations.join(', ')}`,
     );
 
-    // Synthetic locations share the organization's execution capacity in legacy mode.
-    if (resolvedJobData.type === 'synthetic_test') {
-      const results: MonitorExecutionResult[] = [];
-      let interrupted: CheckInterruptedError | undefined;
-      for (const location of locations) {
-        try {
-          const result = await this.executeMonitor(resolvedJobData, location);
-          if (result) results.push(result);
-        } catch (error) {
-          // Only this location has no result; the others still count.
-          if (!(error instanceof CheckInterruptedError)) throw error;
-          if (await this.lostRegionWasFailing(jobData.monitorId, location))
-            throw error;
-          interrupted = error;
-        }
+    let interrupted: CheckInterruptedError | undefined;
+    const run = async (location: MonitoringLocation) => {
+      try {
+        return await this.executeMonitor(resolvedJobData, location);
+      } catch (error) {
+        // Only this location has no result; the others still count.
+        if (!(error instanceof CheckInterruptedError)) throw error;
+        if (await this.lostRegionWasFailing(jobData.monitorId, location))
+          throw error;
+        interrupted = error;
+        return null;
       }
-      if (interrupted && results.length === 0) throw interrupted;
-      return results;
-    }
-
-    // Lightweight checks do not acquire an execution slot.
-    const results = await Promise.all(
-      locations.map((location) =>
-        this.executeMonitor(resolvedJobData, location),
-      ),
-    );
-
-    // Filter out null results (paused or deleting monitors)
-    return results.filter((r) => r !== null);
+    };
+    const checks: Array<MonitorExecutionResult | null> = [];
+    // Synthetic locations share the organization's execution capacity in legacy mode; other checks take no slot.
+    if (resolvedJobData.type === 'synthetic_test')
+      for (const location of locations) checks.push(await run(location));
+    else checks.push(...(await Promise.all(locations.map(run))));
+    // Null: a skipped location, or a paused or deleting monitor.
+    const results = checks.filter((check) => check !== null);
+    if (interrupted && results.length === 0) throw interrupted;
+    return results;
   }
 
   /**

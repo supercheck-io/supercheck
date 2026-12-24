@@ -1314,6 +1314,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       },
       opts: { attempts: 3 },
       attemptsMade: 2,
+      processedOn: 1_700_000_000_000,
       getState: jest.fn().mockResolvedValue('failed'),
     } as unknown as Job<MonitorJobDataDto>;
     await service['handleFinalJobFailure'](job, new Error('probe crashed'));
@@ -1322,7 +1323,10 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
         monitorId: 'monitor-1',
         isUp: false,
         // Marked so the unique index leaves room for a late real result.
-        details: expect.objectContaining({ workerFailure: true }),
+        details: expect.objectContaining({
+          workerFailure: true,
+          startedAtMs: 1_700_000_000_000,
+        }),
       }),
       {
         executionGroupId: 'cycle-1',

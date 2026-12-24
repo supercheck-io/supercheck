@@ -1057,10 +1057,10 @@ export class MonitorEvaluator {
         .limit(1);
       if (!row) throw new Error('Persisted aggregation group is missing');
       // A group that started before the last evaluated one arrived late and must not overwrite the newer
-      // status. Compared by each group's earliest check start (checkedAt is when it finished), since
-      // checkedAt and lastCheckAt can be a slow region's, and a slow cycle can finish after a later one began.
-      // shortcut: orders multi-location groups only, and one whose every region was retried after a network error or
-      // lost its worker looks later than it was; store each check's start time if either shows up.
+      // status. Compared by each group's earliest check start (checkedAt is when it finished), since a slow
+      // cycle can finish after a later one began. A group with no recorded start is judged.
+      // shortcut: orders multi-location groups only; compare the last result's start if a single-location
+      // check is seen to arrive late.
       const lastGroupId = (
         monitor.config as {
           aggregatedAlertState?: { executionGroupId?: string };
@@ -1068,7 +1068,7 @@ export class MonitorEvaluator {
       )?.aggregatedAlertState?.executionGroupId;
       if (lastGroupId) {
         const startedAt = (groupId: string) =>
-          sql`min(${schema.monitorResults.checkedAt} - make_interval(secs => coalesce(${schema.monitorResults.responseTimeMs}, 0) / 1000.0)) filter (where ${schema.monitorResults.executionGroupId} = ${groupId})`;
+          sql`min((${schema.monitorResults.details}->>'startedAtMs')::bigint) filter (where ${schema.monitorResults.executionGroupId} = ${groupId})`;
         const [order] = await tx
           .select({
             older: sql<boolean>`${startedAt(executionGroupId)} < ${startedAt(lastGroupId)}`,

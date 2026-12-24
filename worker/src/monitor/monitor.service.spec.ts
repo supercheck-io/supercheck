@@ -707,6 +707,36 @@ describe('MonitorService', () => {
       expect(results.map((result) => result.location)).toEqual(['us-east']);
     });
 
+    it.each([
+      ['was up', { isUp: true }, true],
+      ['was down', { isUp: false }, false],
+    ])(
+      'judges the other locations when one check is skipped, if the skipped location %s',
+      async (_name, last, kept) => {
+        mockLocationService.getEffectiveLocations.mockReturnValue([
+          'eu-central',
+          'us-east',
+        ]);
+        mockDbService.db.query.monitors.findFirst.mockResolvedValue({
+          id: mockJobData.monitorId,
+          status: 'down',
+          config: null,
+        });
+        mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce(
+          last,
+        );
+        const skipped = new CheckInterruptedError('over the worker limit');
+        const down = { location: 'eu-central', status: 'down', isUp: false };
+        jest
+          .spyOn(service, 'executeMonitor')
+          .mockResolvedValueOnce(down as never)
+          .mockRejectedValueOnce(skipped);
+        const run = service.executeMonitorWithLocations(mockJobData);
+        if (kept) await expect(run).resolves.toEqual([down]);
+        else await expect(run).rejects.toBe(skipped);
+      },
+    );
+
     it('keeps lightweight checks concurrent', async () => {
       mockLocationService.getEffectiveLocations.mockReturnValue([
         'eu-central',
@@ -2529,6 +2559,50 @@ describe('MonitorService', () => {
           );
         },
       );
+
+      it.each([
+        ['ping_host', () => pingJob],
+        ['port_check', () => portJob()],
+        [
+          'mcp_server',
+          () => ({
+            ...mockJobData,
+            type: 'mcp_server' as const,
+            target: 'https://mcp.example.com/mcp',
+          }),
+        ],
+      ])(
+        'a finished %s check ends the row of skipped checks',
+        async (_type, job) => {
+          const redis = mockRedisService.getClient();
+          redis.del.mockClear();
+          netState.attempts.push({ outcome: 'connect' });
+          jest.mocked(executeMcpCheck).mockResolvedValueOnce({
+            status: 'up',
+            details: {},
+            isUp: true,
+          } as never);
+          await runCheck(job());
+          jest.mocked(executeMcpCheck).mockReset();
+          expect(redis.del).toHaveBeenCalledWith(
+            expect.stringMatching(/^monitor:interrupted:/),
+          );
+        },
+      );
+
+      it('records when the check started, before its first attempt', async () => {
+        const attempts: number[] = [];
+        const before = Date.now();
+        jest.mocked(requestPinnedMonitorTarget).mockImplementationOnce(() => {
+          attempts.push(Date.now());
+          return Promise.reject(code('ENOTFOUND'));
+        });
+        const result = await runCheck(httpJob);
+        const started = result?.details?.startedAtMs as number;
+        expect(started).toBeGreaterThanOrEqual(before);
+        expect(started).toBeLessThanOrEqual(attempts[0]);
+        expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
+      });
 
       it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
         jest
