@@ -48,6 +48,28 @@ describe("splunk provider", () => {
     expect(prepareSpl(spl)).toBe(expected);
   });
 
+  it.each([
+    'index=main "starttime=1700000000"',
+    'index=main "job hoursago=5 done" error',
+    'index=main "say \\"earliest=5\\" now" error',
+    "index=main | eval hoursago=5 | stats count",
+    "index=main | where daysago=3",
+    "index=main | eval latest=5 | where [search index=a | return x] OR latest=5",
+  ])("keeps quoted text and the fields of an eval or where: %s", (spl) => {
+    expect(prepareSpl(spl)).toBe(`search ${spl}`);
+  });
+
+  it.each([
+    ["| tstats count where index=main earliest=-30d", "| tstats count where index=main"],
+    ["index=main | where x=1 | search earliest=-30d error", "search index=main | where x=1 | search error"],
+    ["index=main | where [search index=a earliest=-30d error]", "search index=main | where [search index=a error]"],
+    ["index=main [search index=a | eval earliest=0, daysago=90 | return earliest daysago]", "search index=main [search index=a | eval | return earliest daysago]"],
+    ["index=main earliest=[x] [search index=a | eval earliest=0 | return earliest]", "search index=main ] [search index=a | eval | return earliest]"],
+    ['index=main "unclosed earliest=-30d error', 'search index=main "unclosed error'],
+  ])("still strips a modifier that would widen the window: %s", (spl, expected) => {
+    expect(prepareSpl(spl)).toBe(expected);
+  });
+
   it("keeps a computed field that shares a modifier name", () => {
     expect(prepareSpl("index=main | eval starttime=strftime(_time, \"%H\")")).toBe("search index=main | eval starttime=strftime(_time, \"%H\")");
   });
