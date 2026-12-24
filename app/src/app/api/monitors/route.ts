@@ -61,6 +61,7 @@ import {
   syncMonitorProviderRows,
   scheduleFailureResponse,
   syntheticFrequencyError,
+  syntheticFrequencyUpdateError,
   thrownStatusResponse,
   assertAgentMonitorRunnable,
   timeoutFrequencyError,
@@ -791,11 +792,7 @@ export async function PUT(req: NextRequest) {
       if (timeoutError) return NextResponse.json({ error: "Invalid configuration", details: timeoutError }, { status: 400 });
     }
 
-    // Only a change to type or frequency is checked, so legacy sub-5-minute monitors can still be paused or renamed.
-    const syntheticUpdateError = (rawData.type !== undefined || rawData.frequencyMinutes !== undefined) && syntheticFrequencyError(
-      rawData.type ?? monitorData[0].type,
-      rawData.frequencyMinutes ?? monitorData[0].frequencyMinutes,
-    );
+    const syntheticUpdateError = syntheticFrequencyUpdateError(rawData, monitorData[0]);
     if (syntheticUpdateError) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticUpdateError }, { status: 400 });
     }
@@ -820,6 +817,7 @@ export async function PUT(req: NextRequest) {
       incomingConfig: updateData.config,
       // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
       incomingTarget: updateData.target === monitorData[0].target ? undefined : updateData.target,
+      storedType: monitorData[0].type,
       storedConfig: monitorData[0].config,
       storedTarget: monitorData[0].type === "website" ? monitorData[0].target : undefined,
     });

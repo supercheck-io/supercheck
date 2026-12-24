@@ -430,6 +430,17 @@ export function syntheticFrequencyError(type: unknown, frequencyMinutes: unknown
     : null;
 }
 
+/** The same rule on an update. An unchanged pair passes, so a legacy monitor can still be paused, renamed or sent back whole. */
+export function syntheticFrequencyUpdateError(
+  sent: { type?: unknown; frequencyMinutes?: unknown },
+  stored: { type: unknown; frequencyMinutes: unknown },
+): string | null {
+  const type = sent.type ?? stored.type;
+  const frequencyMinutes = sent.frequencyMinutes ?? stored.frequencyMinutes;
+  if (type === stored.type && frequencyMinutes === stored.frequencyMinutes) return null;
+  return syntheticFrequencyError(type, frequencyMinutes);
+}
+
 export const MIN_FREQUENCY_MINUTES = 1;
 export const MAX_FREQUENCY_MINUTES = 1440;
 
