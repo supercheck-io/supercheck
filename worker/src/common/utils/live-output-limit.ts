@@ -1,5 +1,5 @@
 /** About as much as the stored console keeps. */
-export const LIVE_OUTPUT_MAX_CHARS = 10 * 1024 * 1024;
+export const LIVE_OUTPUT_MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Wraps the publisher of one run's live console. That output goes through the shared Redis and is not waited for,
@@ -12,10 +12,10 @@ export function limitLiveOutput(
 ): (text: string) => Promise<void> {
   let sent = 0;
   return async (text) => {
-    if (sent >= LIVE_OUTPUT_MAX_CHARS) return;
-    sent += text.length;
+    if (sent >= LIVE_OUTPUT_MAX_BYTES) return;
+    sent += Buffer.byteLength(text);
     await publish(
-      sent < LIVE_OUTPUT_MAX_CHARS
+      sent < LIVE_OUTPUT_MAX_BYTES
         ? text
         : `${text}\n[Supercheck live output stopped at 10 MiB; the run continues]\n`,
     );
