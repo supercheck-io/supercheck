@@ -3946,6 +3946,34 @@ describe('ContainerExecutorService', () => {
       expect(readNamespacedPod).toHaveBeenCalledTimes(3);
     });
 
+    it('does not bill the outage that a finished test had to wait for', async () => {
+      jest.useFakeTimers();
+      const base = Date.now();
+      const evidence = { startedAtMs: base - 5_000, finishedAtMs: null };
+      usePodReads(
+        jest.fn(async () => {
+          if (Date.now() < base + 20_000) throw new Error('ECONNREFUSED');
+          return podState({
+            terminated: {
+              exitCode: 0,
+              startedAt: new Date(base - 5_000),
+              finishedAt: new Date(),
+            },
+          });
+        }),
+      );
+      const outcome = service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        60_000,
+        evidence,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      await jest.advanceTimersByTimeAsync(25_000);
+      await expect(outcome).resolves.toMatchObject({ exitCode: 0 });
+      expect(computeBillableMs(evidence, 60_000)).toBe(5_000);
+    });
+
     it('reads the real result when the API is away at the deadline', async () => {
       jest.useFakeTimers();
       const backAt = Date.now() + 30_000;

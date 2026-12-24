@@ -271,6 +271,8 @@ type CollectedOutput = Pick<
 interface ContainerStartEvidence {
   startedAtMs: number | null;
   finishedAtMs: number | null;
+  /** Time the Kubernetes API could not be read. A finished script waits for us meanwhile, so it is not billed. */
+  outageMs?: number;
 }
 
 /** Billable time for a container: zero unless Kubernetes reported it started. */
@@ -305,7 +307,10 @@ export function computeBillableMs(
     return 0;
   }
   const end = evidence.finishedAtMs ?? Date.now();
-  const elapsed = Math.max(0, end - evidence.startedAtMs);
+  const elapsed = Math.max(
+    0,
+    end - evidence.startedAtMs - (evidence.outageMs ?? 0),
+  );
   // A container cannot outlive its Job's deadline, so never bill past it
   // (guards against clock skew or malformed timestamps).
   return timeoutMs === undefined
@@ -2695,7 +2700,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           name: podName,
           namespace: this.executionNamespace,
         });
-        readFailingSince = undefined;
+        if (readFailingSince !== undefined) {
+          startEvidence.outageMs =
+            (startEvidence.outageMs ?? 0) + Date.now() - readFailingSince;
+          readFailingSince = undefined;
+        }
       } catch (podError) {
         // The code only: a pod name or another error's text can hold "404" too.
         if ((podError as { code?: unknown })?.code === 404) {
