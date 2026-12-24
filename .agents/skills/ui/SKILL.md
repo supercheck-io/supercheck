@@ -40,6 +40,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 
 - Tables: TanStack Table with the `ui/data-table-*` pieces (column header, faceted filter, view options). Reference: `components/monitors/data-table.tsx`.
 - Table footers use `ui/data-table-pagination.tsx` (`DataTablePagination`, label `Total {n} {itemName}`); never copy a pagination component into a feature folder.
+- "No results" and loading rows use `TableMessageRow` (`ui/table.tsx`), which keeps the message in view when the table scrolls sideways; never a hand-built `colSpan` cell.
 - Icon chips: `ui/icon-chip.tsx` (`IconChip`), one per page title or card header, never in table rows. Incident sections use `SectionTitle` from `sre/incidents/incident-ui.tsx`.
 - Buttons: `Button` variants only; never recolour a button with `className` (the Run buttons once did and drifted to blue).
 - List tables fit the window: use `useFitPagination` / `useFitPageSize` and `pageSizeOptions` from `hooks/use-fit-page-size.ts` (rows per page follow the viewport; a manual choice overrides). Pass a fixed size for tables embedded in sheets. Pages that must fill the viewport without scrolling put `data-fit-viewport` on their root (the layout reads it).
@@ -67,7 +68,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 
 ## Accessibility and responsiveness
 
-- Icon-only buttons need an `aria-label` and usually a `Tooltip`. Keep the visible `focus-visible` rings from `ui/button.tsx`; do not remove outlines.
+- Icon-only buttons need an `aria-label` (`components/icon-button-names.spec.ts` checks it) and usually a `Tooltip`. Keep the visible `focus-visible` rings from `ui/button.tsx`; do not remove outlines.
 - Everything must be keyboard reachable; dialogs trap and restore focus (the primitives already do; do not replace them).
 - Layouts must not overflow at 390px width: wrap stat strips, let tables scroll inside their card, truncate long names with a tooltip.
 

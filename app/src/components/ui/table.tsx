@@ -8,7 +8,8 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      // A size container only while it shows a TableMessageRow, which is as wide as this scroll area.
+      className="relative w-full overflow-x-auto has-[[data-slot=table-message]]:@container"
     >
       <table
         data-slot="table"
@@ -91,6 +92,30 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
   );
 }
 
+/**
+ * The one row of a table that has no data to show ("No results", "Loading data..."). The message is as wide as the
+ * visible part of the table and stays there, so a table that scrolls sideways on a phone never hides it.
+ */
+function TableMessageRow({
+  colSpan,
+  className,
+  children,
+}: {
+  colSpan: number;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <TableRow>
+      <TableCell colSpan={colSpan} className="h-24 p-0 text-center whitespace-normal first:pl-0">
+        <div data-slot="table-message" className={cn("sticky left-0 w-[100cqw] px-4", className)}>
+          {children}
+        </div>
+      </TableCell>
+    </TableRow>
+  );
+}
+
 function TableCaption({
   className,
   ...props
@@ -112,5 +137,6 @@ export {
   TableHead,
   TableRow,
   TableCell,
+  TableMessageRow,
   TableCaption,
 };

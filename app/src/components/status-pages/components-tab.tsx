@@ -41,6 +41,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 import {
@@ -437,16 +438,14 @@ export function ComponentsTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow>
-                  <TableCell colSpan={7} className="h-24 text-center">
-                    <div className="flex justify-center items-center space-x-2">
-                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                      <span className="text-muted-foreground">
-                        Loading data...
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableMessageRow colSpan={7}>
+                  <div className="flex justify-center items-center space-x-2">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    <span className="text-muted-foreground">
+                      Loading data...
+                    </span>
+                  </div>
+                </TableMessageRow>
               </TableBody>
             </Table>
           </div>
