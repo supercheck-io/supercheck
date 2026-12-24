@@ -5,8 +5,10 @@ import { jobs, jobTests, tests } from "@/db/schema";
 
 const mockSet = jest.fn();
 const tables: Record<string, unknown[]> = {};
+// The answer of each test lookup in turn; when empty, every lookup returns tables.tests.
+let testLookups: unknown[][] = [];
 const rowsFor = (t: unknown) =>
-  t === jobs ? tables.jobs : t === jobTests ? tables.jobTests : t === tests ? tables.tests : [];
+  t === jobs ? tables.jobs : t === jobTests ? tables.jobTests : t === tests ? (testLookups.shift() ?? tables.tests) : [];
 
 jest.mock("@/utils/db", () => {
   // Chainable query: awaitable at any point, resolves to the rows of the table passed to from().
@@ -94,14 +96,12 @@ describe("POST /api/jobs/run", () => {
   it("sends a test without a script too, so the run cannot pass without it, unless no test has one", async () => {
     const run = () =>
       POST(new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "x" }] }) }));
-    const { decodeTestScript } = jest.requireMock("@/lib/job-execution-utils");
+    const stored = (id: string, script: string) => [{ id, title: "T", script, type: "browser" }];
     (addJobToQueue as jest.Mock).mockClear();
     tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
     tables.jobTests = [{ id: "t1" }, { id: "t2" }];
-    // Nothing stored: the route must not skip the row before decoding it.
-    tables.tests = [{ id: "t1", title: "T", script: null, type: "browser" }];
 
-    (decodeTestScript as jest.Mock).mockResolvedValueOnce("script").mockResolvedValueOnce("");
+    testLookups = [stored("t1", "script"), stored("t2", "")];
     expect((await run()).status).toBe(200);
     const task = (addJobToQueue as jest.Mock).mock.calls[0][0];
     expect(task.testScripts).toEqual([
@@ -109,7 +109,7 @@ describe("POST /api/jobs/run", () => {
       expect.objectContaining({ id: "t2", script: "" }),
     ]);
 
-    (decodeTestScript as jest.Mock).mockResolvedValueOnce("").mockResolvedValueOnce("");
+    testLookups = [stored("t1", ""), stored("t2", "")];
     expect((await run()).status).toBe(400);
     expect(addJobToQueue).toHaveBeenCalledTimes(1);
     expect(mockSet).toHaveBeenCalledWith(
