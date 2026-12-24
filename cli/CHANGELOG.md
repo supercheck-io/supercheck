@@ -26,7 +26,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
-- **`maintenance create --until none`.** It is accepted and means no end date, as in `maintenance update`. It was sent as a date and refused.
+- **`maintenance create --until none`.** It is accepted and means no end date, as in `maintenance update`. It was sent as a date and refused. An empty `--until` is now refused, instead of repeating with no end date.
 - **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.

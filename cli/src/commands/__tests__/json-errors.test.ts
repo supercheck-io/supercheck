@@ -42,6 +42,7 @@ describe('deployments list --limit', () => {
 })
 
 it('runs without the login saved on this machine (jest.global-setup.js)', () => {
+  expect(process.env.HOME).toContain('supercheck-cli-test-')
   const result = spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'whoami'], { encoding: 'utf8', env: process.env })
   expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 2 })
 })

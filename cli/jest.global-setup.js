@@ -10,6 +10,6 @@ export default function globalSetup() {
   const home = mkdtempSync(join(tmpdir(), 'supercheck-cli-test-'))
   process.env.HOME = home
   process.env.XDG_CONFIG_HOME = process.env.APPDATA = join(home, '.config')
-  for (const key of Object.keys(process.env)) if (key.startsWith('SUPERCHECK_')) delete process.env[key]
+  for (const key of Object.keys(process.env)) if (key.toUpperCase().startsWith('SUPERCHECK_')) delete process.env[key]
   process.on('exit', () => rmSync(home, { recursive: true, force: true }))
 }
