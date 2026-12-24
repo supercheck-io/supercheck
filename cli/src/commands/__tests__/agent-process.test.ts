@@ -485,6 +485,16 @@ describe('CLI agent workflows through the real entrypoint', () => {
     expect(read().requests.filter((request) => request.method !== 'GET')).toEqual([])
   })
 
+  it('config validate only warns about an old schedule of a job that the state file knows', () => {
+    fixture()
+    config({ jobs: [{ name: 'Nightly', tests: [id], cronSchedule: '0 0 2 * * *' }] })
+    expect(run('config', 'validate').status).toBe(3)
+    writeFileSync(resolve(cwd, 'supercheck.state.json'), JSON.stringify({ version: 1, targets: { 'https://mock.invalid|org|project': { 'job:Nightly': id } } }))
+    const result = run('config', 'validate')
+    expect(result.status).toBe(0)
+    expect(JSON.parse(result.stdout).warnings).toEqual([expect.stringContaining('is not a 5-field')])
+  })
+
   it('normalizes synthetic-monitor references before the second deployment', () => {
     const path = '_supercheck_/playwright/homepage.pw.ts'; mkdirSync(resolve(cwd, '_supercheck_/playwright'), { recursive: true })
     writeFileSync(resolve(cwd, path), "import {test} from '@playwright/test'; test('home',async()=>{});")

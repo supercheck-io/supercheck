@@ -89,8 +89,21 @@ export function deploymentLock(configPath?: string | null): () => void {
   process.on('SIGTERM', onSignal)
   return release
 }
+const statePath = (configPath?: string | null) => resolve(dirname(configPath ?? resolve('supercheck.config.ts')), 'supercheck.state.json')
+const normalizeRef = (type: string, name: string) => type === 'test' ? posix.normalize(name.replace(/\\/g, '/')).replace(/^_supercheck_\//, '') : name
+const key = (type: string, name: string) => `${type}:${normalizeRef(type, name)}`
+
+/** Tells offline which resources are deployed already: those with an `id`, and those the state file has for any project. */
+export function deployedResources(configPath?: string | null): (item: Pick<LocalResource, 'id' | 'type' | 'name'>) => boolean {
+  let known = new Set<string>()
+  try {
+    known = new Set(Object.values(stateSchema.parse(JSON.parse(readFileSync(statePath(configPath), 'utf8'))).targets).flatMap((ids) => Object.keys(ids)))
+  } catch { /* no usable state file, which only a deploy needs */ }
+  return (item) => item.id !== undefined || known.has(key(item.type, item.name))
+}
+
 export function managedState(client: ApiClient, context: ProjectContext, configPath?: string | null) {
-  const path = resolve(dirname(configPath ?? resolve('supercheck.config.ts')), 'supercheck.state.json')
+  const path = statePath(configPath)
   let state: z.infer<typeof stateSchema>
   try { state = existsSync(path) ? stateSchema.parse(JSON.parse(readFileSync(path, 'utf8'))) : { version: 1, targets: {} } } catch {
     throw new CLIError(`Invalid managed state file: ${path}. Restore it before deploying; do not discard resource ownership.`, ExitCode.ConfigError)
@@ -99,8 +112,6 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   const ids = state.targets[target] ?? {}
   const aliases: Record<string, string> = {}
   const retiredAliases = new Set<string>()
-  const normalizeRef = (type: string, name: string) => type === 'test' ? posix.normalize(name.replace(/\\/g, '/')).replace(/^_supercheck_\//, '') : name
-  const key = (type: string, name: string) => `${type}:${normalizeRef(type, name)}`
   const lookup = (type: string, ref: string): string | undefined => {
     const id = z.string().guid().safeParse(ref).success ? ref : extractUuidFromFilename(ref)
     if (!id) return aliases[key(type, ref)] ?? (retiredAliases.has(key(type, ref)) ? undefined : ids[key(type, ref)])

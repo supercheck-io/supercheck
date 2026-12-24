@@ -114,6 +114,52 @@ describe('a config the API accepts', () => {
     expect(JSON.parse(outputs[0])).toMatchObject({ summary: { update: 1 } })
   })
 
+  it.each<[string, unknown]>([
+    ['an unset variable', ['ops@example.com', '']],
+    ['a joined item', ['a@example.com, b@example.com', ' ops@example.com ']],
+    ['a trailing comma', 'ops@example.com,'],
+  ])('reads an email list like the server: %s', async (_name, emails) => {
+    local = [provider('email', { emails })]
+    await deploy('--force')
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[['']], [' , '], [[]]])('needs at least one address in a new email list: %j', async (emails) => {
+    local = [provider('email', { emails })]
+    await expect(deploy('--force')).rejects.toMatchObject({ exitCode: 3, details: { problems: [expect.stringContaining('needs config.emails')] } })
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['the target of a monitor', { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5 }, { target: undefined, frequencyMinutes: 10 }],
+    ['the config of a port check', { type: 'port_check', target: 'example.com', config: { port: 443, protocol: 'tcp' } }, { type: 'port_check', target: 'example.com', frequencyMinutes: 10 }],
+  ])('lets an update leave out %s, which the server keeps', async (_name, stored, change) => {
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: { name: 'M', ...stored } }]
+    local = [{ id: R1, ...monitor(change) }]
+    await deploy('--force')
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks a stored timeout against a new interval', async () => {
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: { name: 'M', type: 'http_request', target: 'https://example.com', frequencyMinutes: 5, config: { timeoutSeconds: 120 } } }]
+    local = [{ id: R1, ...monitor({ frequencyMinutes: 1 }) }]
+    await expect(diff()).rejects.toMatchObject({ details: { problems: [expect.stringContaining('config.timeoutSeconds (120s) must not exceed the check interval (60s)')] } })
+  })
+
+  it('reads an undefined alert setting as left out', async () => {
+    const alertConfig = { enabled: true, notificationProviders: [N1], alertOnFailure: false, alertOnSuccess: true }
+    remote = [
+      { id: R1, type: 'job', name: 'J', raw: { name: 'J', tests: [R1], alertConfig } }, { id: R1, type: 'test', name: 'T', raw: {} },
+      // Deploy sends enabled: false for a monitor whose config does not switch alerts on.
+      { id: R1, type: 'monitor', name: 'M', raw: { name: 'M', type: 'http_request', target: 'https://example.com', alertConfig: { enabled: true, incidentEnabled: false } } },
+    ]
+    local = [
+      { id: R1, ...job({ tests: [R1], alertConfig: { enabled: true, notificationProviders: undefined, alertOnSuccess: undefined, failureThreshold: 2 } }) },
+      { id: R1, ...monitor({ alertConfig: { enabled: undefined, incidentEnabled: false } }) },
+    ]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ summary: { update: 2 } })
+  })
+
   it('does not hold an old value of the stored resource against an update', async () => {
     const stored = { name: 'M', type: 'website', target: 'http://example.com', frequencyMinutes: 1, config: { enableSslCheck: true, timeoutSeconds: 90, locationConfig: { enabled: true, locations: ['retired'] } }, alertConfig: { enabled: true, notificationProviders: [GONE] } }
     remote = [{ id: R1, type: 'monitor', name: 'M', raw: stored }]

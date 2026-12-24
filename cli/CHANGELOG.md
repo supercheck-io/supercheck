@@ -46,7 +46,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Renamed test files.** A test file that you rename or move keeps its test when its title is unchanged. Before, every deploy stopped with `UNMANAGED_RESOURCE` until the test's ID was in the file name.
 - **No half-applied deploys for mistakes in the config.** `diff`, `deploy --dry-run` and `deploy` now check every new or changed resource first, list all problems and exit with code `3` before anything is written. This covers monitor and job settings, cron schedules, locations, notification providers, requirement tags, and references to unknown providers or tests. A resource that already exists under the same name now stops `diff` too.
 - **New jobs with alerts on.** `deploy` turns on `alertOnFailure` for a new job when the config omits it, as the dashboard does. Before, a job from `pull` could not be created again because the server refused it.
-- **`validate` and `config validate` check jobs and notification providers.** A bad cron schedule, a test of the wrong type and a webhook URL without `https://` are errors on a new resource and warnings on one that has an `id`. Monitor rules that were stricter than the server's are relaxed.
+- **`validate` and `config validate` check jobs and notification providers.** A bad cron schedule, a test of the wrong type and a webhook URL without `https://` are errors on a new resource and warnings on one that is deployed already, which has an `id` or is in the state file. Monitor rules that were stricter than the server's are relaxed.
 
 ## [0.9.0] - 2026-12-19
 

@@ -5,6 +5,7 @@ import { logger } from '../utils/logger.js'
 import { getOutputFormat, output } from '../output/formatter.js'
 import { validateStatusPageDefinition } from '../utils/status-pages.js'
 import { failOnProblems, offlineProblems } from '../utils/definition-problems.js'
+import { deployedResources } from '../utils/managed.js'
 
 export const configCommand = new Command('config')
   .description('Configuration management')
@@ -18,12 +19,13 @@ configCommand
     const { config, configPath, warnings: configWarnings = [] } = await loadConfig({ configPath: options.config, offline: options.offline })
     const statusPages = Array.isArray(config.statusPages) ? config.statusPages : []
     for (const page of statusPages) validateStatusPageDefinition(page as unknown as Record<string, unknown>, String(page.name))
+    const isDeployed = deployedResources(configPath)
     const found = [
       ...(config.notificationProviders ?? []).map((item) => ({ type: 'notificationProvider' as const, name: item.name, id: item.id, definition: item })),
       ...(config.monitors ?? []).map((item) => ({ type: 'monitor' as const, name: item.name, id: item.id, definition: item })),
       ...(config.jobs ?? []).map((item) => ({ type: 'job' as const, name: item.name, id: item.id, definition: item })),
       ...(config.requirements ?? []).map((item) => ({ type: 'requirement' as const, name: item.title, id: item.id, definition: item })),
-    ].map(offlineProblems)
+    ].map((item) => offlineProblems(item, isDeployed(item)))
     const newWarnings = found.flatMap((item) => item.warnings)
     for (const warning of newWarnings) logger.warn(warning)
     const warnings = [...configWarnings, ...newWarnings]

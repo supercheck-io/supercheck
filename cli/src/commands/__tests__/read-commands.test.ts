@@ -1076,6 +1076,26 @@ describe('read-only and operational commands', () => {
       ])
     })
 
+    it('treats a resource in the state file as deployed, and any other as new', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'supercheck-validate-'))
+      const state = (content: string) => { writeFileSync(join(dir, 'supercheck.state.json'), content) }
+      const run = () => {
+        mockWarn.mockClear()
+        mockLoadConfig.mockResolvedValueOnce({ config, configPath: join(dir, 'supercheck.config.ts') })
+        mockBuildLocalResources.mockReturnValueOnce([{ type: 'job', name: 'Nightly', definition: { cronSchedule: '0 0 2 * * *' } }])
+        return validateCommand.parseAsync(['node', 'validate'])
+      }
+      try {
+        state(JSON.stringify({ version: 1, targets: { 'https://a|org|staging': {}, 'https://a|org|prod': { 'job:Nightly': '019a0000-0000-7000-8000-000000000009' } } }))
+        await run()
+        expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('Job "Nightly": cronSchedule "0 0 2 * * *" is not a 5-field'))
+        for (const other of [JSON.stringify({ version: 1, targets: { 'https://a|org|prod': { 'job:Other': '019a0000-0000-7000-8000-000000000009' } } }), 'not json']) {
+          state(other)
+          await expect(run()).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
+        }
+      } finally { rmSync(dir, { recursive: true, force: true }) }
+    })
+
     it('warns when a deployed job has a cron that is not 5 fields', async () => {
       mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
       mockBuildLocalResources.mockReturnValueOnce([

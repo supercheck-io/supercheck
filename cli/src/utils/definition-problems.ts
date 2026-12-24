@@ -15,14 +15,20 @@ type JobType = 'playwright' | 'k6'
 type TestTypeOf = (ref: string) => JobType | undefined
 
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
+/** What an update leaves behind: the server keeps each field that is not sent, and an undefined one never is. */
+const merged = (stored: unknown, own: unknown): Definition => ({
+  ...(isRecord(stored) ? stored : {}),
+  ...Object.fromEntries(Object.entries(isRecord(own) ? own : {}).filter(([, value]) => value !== undefined)),
+})
 const isBlank = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' ? !value.trim() : Array.isArray(value) && value.length === 0)
 const jobTypeOf = (definition: Definition): JobType => (definition.jobType === 'k6' ? 'k6' : 'playwright')
 const testTypeFromPath: TestTypeOf = (ref) => (/\.k6\.[jt]s$/.test(ref) ? 'k6' : /\.pw\.[jt]s$/.test(ref) ? 'playwright' : undefined)
 
-/** Alerts that are on need somewhere to go. The stored resource keeps what the config omits. */
+/** Alerts that are on need somewhere to go. */
 function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, definition: Definition): string[] {
-  const alert = { ...(isRecord(stored?.alertConfig) ? stored.alertConfig : {}), ...(isRecord(definition.alertConfig) ? definition.alertConfig : {}) }
-  if (alert.enabled !== true) return []
+  const alert = merged(stored?.alertConfig, definition.alertConfig)
+  // Deploy switches a monitor's alerts off when the config does not switch them on.
+  if ((type === 'monitor' && isRecord(definition.alertConfig) ? definition.alertConfig : alert).enabled !== true) return []
   // A monitor can alert through incidents alone.
   if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
   // Omitted, alertOnFailure is on.
@@ -46,13 +52,14 @@ const REQUIRED_PROVIDER_FIELDS: Record<string, string[]> = {
   email: ['emails'], slack: ['webhookUrl'], webhook: ['url'], telegram: ['botToken', 'chatId'], discord: ['discordWebhookUrl'], teams: ['teamsWebhookUrl'],
 }
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** The addresses of an email provider, read as the server does: a list is joined first, and blanks are dropped. */
+const addresses = (emails: unknown): string[] => String(emails ?? '').split(',').map((email) => email.trim()).filter(Boolean)
 
 /** Wrong values in a notification provider's config. The values can be credentials, so no message repeats one. */
 function providerProblems({ type, config }: Definition): string[] {
   const fields = isRecord(config) ? config : {}
   if (type === 'email') {
-    const list = Array.isArray(fields.emails) ? fields.emails : typeof fields.emails === 'string' ? fields.emails.split(',').filter((email) => email.trim()) : []
-    return list.every((email) => typeof email === 'string' && EMAIL.test(email.trim())) ? [] : ['config.emails must be valid email addresses']
+    return addresses(fields.emails).every((email) => EMAIL.test(email)) ? [] : ['config.emails must be valid email addresses']
   }
   if (type === 'telegram') return []
   return (REQUIRED_PROVIDER_FIELDS[String(type)] ?? []).filter((field) => !isBlank(fields[field])).flatMap((field) => {
@@ -72,7 +79,8 @@ export function missingValue({ type, name, definition }: Pick<LocalResource, 'ty
   if (type === 'variable' && definition.isSecret === true && isBlank(definition.value)) return `Secret variable "${name}" has no value. Set its environment variable before deploying.`
   if (type !== 'notificationProvider') return null
   const config = isRecord(definition.config) ? definition.config : {}
-  const missing = (REQUIRED_PROVIDER_FIELDS[String(definition.type)] ?? []).filter((field) => isBlank(config[field]) && !(stored && config[field] === undefined))
+  const unset = (field: string) => (field === 'emails' ? addresses(config.emails).length === 0 : isBlank(config[field]))
+  const missing = (REQUIRED_PROVIDER_FIELDS[String(definition.type)] ?? []).filter((field) => unset(field) && !(stored && config[field] === undefined))
   if (stored) return missing.length > 0 ? `Notification provider "${name}": ${missing.map((field) => `config.${field}`).join(' and ')} is empty. Set a value, or leave it out to keep the stored one.` : null
   if (config.preset === 'pagerduty') {
     return config.bodyTemplate || routingKeyFromEnv() ? null : `PagerDuty provider "${name}" needs its routing key to be created: set PAGERDUTY_ROUTING_KEY for this deploy, or create it with notification create --type pagerduty.`
@@ -81,26 +89,26 @@ export function missingValue({ type, name, definition }: Pick<LocalResource, 'ty
 }
 
 /**
- * What can be said about one resource of the config without the server. One with an `id` is deployed already and may hold
- * a value from before a rule existed, which the server keeps: that is a warning.
+ * What can be said about one resource of the config without the server. One that is `deployed` already may hold a value
+ * from before a rule existed, which the server keeps: that is a warning.
  */
-export function offlineProblems({ id, type, name, definition }: Pick<LocalResource, 'id' | 'type' | 'name' | 'definition'>): { problems: string[]; warnings: string[] } {
+export function offlineProblems({ type, name, definition }: Pick<LocalResource, 'type' | 'name' | 'definition'>, deployed: boolean): { problems: string[]; warnings: string[] } {
   const problems: string[] = []
   const warnings: string[] = []
   const label = (problem: string) => `${type}/${name}: ${problem}`
-  const report = (found: string[]) => (id ? warnings : problems).push(...found.map(label))
+  const report = (found: string[]) => (deployed ? warnings : problems).push(...found.map(label))
   if (type === 'monitor') {
     const found = monitorDefinitionProblems(definition)
     problems.push(...found.filter((problem) => problem !== SSL_NEEDS_HTTPS).map(label))
     report(found.filter((problem) => problem === SSL_NEEDS_HTTPS))
   }
   if (type === 'notificationProvider') report(providerProblems(definition))
-  if ((type === 'monitor' || type === 'job') && !id) report(alertProblems(type, undefined, definition))
+  if ((type === 'monitor' || type === 'job') && !deployed) report(alertProblems(type, undefined, definition))
   if (type === 'job') {
     // Without a jobType in the config, only the server knows the type of a deployed job.
-    report(jobProblems(definition, jobTypeOf(definition), id && !definition.jobType ? () => undefined : testTypeFromPath))
+    report(jobProblems(definition, jobTypeOf(definition), deployed && !definition.jobType ? () => undefined : testTypeFromPath))
     const cron = cronProblem(definition.cronSchedule)
-    if (cron && id) warnings.push(jobCronWarning(name, String(definition.cronSchedule))!)
+    if (cron && deployed) warnings.push(jobCronWarning(name, String(definition.cronSchedule))!)
     else if (cron) problems.push(label(`cronSchedule ${cron}`))
   }
   if (type === 'requirement' && Array.isArray(definition.tags)) {
@@ -109,7 +117,7 @@ export function offlineProblems({ id, type, name, definition }: Pick<LocalResour
       if (error) warnings.push(label(`tag "${String(tag)}": ${error}.`))
     }
   }
-  const missing = missingValue({ type, name, definition }, id !== undefined)
+  const missing = missingValue({ type, name, definition }, deployed)
   if (missing) warnings.push(missing)
   return { problems, warnings }
 }
@@ -135,7 +143,7 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
     const problems: string[] = []
     if (change.type === 'monitor') {
       const before = new Set(stored ? monitorDefinitionProblems(stored) : [])
-      problems.push(...monitorDefinitionProblems(definition, stored).filter((problem) => !before.has(problem)))
+      problems.push(...monitorDefinitionProblems(merged(stored, definition), stored).filter((problem) => !before.has(problem)))
       const codes = selectedLocations(definition)
       const unknown = locationCodes && codes && String(codes) !== String(selectedLocations(stored)) ? unknownLocationsMessage(codes, locationCodes) : null
       if (unknown) problems.push(unknown)

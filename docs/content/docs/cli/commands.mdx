@@ -229,7 +229,7 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | `supercheck validate` | Validate local scripts (Playground rules), monitors (target, interval, timeout, status codes, headers, SSL check, heartbeat schedule, alert thresholds and unknown config keys), jobs (5-field cron, test types, alert thresholds), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. A job, notification provider or SSL setting the server would refuse today is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
