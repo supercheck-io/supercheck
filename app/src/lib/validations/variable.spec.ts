@@ -30,3 +30,12 @@ describe('variable validation schema', () => {
     expect(result.success).toBe(false);
   });
 });
+
+describe('length messages', () => {
+  it('names the longest value that is accepted', () => {
+    const value = (length: number) => createVariableSchema.safeParse({ key: 'BASE_URL', value: 'a'.repeat(length) });
+    expect(value(10000).success).toBe(true);
+    expect(value(10001).error?.issues[0].message).toBe('Value must be at most 10000 characters');
+    expect(updateVariableSchema.safeParse({ value: 'a'.repeat(10001) }).error?.issues[0].message).toBe('Value must be at most 10000 characters');
+  });
+});

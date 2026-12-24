@@ -106,21 +106,23 @@ export const columns: ColumnDef<SreServiceListItem>[] = [
     },
   },
   {
-    accessorKey: "ownerTeam",
+    id: "ownerTeam",
+    // The team when set, else the person who owns the service.
+    accessorFn: (service) => service.ownerTeam ?? service.ownerName ?? null,
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Owner" />
     ),
-    cell: ({ row }) => (
-      <span className="flex max-w-[200px] items-center gap-1.5">
-        <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span
-          className={row.original.ownerTeam ? "truncate" : "truncate text-muted-foreground"}
-          title={row.original.ownerTeam ?? "Unassigned"}
-        >
-          {row.original.ownerTeam ?? "Unassigned"}
+    cell: ({ row }) => {
+      const owner = row.getValue<string | null>("ownerTeam");
+      return (
+        <span className="flex max-w-[200px] items-center gap-1.5">
+          <Users aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className={owner ? "truncate" : "truncate text-muted-foreground"} title={owner ?? "Unassigned"}>
+            {owner ?? "Unassigned"}
+          </span>
         </span>
-      </span>
-    ),
+      );
+    },
   },
   {
     id: "repo",

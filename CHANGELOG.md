@@ -41,6 +41,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Queue alerts on self-hosted servers.** The queue alert webhook now also tells you when scheduled work is overdue, or when a running worker has not reached Redis for 5 minutes. Both used to be silent.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
+- **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
 - **Elasticsearch connector.** Elasticsearch API keys now work as connector credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
@@ -114,6 +115,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
+- **Runs in AI tools.** The MCP `list_runs` tool returns the second and later pages. It answered with an internal error before.
+- **Clearer error messages.** Variables, tokens, trigger keys, recordings, maintenance windows, status page updates, incident reminders and Copilot questions now name the field and the limit when a value is refused.
+- **Service owners.** The Services list and a service's page now show the person set as **Owner**. The list used to say **Unassigned** when only a person, not an owner team, was set.
+- **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
+- **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
+- **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
 
 ### Security
 

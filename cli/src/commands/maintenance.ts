@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
+import { serviceResolver } from '../utils/services.js'
 
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const collect = (value: string, previous: string[] = []) => [...previous, value]
@@ -18,6 +19,20 @@ export function parseDuration(value: string): number {
   const match = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m?)?$/.exec(value.trim())
   if (!match || (!match[1] && !match[2] && !match[3])) throw new CLIError(`"${value}" is not a duration. Use minutes or forms like 90m, 2h, 1h30m, 7d.`, ExitCode.ConfigError)
   return Number(match[1] ?? 0) * 1440 + Number(match[2] ?? 0) * 60 + Number(match[3] ?? 0)
+}
+
+/** The server's limits for a window: 5 minutes to 7 days. */
+function parseWindowLength(value: string): number {
+  const minutes = parseDuration(value)
+  if (minutes < 5 || minutes > 10080) throw new CLIError('--duration must be between 5 minutes and 7 days.', ExitCode.ConfigError)
+  return minutes
+}
+
+/** Schedule flags the chosen --repeat does not use are refused, because the server would drop them. */
+function assertRepeatFlags(options: { repeat?: string; days?: string; day?: string; until?: string }) {
+  if (options.days !== undefined && options.repeat !== 'weekly') throw new CLIError('--days needs --repeat weekly.', ExitCode.ConfigError)
+  if (options.day !== undefined && options.repeat !== 'monthly') throw new CLIError('--day needs --repeat monthly.', ExitCode.ConfigError)
+  if (options.until !== undefined && options.until !== 'none' && (options.repeat ?? 'once') === 'once') throw new CLIError('--until needs --repeat daily, weekly or monthly.', ExitCode.ConfigError)
 }
 
 function requireId(id: string) {
@@ -61,7 +76,7 @@ function parseMonthDay(day?: string) {
 
 /** A strict ISO 8601 date-time; without an offset it is local time. Rejects dates that would roll over (2026-02-30). */
 export function parseInstant(value: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/.exec(value.trim())
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)?$/.exec(value.trim())
   const [y, mo, d, h, mi, s] = (m ?? []).slice(1, 7).map((part) => Number(part ?? 0))
   const realDay = m && new Date(Date.UTC(y!, mo! - 1, d!)).getUTCDate() === d && mo! >= 1 && mo! <= 12
   if (!m || !realDay || h! > 23 || mi! > 59 || s! > 59) {
@@ -90,11 +105,11 @@ maintenanceCommand.command('list')
   .description('List maintenance windows')
   .addOption(new Option('--state <state>', 'Filter by state').choices(['active', 'scheduled', 'past']))
   .option('--monitor <id>', 'Only windows that cover this monitor')
-  .option('--service <id>', 'Only windows that cover this service')
+  .option('--service <service>', 'Only windows that cover this service (name or UUID)')
   .action(async (options: { state?: string; monitor?: string; service?: string }) => {
     if (options.monitor && !isUuid(options.monitor)) throw new CLIError('--monitor takes a monitor UUID.', ExitCode.ConfigError)
-    if (options.service && !isUuid(options.service)) throw new CLIError('--service takes a service UUID.', ExitCode.ConfigError)
-    const { data } = await withSpinner('Fetching maintenance windows', () => withRouteCheck(() => api().get<{ windows: Record<string, unknown>[] }>('/api/maintenance-windows', { ...(options.state ? { state: options.state } : {}), ...(options.monitor ? { monitorId: options.monitor } : {}), ...(options.service ? { serviceId: options.service } : {}) })))
+    const serviceId = options.service ? await serviceResolver()(options.service) : undefined
+    const { data } = await withSpinner('Fetching maintenance windows', () => withRouteCheck(() => api().get<{ windows: Record<string, unknown>[] }>('/api/maintenance-windows', { ...(options.state ? { state: options.state } : {}), ...(options.monitor ? { monitorId: options.monitor } : {}), ...(serviceId ? { serviceId } : {}) })))
     output(data.windows, { columns })
   })
 
@@ -108,7 +123,7 @@ maintenanceCommand.command('create')
   .requiredOption('--title <title>', 'Title (max 200 characters)')
   .option('--description <text>', 'What is happening')
   .option('--project', 'Cover every monitor in the project')
-  .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
+  .option('--service <service>', 'Cover the monitors mapped to this service, by name or UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
   .requiredOption('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone, or "now"')
   .requiredOption('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
@@ -126,11 +141,12 @@ maintenanceCommand.command('create')
   }) => {
     const scopes = [options.project ? 'project' : null, options.service.length ? 'services' : null, options.monitor.length ? 'monitors' : null].filter(Boolean)
     if (scopes.length !== 1) throw new CLIError('Pick exactly one scope: --project, --service or --monitor.', ExitCode.ConfigError)
-    const bad = [...options.service, ...options.monitor, ...options.component, ...(options.statusPage ? [options.statusPage] : [])].find((value) => !isUuid(value))
+    const bad = [...options.monitor, ...options.component, ...(options.statusPage ? [options.statusPage] : [])].find((value) => !isUuid(value))
     if (bad) throw new CLIError(`"${bad}" is not a UUID.`, ExitCode.ConfigError)
     const start = parseStart(options.start, options.timezone)
     if (options.component.length && !options.statusPage) throw new CLIError('--component needs --status-page.', ExitCode.ConfigError)
     if (options.statusPage && !options.component.length) throw new CLIError('--status-page needs at least one --component.', ExitCode.ConfigError)
+    assertRepeatFlags(options)
     let weekdays: number[] | undefined
     if (options.repeat === 'weekly') {
       weekdays = parseWeekdays(options.days)
@@ -143,17 +159,19 @@ maintenanceCommand.command('create')
       title: options.title,
       ...(options.description ? { description: options.description } : {}),
       scope: scopes[0],
-      targets: { serviceIds: options.service, monitorIds: options.monitor },
+      targets: { serviceIds: [] as string[], monitorIds: options.monitor },
       recurrence: options.repeat ?? 'once',
       timezone: options.timezone,
       ...start,
-      durationMinutes: parseDuration(options.duration),
+      durationMinutes: parseWindowLength(options.duration),
       ...(options.until ? { endsOn: options.until } : {}),
       ...(weekdays ? { weekdays } : {}),
       ...(monthDay !== undefined ? { monthDay } : {}),
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),
       notifySubscribers: options.notify === true,
     }
+    // Names are looked up last, so a wrong flag fails without a request.
+    body.targets.serviceIds = await Promise.all(options.service.map(serviceResolver()))
     const { data } = await withSpinner('Scheduling maintenance', () => withRouteCheck(() => api().post<WindowResponse>('/api/maintenance-windows', body, { retries: 0 })))
     logger.success('Maintenance window scheduled')
     if (data.warning === 'status_page_failed') logger.warn('The window was created, but posting it to the status page failed.')
@@ -165,10 +183,10 @@ maintenanceCommand.command('update <id>')
   .option('--title <title>', 'Title (max 200 characters)')
   .option('--description <text>', 'What is happening')
   .option('--project', 'Cover every monitor in the project')
-  .option('--service <id>', 'Cover the monitors mapped to this service UUID (repeatable)', collect, [])
+  .option('--service <service>', 'Cover the monitors mapped to this service, by name or UUID (repeatable)', collect, [])
   .option('--monitor <id>', 'Cover this monitor UUID (repeatable)', collect, [])
   .option('--start <when>', 'Local start, "YYYY-MM-DD HH:MM" in --timezone')
-  .option('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m')
+  .option('--duration <duration>', 'Length: minutes, or 90m, 2h, 1h30m, 7d (5 minutes to 7 days)')
   .option('--timezone <zone>', 'IANA time zone, for example Europe/Berlin')
   .addOption(new Option('--repeat <recurrence>', 'Repeat the window').choices(['once', 'daily', 'weekly', 'monthly']))
   .option('--days <days>', 'Weekly: comma-separated days, for example mon,thu')
@@ -181,14 +199,16 @@ maintenanceCommand.command('update <id>')
     requireId(id)
     const scopes = [options.project ? 'project' : null, options.service.length ? 'services' : null, options.monitor.length ? 'monitors' : null].filter(Boolean)
     if (scopes.length > 1) throw new CLIError('Pick one scope: --project, --service or --monitor.', ExitCode.ConfigError)
-    const bad = [...options.service, ...options.monitor].find((value) => !isUuid(value))
+    const bad = options.monitor.find((value) => !isUuid(value))
     if (bad) throw new CLIError(`"${bad}" is not a UUID.`, ExitCode.ConfigError)
+    // Without --repeat the stored recurrence decides, and the server checks the rest.
+    if (options.repeat) assertRepeatFlags(options)
     const body = {
       ...(options.title !== undefined ? { title: options.title } : {}),
       ...(options.description !== undefined ? { description: options.description } : {}),
-      ...(scopes[0] ? { scope: scopes[0], targets: { serviceIds: options.service, monitorIds: options.monitor } } : {}),
+      ...(scopes[0] ? { scope: scopes[0], targets: { serviceIds: await Promise.all(options.service.map(serviceResolver())), monitorIds: options.monitor } } : {}),
       ...(options.start ? parseStart(options.start, options.timezone ?? rejectNow(options.start)) : {}),
-      ...(options.duration ? { durationMinutes: parseDuration(options.duration) } : {}),
+      ...(options.duration ? { durationMinutes: parseWindowLength(options.duration) } : {}),
       ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.repeat ? { recurrence: options.repeat } : {}),
       ...(options.until ? { endsOn: options.until === 'none' ? null : options.until } : {}),
@@ -215,6 +235,7 @@ maintenanceCommand.command('extend <id>')
   .option('--to <time>', 'New end, later than the current one: an ISO 8601 date-time such as 2026-11-20T04:00 (local time) or 2026-11-20T04:00:00Z')
   .action((id: string, options: { by?: string; to?: string }) => {
     if (Boolean(options.by) === Boolean(options.to)) throw new CLIError('Pass exactly one of --by or --to.', ExitCode.ConfigError)
+    if (options.by && parseDuration(options.by) < 1) throw new CLIError('--by must be at least 1 minute.', ExitCode.ConfigError)
     return lifecycle(id, 'extend', options.by ? { byMinutes: parseDuration(options.by) } : { until: parseInstant(options.to!) }, 'Maintenance window extended')
   })
 

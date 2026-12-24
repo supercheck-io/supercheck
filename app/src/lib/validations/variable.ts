@@ -56,7 +56,7 @@ export const createVariableSchema = z.object({
   value: z
     .string()
     .min(1, "Value is required")
-    .max(10000, "Value must be less than 10000 characters"),
+    .max(10000, "Value must be at most 10000 characters"),
   description: z
     .string()
     .max(300, "Description must be at most 300 characters")
@@ -85,7 +85,7 @@ export const updateVariableSchema = z.object({
   value: z
     .string()
     .min(1, "Value is required")
-    .max(10000, "Value must be less than 10000 characters")
+    .max(10000, "Value must be at most 10000 characters")
     .optional(),
   description: z
     .string()

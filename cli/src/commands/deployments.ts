@@ -2,7 +2,8 @@ import { Command, Option } from 'commander'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { output, outputDetail } from '../output/formatter.js'
 import { withSpinner } from '../utils/spinner.js'
-import { withRouteCheck } from '../utils/errors.js'
+import { CLIError, withRouteCheck } from '../utils/errors.js'
+import { parseInstant } from './maintenance.js'
 
 const STATUSES = ['in_progress', 'succeeded', 'failed', 'rolled_back'] as const
 
@@ -43,6 +44,15 @@ export function detectCi(env: Env, environment: string) {
   return {}
 }
 
+/** An ISO 8601 flag as the API takes it, or an error that names the flag. */
+function instant(flag: string, value: string | undefined): string | undefined {
+  if (!value) return undefined
+  try { return parseInstant(value) } catch (error) {
+    if (error instanceof CLIError) throw new CLIError(`${flag}: ${error.message}`, error.exitCode)
+    throw error
+  }
+}
+
 const drop = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined && v !== ''))
 
 export const deploymentsCommand = new Command('deployments')
@@ -77,8 +87,8 @@ deploymentsCommand
       status: opts.status,
       source: ci.source,
       sourceRef: opts.ref ?? ci.sourceRef,
-      deployedAt: opts.startedAt,
-      finishedAt: opts.finishedAt,
+      deployedAt: instant('--started-at', opts.startedAt),
+      finishedAt: instant('--finished-at', opts.finishedAt),
     })
     const { data } = await withSpinner('Recording deploy', () =>
       withRouteCheck(() => createAuthenticatedClient().post<{ created: boolean; deployment: Record<string, unknown> }>('/api/sre/deployments', body, { retries: 0 })),
@@ -94,7 +104,7 @@ deploymentsCommand
   .option('--since <iso>', 'Only deploys at or after this time (ISO 8601)')
   .option('--limit <n>', 'How many to show (1-200)', '50')
   .action(async (opts: Record<string, string | undefined>) => {
-    const query = new URLSearchParams(drop({ service: opts.service, environment: opts.env, since: opts.since, limit: opts.limit }) as Record<string, string>)
+    const query = new URLSearchParams(drop({ service: opts.service, environment: opts.env, since: instant('--since', opts.since), limit: opts.limit }) as Record<string, string>)
     const { data } = await withSpinner('Fetching deploys', () =>
       withRouteCheck(() => createAuthenticatedClient().get<{ deployments: Record<string, unknown>[] }>(`/api/sre/deployments?${query}`)),
     )

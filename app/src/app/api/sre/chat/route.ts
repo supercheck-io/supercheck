@@ -37,7 +37,7 @@ const chatRequestSchema = z.object({
   conversationId: z.string().guid().optional().nullable(),
   incidentId: z.string().guid().optional().nullable(),
   useLiveConnectorTools: z.boolean().optional().default(true),
-  message: z.string().trim().min(1).max(4000),
+  message: z.string().trim().min(1, "Enter a question").max(4000, "The question must be at most 4000 characters"),
   title: z.string().trim().max(200).optional().nullable(),
   attachments: z
     .array(
@@ -357,8 +357,10 @@ export async function POST(request: NextRequest) {
 
   const parsed = chatRequestSchema.safeParse(parsedBody);
   if (!parsed.success) {
+    // Only the question is typed by a person; the other fields come from the app or the CLI.
+    const question = parsed.error.issues.find((issue) => issue.path[0] === "message" && issue.code !== "invalid_type");
     return NextResponse.json(
-      { error: "Invalid SRE chat request" },
+      { error: question?.message ?? "Invalid SRE chat request" },
       { status: 400 },
     );
   }

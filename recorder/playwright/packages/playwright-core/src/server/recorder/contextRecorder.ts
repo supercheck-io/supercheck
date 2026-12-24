@@ -74,6 +74,7 @@ export class ContextRecorder extends EventEmitter {
         contextOptions: { ...params.contextOptions },
         deviceName: params.device,
         saveStorage: params.saveStorage,
+        testIdAttributeName: this.testIdAttributeName(),
       };
 
       this._recorderSources = [];

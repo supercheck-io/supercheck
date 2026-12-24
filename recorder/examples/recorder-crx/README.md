@@ -53,7 +53,7 @@
 
 ### Recording tests
 
-1. Click the Supercheck Recorder icon or press `Shift+Alt+R`.
+1. Click the Supercheck Recorder icon or press `Alt+Shift+E`.
 2. The recorder side panel opens.
 3. Navigate to the page you want to test and perform your user journey.
 4. Review and edit the generated Playwright code in the side panel editor.
@@ -89,7 +89,7 @@ Self-hosted origins are not trusted until you save the URL: that explicit action
 
 ### Recorder options
 
-- **Test ID Attribute**: Attribute name for locator generation (defaults to `data-testid`).
+- **Test ID Attribute**: Attribute name for locator generation (defaults to `data-testid`). Any other name is also written to the recorded test as `test.use({ testIdAttribute })`.
 - **Side Panel Mode**: Open recorder in side panel (default: true; falls back to popup window if false).
 
 Recorded flows are always generated as Playwright Test (JavaScript); the recorder does not expose a source/language chooser.
@@ -98,8 +98,8 @@ Recorded flows are always generated as Playwright Test (JavaScript); the recorde
 
 | Shortcut | Action |
 |---|---|
-| `Shift+Alt+R` | Start recording |
-| `Shift+Alt+C` | Start element inspection |
+| `Alt+Shift+E` | Start recording |
+| `Alt+Shift+L` | Start element inspection |
 
 ---
 
@@ -135,7 +135,7 @@ examples/recorder-crx/
 │       ├── api-client.ts       # HTTP client with retry logic
 │       ├── config.ts           # Configuration management
 │       ├── message-security.ts # Origin validation & security
-│       └── components/         # Project selector & save dialogs
+│       └── recorded-code.ts    # Hand-off of the recording to the Playground
 ├── index.html
 ├── options.html
 ├── preferences.html

@@ -65,7 +65,7 @@ it("invites an existing account owner into the host's project with only the requ
   const where = mockSelect.mock.results[3].value.where.mock.calls[0][0];
   expect(new PgDialect().sqlToQuery(where).params).toContain("host");
   expect(renderOrganizationInvitationEmail).toHaveBeenCalledWith(expect.objectContaining({
-    projectInfo: expect.stringContaining("Other active projects in this team remain visible with read-only access"),
+    projectInfo: expect.stringContaining("Other projects in the organization stay hidden"),
   }));
 });
 it("builds an absolute invite link even when NEXT_PUBLIC_APP_URL is unset (never 'undefined/invite/...')", async () => {
