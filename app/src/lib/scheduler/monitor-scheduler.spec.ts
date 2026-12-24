@@ -319,29 +319,44 @@ describe("monitor-scheduler", () => {
     );
   });
 
-  it("records Redis enqueue errors even when some regional commands succeeded", async () => {
+  it("leaves the monitor as it is when Redis fails, even when some regional commands succeeded", async () => {
     mockResolveMonitorLocations.mockResolvedValue(["eu-central", "us-east"]);
     (getQueues as jest.Mock).mockResolvedValue({ monitorExecutionQueue: { "eu-central": {}, "us-east": {} } });
     (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central", "us-east"], skippedLocations: [] });
     (enqueueMonitorLocationJobs as jest.Mock).mockRejectedValue(new Error("incomplete cycle enqueue"));
     await expect(processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" } } as never)).rejects.toThrow("incomplete cycle enqueue");
-    expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: "down" }));
-    expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ location: "eu-central", isUp: false }));
+    expect(mockUpdateSet).not.toHaveBeenCalled();
+    expect(mockInsertValues).not.toHaveBeenCalled();
   });
 
-  it("records an enqueue failure once, only when no retry is left", async () => {
-    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
-    (getQueues as jest.Mock).mockResolvedValue({ monitorExecutionQueue: { "eu-central": {} } });
-    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
-    (enqueueMonitorLocationJobs as jest.Mock).mockRejectedValue(new Error("Connection is closed."));
+  it.each(["Connection is closed.", "Unable to verify active monitor workers: connect ETIMEDOUT"])(
+    "never records our own failure as downtime, even with no retry left (%s)",
+    async (message) => {
+      mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+      (getQueues as jest.Mock).mockResolvedValue({ monitorExecutionQueue: { "eu-central": {} } });
+      (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+      (enqueueMonitorLocationJobs as jest.Mock).mockRejectedValue(new Error(message));
+      for (const attemptsMade of [0, 1, 2]) {
+        // Rethrown, so the failed scheduler job still shows in queue alerting.
+        await expect(processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, attemptsMade, opts: { attempts: 3 } } as never)).rejects.toThrow(message);
+      }
+      expect(mockUpdateSet).not.toHaveBeenCalled();
+      expect(mockInsertValues).not.toHaveBeenCalled();
+    },
+  );
+
+  it("records a location setup the customer must fix once, only when no retry is left", async () => {
+    const message = "All restricted locations for this project are currently disabled.";
+    mockIsMonitorLocationResolutionError.mockReturnValue(true);
+    mockResolveMonitorLocations.mockRejectedValue(new Error(message));
+    mockGetFirstVisibleProjectRestrictionCode.mockResolvedValue("eu-central");
     const attempt = (attemptsMade: number) =>
       processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, attemptsMade, opts: { attempts: 3 } } as never);
     for (const attemptsMade of [0, 1]) {
-      await expect(attempt(attemptsMade)).rejects.toThrow("Connection is closed.");
+      await expect(attempt(attemptsMade)).rejects.toThrow(message);
       expect(mockUpdateSet).not.toHaveBeenCalled();
-      expect(mockInsertValues).not.toHaveBeenCalled();
     }
-    await expect(attempt(2)).rejects.toThrow("Connection is closed.");
+    await expect(attempt(2)).rejects.toThrow(message);
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: "down" }));
     expect(mockInsertValues).toHaveBeenCalledTimes(1);
   });
@@ -438,6 +453,7 @@ describe("monitor-scheduler", () => {
   });
 
   it.each(["up", "down"])("updates status-change time only when changing %s to down", async (status) => {
+    mockIsMonitorLocationResolutionError.mockReturnValue(true);
     mockMonitorsFindFirst.mockResolvedValue({ ...currentMonitor, status });
     mockResolveMonitorLocations.mockRejectedValue(new Error("no jobs enqueued"));
     mockGetFirstVisibleProjectRestrictionCode.mockResolvedValue("eu-central");
