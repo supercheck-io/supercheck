@@ -1436,7 +1436,7 @@ describe('K6ExecutionService', () => {
       [1, false],
       [1, true],
     ])(
-      'retains billing through a missing dashboard or upload failure (exit %s, cancelled %s)',
+      'keeps the result and its billing through a missing dashboard or upload failure (exit %s, cancelled %s)',
       async (exitCode, cancelled) => {
         const fs = jest.requireMock('fs/promises');
         fs.access.mockRejectedValue(new Error('missing HTML'));
@@ -1484,12 +1484,20 @@ describe('K6ExecutionService', () => {
           location: 'local',
         });
         if (exitCode === -1) {
-          const error = await execution.catch((error: unknown) => error);
-          expect(getBillableMs(error)).toBe(61_000);
-          expect(getBillableVirtualUsers(error)).toBe(10);
-          // The run executed, so BullMQ must not retry (and re-run k6 against the target).
-          expect(error).toBeInstanceOf(UnrecoverableError);
-          expect((error as Error).message).toContain('upload unavailable');
+          // The test passed: only its report is missing.
+          const result = await execution;
+          expect(result).toMatchObject({
+            success: true,
+            error: null,
+            thresholdsPassed: true,
+            billableMs: 61_000,
+            billingVirtualUsers: 10,
+            reportUrl: null,
+            summaryUrl: null,
+            consoleUrl: null,
+            logsUrl: null,
+          });
+          expect(result.summary).not.toBeNull();
           return;
         }
         const result = await execution;
@@ -1896,7 +1904,7 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it('keeps the restart classification when saving the results of an interrupted run fails', async () => {
+    it('keeps the restart classification when the report of an interrupted run cannot be stored', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       fs.readFile.mockRejectedValueOnce(new Error('no summary'));
@@ -1927,69 +1935,82 @@ describe('K6ExecutionService', () => {
         interrupted: true,
       } as never);
       try {
-        const error = await service
-          .runK6Test({
-            runId: 'run-1',
-            testId: 'test-1',
-            organizationId: 'org-1',
-            projectId: 'project-1',
-            tests: [],
-            script: 'export default function() {}',
-            location: 'local',
-          })
-          .catch((caught: unknown) => caught);
-        expect(error).toBeInstanceOf(RunInterruptedError);
-        expect(error).toBeInstanceOf(UnrecoverableError);
+        const result = await service.runK6Test({
+          runId: 'run-1',
+          testId: 'test-1',
+          organizationId: 'org-1',
+          projectId: 'project-1',
+          tests: [],
+          script: 'export default function() {}',
+          location: 'local',
+        });
+        expect(result).toMatchObject({ interrupted: true, reportUrl: null });
       } finally {
         fs.access.mockResolvedValue(undefined);
       }
     });
 
-    it('does not retry a sub-second run (started, zero billable time) whose upload fails', async () => {
-      const fs = jest.requireMock('fs/promises');
-      fs.access.mockRejectedValue(new Error('missing HTML'));
-      fs.rename = jest.fn().mockResolvedValue(undefined);
-      fs.copyFile = jest.fn().mockResolvedValue(undefined);
-      Object.assign(mockS3Service, {
-        prepareFileVariables: jest
-          .fn()
-          .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
-        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockRejectedValue(new Error('s3 down')),
-        getBaseUrlForEntity: jest
-          .fn()
-          .mockReturnValue('https://example.com/run'),
-      });
-      jest
-        .spyOn(service, 'allocateDashboardPort' as never)
-        .mockResolvedValue(0 as never);
-      jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
-        exitCode: 0,
-        billableMs: 0,
-        started: true,
-        stdout: '',
-        stderr: '',
-        error: null,
-        timedOut: false,
-        cancelled: false,
-      } as never);
-      try {
-        const error = await service
-          .runK6Test({
-            runId: 'run-1',
-            testId: 'test-1',
-            organizationId: 'org-1',
-            projectId: 'project-1',
-            tests: [],
-            script: 'export default function() {}',
-            location: 'local',
-          })
-          .catch((caught: unknown) => caught);
-        expect(error).toBeInstanceOf(UnrecoverableError);
-      } finally {
-        fs.access.mockResolvedValue(undefined);
-      }
-    });
+    it.each([
+      [false, UnrecoverableError],
+      [true, RunInterruptedError],
+    ])(
+      'neither retries nor charges a run whose result is lost after it started (interrupted: %s)',
+      async (interrupted, expected) => {
+        const fs = jest.requireMock('fs/promises');
+        fs.access.mockRejectedValue(new Error('missing HTML'));
+        fs.rename = jest.fn().mockResolvedValue(undefined);
+        fs.copyFile = jest.fn().mockResolvedValue(undefined);
+        Object.assign(mockS3Service, {
+          prepareFileVariables: jest
+            .fn()
+            .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
+          getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
+          uploadDirectory: jest.fn().mockRejectedValue(new Error('s3 down')),
+          getBaseUrlForEntity: jest
+            .fn()
+            .mockReturnValue('https://example.com/run'),
+        });
+        jest
+          .spyOn(service, 'allocateDashboardPort' as never)
+          .mockResolvedValue(0 as never);
+        jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
+          exitCode: 0,
+          billableMs: 61_000,
+          billingVirtualUsers: 10,
+          started: true,
+          stdout: '',
+          stderr: '',
+          error: null,
+          timedOut: false,
+          cancelled: false,
+          interrupted,
+        } as never);
+        // A programming error after the run, before its result exists.
+        jest
+          .spyOn(service, 'checkThresholdsFromSummary' as never)
+          .mockImplementation(() => {
+            throw new Error('unexpected summary');
+          });
+        try {
+          const error = await service
+            .runK6Test({
+              runId: 'run-1',
+              testId: 'test-1',
+              organizationId: 'org-1',
+              projectId: 'project-1',
+              tests: [],
+              script: 'export default function() {}',
+              location: 'local',
+            })
+            .catch((caught: unknown) => caught);
+          expect(error).toBeInstanceOf(expected);
+          expect(getBillableMs(error)).toBe(0);
+          expect(getBillableVirtualUsers(error)).toBeUndefined();
+        } finally {
+          fs.access.mockResolvedValue(undefined);
+        }
+      },
+    );
 
     it('scrubs the report directory with the run secrets before uploading', async () => {
       const fs = jest.requireMock('fs/promises');

@@ -795,20 +795,30 @@ export class K6ExecutionService {
       const s3KeyPrefix = `${runId}`;
       const bucket = this.s3Service.getBucketForEntityType(entityType);
 
-      // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
-      await pruneK6Output(extractedReportsDir);
-      // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
-      await this.s3Service.uploadDirectory(
-        extractedReportsDir,
-        s3KeyPrefix,
-        bucket,
-      );
+      // The test ran and its summary is in memory: a report that cannot be stored must not turn it into a failed run.
+      let reportStored = false;
+      try {
+        // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
+        await pruneK6Output(extractedReportsDir);
+        // Fail closed: a scrub error aborts the upload.
+        await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
+        await this.s3Service.uploadDirectory(
+          extractedReportsDir,
+          s3KeyPrefix,
+          bucket,
+        );
+        reportStored = true;
+      } catch (error) {
+        this.logger.error(
+          `[${runId}] Report could not be stored; the run keeps its result: ${getErrorMessage(error)}`,
+        );
+      }
 
       const baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
-      const reportUrl = hasHtmlReport ? `${baseUrl}/index.html` : null;
-      const summaryUrl = `${baseUrl}/summary.json`;
-      const consoleUrl = `${baseUrl}/console.log`;
+      const reportUrl =
+        reportStored && hasHtmlReport ? `${baseUrl}/index.html` : null;
+      const summaryUrl = reportStored ? `${baseUrl}/summary.json` : null;
+      const consoleUrl = reportStored ? `${baseUrl}/console.log` : null;
 
       // 7. Determine pass/fail by checking actual threshold results in summary.json
       // K6's exit code doesn't always accurately reflect threshold status
@@ -931,18 +941,18 @@ export class K6ExecutionService {
       };
 
       // After the container started, a retry would run the test again against the customer's target.
-      throw attachBillableMs(
+      // Not metered (no billable time attached): the customer has nothing for this run.
+      if (
         (containerStarted || totalBillableMs > 0) &&
-          !(error instanceof UnrecoverableError)
-          ? interruptedRun
-            ? new RunInterruptedError(WORKER_INTERRUPTED_ERROR)
-            : new UnrecoverableError(
-                `k6 finished but its results could not be saved: ${getErrorMessage(error)}`,
-              )
-          : error,
-        totalBillableMs,
-        billingVirtualUsers,
-      );
+        !(error instanceof UnrecoverableError)
+      ) {
+        throw interruptedRun
+          ? new RunInterruptedError(WORKER_INTERRUPTED_ERROR)
+          : new UnrecoverableError(
+              `k6 finished but its results could not be saved: ${getErrorMessage(error)}`,
+            );
+      }
+      throw attachBillableMs(error, totalBillableMs, billingVirtualUsers);
     } finally {
       this.activeK6Runs.delete(uniqueRunId);
 

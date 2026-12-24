@@ -1706,7 +1706,8 @@ export class NotificationService implements OnApplicationShutdown {
     try {
       // Trimmed like the connection test does: a channel saved with a pasted space passed that test.
       const botToken = (config.botToken as string | undefined)?.trim();
-      const chatId = (config.chatId as string | undefined)?.trim();
+      // A chat ID saved through the API can be a number.
+      const chatId = String((config.chatId as string | number) ?? '').trim();
       if (!botToken || !chatId) {
         throw new Error('Telegram bot token and chat ID are required');
       }

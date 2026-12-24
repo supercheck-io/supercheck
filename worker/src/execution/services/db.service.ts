@@ -288,7 +288,7 @@ export class DbService implements OnModuleInit {
     await this.dbInstance
       .update(runs)
       .set({
-        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::text::jsonb`,
+        metadata: sql`coalesce(${runs.metadata}, '{}'::jsonb) || ${JSON.stringify(replaceNul(patch))}::text::jsonb`,
       })
       .where(eq(runs.id, runId));
   }

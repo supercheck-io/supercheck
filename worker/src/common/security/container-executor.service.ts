@@ -35,6 +35,7 @@ import { EGRESS_GUARD_MAX_WAIT_MS, EGRESS_GUARD_SCRIPT } from './egress-guard';
 import { TIMEOUTS } from '../constants/timeouts.constants';
 import { EXECUTION_QUOTA_ERROR } from '../capacity-deferral';
 import { networkErrorCodes } from '../utils/network-error';
+import { getErrorMessage } from '../validation/data-sanitizer';
 import { parsePositiveIntEnv } from '../utils/positive-int-env';
 
 /** Recorded for a run whose execution Job the shutdown drain deleted. */
@@ -53,6 +54,10 @@ export const EXECUTION_QUOTA_UNCONFIRMED_ERROR =
 export const CLUSTER_UNAVAILABLE_ERROR =
   'The execution cluster could not be reached: the run did not start and waits to retry';
 
+/** One-off calls during a run are repeated for about 20 seconds, the time an API server restart takes. */
+const CLUSTER_CALL_ATTEMPTS = 8;
+const CLUSTER_CALL_RETRY_MS = 3000;
+
 const CLUSTER_NETWORK_ERROR =
   /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND)\b|socket hang up/i;
 
@@ -68,6 +73,16 @@ export function isClusterUnavailable(error: unknown): boolean {
     return true;
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
 }
+
+/** The API server is restarting, changing leader or shedding load: the same call can succeed a moment later. */
+function isTransientClusterError(error: unknown): boolean {
+  return (
+    isClusterUnavailable(error) || (error as { code?: unknown })?.code === 429
+  );
+}
+
+/** The Kubernetes API stayed away after the Job was created, so its outcome is unknown: never the run's own failure. */
+class ClusterLostError extends Error {}
 
 /** KUBECONFIG points at nothing usable (Docker bind-mounts a missing host file as a directory). */
 class KubeconfigMissingError extends Error {}
@@ -1353,6 +1368,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
+      // The same when the cluster stayed away after the Job was created: the result is unknown, not failed.
+      const interrupted =
+        deletedByShutdown || error instanceof ClusterLostError;
       const message = error instanceof Error ? error.message : String(error);
       // Cancelled (before the pod existed, or a post-run step failed after the cancel deleted the Job): a cancellation, never a failure or re-queue.
       if (killed && !deletedByShutdown) {
@@ -1421,16 +1439,15 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         success: false,
         exitCode: 1,
         stdout: logCollector.getOutput(),
-        stderr: deletedByShutdown ? '' : message,
+        stderr: interrupted ? '' : message,
         duration: Date.now() - startTime,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
         timedOut,
         // After the Secrets exist an unobserved start cannot be ruled out, so it is not deferred.
         started:
-          hasStartEvidence(startEvidence) ||
-          (deletedByShutdown && secretsReady),
-        ...(deletedByShutdown ? { interrupted: true } : {}),
-        error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : message,
+          hasStartEvidence(startEvidence) || (interrupted && secretsReady),
+        ...(interrupted ? { interrupted: true } : {}),
+        error: interrupted ? WORKER_INTERRUPTED_ERROR : message,
       };
     } finally {
       if (logAbort) {
@@ -1850,34 +1867,47 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     jobUid: string,
   ): Promise<void> {
-    await this.coreApi!.createNamespacedSecret({
-      namespace: this.executionNamespace,
-      body: {
-        apiVersion: 'v1',
-        kind: 'Secret',
-        type: 'Opaque',
-        immutable: true,
-        metadata: {
-          name,
-          namespace: this.executionNamespace,
-          labels: {
-            'app.kubernetes.io/managed-by': 'supercheck-worker',
-            'app.kubernetes.io/component': 'execution-payload',
-          },
-          ownerReferences: [
-            {
-              apiVersion: 'batch/v1',
-              kind: 'Job',
-              name: jobName,
-              uid: jobUid,
-              controller: false,
-              blockOwnerDeletion: true,
-            },
-          ],
+    const body: k8s.V1Secret = {
+      apiVersion: 'v1',
+      kind: 'Secret',
+      type: 'Opaque',
+      immutable: true,
+      metadata: {
+        name,
+        namespace: this.executionNamespace,
+        labels: {
+          'app.kubernetes.io/managed-by': 'supercheck-worker',
+          'app.kubernetes.io/component': 'execution-payload',
         },
-        data,
+        ownerReferences: [
+          {
+            apiVersion: 'batch/v1',
+            kind: 'Job',
+            name: jobName,
+            uid: jobUid,
+            controller: false,
+            blockOwnerDeletion: true,
+          },
+        ],
       },
-    });
+      data,
+    };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.coreApi!.createNamespacedSecret({
+          namespace: this.executionNamespace,
+          body,
+        });
+        return;
+      } catch (error) {
+        // The attempt before reached the cluster and only its answer was lost.
+        if (attempt > 1 && (error as { code?: unknown })?.code === 409) return;
+        if (!isTransientClusterError(error)) throw error;
+        if (attempt >= CLUSTER_CALL_ATTEMPTS)
+          throw new ClusterLostError(getErrorMessage(error));
+        await this.sleep(CLUSTER_CALL_RETRY_MS);
+      }
+    }
   }
 
   private buildKubernetesEnv(
@@ -1937,6 +1967,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const labelSelector = `job-name=${jobName}`;
     let lastEventCheck = 0;
     let quotaBlocked = false;
+    let clusterError: unknown;
 
     while (Date.now() < timeoutAt) {
       // Shutdown deleted the Job before its pod was listed: no pod will ever appear.
@@ -1945,10 +1976,23 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       }
       // A cancel while the quota holds the pod should land now, not after the 120s wait.
       if (isCancelled?.()) throw new Error('Execution cancelled by user');
-      const pods = await this.coreApi!.listNamespacedPod({
-        namespace: this.executionNamespace,
-        labelSelector,
-      });
+      let pods: k8s.V1PodList;
+      try {
+        pods = await this.coreApi!.listNamespacedPod({
+          namespace: this.executionNamespace,
+          labelSelector,
+        });
+        clusterError = undefined;
+      } catch (error) {
+        if (!isTransientClusterError(error)) throw error;
+        if (!clusterError)
+          this.logger.warn(
+            `[${jobName}] Kubernetes API unavailable while waiting for the pod; still waiting: ${getErrorMessage(error)}`,
+          );
+        clusterError = error;
+        await this.sleep(1000);
+        continue;
+      }
       const pod = pods.items[0];
       if (pod?.metadata?.name) {
         // Return as soon as the pod exists (even in Pending phase).
@@ -1969,6 +2013,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       await this.sleep(1000);
     }
 
+    if (clusterError) throw new ClusterLostError(getErrorMessage(clusterError));
     if (quotaBlocked) {
       throw new ExecutionQuotaError(
         `Execution pod for job ${jobName} was held back by the execution quota for 120s`,
@@ -2539,6 +2584,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let executionDeadlineSet = false;
     const exitCodeFile = this.getWorkspaceExitCodeFile(workspace);
     let artifactsCollected = false;
+    let clusterError: unknown;
+    let lastSeenAt = startedAt;
 
     // One extra pass after the deadline: a script that finished just before it
     // waits for our exit signal, so only the marker check can see it completed.
@@ -2554,7 +2601,22 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           name: podName,
           namespace: this.executionNamespace,
         });
+        clusterError = undefined;
+        lastSeenAt = Date.now();
       } catch (podError) {
+        // The script keeps running while the API server is away, so its result is still to come.
+        if (isTransientClusterError(podError)) {
+          if (!clusterError)
+            this.logger.warn(
+              `Kubernetes API unavailable while pod ${podName} runs; still waiting: ${getErrorMessage(podError)}`,
+            );
+          clusterError = podError;
+          if (finalPass) break;
+          await this.sleep(
+            this.getExecutionOutcomePollIntervalMs(startedAt, timeoutAt),
+          );
+          continue;
+        }
         const msg =
           podError instanceof Error ? podError.message : String(podError);
         if (
@@ -2675,6 +2737,17 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    if (clusterError) {
+      // Nothing is known about the script since the last answer, so nothing after it is charged.
+      if (startEvidence.startedAtMs !== null)
+        startEvidence.finishedAtMs ??= lastSeenAt;
+      return {
+        exitCode: 137,
+        timedOut: false,
+        podLost: true,
+        message: 'The Kubernetes API could not be reached until the run ended',
+      };
+    }
     return {
       exitCode: 124,
       timedOut: true,
@@ -2804,7 +2877,17 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const archive = await this.capturePodTarStream(podName, cleanSource);
+    let archive: Buffer;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        archive = await this.capturePodTarStream(podName, cleanSource);
+        break;
+      } catch (error) {
+        if (attempt >= CLUSTER_CALL_ATTEMPTS || !isTransientClusterError(error))
+          throw error;
+        await this.sleep(CLUSTER_CALL_RETRY_MS);
+      }
+    }
     if (archive.length === 0) {
       this.logger.debug(`No artifacts found at ${cleanSource} in ${podName}`);
       return;

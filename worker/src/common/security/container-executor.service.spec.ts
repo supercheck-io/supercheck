@@ -1866,6 +1866,189 @@ describe('ContainerExecutorService', () => {
       expect(evidence.finishedAtMs).not.toBeNull();
     });
 
+    describe('while the Kubernetes API is away for a moment', () => {
+      const apiErrors: Array<[string, Error]> = [
+        [
+          'a reset connection',
+          Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+        ],
+        [
+          'a leader change',
+          Object.assign(new Error('etcdserver: leader changed'), { code: 500 }),
+        ],
+        [
+          'throttling',
+          Object.assign(new Error('Too Many Requests'), { code: 429 }),
+        ],
+      ];
+      const pod = (state: object) => ({
+        status: { containerStatuses: [{ name: 'execution', state }] },
+      });
+      const running = pod({ running: { startedAt: new Date() } });
+      const finished = pod({ terminated: { exitCode: 0 } });
+
+      beforeEach(() => {
+        service['sleep'] = jest.fn().mockResolvedValue(undefined);
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
+      });
+
+      it.each(apiErrors)(
+        'keeps a running test through %s',
+        async (_n, error) => {
+          service['coreApi'] = {
+            readNamespacedPod: jest
+              .fn()
+              .mockResolvedValueOnce(running)
+              .mockRejectedValueOnce(error)
+              .mockRejectedValueOnce(error)
+              .mockResolvedValue(finished),
+          } as unknown as NonNullable<(typeof service)['coreApi']>;
+          const outcome = await service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            5000,
+            { startedAtMs: null, finishedAtMs: null },
+            jest.fn(),
+          );
+          expect(outcome).toMatchObject({ exitCode: 0, podLost: false });
+        },
+      );
+
+      it('reports a lost pod, not a timeout, when the API never comes back', async () => {
+        const startedAtMs = Date.now() - 1000;
+        service['sleep'] = jest
+          .fn()
+          .mockImplementation(() => new Promise((r) => setTimeout(r, 20)));
+        service['coreApi'] = {
+          readNamespacedPod: jest.fn().mockRejectedValue(apiErrors[0][1]),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        const evidence = { startedAtMs, finishedAtMs: null as number | null };
+        const outcome = await service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          100,
+          evidence,
+          jest.fn(),
+        );
+        expect(outcome).toMatchObject({ podLost: true, timedOut: false });
+        // Only the time the script was seen running is charged.
+        expect(evidence.finishedAtMs! - startedAtMs).toBeLessThan(1100);
+      });
+
+      it('still fails at once on an error that a retry cannot fix', async () => {
+        const forbidden = Object.assign(new Error('Forbidden'), { code: 403 });
+        service['coreApi'] = {
+          readNamespacedPod: jest.fn().mockRejectedValue(forbidden),
+          listNamespacedPod: jest.fn().mockRejectedValue(forbidden),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        await expect(
+          service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            5000,
+            { startedAtMs: null, finishedAtMs: null },
+            jest.fn(),
+          ),
+        ).rejects.toThrow('Forbidden');
+        await expect(service['waitForExecutionPod']('job')).rejects.toThrow(
+          'Forbidden',
+        );
+      });
+
+      it.each(apiErrors)(
+        'keeps looking for the pod through %s',
+        async (_n, error) => {
+          service['coreApi'] = {
+            listNamespacedPod: jest
+              .fn()
+              .mockRejectedValueOnce(error)
+              .mockResolvedValue({ items: [{ metadata: { name: 'pod-1' } }] }),
+          } as unknown as NonNullable<(typeof service)['coreApi']>;
+          await expect(service['waitForExecutionPod']('job')).resolves.toBe(
+            'pod-1',
+          );
+        },
+      );
+
+      it('repeats a Secret whose answer was lost and accepts that it already exists', async () => {
+        const createNamespacedSecret = jest
+          .fn()
+          .mockRejectedValueOnce(apiErrors[0][1])
+          .mockRejectedValue(
+            Object.assign(new Error('already exists'), { code: 409 }),
+          );
+        service['coreApi'] = {
+          createNamespacedSecret,
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        await expect(
+          service['createExecutionSecret']('s', {}, 'job', 'uid'),
+        ).resolves.toBeUndefined();
+        expect(createNamespacedSecret).toHaveBeenCalledTimes(2);
+        // A name that is taken at the first call is a real conflict.
+        createNamespacedSecret.mockClear();
+        await expect(
+          service['createExecutionSecret']('s', {}, 'job', 'uid'),
+        ).rejects.toThrow('already exists');
+        expect(createNamespacedSecret).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['before the script could start', 'createExecutionSecret', false],
+        ['after the script could start', 'waitForExecutionPod', true],
+      ] as const)(
+        'reports an interrupted run, not a failed one, when the API stays away %s',
+        async (_n, step, started) => {
+          service['ensureKubernetesClients'] = jest
+            .fn()
+            .mockResolvedValue(undefined);
+          service['deleteExecutionJob'] = jest
+            .fn()
+            .mockResolvedValue(undefined);
+          const away = jest.fn().mockRejectedValue(apiErrors[0][1]);
+          service['batchApi'] = {
+            createNamespacedJob: jest
+              .fn()
+              .mockResolvedValue({ metadata: { uid: 'uid' } }),
+          } as unknown as NonNullable<(typeof service)['batchApi']>;
+          service['coreApi'] = {
+            createNamespacedSecret:
+              step === 'createExecutionSecret'
+                ? away
+                : jest.fn().mockResolvedValue({}),
+            listNamespacedPod: away,
+          } as unknown as NonNullable<(typeof service)['coreApi']>;
+          const now = jest.spyOn(Date, 'now');
+          let clock = 1_800_000_000_000;
+          now.mockImplementation(() => clock);
+          service['sleep'] = jest
+            .fn()
+            .mockImplementation(async (ms: number) => {
+              clock += ms;
+            });
+          try {
+            const result = await service.executeInContainer(
+              null,
+              ['node', 't.js'],
+              {
+                inlineScriptContent: 'x',
+                inlineScriptFileName: 't.js',
+                timeoutMs: 30_000,
+              },
+            );
+            expect(result).toMatchObject({
+              success: false,
+              interrupted: true,
+              started,
+              billableMs: 0,
+              error: WORKER_INTERRUPTED_ERROR,
+            });
+          } finally {
+            now.mockRestore();
+          }
+        },
+      );
+    });
+
     it('records container start and finish times as billable evidence', async () => {
       const evidence = { startedAtMs: null, finishedAtMs: null } as {
         startedAtMs: number | null;
