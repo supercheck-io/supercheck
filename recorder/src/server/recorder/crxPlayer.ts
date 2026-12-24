@@ -57,16 +57,21 @@ export default class CrxPlayer extends EventEmitter {
   }
 
   async pause() {
-    if (!this._pause) {
-      const context = (await this._crx.get({ incognito: false }))!._context;
+    const crxApp = this._pause ? undefined : await this._crx.get({ incognito: false });
+    if (crxApp && !this._pause) {
+      const context = crxApp._context;
       const pauseAction = {
         action: { name: 'pause' },
         frame: { pageAlias: 'page', framePath: [] },
       } satisfies PerformAction;
-      this._pause = this
+      const pause = this
           ._performAction(context, pauseAction)
-          .finally(() => this._pause = undefined)
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            if (this._pause === pause)
+              this._pause = undefined;
+          });
+      this._pause = pause;
     }
     await this._pause;
   }
@@ -123,6 +128,14 @@ export default class CrxPlayer extends EventEmitter {
       if (instrumentationListener)
         context.instrumentation.removeListener(instrumentationListener);
     }
+  }
+
+  // The player outlives the application. A pause in a closed one never ends, and would
+  // keep the next recording from pausing, which is what makes replay available.
+  reset() {
+    this._currAction = undefined;
+    this._pause = undefined;
+    this._stopping = undefined;
   }
 
   isPlaying() {

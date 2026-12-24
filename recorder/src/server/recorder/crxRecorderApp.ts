@@ -25,6 +25,7 @@ import { EmbeddedRecorderWindow } from './embeddedRecorderWindow';
 import type { IRecorderApp } from 'playwright-core/lib/server/recorder/recorderFrontend';
 import type { ActionInContext, ActionWithSelector } from '@recorder/actions';
 import { parse } from './parser';
+import { mergeRecordedActions } from './mergeRecordedActions';
 import { languageSet } from 'playwright-core/lib/server/codegen/languages';
 import type { Crx } from '../crx';
 import type { LanguageGeneratorOptions } from 'playwright-core/lib/server/codegen/types';
@@ -60,6 +61,8 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
   private _mode: Mode = 'none';
   private _window?: RecorderWindow;
   private _editedCode?: EditedCode;
+  // generated lines of the last known recording, to tell which ones are new
+  private _actionTexts: string[] = [];
   private _recordedActions: ActionInContextWithLocation[] = [];
   private _playInIncognito = false;
   private _currentCursorPosition: { line: number } | undefined;
@@ -179,8 +182,11 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
   async setActions(actions: ActionInContext[], sources: Source[]) {
     this._recordedActions = Array.from(actions);
     this._sources = Array.from(sources);
-    if (this._recorder._isRecording())
-      this._updateCode(null);
+
+    const actionTexts = sources.find(s => s.id === 'playwright-test')?.actions ?? [];
+    if (this._recorder._isRecording() && this._editedCode && !this._editedCode.isLoading())
+      this._editedCode = this._editedCode.withRecordedActions(this._actionTexts, actionTexts);
+    this._actionTexts = actionTexts;
   }
 
   private _updateCode(code: string | null) {
@@ -223,6 +229,9 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
           break;
         case 'codeChanged':
           this._updateCode(params.code);
+          break;
+        case 'clear':
+          this._updateCode(null);
           break;
         case 'cursorActivity':
           this._currentCursorPosition = params.position;
@@ -275,6 +284,10 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
         return actions;
     }
 
+    const mergedActions = this._editedCode?.mergedActions();
+    if (mergedActions)
+      return mergedActions;
+
     const source = this._sources?.find(s => s.id === this._filename);
     if (!source)
       return [];
@@ -309,13 +322,42 @@ class EditedCode {
   private _actions: ActionInContextWithLocation[] = [];
   private _highlight: SourceHighlight[] = [];
   private _codeLoadDebounceTimeout: NodeJS.Timeout | undefined;
+  private _loaded = false;
+  private _loading = false;
   private _onLoaded?: () => any;
 
-  constructor(recorder: Recorder, code: string, onLoaded?: () => any) {
+  constructor(recorder: Recorder, code: string, onLoaded?: () => any, autoLoad = true) {
     this.code = code;
     this._recorder = recorder;
     this._onLoaded = onLoaded;
-    this._codeLoadDebounceTimeout = setTimeout(this.load.bind(this), 500);
+    if (autoLoad)
+      this._codeLoadDebounceTimeout = setTimeout(this.load.bind(this), 500);
+  }
+
+  withRecordedActions(before: string[], after: string[]) {
+    const code = mergeRecordedActions(this.code, before, after);
+    if (code === this.code)
+      return this;
+    // Once the edit itself was loaded, the recorder already has the new actions. Loading the
+    // merged code again would drop their timing, so it waits until the code is replayed.
+    const autoLoad = !!this._codeLoadDebounceTimeout;
+    this.stopLoad();
+    return new EditedCode(this._recorder, code, this._onLoaded, autoLoad);
+  }
+
+  // Actions at their lines in the merged code, which the recorder does not know about.
+  mergedActions() {
+    if (this._loaded || this._codeLoadDebounceTimeout)
+      return;
+    try {
+      return parse(this.code)[0].actions;
+    } catch {
+      return [];
+    }
+  }
+
+  isLoading() {
+    return this._loading;
   }
 
   actions() {
@@ -327,7 +369,7 @@ class EditedCode {
   }
 
   hasLoaded() {
-    return !this._codeLoadDebounceTimeout;
+    return this._loaded;
   }
 
   decorate(source: Source) {
@@ -338,6 +380,7 @@ class EditedCode {
       ...source,
       highlight: this.hasLoaded() && this.hasErrors() ? this._highlight : source.highlight,
       text: this.code,
+      revealLine: source.revealLine === undefined ? undefined : source.revealLine + this.code.split('\n').length - source.text.split('\n').length,
     };
   }
 
@@ -351,9 +394,14 @@ class EditedCode {
       return;
 
     this.stopLoad();
+    this._loaded = true;
+    this._loading = true;
     try {
-      const [{ actions, options }] = parse(this.code);
+      const [{ actions, options, testIdAttribute }] = parse(this.code);
       this._actions = actions;
+      // what is recorded next has to match the attribute the test uses
+      if (testIdAttribute)
+        this._recorder._context.selectors().setTestIdAttributeName(testIdAttribute);
       const { deviceName, contextOptions } = { deviceName: '', contextOptions: {}, ...options };
       this._recorder.loadScript({ actions, deviceName, contextOptions: contextOptions as LanguageGeneratorOptions['contextOptions'], text: this.code });
     } catch (error) {
@@ -362,6 +410,8 @@ class EditedCode {
       const line = error.loc.line ?? error.loc.start.line ?? this.code.split('\n').length;
       this._highlight = [{ line, type: 'error', message: error.message }];
       this._recorder.loadScript({ actions: this._actions, deviceName: '', contextOptions: {}, text: this.code, highlight: this._highlight });
+    } finally {
+      this._loading = false;
     }
 
     this._onLoaded?.();

@@ -80,7 +80,7 @@ export const Recorder: React.FC<RecorderProps> = ({
     if (mode === 'inspecting' && selectedTab === 'aria') {
       // Keep exploring aria.
     } else {
-      const isRecording = ['recording', 'assertingText', 'assertingVisibility', 'assertingValue', 'assertingSnapshot'].includes(mode);
+      const isRecording = ['recording', 'recording-inspecting', 'assertingText', 'assertingVisibility', 'assertingValue', 'assertingSnapshot'].includes(mode);
       window.dispatch({ event: 'setMode', params: { mode: isRecording ? 'recording' : 'standby' } }).catch(() => { });
     }
   };

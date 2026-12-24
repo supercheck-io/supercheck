@@ -6,8 +6,19 @@ Notable changes to the Supercheck Recorder browser extension for Chrome and Edge
 
 ## [Unreleased]
 
+### Changed
+
+- **Keyboard shortcuts.** **Start recording** is now `Alt+Shift+E` and **Start inspecting** is `Alt+Shift+L`. Chrome did not assign the previous defaults, so they did nothing.
+
 ### Fixed
 
+- **Edits while recording.** Code you change in the side panel is kept when the next action is recorded, including comments and your own assertions.
+- **Replay.** Resume and step work in every recording, not only in the first one after the browser starts.
+- **Starting again.** Starting a recording works the first time when the previous recorder is still open, for example after you closed the recorded tab or canceled debugging. A recording started from Supercheck stays linked to it.
+- **Pick locator.** Picking a locator while recording no longer stops the recording.
+- **Toolbar.** Every button is visible at the default side panel width. Step over, Clear, color mode and help were cut off.
+- **Test ID attribute.** The attribute set in the options is used for recorded locators from the next recording on, and added to the recorded test.
+- **Failed connection.** Supercheck is told when the extension could not store the connection or the recording, instead of being told that it worked.
 - **Incognito replay.** Replaying a recording in an incognito window works reliably, and assertions are recorded there too.
 
 ## [1.1.0] - 2026-11-06

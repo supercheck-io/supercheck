@@ -50,7 +50,6 @@ export class SidepanelRecorderWindow implements RecorderWindow {
       return;
     this._closed = true;
     this._portPromise.then(port => port.disconnect());
-    this._portPromise = this._waitConnect();
     this.hideApp?.();
   }
 
