@@ -1,7 +1,9 @@
 /** @jest-environment node */
+import { APICallError, RetryError } from "ai";
 import pino from "pino";
 import { pinoConfig } from "./pino-config";
 import { scrubSerializedError } from "@/lib/log-safe-error";
+import { SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
 
 function capturedLogger() {
   const lines: Record<string, unknown>[] = [];
@@ -103,6 +105,42 @@ describe("pino error serializers", () => {
     expect(String(out.stack)).toMatch(/\n\s+at /);
     // The root cause stays readable.
     expect(String(out.stack)).toContain("caused by: Error: canceling statement due to statement timeout");
+  });
+});
+
+describe("AI errors", () => {
+  it.each(["err", "error"] as const)("keep a partial answer out of the log when logged as %s", (key) => {
+    const { logger, lines } = capturedLogger();
+    const error = new SreAgentIncompleteResponseError("length", { inputTokens: 1, outputTokens: 2, totalTokens: 3 }, "PARTIAL ANSWER");
+    logger.error({ [key]: error }, "SRE agent error");
+
+    expect(error.text).toBe("PARTIAL ANSWER");
+    expect(JSON.stringify(lines[0])).not.toContain("PARTIAL ANSWER");
+    expect(lines[0].err).toMatchObject({ finishReason: "length", usage: { totalTokens: 3 } });
+  });
+
+  const providerError = () =>
+    new APICallError({
+      message: "bad request",
+      url: "https://ai.example.com",
+      requestBodyValues: { messages: [{ role: "user", content: "THE PROMPT" }] },
+      statusCode: 400,
+      responseBody: '{"error":"THE RESPONSE"}',
+      data: { error: "THE RESPONSE" },
+      isRetryable: true,
+    });
+  it.each([
+    ["the provider's own error", providerError],
+    ["a retry error", () => new RetryError({ message: "failed after 3 attempts", reason: "maxRetriesExceeded", errors: [providerError(), providerError()] })],
+    ["a plain cause", () => Object.assign(new Error("wrapped"), { cause: { ...providerError() } })],
+  ])("keep the prompt and the provider's response out of the log: %s", (_name, make) => {
+    const { logger, lines } = capturedLogger();
+    logger.warn({ err: make() }, "brief failed");
+
+    const line = JSON.stringify(lines[0]);
+    expect(line).not.toContain("THE PROMPT");
+    expect(line).not.toContain("THE RESPONSE");
+    expect(line).toContain('"statusCode":400');
   });
 });
 

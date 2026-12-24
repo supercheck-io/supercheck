@@ -48,10 +48,13 @@ export class SreAgentEmptyResponseError extends Error {
 }
 
 export class SreAgentIncompleteResponseError extends Error {
-  /** `text`: what the model wrote before it was cut off. Never a finished report; the chat may show it as partial. */
-  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage, readonly text = "") {
+  /** What the model wrote before it was cut off. Never a finished report; the chat may show it as partial. */
+  declare readonly text: string;
+  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage, text = "") {
     super(`SRE agent did not complete successfully (${finishReason})`);
     this.name = "SreAgentIncompleteResponseError";
+    // Not enumerable: the logger prints every enumerable field of an error.
+    Object.defineProperty(this, "text", { value: text });
   }
 }
 

@@ -31,18 +31,26 @@ export function safeErrorFields(error: unknown): { name: string; code?: string; 
 }
 
 /**
- * Pino `err` serializer output made log-safe: drops a failed query's `params` and scrubs parameter values
- * out of the message and stack, through the `cause` chain. Every other field is kept.
+ * Pino `err` serializer output made log-safe: drops a failed query's `params` and an AI provider call's request and
+ * response, and scrubs parameter values out of the message and stack, through nested errors. Every other field is kept.
  */
 export function scrubSerializedError(serialized: unknown, depth = 0): unknown {
   if (!serialized || typeof serialized !== "object" || depth > 5) return serialized;
   try {
+    if (Array.isArray(serialized)) return serialized.map((item) => scrubSerializedError(item, depth + 1));
     const out: Record<string, unknown> = { ...(serialized as Record<string, unknown>) };
     delete out.params;
+    // `data` is the same response body, parsed.
+    if ("responseBody" in out) delete out.data;
+    delete out.requestBodyValues;
+    delete out.responseBody;
     for (const key of ["message", "stack"]) {
       if (typeof out[key] === "string") out[key] = scrubStack(out[key] as string);
     }
-    if (out.cause) out.cause = scrubSerializedError(out.cause, depth + 1);
+    // Pino copies `errors` to `aggregateErrors` and keeps the raw array too.
+    for (const key of ["cause", "lastError", "errors", "aggregateErrors"]) {
+      if (out[key]) out[key] = scrubSerializedError(out[key], depth + 1);
+    }
     return out;
   } catch {
     return { type: "Error", message: "[unprintable]" };
