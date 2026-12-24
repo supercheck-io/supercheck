@@ -24,8 +24,6 @@ import { ConfigService } from '@nestjs/config';
 import {
   attachBillableMs,
   createK6AllocationTracker,
-  getBillableMs,
-  getBillableVirtualUsers,
 } from '../../common/billable-ms';
 import { runInNewContext } from 'node:vm';
 import {
@@ -1485,16 +1483,21 @@ describe('K6ExecutionService', () => {
           script: 'export default function() {}',
           location: 'local',
         });
+        const result = await execution;
         if (exitCode === -1) {
-          const error = await execution.catch((error: unknown) => error);
-          expect(getBillableMs(error)).toBe(61_000);
-          expect(getBillableVirtualUsers(error)).toBe(10);
-          // The run executed, so BullMQ must not retry (and re-run k6 against the target).
-          expect(error).toBeInstanceOf(UnrecoverableError);
-          expect((error as Error).message).toContain('upload unavailable');
+          // Lost storage says nothing about the target: the result stands, without links that open nothing.
+          expect(result).toMatchObject({
+            success: true,
+            error: null,
+            billableMs: 61_000,
+            billingVirtualUsers: 10,
+            reportUrl: null,
+            summaryUrl: null,
+            consoleUrl: null,
+            logsUrl: null,
+          });
           return;
         }
-        const result = await execution;
         expect(result.success).toBe(exitCode === 0);
         // Only allowlisted k6 artifacts are uploaded; script-written files are pruned first.
         const { pruneK6Output } = jest.requireMock(
@@ -1908,8 +1911,9 @@ describe('K6ExecutionService', () => {
         prepareFileVariables: jest
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
-        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockRejectedValue(new Error('s3 down')),
+        getBucketForEntityType: jest.fn(() => {
+          throw new Error('unexpected');
+        }),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),
@@ -1947,7 +1951,7 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it('does not retry a sub-second run (started, zero billable time) whose upload fails', async () => {
+    it('does not retry a sub-second run (started, zero billable time) whose result cannot be processed', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       fs.rename = jest.fn().mockResolvedValue(undefined);
@@ -1956,8 +1960,9 @@ describe('K6ExecutionService', () => {
         prepareFileVariables: jest
           .fn()
           .mockResolvedValue({ additionalFiles: {}, filePaths: {} }),
-        getBucketForEntityType: jest.fn().mockReturnValue('bucket'),
-        uploadDirectory: jest.fn().mockRejectedValue(new Error('s3 down')),
+        getBucketForEntityType: jest.fn(() => {
+          throw new Error('unexpected');
+        }),
         getBaseUrlForEntity: jest
           .fn()
           .mockReturnValue('https://example.com/run'),

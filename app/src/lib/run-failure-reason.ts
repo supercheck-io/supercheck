@@ -59,6 +59,8 @@ const APP_FAILURE_MESSAGES = new Set([
   "The k6/browser module is not supported. Use Playwright tests for browser automation.",
 ]);
 const APP_FAILURE_PATTERNS = [
+  // Written when a job's script holds no test; carries the tests' own names (testsNotRunError, worker/src/execution/services/execution.service.ts).
+  /^No test found in the script of: .+$/,
   // Run timeout with its number only (worker/src/common/security/container-executor.service.ts).
   /^Execution timed out after \d+ms$/,
   // Worker variable resolution: keys only, never values (worker/src/common/services/variable-resolver.service.ts).

@@ -792,20 +792,29 @@ export class K6ExecutionService {
       const s3KeyPrefix = `${runId}`;
       const bucket = this.s3Service.getBucketForEntityType(entityType);
 
-      // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
-      await pruneK6Output(extractedReportsDir);
-      // Fail closed: a scrub error aborts the upload.
-      await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
-      await this.s3Service.uploadDirectory(
-        extractedReportsDir,
-        s3KeyPrefix,
-        bucket,
-      );
+      let baseUrl: string | null = null;
+      try {
+        // Drop anything the script wrote that is not an expected k6 artifact, before scrubbing reads it.
+        await pruneK6Output(extractedReportsDir);
+        // Fail closed: a scrub error aborts the upload.
+        await scrubSecretsFromReportDir(extractedReportsDir, redactionSecrets);
+        await this.s3Service.uploadDirectory(
+          extractedReportsDir,
+          s3KeyPrefix,
+          bucket,
+        );
+        baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
+      } catch (uploadError) {
+        // The load test ran and its summary is in memory: keep the result, without links that open nothing.
+        this.logger.error(
+          `[${runId}] Failed to store the k6 report: ${getErrorMessage(uploadError)}`,
+        );
+      }
 
-      const baseUrl = this.s3Service.getBaseUrlForEntity(entityType, runId);
-      const reportUrl = hasHtmlReport ? `${baseUrl}/index.html` : null;
-      const summaryUrl = `${baseUrl}/summary.json`;
-      const consoleUrl = `${baseUrl}/console.log`;
+      const reportUrl =
+        baseUrl && hasHtmlReport ? `${baseUrl}/index.html` : null;
+      const summaryUrl = baseUrl && `${baseUrl}/summary.json`;
+      const consoleUrl = baseUrl && `${baseUrl}/console.log`;
 
       // 7. Determine pass/fail by checking actual threshold results in summary.json
       // K6's exit code doesn't always accurately reflect threshold status

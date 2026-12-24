@@ -184,4 +184,75 @@ describe('Playwright job results', () => {
       billableMs: 300_000,
     });
   });
+
+  it('fails a job when one of its scripts holds no test, and says which', async () => {
+    // Playwright exits 0 here and leaves the file out of its report.
+    const result = await runJob(
+      { suites: [spec('001-a.spec.ts', 'passed')] },
+      { success: true, exitCode: 0 },
+    );
+    expect(result).toMatchObject({
+      success: false,
+      error: 'No test found in the script of: b',
+    });
+    expect(result.results).toMatchObject([
+      { testId: 'a', success: true, error: null },
+      {
+        testId: 'b',
+        success: false,
+        error: 'No test found in the script of: b',
+      },
+    ]);
+  });
+
+  it('keeps the failure of another test as the reason of the run', async () => {
+    const result = await runJob(
+      { suites: [spec('001-a.spec.ts', 'failed')] },
+      { stdout: '1 failed' },
+    );
+    expect(result.error).toContain('1 failed');
+    expect(result.results[0].error).toContain('1 failed');
+    expect(result.results[1].error).toBe('No test found in the script of: b');
+  });
+
+  it('keeps the result of a run whose report names no test at all', async () => {
+    const result = await runJob({ suites: [] }, { success: true, exitCode: 0 });
+    expect(result).toMatchObject({ success: true, error: null });
+  });
+
+  it.each([
+    'Report upload failed',
+    'Report not found',
+    'Report too large to build',
+    'Report secret scrubbing failed',
+  ])('keeps the test results when the report is lost: %s', async (error) => {
+    const upload = jest.fn().mockResolvedValue({ success: false, error });
+    const passed = await runJob(
+      {
+        suites: [
+          spec('001-a.spec.ts', 'passed'),
+          spec('002-b.spec.ts', 'passed'),
+        ],
+      },
+      { success: true, exitCode: 0 },
+      upload,
+    );
+    expect(passed).toMatchObject({
+      success: true,
+      error: null,
+      reportUrl: null,
+    });
+    const failed = await runJob(
+      {
+        suites: [
+          spec('001-a.spec.ts', 'passed'),
+          spec('002-b.spec.ts', 'failed'),
+        ],
+      },
+      { stdout: '1 failed' },
+      upload,
+    );
+    expect(failed).toMatchObject({ success: false, reportUrl: null });
+    expect(failed.error).toContain('1 failed');
+  });
 });

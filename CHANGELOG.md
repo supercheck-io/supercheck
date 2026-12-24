@@ -16,6 +16,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Jobs with an empty test.** A job now fails, and names the test, when one of its scripts is empty or has no `test()` in it. It used to pass without running that test.
 - **SSL Check needs `https://`.** The API, CLI and config-as-code now refuse to turn **SSL Check** on for an `http://` target, where it never ran. Monitors already saved that way can still be edited. If someone else changes the target or **SSL Check** while you save, you are asked to reload and try again.
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
@@ -36,6 +37,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Synthetic checks during runner problems.** When the test runner itself fails, a synthetic monitor now skips that check instead of reporting your site as down. If it happens three times in a row, the monitor reports an error.
 - **Large test results.** A run that produces more than 100 MB of files now fails with that reason. Long performance tests no longer reach the limit because of raw data that was never shown.
 - **Cancelled runs.** Cancelling a run whose runner had stopped now ends the test itself, not only its record.
+- **Scripts that start their own browser.** A Playwright script that calls `chromium.launch()` itself, or records its own trace, now runs exactly as you wrote it. Supercheck used to add code to it that could make it fail.
+- **Results when a report cannot be saved.** A job or performance test keeps its real result when only its report could not be saved. It used to be marked as failed.
 - **Status page and dashboard loading.** Public status pages and the dashboard load up to a second faster, and a status page stays responsive when many people open it at once.
 - **Subscriber notifications.** Subscribers of a status page no longer wait for a larger page's notifications to finish sending. Incidents posted at the same time take turns.
 - **Status page updates.** Components and automatic incidents follow your monitors sooner when many status pages are in use. Editing a component waits less for the background update.

@@ -36,6 +36,8 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'k6 jobs support exactly one performance test',
 ]);
 const WORKER_FAILURE_PATTERNS = [
+  // The tests' own names (testsNotRunError, execution/services/execution.service.ts).
+  /^No test found in the script of: .+$/,
   /^Execution timed out after \d+ms$/,
   // Keys only, never values (common/services/variable-resolver.service.ts).
   /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,

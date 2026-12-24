@@ -74,13 +74,16 @@ flowchart LR
 - Workers resolve current scoped variables immediately before execution and redact values from output.
 - Large scripts/results/artifacts belong in bounded payload/storage paths, not oversized Redis values or unbounded process memory.
 - Artifact upload failures have explicit timeout/retry behavior and cannot leave runs permanently active.
+- A report that could not be built, scrubbed or stored says nothing about the test: the run keeps its result, with null links (Playwright and k6). An upload in which `index.html` failed counts as failed, because its link would open nothing.
+- A script runs exactly as saved, after the prepended variable helpers. `playwright.config.js` records traces, also for a browser the script launches itself, so never inject tracing code.
+- Playwright leaves a file without any `test()` out of its report and still exits 0. A job test with no entry in the report, while others have one, did not run: the job fails with `testsNotRunError`. The app therefore sends a test without a script to the worker instead of dropping it.
 
 ## Cancellation and failures
 
 - Cancellation is idempotent: mark intent, stop queued work or signal active work, terminate the execution Job when necessary, persist one terminal state, and release capacity once.
 - Runs cancelled before any worker picks them up must still be finalized, and give-up paths (for example capacity-wait timeouts) must not overwrite an existing cancellation marker. Cancellation is asynchronous to API callers and E2E tests.
 - Capacity and unverifiable-execution give-up paths use `DbService.failRunUnlessCancelled`; its single guarded write prevents a late cancellation from being overwritten and preserves terminal results.
-- Let BullMQ retry eligible failures; do not swallow processor errors after marking an intermediate state. Once an execution container has run, a post-run failure (report upload, result save) is `UnrecoverableError`: a retry would run the test against the customer's target again.
+- Let BullMQ retry eligible failures; do not swallow processor errors after marking an intermediate state. Once an execution container has run, a post-run failure is `UnrecoverableError`: a retry would run the test against the customer's target again.
 - A busy pod throws `ExecutionCapacityError` before any reservation so the processor delays the job (`deferForCapacity`) without spending an attempt.
 - A full namespace ResourceQuota is capacity, not a run failure:
   - **Detection:** a quota 403 on Job create, or a pod the quota blocked for the whole 120 s pod wait, returns `capacityExhausted`, and the services throw `ExecutionCapacityError`. The run then waits in the queue for at most 30 minutes in total (`QUOTA_WAIT_BUDGET_MS`, separate from the organization deferral limit).
