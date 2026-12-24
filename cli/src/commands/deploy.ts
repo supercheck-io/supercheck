@@ -10,8 +10,11 @@ import {
   reconcile,
   changeSummary,
   formatChangePlan, formatKeptRemote,
+  type RemoteResource,
   type ResourceChange,
 } from '../utils/reconcile.js'
+import { changeProblems, failOnProblems, linksOf, missingValue, selectedLocations, type RefType } from '../utils/definition-problems.js'
+import { fetchLocationCodes } from '../utils/locations.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
 import { compactLocationConfig } from '../utils/location-config.js'
@@ -105,24 +108,24 @@ const normalizeTestRef = (ref: string) => posix.normalize(ref.replace(/\\/g, '/'
 export function assertReferencesResolvable(
   actionable: ResourceChange[],
   state: Pick<ReturnType<typeof managedState>, 'resolve'>,
-  remoteIds?: Record<'test' | 'monitor', Set<string>>,
+  remoteIds?: Partial<Record<RefType, Set<string>>>,
 ): void {
   const creates = (type: string) => actionable.filter((c) => c.type === type && c.action === 'create')
   const created = (type: string) => new Set(creates(type).map((c) => (type === 'test' ? normalizeTestRef(c.name) : c.name)))
-  const createdTests = created('test')
-  const createdMonitors = created('monitor')
+  const pendingNames = { test: created('test'), monitor: created('monitor'), notificationProvider: created('notificationProvider') }
   const createdIds = new Set(actionable.filter((c) => c.action === 'create' && c.id).map((c) => `${c.type}:${c.id}`))
   // deploy --delete runs deletes last; a link to a resource it deletes would vanish with it.
   const deletingIds = new Set(actionable.filter((c) => c.action === 'delete' && c.id).map((c) => `${c.type}:${c.id}`))
-  const check = (owner: string, type: 'test' | 'monitor', ref: string) => {
-    const pending = () => (type === 'test' ? createdTests.has(normalizeTestRef(ref)) : createdMonitors.has(ref))
+  const check = (owner: string, type: RefType, ref: string, stored?: Set<string>) => {
+    const pending = () => pendingNames[type].has(type === 'test' ? normalizeTestRef(ref) : ref)
     let id: string
     try { id = state.resolve(type, ref) } catch (error) {
       if (pending()) return
       throw error instanceof CLIError ? new CLIError(`${owner}: ${error.message}`, error.exitCode) : error
     }
     // A well-formed id can still be a typo or a deleted resource; the server would reject it after earlier writes.
-    if (remoteIds && !remoteIds[type].has(id) && !createdIds.has(`${type}:${id}`) && !pending()) {
+    // The server keeps a link that the stored resource already has.
+    if (remoteIds?.[type] && !remoteIds[type].has(id) && !stored?.has(id) && !createdIds.has(`${type}:${id}`) && !pending()) {
       throw new CLIError(`${owner}: ${type} "${ref}" does not exist in this project.`, ExitCode.ConfigError)
     }
     if (deletingIds.has(`${type}:${id}`)) {
@@ -135,6 +138,8 @@ export function assertReferencesResolvable(
     if ((change.type === 'requirement' || change.type === 'job') && Array.isArray(definition.tests)) {
       for (const ref of definition.tests) check(`${change.type}/${change.name}`, 'test', String(ref))
     }
+    const stored = new Set(linksOf(change.type, change.remote?.raw).map(([, id]) => id))
+    for (const [type, ref] of linksOf(change.type, definition)) check(`${change.type}/${change.name}`, type, ref, stored)
     if (change.type === 'statusPage') {
       validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
       if (Array.isArray(definition.components)) {
@@ -216,6 +221,33 @@ export async function preflightDeploy(
   }
   // Needs an existing monitor to probe; without one, the monitor tag step maps the same error right after the create.
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
+}
+
+/**
+ * Everything about a deploy that can be checked before its first write, so a mistake in the config never leaves it half
+ * applied. `diff` and `deploy --dry-run` (`preview`) run it too; only a real deploy needs every secret value to be set.
+ */
+export async function checkPlan(
+  client: import('../api/client.js').ApiClient,
+  changes: ResourceChange[],
+  remote: RemoteResource[],
+  state: Pick<ReturnType<typeof managedState>, 'resolve'>,
+  { preview }: { preview: boolean },
+): Promise<void> {
+  const actionable = changes.filter((change) => change.action !== 'no-change')
+  if (actionable.length === 0) return
+  const picksLocations = actionable.some((change) => change.type === 'monitor' && change.local && selectedLocations(change.local.definition))
+  const problems = changeProblems(changes, remote, picksLocations ? await fetchLocationCodes(client, '/api/locations/available') : undefined)
+  for (const change of actionable) {
+    const missing = change.action !== 'delete' && change.local ? missingValue(change.local, change.action === 'update') : null
+    if (missing && preview) change.notes = [...(change.notes ?? []), missing]
+    else if (missing) problems.push(`${change.type}/${change.name}: ${missing}`)
+  }
+  failOnProblems(problems)
+  const idsOf = (type: string) => new Set(remote.filter((item) => item.type === type).map((item) => item.id))
+  // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
+  assertReferencesResolvable(changes, state, { test: idsOf('test'), monitor: idsOf('monitor'), notificationProvider: idsOf('notificationProvider') })
+  await preflightDeploy(client, actionable, [...idsOf('monitor')], { dryRun: preview })
 }
 
 async function applyTags(client: import('../api/client.js').ApiClient, resourcePath: string, refs: string[], id: string): Promise<void> {
@@ -365,6 +397,10 @@ async function applyChange(
           return typeof stored === 'boolean' && stored !== warningDefault(kind) && !(kind in local)
         })
         if (reset.length > 0) rawBody.alertConfig = { ...alertConfig, warnings: { ...local, ...Object.fromEntries(reset.map((kind) => [kind, warningDefault(kind)])) } }
+      }
+      // pull leaves out alertOnFailure when it is on, the default, but the server has no default for a new job.
+      if (change.type === 'job' && change.action === 'create' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {
+        rawBody.alertConfig = { ...rawBody.alertConfig, alertOnFailure: (rawBody.alertConfig as Record<string, unknown>).alertOnFailure ?? true }
       }
       // An unset environment variable evaluates to '' in a pulled config. Never send that as a secret's value: on update
       // it would overwrite the stored secret with an empty one, and on create it would store nothing useful.
@@ -556,10 +592,7 @@ export const deployCommand = new Command('deploy')
         return
       }
 
-      const remoteIdsOf = (type: string) => new Set(remoteResources.filter((r) => r.type === type).map((r) => r.id))
-      // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
-      assertReferencesResolvable(changes, state, { test: remoteIdsOf('test'), monitor: remoteIdsOf('monitor') })
-      await preflightDeploy(client, actionable, remoteResources.filter((r) => r.type === 'monitor').map((r) => r.id), { dryRun: options.dryRun === true })
+      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true })
       if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
       const deletions = actionable.filter((change) => change.action === 'delete')
       if (deletions.length > 0) logger.warn(`${deletions.length} remote resource(s) will be deleted, including any created outside this config.`)

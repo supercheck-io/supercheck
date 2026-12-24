@@ -1,4 +1,5 @@
-import { parseRequestHeaders, validateExpectedStatus } from './monitor-flags.js'
+import { heartbeatScheduleProblem } from './cron.js'
+import { HEADER_NAME, validateExpectedStatus } from './monitor-flags.js'
 import { unknownMonitorConfigKeyMessage, unknownMonitorConfigKeys } from './monitor-config-keys.js'
 
 type Definition = Record<string, unknown>
@@ -7,14 +8,36 @@ const SYNTHETIC_MIN_MINUTES = 5
 const MIN_FREQUENCY_MINUTES = 1
 const MAX_FREQUENCY_MINUTES = 1440
 const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640
+const HEARTBEAT_MAX_GRACE_MINUTES = 1440
+// What the API's sanitizer removes from a name (app/src/lib/input-sanitizer.ts); it refuses such a name and keeps any other "<...>".
+const UNSAFE_NAME = /<(script|iframe|object|embed|form|input|svg|math|link|style|base|meta|applet)\b[^>]*>|\$\{[^}]*\}/i
 
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** The server keeps a monitor that was saved this way before the rule existed. */
+export const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
+
+/** Alert thresholds of a monitor or a job. */
+export function alertThresholdProblems(alertConfig: unknown): string[] {
+  const alert = isRecord(alertConfig) ? alertConfig : {}
+  return ['failureThreshold', 'recoveryThreshold'].filter((key) => {
+    const value = alert[key] ?? undefined
+    return value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)
+  }).map((key) => `alertConfig.${key} must be an integer from 1 to 100`)
+}
+
+/** Seconds by which a check may outlast its interval. */
+const timeoutExcess = (def: Definition | undefined): number => {
+  const timeout = isRecord(def?.config) ? def.config.timeoutSeconds : undefined
+  return typeof timeout === 'number' && typeof def?.frequencyMinutes === 'number' ? timeout - def.frequencyMinutes * 60 : 0
+}
+
 /**
- * Offline checks of a monitor from `supercheck.config.ts`: the rules the API enforces that need no network,
- * so `validate` reports them before `diff` or `deploy` does. Returns one message per problem.
+ * Offline checks of a monitor from `supercheck.config.ts`: the rules the API enforces that need no network. `stored` is
+ * the deployed monitor, whose timeout may already exceed its interval. Returns one message per problem. A rule here must
+ * never be stricter than the API's (app/src/lib/monitor-validation.ts and monitor-write.ts): it would block a deploy that works.
  */
-export function monitorDefinitionProblems(def: Definition): string[] {
+export function monitorDefinitionProblems(def: Definition, stored?: Definition): string[] {
   const problems: string[] = []
   const type = typeof def.type === 'string' ? def.type : ''
   const target = typeof def.target === 'string' ? def.target : ''
@@ -25,7 +48,7 @@ export function monitorDefinitionProblems(def: Definition): string[] {
   if (unknownKeys.length > 0) problems.push(unknownMonitorConfigKeyMessage(unknownKeys))
 
   if ([...name].some((char) => { const code = char.charCodeAt(0); return code < 32 || code === 127 || code === 0x85 || code === 0x2028 || code === 0x2029 })) problems.push('name must not contain control characters or line breaks')
-  else if (/<[^>]*>|\$\{/.test(name)) problems.push('name must not contain HTML tags or ${...} expressions')
+  else if (UNSAFE_NAME.test(name)) problems.push('name must not contain HTML tags or ${...} expressions')
 
   if (type !== 'heartbeat' && type !== 'synthetic_test' && !target.trim()) problems.push('target is required')
   if (target && (type === 'http_request' || type === 'website' || type === 'mcp_server')) {
@@ -44,33 +67,44 @@ export function monitorDefinitionProblems(def: Definition): string[] {
   if (frequency !== undefined && (typeof frequency !== 'number' || !Number.isInteger(frequency) || frequency < MIN_FREQUENCY_MINUTES || frequency > maxFrequency)) {
     problems.push(`frequencyMinutes must be an integer from ${MIN_FREQUENCY_MINUTES} to ${maxFrequency} minutes`)
   } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(`synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`)
-  if (typeof config.timeoutSeconds === 'number' && typeof frequency === 'number' && config.timeoutSeconds > frequency * 60) {
-    problems.push(`config.timeoutSeconds (${config.timeoutSeconds}s) must not exceed the check interval (${frequency * 60}s)`)
+  if (timeoutExcess(def) > Math.max(0, timeoutExcess(stored))) {
+    problems.push(`config.timeoutSeconds (${String(config.timeoutSeconds)}s) must not exceed the check interval (${Number(frequency) * 60}s)`)
   }
-  if (config.method !== undefined && (typeof config.method !== 'string' || (config.method !== '' && !HTTP_METHODS.includes(config.method.toUpperCase())))) problems.push(`config.method must be one of ${HTTP_METHODS.join(', ')}`)
-  if (config.headers !== undefined) {
+  if (type === 'http_request' || type === 'website') {
+    const { method, expectedStatusCodes: codes } = config
+    if (method && (typeof method !== 'string' || !HTTP_METHODS.includes(method.toUpperCase()))) problems.push(`config.method must be one of ${HTTP_METHODS.join(', ')}`)
+    if (codes && typeof codes !== 'string') problems.push('config.expectedStatusCodes must be text such as "200-299,301,4xx"')
+    else if (typeof codes === 'string' && codes.trim()) { try { validateExpectedStatus(codes) } catch { problems.push('config.expectedStatusCodes must be codes, ranges or wildcards such as "200-299,301,4xx"') } }
+  }
+  if (config.headers !== undefined && config.headers !== null) {
     if (!isRecord(config.headers)) problems.push('config.headers must be an object')
-    else {
-      try { parseRequestHeaders(Object.entries(config.headers).map(([key, value]) => `${key}: ${String(value)}`)) } catch (error) { problems.push(`config.headers: ${(error as Error).message.replace(/^.*?: /, '')}`) }
+    else for (const [header, value] of Object.entries(config.headers)) {
+      // The value can be a credential, so it is never repeated.
+      if (!HEADER_NAME.test(header)) problems.push(`config.headers has an invalid header name: ${JSON.stringify(header.slice(0, 64))}`)
+      else if (typeof value !== 'number' && (typeof value !== 'string' || /[^\x20-\x7e\x80-\xff]/.test(value))) problems.push(`config.headers.${header} must be text without control characters, line breaks or characters above U+00FF`)
     }
   }
-  if (config.expectedStatusCodes !== undefined && config.expectedStatusCodes !== '') {
-    if (typeof config.expectedStatusCodes !== 'string') problems.push('config.expectedStatusCodes must be text such as "200-299,301,4xx"')
-    else { try { validateExpectedStatus(config.expectedStatusCodes) } catch { problems.push('config.expectedStatusCodes must be codes, ranges or wildcards such as "200-299,301,4xx"') } }
+  if (type === 'website') {
+    if (config.enableSslCheck === true && /^\s*http:/i.test(target)) problems.push(SSL_NEEDS_HTTPS)
+    const days = config.sslDaysUntilExpirationWarning
+    if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)) problems.push('config.sslDaysUntilExpirationWarning must be an integer from 1 to 365')
   }
-  const days = config.sslDaysUntilExpirationWarning
-  if (days !== undefined && (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > 365)) problems.push('config.sslDaysUntilExpirationWarning must be an integer from 1 to 365')
+  if (type === 'heartbeat') {
+    if (target) problems.push('target must be empty for heartbeat monitors')
+    const heartbeat = isRecord(config.heartbeat) ? config.heartbeat : {}
+    const grace = heartbeat.graceMinutes
+    if (grace !== undefined && (typeof grace !== 'number' || !Number.isInteger(grace) || grace < 1 || grace > HEARTBEAT_MAX_GRACE_MINUTES)) problems.push(`config.heartbeat.graceMinutes must be an integer from 1 to ${HEARTBEAT_MAX_GRACE_MINUTES}`)
+    const schedule = heartbeatScheduleProblem(heartbeat.cron, heartbeat.timezone)
+    if (schedule) problems.push(schedule)
+  }
   const location = config.locationConfig
   if (isRecord(location)) {
     if (location.strategy !== undefined && !['all', 'majority', 'any'].includes(String(location.strategy))) problems.push('config.locationConfig.strategy must be all, majority or any')
     if (location.threshold !== undefined && (typeof location.threshold !== 'number' || !Number.isInteger(location.threshold) || location.threshold < 1 || location.threshold > 100)) problems.push('config.locationConfig.threshold must be an integer from 1 to 100')
-    if (location.locations !== undefined && (!Array.isArray(location.locations) || location.locations.some((code) => typeof code !== 'string' || !code.trim()))) problems.push('config.locationConfig.locations must be a list of location codes')
+    if (location.locations !== undefined && location.locations !== null && (!Array.isArray(location.locations) || location.locations.some((code) => typeof code !== 'string' || !code.trim()))) problems.push('config.locationConfig.locations must be a list of location codes')
   }
   const alert = isRecord(def.alertConfig) ? def.alertConfig : {}
-  for (const key of ['failureThreshold', 'recoveryThreshold']) {
-    const value = alert[key]
-    if (value !== undefined && (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 100)) problems.push(`alertConfig.${key} must be an integer from 1 to 100`)
-  }
+  problems.push(...alertThresholdProblems(alert))
   if (Array.isArray(alert.notificationProviders) && alert.notificationProviders.some((id) => typeof id !== 'string' || !id.trim())) problems.push('alertConfig.notificationProviders must be provider IDs or the names of providers in this config')
   return problems
 }

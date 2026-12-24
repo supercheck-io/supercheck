@@ -340,7 +340,7 @@ describe('CLI agent workflows through the real entrypoint', () => {
   })
 
   it('redacts all provider credentials in config, plans, and API errors', () => {
-    const provider = { id, name: 'Hook', type: 'webhook', config: { webhookUrl: 'LEAK_TEST_SLACK', discordWebhookUrl: 'LEAK_TEST_DISCORD', teamsWebhookUrl: 'LEAK_TEST_TEAMS', url: 'LEAK_TEST_URL', headers: { 'X-Custom': 'LEAK_TEST_HEADERS' } } }
+    const provider = { id, name: 'Hook', type: 'webhook', config: { webhookUrl: 'LEAK_TEST_SLACK', discordWebhookUrl: 'LEAK_TEST_DISCORD', teamsWebhookUrl: 'LEAK_TEST_TEAMS', url: 'https://hooks.example.com/LEAK_TEST_URL', headers: { 'X-Custom': 'LEAK_TEST_HEADERS' } } }
     config({ notificationProviders: [provider] })
     const state = read(); state.resources['/api/notification-providers'] = [{ ...provider, config: {} }]
     writeFileSync(resolve(cwd, 'fixture.json'), JSON.stringify(state))
@@ -409,12 +409,12 @@ describe('CLI agent workflows through the real entrypoint', () => {
   })
 
   it('releases the old name after an explicit-ID rename without adopting a later definition', () => {
-    config({ monitors: [{ name: 'Old', type: 'http_request' }] })
+    config({ monitors: [{ name: 'Old', type: 'http_request', target: 'https://example.com' }] })
     const first = run('deploy', '--force'); expect(first.status).toBe(0)
     const createdId = JSON.parse(first.stdout).results[0].id
-    config({ monitors: [{ id: createdId, name: 'Renamed', type: 'http_request' }] })
+    config({ monitors: [{ id: createdId, name: 'Renamed', type: 'http_request', target: 'https://example.com' }] })
     expect(run('deploy', '--force').status).toBe(0)
-    config({ monitors: [{ id: createdId, name: 'Renamed', type: 'http_request' }, { name: 'Old', type: 'http_request' }] })
+    config({ monitors: [{ id: createdId, name: 'Renamed', type: 'http_request', target: 'https://example.com' }, { name: 'Old', type: 'http_request', target: 'https://example.com' }] })
     const next = run('deploy', '--force'); expect(next.status).toBe(0)
     expect(JSON.parse(next.stdout).results[0]).toMatchObject({ action: 'create', name: 'Old' })
     expect(read().resources['/api/monitors'].map((resource) => resource.name)).toEqual(['Renamed', 'Old'])
@@ -467,7 +467,8 @@ describe('CLI agent workflows through the real entrypoint', () => {
     fixture()
     config({ variables: [{ key: 'NEW_SECRET', value: '', isSecret: true }] })
     const result = run('deploy', '--force')
-    expect(JSON.stringify(JSON.parse(result.stdout))).toContain('has no value')
+    expect(result.status).toBe(3)
+    expect(JSON.stringify(JSON.parse(result.stderr))).toContain('has no value')
     expect(read().requests.filter((request) => request.method !== 'GET')).toEqual([])
   })
 
@@ -481,7 +482,7 @@ describe('CLI agent workflows through the real entrypoint', () => {
   })
 
   it('retains replacement IDs when an explicitly managed remote resource was deleted', () => {
-    config({ monitors: [{ id, name: 'Recreated', type: 'http_request' }] })
+    config({ monitors: [{ id, name: 'Recreated', type: 'http_request', target: 'https://example.com' }] })
     expect(run('deploy', '--force').status).toBe(0)
     const second = run('deploy', '--force'); expect(second.status).toBe(0); expect(JSON.parse(second.stdout).status).toBe('no_change')
     expect(read().requests.filter((request) => request.method === 'POST')).toHaveLength(1)
@@ -552,7 +553,7 @@ describe('CLI agent workflows through the real entrypoint', () => {
   })
 
   it('does not redeploy non-secret providers, tags, or variables after creating them', () => {
-    config({ notificationProviders: [{ name: 'Email', type: 'email', config: { recipients: ['ops@example.com'] } }], tags: [{ name: 'prod' }], variables: [{ key: 'REGION', value: 'local' }] })
+    config({ notificationProviders: [{ name: 'Email', type: 'email', config: { emails: ['ops@example.com'] } }], tags: [{ name: 'prod' }], variables: [{ key: 'REGION', value: 'local' }] })
     expect(run('deploy', '--force').status).toBe(0)
     const second = run('deploy', '--force'); expect(second.status).toBe(0); expect(JSON.parse(second.stdout).status).toBe('no_change')
     expect(read().requests.filter((request) => request.method === 'POST')).toHaveLength(3)

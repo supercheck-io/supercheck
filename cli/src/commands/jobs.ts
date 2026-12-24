@@ -1,7 +1,7 @@
 import { canRevealSecrets, redactText } from "../utils/redact.js"
 import { waitForRun } from '../utils/wait.js'
 import { Command } from 'commander'
-import { CronExpressionParser } from 'cron-parser'
+import { cronProblem } from '../utils/cron.js'
 import { isUuid } from '../utils/paths.js'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -36,10 +36,9 @@ function jobTestIds(values: string[]): string[] {
 }
 
 function validateSchedule(schedule: string): void {
-  if (!schedule.trim()) return // An empty schedule disables scheduling on update.
-  try { CronExpressionParser.parse(schedule) } catch {
-    throw new CLIError('--schedule must be a valid cron expression.', ExitCode.ConfigError)
-  }
+  // An empty schedule disables scheduling on update.
+  const problem = cronProblem(schedule)
+  if (problem) throw new CLIError(`--schedule ${problem}.`, ExitCode.ConfigError)
 }
 
 export const jobCommand = new Command('job')

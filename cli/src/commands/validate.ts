@@ -8,10 +8,10 @@ import { normalizeTestTypeForApi, rejectGlobTestRefs, validateScripts, validateS
 import { CLIError, ExitCode } from '../utils/errors.js'
 import { validateStatusPageDefinition } from '../utils/status-pages.js'
 import { logger } from '../utils/logger.js'
-import { jobCronWarning } from '../utils/cron.js'
 import { extractUuidFromFilename } from '../utils/slug.js'
+import { isUuid } from '../utils/paths.js'
 import { withSpinner } from '../utils/spinner.js'
-import { monitorDefinitionProblems } from '../utils/monitor-definition.js'
+import { failOnProblems, linksOf, offlineProblems } from '../utils/definition-problems.js'
 
 export const validateCommand = new Command('validate')
   .description('Validate local test scripts and the monitors, jobs and other resources in the config (monitors are checked offline)')
@@ -24,41 +24,29 @@ export const validateCommand = new Command('validate')
     const localResources = buildLocalResources(config, cwd)
     const tests = localResources.filter((r) => r.type === 'test')
 
-    // Structural checks on jobs, requirements and status pages (no network).
+    // Everything the API's rules say about the config without a network call, reported together.
     rejectGlobTestRefs(localResources)
     const localTestNames = new Set(tests.map((t) => t.name))
+    const localProviders = new Set(localResources.filter((r) => r.type === 'notificationProvider').map((r) => r.name))
+    const warn = (warning: string) => { warnings.push(warning); logger.warn(warning) }
+    const problems: string[] = []
     for (const resource of localResources) {
-      if (resource.type === 'job') {
-        const warning = jobCronWarning(resource.name, resource.definition.cronSchedule as string | undefined)
-        if (warning) {
-          warnings.push(warning)
-          logger.warn(warning)
-        }
-      }
+      const found = offlineProblems(resource)
+      problems.push(...found.problems)
+      found.warnings.forEach(warn)
       if (resource.type === 'statusPage') validateStatusPageDefinition(resource.definition, resource.name)
-      if ((resource.type === 'requirement' || resource.type === 'job') && Array.isArray(resource.definition.tests)) {
-        for (const ref of resource.definition.tests) {
-          const text = String(ref)
-          // Same id classification as the deploy resolver (managed.ts).
-          if (extractUuidFromFilename(text) === undefined && !localTestNames.has(text.replace(/^_supercheck_\//, ''))) {
-            const warning = `${resource.type}/${resource.name}: test reference "${text}" matches no local test file; it must already be deployed.`
-            warnings.push(warning)
-            logger.warn(warning)
-          }
-        }
+      const testRefs = (resource.type === 'requirement' || resource.type === 'job') && Array.isArray(resource.definition.tests) ? resource.definition.tests.map(String) : []
+      const links = linksOf(resource.type, resource.definition)
+      for (const text of [...testRefs, ...links.filter(([type]) => type === 'test').map(([, ref]) => ref)]) {
+        // Same id classification as the deploy resolver (managed.ts).
+        if (extractUuidFromFilename(text) === undefined && !localTestNames.has(text.replace(/^_supercheck_\//, ''))) warn(`${resource.type}/${resource.name}: test reference "${text}" matches no local test file; it must already be deployed.`)
+      }
+      for (const [type, text] of links) {
+        if (type === 'notificationProvider' && !isUuid(text.toLowerCase()) && !localProviders.has(text)) warn(`${resource.type}/${resource.name}: notification provider "${text}" is not in this config; it must already be deployed.`)
       }
     }
-
-    // Monitors: the API's offline rules (target, timeout, status codes, locations, alert thresholds), reported together.
+    failOnProblems(problems, warnings)
     const monitors = localResources.filter((r) => r.type === 'monitor')
-    const monitorFailures = monitors.flatMap((monitor) => monitorDefinitionProblems(monitor.definition).map((problem) => `monitor/${monitor.name}: ${problem}`))
-    if (monitorFailures.length > 0) {
-      for (const failure of monitorFailures) logger.error(failure)
-      throw new CLIError(`Validation failed for ${monitorFailures.length} monitor problem(s).`, ExitCode.ConfigError, {
-        problems: monitorFailures,
-        ...(warnings.length > 0 ? { warnings } : {}),
-      })
-    }
     if (monitors.length > 0) logger.info(pc.green(`  ✓ ${monitors.length} monitor(s) valid`))
 
     if (tests.length === 0) {

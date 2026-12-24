@@ -22,7 +22,7 @@ export interface MonitorFlagOptions {
 }
 
 const fail = (message: string): never => { throw new CLIError(message, ExitCode.ConfigError) }
-const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 // Same status-code grammar as the API: 200, 200-299 or 4xx, comma separated.
 const STATUS_PART = /^(?:[1-5]\d\d|[1-5]xx)$/i
 const MAX_BODY_BYTES = 512 * 1024
