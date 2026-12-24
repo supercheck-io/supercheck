@@ -3638,7 +3638,7 @@ describe('ContainerExecutorService', () => {
       ['the connection drops', null, '', undefined],
       ['the connection drops after the code', null, '0', undefined],
       ['the script still runs', 'Success', '', null],
-      ['the pod cannot start the check', 'Failure', '', null],
+      ['the pod cannot start the check', 'Failure', '', undefined],
       ['the script has finished', 'Success', '0', 0],
     ])(
       'reads the exit code only from a check that ended: %s',
@@ -3657,6 +3657,30 @@ describe('ContainerExecutorService', () => {
         await expect(
           service['readExecutionExitCode']('pod', '/tmp/run/exit'),
         ).resolves.toBe(expected);
+      },
+    );
+
+    it.each([
+      ['the connection drops', null, false],
+      ['the command fails', 'Failure', false],
+      ['the command ran', 'Success', true],
+    ])(
+      'counts the exit signal as sent only when it is: %s',
+      async (_name, status, sent) => {
+        const exec = jest.fn(async (...args: unknown[]) => {
+          const socket = openSocket();
+          setImmediate(() => {
+            if (status) endExec(socket, args, status);
+            else socket.close();
+          });
+          return socket;
+        });
+        service['execClient'] = { exec } as unknown as NonNullable<
+          (typeof service)['execClient']
+        >;
+        await expect(
+          service['signalExecutionExit']('pod', '/tmp/run'),
+        ).resolves.toBe(sent);
       },
     );
 
