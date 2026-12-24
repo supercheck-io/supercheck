@@ -604,10 +604,10 @@ export default function TestSelector({
         <DialogContent className="sm:max-w-[min(1100px,calc(100%-2rem))]">
           <DialogHeader>
             <DialogTitle>{dialogTitleText}</DialogTitle>
-            <DialogDescription className="flex justify-between items-center">
+            <DialogDescription className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <span>{dialogDescriptionText}</span>
               {headerNote && (
-                <span className="text-sm text-muted-foreground">
+                <span className="shrink-0 text-sm text-muted-foreground">
                   {headerNote}
                 </span>
               )}
