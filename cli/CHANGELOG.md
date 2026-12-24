@@ -47,6 +47,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Fewer half-applied deploys.** `diff`, `deploy --dry-run` and `deploy` now check every new or changed resource first, list the problems they find and exit with code `3` before anything is written. This covers monitor and job settings, cron schedules, locations, notification providers, requirement tags, and references to unknown providers or tests. A resource that already exists under the same name now stops `diff` too. The server can still refuse a change for a reason the CLI does not check, and the changes made before it stay.
 - **New jobs with alerts on.** `deploy` turns on `alertOnFailure` for a new job when the config omits it, as the dashboard does. Before, a job from `pull` could not be created again because the server refused it.
 - **`validate` and `config validate` check jobs and notification providers.** A bad cron schedule, a test that is listed twice or has the wrong type, and a webhook URL without `https://` are errors on a new resource and warnings on one that is deployed already, which has an `id` or is in the state file. New monitors are also checked for a timeout over 300 seconds, a port check without a `protocol`, and alerts without an alert type. Monitor rules that were stricter than the server's are relaxed.
+- **Test files on Windows.** `deploy`, `diff` and the other commands find your test files on Windows. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests.
 
 ## [0.9.0] - 2026-12-19
 

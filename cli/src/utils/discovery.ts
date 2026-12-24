@@ -1,5 +1,5 @@
 import { readdirSync, statSync, readFileSync } from 'node:fs'
-import { resolve, relative, basename } from 'node:path'
+import nodePath, { resolve, basename } from 'node:path'
 import { logger } from './logger.js'
 
 export interface DiscoveredFile {
@@ -77,6 +77,9 @@ function getGlobStaticPrefix(pattern: string): string | null {
   return staticParts.length > 0 ? staticParts.join('/') : null
 }
 
+/** The path that patterns, references and the state file use for a test: relative, with `/` on Windows too. */
+export const testFilePath = (cwd: string, file: string, path: Pick<typeof nodePath, 'relative' | 'sep'> = nodePath): string => path.relative(cwd, file).split(path.sep).join('/')
+
 /**
  * Discover test files matching glob patterns from the config.
  */
@@ -111,7 +114,7 @@ export function discoverFiles(
   const discovered: DiscoveredFile[] = []
 
   for (const absPath of allFiles) {
-    const relPath = relative(cwd, absPath)
+    const relPath = testFilePath(cwd, absPath)
     const name = basename(absPath)
 
     if (patterns.playwright && matchGlob(relPath, patterns.playwright)) {
