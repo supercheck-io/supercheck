@@ -175,6 +175,10 @@ describe("redactConnectorText", () => {
     expect(redacted).toContain("[REDACTED");
   });
 
+  it("replaces NUL characters, which Postgres cannot store", () => {
+    expect(redactConnectorText("disk \u0000 error")).toBe("disk \uFFFD error");
+  });
+
   it("still redacts email addresses", () => {
     expect(redactConnectorText("contact jane.doe+ops@example.co.uk now")).toBe("contact [REDACTED_EMAIL] now");
   });

@@ -435,7 +435,7 @@ config: {
 },
 ```
 
-`supercheck monitor get <monitor-id>` shows the saved value.
+Listing `locations` is enough: `enabled`, `strategy` and `threshold` default to the values above, and `supercheck pull` leaves those defaults out. `supercheck monitor get <monitor-id>` shows the saved value.
 
 **Request, SSL and alert flags.** They write the same `config` and `alertConfig` fields as `supercheck.config.ts` and are checked before anything is sent (exit `3` with the reason).
 

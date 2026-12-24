@@ -2,6 +2,7 @@ import { redact, templateHoldsCredential } from './redact.js'
 import pc from './colors.js'
 import { logger } from './logger.js'
 import { diffComponents } from './status-pages.js'
+import { compactLocationConfig } from './location-config.js'
 import { normalizeAlertConfig, normalizeLocalAlertConfig } from './alert-config.js'
 import { unsupportedField } from './unsupported.js'
 
@@ -234,6 +235,12 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       if (!l.bodyTemplate && ((typeof l.preset === 'string' && l.preset !== 'custom') || (typeof r.bodyTemplate === 'string' && templateHoldsCredential(r.bodyTemplate)))) {
         comparableRemote = Object.fromEntries(Object.entries(comparableRemote as Record<string, unknown>).filter(([k]) => k !== 'bodyTemplate'))
       }
+    }
+    // The remote side is already compact, so spelled-out defaults (`enabled: true`, `strategy: 'majority'`) are not drift.
+    if (resourceType === 'monitor' && key === 'config' && comparableLocal && typeof comparableLocal === 'object' && 'locationConfig' in comparableLocal) {
+      const { locationConfig, ...rest } = comparableLocal as Record<string, unknown>
+      const compact = locationConfig && typeof locationConfig === 'object' ? compactLocationConfig(locationConfig as Record<string, unknown>) : undefined
+      comparableLocal = compact ? { ...rest, locationConfig: compact } : rest
     }
     // Remote monitor configs that normalize to nothing are omitted, so a local `{}` matches.
     if (key === 'config' && (remoteVal === undefined || remoteVal === null) && comparableLocal && typeof comparableLocal === 'object' && Object.keys(comparableLocal).length === 0) continue

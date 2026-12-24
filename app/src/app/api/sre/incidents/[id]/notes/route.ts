@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   try {
     const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
     if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
-    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
+    const read = await readJsonBody(request, 64 * 1024);
     if (read instanceof NextResponse) return read;
     const parsedBody = bodySchema.safeParse(read.body);
     if (!parsedBody.success) return NextResponse.json({ error: parsedBody.error.issues[0]?.message ?? "A note is required" }, { status: 400 });

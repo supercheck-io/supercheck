@@ -30,6 +30,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
 - **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
+- **Monitor locations after `pull`.** `deploy` no longer switches off a monitor's selected locations when the config came from `pull`, and `diff` no longer lists them as changed when the config sets the defaults. If a deploy has already switched them off, deploy again with a config that still lists the locations.
 - **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.

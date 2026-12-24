@@ -13,6 +13,7 @@ import {
 } from '../utils/reconcile.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
+import { compactLocationConfig } from '../utils/location-config.js'
 import { buildLocalResources, fetchRemoteResources, getApiEndpoint } from '../utils/resources.js'
 import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -339,6 +340,13 @@ async function applyChange(
         const config = { ...rawBody.config as Record<string, unknown> }
         if (typeof config.testId === 'string') config.testId = opts.state.resolve('test', config.testId)
         rawBody.config = config
+      }
+      // A config file may list locations without `enabled` (pull leaves it out), but the server reads a missing one as off.
+      if (change.type === 'monitor' && rawBody.config && typeof rawBody.config === 'object') {
+        const { locationConfig } = rawBody.config as Record<string, unknown>
+        if (locationConfig && typeof locationConfig === 'object' && compactLocationConfig(locationConfig as Record<string, unknown>)) {
+          rawBody.config = { ...rawBody.config, locationConfig: { strategy: 'majority', ...locationConfig, enabled: true } }
+        }
       }
       // Diff treats an omitted alert field as its default, but the server keeps a stored value it is not sent; send the default.
       if (change.type === 'monitor' && change.action === 'update' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {

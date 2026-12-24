@@ -79,7 +79,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     const parsedId = idSchema.transform((id) => id.toLowerCase()).safeParse((await params).id);
     if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
-    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
+    const read = await readJsonBody(request, 64 * 1024);
     if (read instanceof NextResponse) return read;
     const parsedBody = patchSchema.safeParse(read.body);
     if (!parsedBody.success) return NextResponse.json({ error: parsedBody.error.issues[0]?.message ?? "Invalid incident details" }, { status: 400 });

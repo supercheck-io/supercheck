@@ -7,6 +7,7 @@ import { decodeStoredTestScript, sanitizeTestScript } from './script.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import type { SupercheckConfig } from '../config/schema.js'
 import type { PaginatedResponse } from '../api/client.js'
+import { compactLocationConfig } from './location-config.js'
 import { normalizeLocalStatusPage, statusPageToDefinition } from './status-pages.js'
 import { normalizeTestTypeForApi } from './validation.js'
 import { PRIORITIES } from './priority.js'
@@ -286,19 +287,12 @@ function normalizeMonitorConfig(config: Record<string, unknown>): Record<string,
     if (!normalized.playwrightOptions) delete normalized.playwrightOptions
   }
 
-  // Clean up locationConfig
+  // The server treats a missing `enabled` as off, unlike a config file (see compactLocationConfig).
   if (normalized.locationConfig && typeof normalized.locationConfig === 'object') {
-    const loc = { ...(normalized.locationConfig as Record<string, unknown>) }
-    const hasLocations = Array.isArray(loc.locations) && (loc.locations as string[]).length > 0
-    if (!loc.enabled || !hasLocations) {
-      delete normalized.locationConfig
-    } else {
-      if (loc.enabled === true) delete loc.enabled
-      if (loc.strategy === 'majority') delete loc.strategy
-      if (loc.threshold === 50) delete loc.threshold
-      normalized.locationConfig = Object.keys(loc).length > 0 ? loc : undefined
-      if (!normalized.locationConfig) delete normalized.locationConfig
-    }
+    const loc = normalized.locationConfig as Record<string, unknown>
+    const compact = loc.enabled ? compactLocationConfig(loc) : undefined
+    if (compact) normalized.locationConfig = compact
+    else delete normalized.locationConfig
   }
 
   return Object.keys(normalized).length > 0 ? normalized : undefined

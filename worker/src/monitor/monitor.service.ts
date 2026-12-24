@@ -51,6 +51,7 @@ import {
 import { ResourceManagerService } from '../common/resources/resource-manager.service';
 import { WORKER_INTERRUPTED_ERROR } from '../common/security/container-executor.service';
 import { decodeStoredTestScript } from '../common/utils/test-script';
+import { replaceNul } from '../common/utils/replace-nul';
 import {
   LocationService,
   MonitoringLocation,
@@ -734,6 +735,7 @@ export class MonitorService {
       this.logger.warn('No results to save');
       return;
     }
+    results = replaceNul(results);
 
     const monitorId = results[0].monitorId;
     let monitor = await this.getMonitorById(monitorId);
@@ -1139,6 +1141,7 @@ export class MonitorService {
       monitorCycle?: boolean;
     },
   ): Promise<void> {
+    result = replaceNul(result);
     const executionGroupId = options.executionGroupId;
     const expectedLocations =
       options.expectedLocations && options.expectedLocations.length > 0

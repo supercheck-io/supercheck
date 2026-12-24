@@ -36,6 +36,7 @@ import {
 import { ReportMetadata } from '../interfaces'; // Import our interface
 import { NotificationProvider } from '../../notification/notification.service';
 import { decryptNotificationProviderConfig } from '../../common/notification-provider-crypto';
+import { replaceNul } from '../../common/utils/replace-nul';
 import { DB_PROVIDER_TOKEN } from '../../db/db.constants';
 import type { ExecutionUsageTransaction } from './execution-usage-receipts';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
@@ -252,7 +253,7 @@ export class DbService implements OnModuleInit {
 
       // Add error details if provided
       if (errorDetails) {
-        updateData.errorDetails = errorDetails;
+        updateData.errorDetails = replaceNul(errorDetails);
       } else if (status === 'passed' || status === 'failed') {
         // Completion wins a late-cancel race: drop a stale cancellation marker from a finished run, and
         // only that marker (any other recorded detail stays).

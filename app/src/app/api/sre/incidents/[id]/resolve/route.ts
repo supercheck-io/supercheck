@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!auth.success) return auth.response;
   try {
     const parsedId = z.string().guid().transform((id) => id.toLowerCase()).safeParse((await params).id);
-    const read = await readJsonBody(request, 64 * 1024, { rejectNul: true });
+    const read = await readJsonBody(request, 64 * 1024);
     // Too large, unparseable or carrying NUL: the reader's answer already says which.
     if (read instanceof NextResponse) return read;
     const parsedBody = bodySchema.safeParse(read.body);

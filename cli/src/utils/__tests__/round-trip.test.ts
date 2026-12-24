@@ -213,4 +213,15 @@ describe('synthetic monitor test reference', () => {
     remote[0].raw.config.testId = TEST_ID_2
     expect(reconcile(local, remote)[0].action).toBe('update')
   })
+
+  it('reads the documented region defaults as no change, and a selection the server has off as one', () => {
+    const config = { locationConfig: { enabled: true, strategy: 'majority', threshold: 50, locations: ['eu-central', 'us-east'] } }
+    const plan = (raw: Record<string, unknown>) => reconcile(
+      [{ id: MONITOR_ID, type: 'monitor', name: 'API', definition: { name: 'API', type: 'http_request', config } }],
+      [{ id: MONITOR_ID, type: 'monitor', name: 'API', raw: { name: 'API', type: 'http_request', ...raw } }],
+    )[0].action
+    // The remote side as `fetchRemoteResources` normalizes it: defaults removed, a disabled selection left out.
+    expect(plan({ config: { locationConfig: { locations: ['eu-central', 'us-east'] } } })).toBe('no-change')
+    expect(plan({})).toBe('update')
+  })
 })
