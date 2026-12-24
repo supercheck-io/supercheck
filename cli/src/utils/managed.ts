@@ -115,8 +115,11 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   }
   return {
     path, target,
-    /** Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep its test. */
-    apply(local: LocalResource[], remote: RemoteResource[] = []): LocalResource[] {
+    /**
+     * Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep
+     * its test; `cwd` is the folder the test files were discovered in.
+     */
+    apply(local: LocalResource[], remote: RemoteResource[] = [], cwd = process.cwd()): LocalResource[] {
       // An explicit ID carries ownership through a rename; its old name must not adopt a new definition.
       for (const item of local) if (item.id) {
         const id = lookup(item.type, item.id)
@@ -126,10 +129,11 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       }
       const resolved = local.map((item) => ({ ...item, id: item.id ? lookup(item.type, item.id) : lookup(item.type, item.name) }))
       // A test's path is its identity, so a renamed file looks new. When its title matches the one test this file owns
-      // whose path is gone, it is that test. Anything less certain stays a new resource.
-      const localKeys = new Set(local.map((item) => key(item.type, item.name)))
+      // whose path is gone, it is that test. Anything less certain stays a new resource. A path that this config does not
+      // list can belong to another config with the same state file, so only the disk tells that it is gone.
+      const onDisk = (alias: string) => ['', '_supercheck_'].some((folder) => existsSync(resolve(cwd, folder, alias.slice('test:'.length))))
       const claimed = new Set(resolved.filter((item) => item.type === 'test').map((item) => item.id))
-      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !localKeys.has(alias))
+      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !onDisk(alias))
         .map(([alias, ownedId]) => ({ alias, id: lookup('test', ownedId) })).filter(({ id }) => !claimed.has(id))
       for (const item of resolved) {
         const title = item.definition.title

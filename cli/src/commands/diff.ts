@@ -35,7 +35,7 @@ export const diffCommand = new Command('diff')
       'Comparing local and remote resources...',
       async () => {
         const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
-        const local = state.resolveTests(state.apply(builtLocal, remote))
+        const local = state.resolveTests(state.apply(builtLocal, remote, cwd))
         return { localResources: local, remoteResources: remote }
       },
       { successText: 'Resources compared' },

@@ -554,7 +554,7 @@ export const deployCommand = new Command('deploy')
           // Before resolveTests: it would pull the UUID out of a glob and bind it to one test.
           rejectGlobTestRefs(built)
           const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
-          const local = state.resolveTests(state.apply(built, remote))
+          const local = state.resolveTests(state.apply(built, remote, cwd))
           return { localResources: local, remoteResources: remote }
         },
         { successText: 'Resources compared' },
