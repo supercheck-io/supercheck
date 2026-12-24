@@ -335,6 +335,7 @@ export class MonitorService {
     let executionError: string | undefined;
     let testExecutionId: string | undefined;
     let testReportS3Url: string | undefined;
+    const interruptedKey = `monitor:interrupted:${jobData.monitorId}:${location ?? ''}`;
 
     try {
       switch (jobData.type) {
@@ -572,12 +573,21 @@ export class MonitorService {
           return _exhaustiveCheck;
         }
       }
+      if (jobData.type === 'http_request' || jobData.type === 'website')
+        this.resetInterruptedChecks(interruptedKey);
     } catch (error) {
       // A busy organization slot is not a target failure; let the processor
       // defer the check instead of recording a false down result.
       if (error instanceof ExecutionCapacityError) throw error;
-      // Only this location has no result: the processor drops it and still judges the others.
-      if (error instanceof CheckInterruptedError) throw error;
+      // Only this location has no result: the processor drops it and still judges the others. One interrupted too
+      // often is recorded as an error, so the monitor cannot stay silent; a synthetic check counts its own.
+      if (
+        error instanceof CheckInterruptedError &&
+        (jobData.type === 'synthetic_test' ||
+          (await this.countInterruptedCheck(interruptedKey)) <
+            MAX_CONSECUTIVE_INTERRUPTED_CHECKS)
+      )
+        throw error;
       if (error instanceof ExecutionEntitlementError) {
         // No entitlement or allowance is not a target failure: skip the check
         // like a billing hold instead of recording a false down result.
@@ -690,8 +700,8 @@ export class MonitorService {
 
   /**
    * True when a region whose check was interrupted is one that keeps the monitor down: judging the cycle by the
-   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. A lost synthetic
-   * runner is bounded by MAX_CONSECUTIVE_INTERRUPTED_CHECKS; a worker over its own limit is not.
+   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. Bounded, since
+   * MAX_CONSECUTIVE_INTERRUPTED_CHECKS interruptions in a row are recorded as an error result.
    */
   async lostRegionWasFailing(
     monitorId: string,
@@ -1805,12 +1815,17 @@ export class MonitorService {
       url.protocol as 'http:' | 'https:',
     );
 
-    // The worker's own heap or connection limit: no result for the target, never a down one.
+    // The worker's own heap or connection limit says nothing about the target.
     let connection: ReturnType<ResourceManagerService['acquireConnection']>;
     try {
       connection = this.resourceManager.acquireConnection(connectionPool.id);
     } catch (error) {
-      throw new CheckInterruptedError(getErrorMessage(error));
+      this.logger.warn(
+        `[${monitorId}] Check not run: ${getErrorMessage(error)}`,
+      );
+      throw new CheckInterruptedError(
+        'The check did not run because the monitoring worker was busy',
+      );
     }
 
     try {

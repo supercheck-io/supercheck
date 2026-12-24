@@ -2484,30 +2484,51 @@ describe('MonitorService', () => {
         expect(result?.details?.errorMessage).toContain('DNS lookup failed');
       });
 
-      // The worker's own limit says nothing about the target, however often it repeats.
+      // The worker's own limit says nothing about the target, but a monitor must not stay silent for good either.
       it.each([
-        ['memory', { maxMemoryUsageMB: 0 }],
-        ['connection', { maxConcurrentConnections: 0 }],
-      ])('skips a check over the worker %s limit', async (_name, limit) => {
-        const manager = service['resourceManager'];
-        const { limits } = manager.getResourceStats();
-        const before = { ...limits };
-        manager.updateLimits(limit);
-        try {
-          for (const type of [
-            'http_request',
-            'website',
-            'http_request',
-            'http_request',
-          ])
-            await expect(
-              runCheck({ ...httpJob, type } as never),
-            ).rejects.toBeInstanceOf(CheckInterruptedError);
-          expect(requestPinnedMonitorTarget).not.toHaveBeenCalled();
-        } finally {
-          manager.updateLimits(before);
-        }
-      });
+        ['memory', 'http_request', { maxMemoryUsageMB: 0 }],
+        ['connection', 'website', { maxConcurrentConnections: 0 }],
+      ])(
+        'skips a check over the worker %s limit twice, then records an error (%s)',
+        async (_name, type, limit) => {
+          const redis = mockRedisService.getClient();
+          const strike = (count: number) =>
+            redis.multi.mockReturnValueOnce({
+              incr: jest.fn().mockReturnThis(),
+              expire: jest.fn().mockReturnThis(),
+              exec: jest.fn().mockResolvedValue([[null, count]]),
+            });
+          const manager = service['resourceManager'];
+          const { limits } = manager.getResourceStats();
+          const before = { ...limits };
+          const job = { ...httpJob, type } as never;
+          redis.del.mockClear();
+          manager.updateLimits(limit);
+          try {
+            for (const count of [1, 2]) {
+              strike(count);
+              await expect(runCheck(job)).rejects.toBeInstanceOf(
+                CheckInterruptedError,
+              );
+            }
+            strike(3);
+            const recorded = await runCheck(job);
+            expect(recorded).toMatchObject({ status: 'error', isUp: false });
+            // Says whose fault it is, without the worker's own numbers.
+            expect(recorded?.details?.errorMessage).toMatch(/did not run/);
+            expect(JSON.stringify(recorded)).not.toMatch(/limit|MB/);
+            expect(requestPinnedMonitorTarget).not.toHaveBeenCalled();
+            expect(redis.del).not.toHaveBeenCalled();
+          } finally {
+            manager.updateLimits(before);
+          }
+          // A check that ran ends the row.
+          await runCheck(job);
+          expect(redis.del).toHaveBeenCalledWith(
+            expect.stringMatching(/^monitor:interrupted:/),
+          );
+        },
+      );
 
       it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
         jest
