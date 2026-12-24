@@ -16,7 +16,7 @@ import type { PaginatedResponse } from '../api/client.js'
 import { withSpinner } from '../utils/spinner.js'
 import { normalizeTestTypeForApi, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
 import { runCommand } from '../utils/exec.js'
-import { createTempPlaywrightConfig } from '../utils/playwright.js'
+import { createTempPlaywrightConfig, exactFilePattern } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
 import { getSse } from '../utils/sse.js'
 import { displayTestScript, encodeStoredTestScript, terminalText } from '../utils/script.js'
@@ -165,9 +165,9 @@ async function validateLocalTests(client: ReturnType<typeof createAuthenticatedC
 
 async function runPlaywrightTests(paths: string[], cwd: string, browser?: string, configPath?: string): Promise<void> {
   if (paths.length === 0) return
-  const tempConfig = createTempPlaywrightConfig(cwd, paths.map((path) => path.replace(/\\/g, '/')), browser, configPath)
+  const tempConfig = createTempPlaywrightConfig(cwd, paths, browser, configPath)
   try {
-    const code = await runCommand('npx', ['playwright', 'test', '--config', tempConfig.path, ...(getOutputFormat() === 'json' ? ['--reporter=json'] : []), ...paths], cwd)
+    const code = await runCommand('npx', ['playwright', 'test', '--config', tempConfig.path, ...(getOutputFormat() === 'json' ? ['--reporter=json'] : []), ...paths.map((path) => exactFilePattern(path))], cwd)
     if (code !== 0) {
       throw new CLIError(`Playwright tests failed with exit code ${code}`, ExitCode.GeneralError)
     }

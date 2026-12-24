@@ -305,6 +305,7 @@ type QueueSingleton = {
   cleanupSetupComplete: boolean;
   cleanupIntervalRef: ReturnType<typeof setInterval> | null;
   reconcileIntervalRef: ReturnType<typeof setInterval> | null;
+  reconcileConfirmRef: ReturnType<typeof setTimeout> | null;
   locationSignature: string | null;
   instanceId: string;
   refreshSubscriber: Redis | null;
@@ -334,6 +335,7 @@ function createQueueSingleton(): QueueSingleton {
     cleanupSetupComplete: false,
     cleanupIntervalRef: null,
     reconcileIntervalRef: null,
+    reconcileConfirmRef: null,
     locationSignature: null,
     instanceId: crypto.randomUUID(),
     refreshSubscriber: null,
@@ -765,6 +767,8 @@ export async function getCapacityQueues(): Promise<{
   };
 }
 
+const CAPACITY_CONFIRM_DELAY_MS = 10_000;
+
 /**
  * Sets up periodic cleanup of orphaned Redis keys to prevent unbounded growth
  */
@@ -786,24 +790,25 @@ async function setupQueueCleanup(
       queueLogger.error({ err: error }, "Initial queue cleanup failed")
     );
 
-    // Run initial capacity reconciliation
-    try {
-      const { reconcileCapacityCounters } = await import("./capacity-manager");
-      // Only pass execution queues that participate in capacity tracking
-      const capacityQueues = queues
-        ? {
-            playwrightQueues: queues.playwrightQueues,
-            k6Queues: queues.k6Queues,
-          }
-        : undefined;
-      await reconcileCapacityCounters(capacityQueues);
-      queueLogger.info({}, "Initial capacity reconciliation completed");
-    } catch (error) {
-      queueLogger.warn(
-        { err: error },
-        "Initial capacity reconciliation failed (non-fatal)"
-      );
-    }
+    const reconcileCapacity = async (phase: string) => {
+      try {
+        const { reconcileCapacityCounters } = await import("./capacity-manager");
+        // Only pass execution queues that participate in capacity tracking
+        const capacityQueues = queues
+          ? {
+              playwrightQueues: queues.playwrightQueues,
+              k6Queues: queues.k6Queues,
+            }
+          : undefined;
+        await reconcileCapacityCounters(capacityQueues);
+      } catch (error) {
+        queueLogger.warn({ err: error, phase }, "Capacity reconciliation failed (non-fatal)");
+      }
+    };
+    await reconcileCapacity("startup");
+    // A drift is corrected only when two passes see it. Confirm the startup one soon, so runs do not wait
+    // for the next interval for a slot that was leaked while no app was running.
+    queueState.reconcileConfirmRef = setTimeout(() => void reconcileCapacity("startup confirmation"), CAPACITY_CONFIRM_DELAY_MS);
 
     // Schedule queue cleanup every 12 hours (43200000 ms)
     queueState.cleanupIntervalRef = setInterval(
@@ -822,35 +827,14 @@ async function setupQueueCleanup(
 
     // Schedule capacity reconciliation every 5 minutes
     // This helps detect and auto-correct any counter drift quickly
-    queueState.reconcileIntervalRef = setInterval(
-      async () => {
-        try {
-          const { reconcileCapacityCounters } = await import(
-            "./capacity-manager"
-          );
-          // Only pass execution queues that participate in capacity tracking
-          const capacityQueues = queues
-            ? {
-                playwrightQueues: queues.playwrightQueues,
-                k6Queues: queues.k6Queues,
-              }
-            : undefined;
-          await reconcileCapacityCounters(capacityQueues);
-        } catch (error) {
-          queueLogger.error(
-            { err: error },
-            "Error during scheduled capacity reconciliation"
-          );
-        }
-      },
-      5 * 60 * 1000
-    ); // Run reconciliation every 5 minutes
+    queueState.reconcileIntervalRef = setInterval(() => void reconcileCapacity("scheduled"), 5 * 60 * 1000);
 
     // Make sure intervals are properly cleared on process exit
     // Use process.once to prevent duplicate listeners
     process.once("exit", () => {
       if (queueState.cleanupIntervalRef) clearInterval(queueState.cleanupIntervalRef);
       if (queueState.reconcileIntervalRef) clearInterval(queueState.reconcileIntervalRef);
+      if (queueState.reconcileConfirmRef) clearTimeout(queueState.reconcileConfirmRef);
     });
   } catch (error) {
     queueLogger.error(
@@ -1685,6 +1669,10 @@ export async function closeQueue(): Promise<void> {
   if (queueState.cleanupIntervalRef) {
     clearInterval(queueState.cleanupIntervalRef);
     queueState.cleanupIntervalRef = null;
+  }
+  if (queueState.reconcileConfirmRef) {
+    clearTimeout(queueState.reconcileConfirmRef);
+    queueState.reconcileConfirmRef = null;
   }
   if (queueState.reconcileIntervalRef) {
     clearInterval(queueState.reconcileIntervalRef);

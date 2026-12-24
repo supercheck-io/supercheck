@@ -44,6 +44,8 @@ function parseFixedArguments(text: string): FixedArgs | null {
   }
 }
 
+const toolsUnreachable = () => ({ success: false as const, error: "Could not load the tools. Try again." });
+
 export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialogProps) {
   const [isPending, startTransition] = useTransition();
   const [state, setState] = useState<SreMcpToolState | null>(null);
@@ -76,7 +78,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    void getSreMcpToolState({ id: connector.id }).then((result) => {
+    void getSreMcpToolState({ id: connector.id }).catch(toolsUnreachable).then((result) => {
       if (cancelled) return;
       if (result.success) apply(result.state);
       else toast.error(result.error);
@@ -88,7 +90,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
 
   const discover = () =>
     startTransition(async () => {
-      const result = await discoverSreMcpTools({ id: connector.id }).catch(() => ({ success: false as const, error: "Could not load the tools. Try again." }));
+      const result = await discoverSreMcpTools({ id: connector.id }).catch(toolsUnreachable);
       if (!result.success) {
         toast.error(result.error);
         return;

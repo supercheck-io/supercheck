@@ -19,6 +19,14 @@ describe('script encoding', () => {
     )
   })
 
+  it('treats Windows line endings as the same script', () => {
+    const lf = "import { test } from '@playwright/test';\ntest('ok', async () => {\n});\n"
+    const crlf = lf.replace(/\n/g, '\r\n')
+    expect(sanitizeTestScript(crlf)).toBe(lf)
+    expect(decodeStoredTestScript(Buffer.from(crlf, 'utf8').toString('base64'))).toBe(lf)
+    expect(encodeStoredTestScript(crlf)).toBe(encodeStoredTestScript(lf))
+  })
+
   it('encodes UTF-8 source as Base64 for the API', () => {
     const source = "import { test } from '@playwright/test';\ntest('ok', async () => {});\n"
     const encoded = encodeStoredTestScript(source)

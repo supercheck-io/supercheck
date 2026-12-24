@@ -45,3 +45,9 @@ it("reloads while a delivery is pending and stops once it settles", async () => 
     jest.useRealTimers();
   }
 });
+
+it("says so when the deliveries cannot be loaded, instead of claiming there are none", async () => {
+  getDeliveries.mockRejectedValue(new Error("offline"));
+  render(<DeliveryHistory statusPageId="p1" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server.");
+});

@@ -539,6 +539,16 @@ describe("settings that would be ignored or could never work", () => {
     expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config, incomingConfig: config })).toEqual({ success: true });
   });
 
+  it.each(["cron", "timezone", "graceMinutes", "cronExpression"])("refuses a heartbeat setting placed next to config.heartbeat: %s", (key) => {
+    const config = { [key]: "x" };
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, incomingConfig: config })).toMatchObject({
+      success: false,
+      details: `config.${key} is not supported. Use graceMinutes, cron, timezone inside config.heartbeat`,
+    });
+    // A key saved before this rule is sent back by every edit.
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config, incomingConfig: config })).toEqual({ success: true });
+  });
+
   describe("ports Supercheck Cloud cannot reach", () => {
     const selfHosted = process.env.SELF_HOSTED;
     afterEach(() => {

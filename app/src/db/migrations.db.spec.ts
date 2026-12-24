@@ -11,7 +11,7 @@
  *   TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:5432/postgres npm run test:db
  */
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -295,4 +295,58 @@ describe("database migrations and seeds", () => {
     },
     120_000,
   );
+
+  describe("while a backup or another long transaction reads the tables", () => {
+    /** Runs the migrator while a transaction holds what pg_dump holds, and reads both tables the whole time as the old app does. */
+    async function migrateDuring(holdMs: number, prepare: (db: ReturnType<typeof postgres>) => Promise<unknown>) {
+      const db = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      const reader = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      const backup = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+      try {
+        await prepare(db);
+        const release = Promise.withResolvers<void>();
+        const held = backup.begin(async (tx) => {
+          await tx`LOCK TABLE two_factor, apikey IN ACCESS SHARE MODE`;
+          setTimeout(release.resolve, holdMs);
+          await release.promise;
+          return Date.now();
+        });
+        const startedAt = Date.now();
+        const migrated = runMigrations().then(() => Date.now() - startedAt);
+        let slowestRead = 0;
+        let done = false;
+        const reads = (async () => {
+          while (!done) {
+            const at = Date.now();
+            await reader`SELECT (SELECT count(*) FROM two_factor), (SELECT count(*) FROM apikey)`;
+            slowestRead = Math.max(slowestRead, Date.now() - at);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        })();
+        const took = await migrated.finally(() => { done = true; });
+        const releasedAfter = (await held) - startedAt;
+        await reads;
+        const [column] = await db`SELECT 1 FROM information_schema.columns WHERE table_name = 'two_factor' AND column_name = 'last_totp_step'`;
+        return { took, releasedAfter, slowestRead, applied: Boolean(column) };
+      } finally {
+        await Promise.all([db, reader, backup].map((client) => client.end({ timeout: 5 })));
+      }
+    }
+
+    it("lets the running app read between attempts and finishes once the tables are free", async () => {
+      const result = await migrateDuring(12_000, async (db) => {
+        const [{ hash }] = await db`SELECT ${createHash("md5").update(readFileSync(path.join(MIGRATIONS_DIR, "0111_two_factor_last_totp_step.sql"), "utf8")).digest("hex")} AS hash`;
+        await db`DELETE FROM "__drizzle_migrations" WHERE hash = ${hash}`;
+        await db`ALTER TABLE two_factor DROP COLUMN last_totp_step`;
+      });
+      expect(result.applied).toBe(true);
+      expect(result.slowestRead).toBeLessThan(7_000);
+    }, 90_000);
+
+    it("does not wait at all when nothing has to change", async () => {
+      const result = await migrateDuring(8_000, async () => undefined);
+      expect(result.took).toBeLessThan(result.releasedAfter);
+      expect(result.slowestRead).toBeLessThan(1_000);
+    }, 90_000);
+  });
 });

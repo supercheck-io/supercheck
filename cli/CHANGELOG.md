@@ -27,6 +27,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Local Playwright runs in folders with special characters.** `test run` and `job run --local` find the tests when the folder name contains characters such as `(`, `[` or `+`, and with Windows paths. They used to stop with "No tests found".
+- **Windows line endings.** `diff` and `deploy` no longer list a test as changed only because its file has Windows line endings.
 - **`maintenance create --until none`.** It is accepted and means no end date, as in `maintenance update`. It was sent as a date and refused. An empty `--until` is now refused, instead of repeating with no end date.
 - **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.

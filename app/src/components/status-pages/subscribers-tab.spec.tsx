@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { deleteSubscriber, resendVerificationEmail, resendWebhookVerification, rotateSubscriberWebhookSecret } from "@/actions/get-status-page-subscribers";
 import { SubscribersTab, getSubscriberStatus } from "./subscribers-tab";
 
 jest.mock("@/components/ui/dropdown-menu", () => ({
@@ -211,4 +212,41 @@ it("escapes addresses and URLs in the CSV export", async () => {
     global.Blob = RealBlob;
     Object.assign(URL, { createObjectURL, revokeObjectURL });
   }
+});
+
+describe("a row action that cannot reach the server", () => {
+  const rows = (row: object) => getSubscribers.mockResolvedValue({ success: true, subscribers: [{ ...subscriber, ...row }], stats: { total: 1, verified: 0, pending: 1 } });
+  const text = "Could not reach the server. Try again.";
+  beforeEach(() => {
+    for (const action of [deleteSubscriber, resendVerificationEmail, resendWebhookVerification, rotateSubscriberWebhookSecret]) {
+      (action as jest.Mock).mockReset().mockRejectedValue(new Error("offline"));
+    }
+  });
+
+  it.each([
+    ["Resend challenge", {}],
+    ["Resend verification", { mode: "email", endpoint: null, email: "a@example.test" }],
+  ])("says so after %s and lets the user try again", async (name, row) => {
+    rows(row);
+    render(<SubscribersTab statusPageId="p1" canUpdate />);
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.any(String), { description: text }));
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(2));
+  });
+
+  it("says so after Delete", async () => {
+    render(<SubscribersTab statusPageId="p1" canUpdate />);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Failed to remove subscriber", { description: text }));
+  });
+
+  it("says so after rotating a secret", async () => {
+    rows({ verifiedAt: new Date("2024-01-02"), quarantinedAt: null });
+    render(<SubscribersTab statusPageId="p1" canUpdate />);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rotate signing secret" }));
+    fireEvent.click(await screen.findByRole("button", { name: /rotate/i }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(text));
+  });
 });

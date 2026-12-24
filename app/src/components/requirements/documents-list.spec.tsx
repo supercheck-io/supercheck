@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { deleteDocument, getDocuments } from "@/actions/documents";
+import { deleteDocument, getDocument, getDocumentRequirements, getDocuments } from "@/actions/documents";
 import { DocumentsList } from "./documents-list";
 
 jest.mock("@/actions/documents", () => ({
@@ -81,4 +81,18 @@ it("invalidates the requirements cache after deleting a document", async () => {
   await waitFor(() =>
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["requirements"], refetchType: "all" }),
   );
+});
+
+it.each([
+  ["the server cannot be reached", () => (getDocument as jest.Mock).mockRejectedValue(new Error("offline")), "Could not reach the server. Close this and try again."],
+  ["the document was deleted", () => (getDocument as jest.Mock).mockResolvedValue({ success: false, error: "Document not found" }), "Document not found"],
+])("says why the details are missing when %s, instead of loading forever", async (_name, arrange, message) => {
+  (getDocuments as jest.Mock).mockResolvedValue({ success: true, documents: [documentRow] });
+  (getDocumentRequirements as jest.Mock).mockResolvedValue({ success: true, requirements: [] });
+  arrange();
+  renderList();
+  expect(await screen.findByText("Spec.pdf")).toBeInTheDocument();
+  openMenu();
+  fireEvent.click(await screen.findByText("View Details"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
 });

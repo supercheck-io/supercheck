@@ -343,6 +343,8 @@ function sentPort(incomingTarget: unknown, incomingConfig: unknown, storedConfig
 }
 
 const HEARTBEAT_KEYS = ["graceMinutes", "cron", "timezone"];
+/** Heartbeat settings that are easy to place directly in `config`, where nothing reads them. */
+const MISPLACED_HEARTBEAT_KEYS = [...HEARTBEAT_KEYS, "cronExpression"];
 
 /** Matches the monitors.target varchar(2048) column. */
 export const MAX_TARGET_LENGTH = 2048;
@@ -422,6 +424,12 @@ export function validateMonitorConfiguration({
     // Nothing is probed: the job pings us. The target column stays empty for this type only.
     if (target !== undefined && target !== null && target !== "") {
       return invalid("Invalid monitor target", "target must be empty for heartbeat monitors");
+    }
+    const misplaced = isRecord(incomingConfig)
+      ? MISPLACED_HEARTBEAT_KEYS.find((key) => incomingConfig[key] != null && !(isRecord(storedConfig) && key in storedConfig))
+      : undefined;
+    if (misplaced) {
+      return invalid("Invalid monitor configuration", `config.${misplaced} is not supported. Use ${HEARTBEAT_KEYS.join(", ")} inside config.heartbeat`);
     }
     const heartbeat = monitorConfig.heartbeat;
     if (heartbeat !== undefined && heartbeat !== null) {

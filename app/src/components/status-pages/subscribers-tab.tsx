@@ -56,6 +56,7 @@ import { RowActionsMenu } from "./row-actions-menu";
 import { ListErrorState } from "@/components/shared/list-states";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { unreachable } from "@/lib/unreachable-action";
 import {
   Select,
   SelectContent,
@@ -130,7 +131,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     if (!rotateSubscriberId) return;
     setActionLoading(rotateSubscriberId);
     const endpoint = endpointOf(rotateSubscriberId);
-    const result = await rotateSubscriberWebhookSecret(rotateSubscriberId);
+    const result = await rotateSubscriberWebhookSecret(rotateSubscriberId).catch(unreachable);
     setActionLoading(null);
     setRotateSubscriberId(null);
     if (result.success && result.webhookSecret) showSecret(result.webhookSecret, endpoint);
@@ -251,7 +252,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
     if (!subscriberToDelete) return;
 
     setActionLoading(subscriberToDelete);
-    const result = await deleteSubscriber(subscriberToDelete);
+    const result = await deleteSubscriber(subscriberToDelete).catch(unreachable);
 
     if (result.success) {
       toast.success("Subscriber removed successfully");
@@ -269,7 +270,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
 
   const handleResendVerification = async (subscriberId: string) => {
     setActionLoading(subscriberId);
-    const result = await resendVerificationEmail(subscriberId);
+    const result = await resendVerificationEmail(subscriberId).catch(unreachable);
 
     if (result.success) {
       toast.success("Verification email sent");
@@ -284,7 +285,7 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
 
   const handleResendWebhookVerification = async (subscriberId: string) => {
     setActionLoading(subscriberId);
-    const result = await resendWebhookVerification(subscriberId);
+    const result = await resendWebhookVerification(subscriberId).catch(unreachable);
 
     if (result.success) {
       // Verifying replaces the pending signing secret; show the new one once.

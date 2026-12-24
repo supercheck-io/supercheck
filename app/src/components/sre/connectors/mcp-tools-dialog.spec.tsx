@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 
 import { McpToolsDialog } from "./mcp-tools-dialog";
 
@@ -42,6 +43,12 @@ describe("McpToolsDialog", () => {
     render(<McpToolsDialog connector={connector} open onOpenChange={jest.fn()} />);
     await screen.findByLabelText("Allow get_errors");
     expect(screen.queryAllByText(/The server offers more tools than are listed here/)).toHaveLength(discoveryTruncated ? 1 : 0);
+  });
+
+  it("says so when the saved tools cannot be loaded", async () => {
+    mockGet.mockRejectedValue(new Error("offline"));
+    render(<McpToolsDialog connector={connector} open onOpenChange={jest.fn()} />);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not load the tools. Try again."));
   });
 
   it("saves only the ticked tools", async () => {

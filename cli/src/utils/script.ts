@@ -8,7 +8,8 @@ import { redactText } from './redact.js'
  */
 
 export function sanitizeTestScript(script: string): string {
-  let text = script
+  // Git on Windows checks files out with CRLF; the script is the same.
+  let text = script.replace(/\r\n/g, '\n')
 
   text = text.replace(/^\s*\/\/[#@]\s*sourceMappingURL=.*$/gm, '')
   text = text.replace(/\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g, '')

@@ -74,6 +74,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Secrets in Kubernetes evidence.** Pod annotations, which can hold a copy of the pod's configuration, are no longer stored as evidence. Values of variables with a secret-looking name are also hidden when a source lists them as name and value.
 - **Connector credentials that cannot be read.** When a stored credential cannot be decrypted, for example after the encryption key changed, Supercheck now asks you to enter it again. A Private Agent also goes on with its other searches.
 - **PagerDuty connector.** A search for two statuses now returns the incidents in either of them. It used to return nothing.
+- **Upgrades and restarts during a backup.** On a self-hosted server, starting the app while a database backup runs no longer blocks API requests until the backup ends. If an upgrade has to change a table that is in use, it lets other requests through and tries again for up to 5 minutes.
+- **Queued runs after a restart.** A run that waits for free capacity now starts within seconds of an app restart. It could wait 5 more minutes for a slot that nobody used.
+- **Failed actions say so.** Subscriber actions, notification deliveries, project locations, document details and MCP tools now show an error when the server cannot be reached. They used to do nothing or keep loading.
+- **Heartbeat settings in the wrong place.** The API now refuses `cron`, `timezone` and `graceMinutes` outside `config.heartbeat`. They were ignored, and the monitor expected pings at its default interval.
+- **Unsubscribe link in mail apps.** Mail apps that open the unsubscribe link in a browser now show the unsubscribe page instead of an empty one.
 - **Copilot actions someone else already did.** When you confirm a card for an incident that is already acknowledged or resolved, Copilot now says that nothing was changed, and that your resolution summary was not saved.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Incidents that reopen by themselves.** When a monitor fails again and its incident reopens, the outage on your status page is linked to that incident again.

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/table";
 import { InfoHint, InfoHintList } from "./info-hint";
 import { toast } from "sonner";
+import { unreachable } from "@/lib/unreachable-action";
 
 const PENDING_POLL_MS = 5_000;
 
@@ -28,7 +29,7 @@ export function DeliveryHistory({ statusPageId }: { statusPageId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const result = await getStatusPageDeliveries(statusPageId);
+    const result = await getStatusPageDeliveries(statusPageId).catch(unreachable);
     if (result.success) {
       setDeliveries(result.deliveries);
       setError(null);
@@ -104,7 +105,7 @@ export function DeliveryHistory({ statusPageId }: { statusPageId: string }) {
                             const result = await retryStatusPageDelivery(
                               statusPageId,
                               delivery.id,
-                            );
+                            ).catch(unreachable);
                             if (result.success) {
                               toast.success(result.message);
                               await load();
