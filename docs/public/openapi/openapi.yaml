@@ -309,6 +309,28 @@ paths:
             and confidenceScore (0-1, or null)"
         "400":
           description: Invalid incident ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
     patch:
@@ -412,6 +434,28 @@ paths:
             events this is the newest 500.
         "400":
           description: Invalid incident ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
       description: "Timeline events (`eventType`, `actorType`, `eventData`,
@@ -634,12 +678,34 @@ paths:
             something was not published.
         "400":
           description: Invalid ID or missing/oversized resolution summary
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/sre/incidents/{id}/resources:
     get:
       operationId: listSreIncidentResources
@@ -681,6 +747,28 @@ paths:
                           type: string
         "400":
           description: Invalid ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
     patch:
@@ -750,6 +838,17 @@ paths:
                     type: integer
         "400":
           description: Invalid ID or body, or more than 50 resources
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
@@ -791,12 +890,46 @@ paths:
             required on Supercheck Cloud.
         "403":
           description: Insufficient permission, or organization pending deletion
+        "404":
+          description: Incident not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "409":
+          description: A triage run is already in progress, or too many AI runs are in
+            progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: "Rate limited (10 starts per 5 minutes per person and incident) or
             the organization's daily AI token limit reached (`code:
             daily_ai_limit`); see Retry-After"
+        "502":
+          description: The AI provider did not return a usable result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "503":
           description: SRE is disabled, or subscription verification or the service is
             temporarily unavailable.
@@ -805,8 +938,8 @@ paths:
       operationId: startSreInvestigation
       summary: Start an asynchronous deep investigation
       description: Returns a durable investigationRunId before background execution
-        finishes. Poll the incident details to review the run status and saved
-        result. Live connectors require explicit opt-in and connector
+        finishes. Poll GET /api/sre/runs/{id} with it for the run status and
+        saved result. Live connectors require explicit opt-in and connector
         investigation permission.
       tags:
         - AI SRE
@@ -970,6 +1103,28 @@ paths:
                           - "null"
         "400":
           description: Invalid investigation run ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Investigation run not found in the active project
   /api/sre/chat:
@@ -1051,9 +1206,31 @@ paths:
             `error` `{ message }`.'
         "400":
           description: The body is not a JSON object, or fails validation
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -1091,6 +1268,17 @@ paths:
             provider } }` or `error` `{ error }`."
         "400":
           description: The body is not a JSON object, or fails validation
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
@@ -1112,6 +1300,17 @@ paths:
       responses:
         "200":
           description: Tenant-scoped service catalog
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
   /api/sre/deployments:
@@ -1371,6 +1570,28 @@ paths:
             counts of active incidents and firing alerts), and dependency edges
         "400":
           description: Invalid service ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Service not found in the active project
   /api/sre/integrations:
@@ -10576,12 +10797,34 @@ paths:
           description: Incident acknowledged, or already acknowledged
         "400":
           description: Invalid ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
         "409":
           description: Incident is already resolved
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/sre/incidents/{id}/assign:
     post:
       operationId: assignSreIncident
@@ -10624,12 +10867,45 @@ paths:
           description: Assignment saved
         "400":
           description: Invalid ID or the user cannot be assigned in this project
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "409":
+          description: The incident is resolved, or changed since it was read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/notification-providers/{id}/test:
     parameters:
       - name: id
