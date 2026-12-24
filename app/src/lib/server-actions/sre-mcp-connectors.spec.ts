@@ -139,6 +139,19 @@ describe("MCP connector actions", () => {
     expect(mockUpdateWhere.mock.calls[0][0]).toMatchObject({ status: "valid" });
   });
 
+  it("remembers that the server has more tools than were listed, until a full discovery", async () => {
+    mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [], truncated: true } } });
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: true, state: { discoveryTruncated: true } });
+
+    const stored = (mockUpdateWhere.mock.calls[0][0] as { config: Record<string, unknown> }).config;
+    mockFindConnector.mockResolvedValue(connector({ config: stored }));
+    expect(await getSreMcpToolState({ id })).toMatchObject({ success: true, state: { discoveryTruncated: true } });
+
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [], truncated: false } } });
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: true, state: { discoveryTruncated: false } });
+  });
+
   it("keeps a connector disabled when it was disabled during discovery", async () => {
     mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
     mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });

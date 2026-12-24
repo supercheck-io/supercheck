@@ -228,6 +228,8 @@ const discoveredToolSchema = z.object({
 const mcpConfigSchema = z.object({
   discovered: z.array(discoveredToolSchema).max(50).default([]),
   discoveredAt: z.string().datetime().nullable().default(null),
+  /** The server had more tools than the last discovery could list. */
+  discoveryTruncated: z.boolean().default(false),
   allowlist: z.array(allowlistedToolSchema).max(MAX_MCP_ALLOWLIST_TOOLS).default([]),
 });
 
@@ -238,7 +240,7 @@ export type McpConnectorConfig = z.infer<typeof mcpConfigSchema>;
 export function readMcpConfig(config: Record<string, unknown> | null | undefined): McpConnectorConfig {
   const parsed = mcpConfigSchema.safeParse(config?.mcp ?? {});
   // A corrupt stored config grants nothing.
-  return parsed.success ? parsed.data : { discovered: [], discoveredAt: null, allowlist: [] };
+  return parsed.success ? parsed.data : { discovered: [], discoveredAt: null, discoveryTruncated: false, allowlist: [] };
 }
 
 /** Text from the remote server is shown to admins and models, so it is bounded and neutralized. */

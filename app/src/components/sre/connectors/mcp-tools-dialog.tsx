@@ -171,6 +171,13 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
             </p>
           )}
 
+          {state?.discoveryTruncated && (
+            <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
+              The server offers more tools than are listed here. Supercheck lists up to 50. If one you need is
+              missing, limit the tools your server offers and discover again.
+            </p>
+          )}
+
           {state && state.discovered.length === 0 && (
             <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
               No tools discovered yet.

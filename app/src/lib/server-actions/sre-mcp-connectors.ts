@@ -50,6 +50,7 @@ const saveAllowlistSchema = z.object({
 
 export type SreMcpToolState = {
   discoveredAt: string | null;
+  discoveryTruncated: boolean;
   discovered: McpConnectorConfig["discovered"];
   allowlist: Array<{
     name: string;
@@ -66,6 +67,7 @@ function toState(config: Record<string, unknown> | null | undefined): SreMcpTool
   const parsed = readMcpConfig(config);
   return {
     discoveredAt: parsed.discoveredAt,
+    discoveryTruncated: parsed.discoveryTruncated,
     discovered: parsed.discovered,
     allowlist: parsed.allowlist.map(({ name, description, fixedArguments }) => ({
       name,
@@ -221,6 +223,7 @@ export async function discoverSreMcpTools(
           ...previous,
           discovered,
           discoveredAt: new Date().toISOString(),
+          discoveryTruncated: result.job.resultSummary?.truncated === true,
           allowlist: markDestructiveAllowlistEntries(previous.allowlist, discovered),
         },
       };

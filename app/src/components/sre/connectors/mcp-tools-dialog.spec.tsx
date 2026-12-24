@@ -37,6 +37,13 @@ describe("McpToolsDialog", () => {
     expect(screen.getByLabelText("Allow get_errors")).not.toBeChecked();
   });
 
+  it.each([true, false])("says when the server has more tools than are listed (%s)", async (discoveryTruncated) => {
+    mockGet.mockResolvedValue({ success: true, state: state({ discoveryTruncated }), message: "" });
+    render(<McpToolsDialog connector={connector} open onOpenChange={jest.fn()} />);
+    await screen.findByLabelText("Allow get_errors");
+    expect(screen.queryAllByText(/The server offers more tools than are listed here/)).toHaveLength(discoveryTruncated ? 1 : 0);
+  });
+
   it("saves only the ticked tools", async () => {
     mockSave.mockResolvedValue({ success: true, state: state(), message: "1 tool(s) allowlisted" });
     render(<McpToolsDialog connector={connector} open onOpenChange={jest.fn()} />);

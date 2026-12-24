@@ -109,7 +109,7 @@ it("looks at the time an incident was reopened, not at its first outage", async 
     organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
     primaryServiceId: svc.id, createdAt: hoursAgo(144), reopenedAt: hoursAgo(1),
   }).returning();
-  const alert = { organizationId: org.id, projectId: project.id, sourceType: "external", title: "Errors", severity: "sev2" as const, status: "resolved" as const };
+  const alert = { organizationId: org.id, projectId: project.id, sourceType: "webhook" as const, title: "Errors", severity: "sev2" as const, status: "resolved" as const };
   const [first] = await mockDatabase.insert(schema.sreAlertEvents).values({ ...alert, fingerprintHash: "a".repeat(64), dedupKey: "first", firedAt: hoursAgo(144) }).returning();
   await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: first.id, role: "trigger" });
   await mockDatabase.insert(schema.sreServiceDeployments).values([

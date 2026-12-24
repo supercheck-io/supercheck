@@ -35,6 +35,8 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
 - **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
+- **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
+- **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
 
 ## [0.9.0] - 2026-12-19
 
