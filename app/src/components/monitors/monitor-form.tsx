@@ -903,13 +903,13 @@ export function MonitorForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editMode, initialData, urlType, prefillKey]); // Run when these values change
 
-  // Initialize form with initialData in edit mode
+  // Initialize form with initialData in edit mode. Once per monitor: the page passes a new object on each render.
   useEffect(() => {
     if (editMode && initialData) {
       form.reset(initialData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editMode, initialData]);
+  }, [editMode, id]);
 
   // Edit: the tag picker opens only once the monitor's tags have loaded, and the save sends the
   // difference from that set, so it never drops a tag it has not seen. Declared after the reset above.
