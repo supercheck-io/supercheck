@@ -4,6 +4,7 @@ import {
   withPendingJobAlert,
   type PendingJobAlert,
 } from './pending-job-alert';
+import { isTransientDbError } from './db-retry';
 import { canPersistRunCallback } from './run-callback';
 import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -44,40 +45,9 @@ import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.serv
 // Re-export from canonical location for backward compatibility.
 // All new code should import directly from '../../db/db.constants'.
 export { DB_PROVIDER_TOKEN };
+export { isTransientDbError };
 
 const REPORT_WRITE_ATTEMPTS = 3;
-// SQLSTATE serialization/deadlock/shutdown codes plus postgres.js and Node connection codes; class 08 is checked by prefix.
-const TRANSIENT_DB_CODES = new Set([
-  '40001',
-  '40P01',
-  '57P01',
-  '57P02',
-  '57P03',
-  'CONNECTION_CLOSED',
-  'CONNECTION_ENDED',
-  'CONNECTION_DESTROYED',
-  'CONNECT_TIMEOUT',
-  'ECONNRESET',
-  'ECONNREFUSED',
-  'ETIMEDOUT',
-  'EPIPE',
-]);
-
-/** Drizzle wraps driver errors, so walk the cause chain for a transient code. */
-export function isTransientDbError(error: unknown): boolean {
-  let current = error;
-  for (let depth = 0; current && depth < 5; depth++) {
-    const code = (current as { code?: unknown }).code;
-    if (
-      typeof code === 'string' &&
-      (TRANSIENT_DB_CODES.has(code) || code.startsWith('08'))
-    )
-      return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-}
-
 @Injectable()
 export class DbService implements OnModuleInit {
   private readonly logger = new Logger(DbService.name);

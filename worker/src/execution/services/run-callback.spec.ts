@@ -164,6 +164,48 @@ describe.each(engines)('whole callback fencing (%s)', (engine) => {
     await db.execute(sql`UPDATE run_callbacks SET finished_at = now()`);
   });
 
+  it('uploads and finishes although the connection drops at each step', async () => {
+    const dropped = () =>
+      Promise.reject(
+        Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+      );
+    let transactions = 0;
+    let finishes = 0;
+    const flaky = new Proxy(db, {
+      get(target, prop) {
+        const value: unknown = Reflect.get(target, prop, target);
+        if (prop === 'transaction')
+          // The first one takes ownership, before anything ran; the second registers the upload.
+          return (...args: Parameters<typeof target.transaction>) =>
+            ++transactions === 2 ? dropped() : target.transaction(...args);
+        if (prop === 'update')
+          return (table: Parameters<typeof target.update>[0]) => ({
+            set: (values: Record<string, unknown>) =>
+              'finishedAt' in values && ++finishes === 1
+                ? { where: dropped }
+                : target.update(table).set(values),
+          });
+        return typeof value === 'function'
+          ? (value as () => unknown).bind(target)
+          : value;
+      },
+    });
+    const upload = jest.fn().mockResolvedValue('stored');
+
+    await expect(
+      withRunCallback(flaky, runId, () =>
+        writeRunArtifact('tests', `${runId}/report/index.html`, upload),
+      ),
+    ).resolves.toBe('stored');
+
+    expect(upload).toHaveBeenCalledTimes(1);
+    const [pointer] = await db.select().from(schema.runCallbacks);
+    expect(pointer).toMatchObject({
+      bucket: 'tests',
+      finishedAt: expect.any(Date),
+    });
+  });
+
   it('fences a stale callback, preserves its prefix on deletion, and rejects late metadata', async () => {
     const entered = deferred();
     const release = deferred();
