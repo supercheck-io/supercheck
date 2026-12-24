@@ -19,6 +19,7 @@ import { PassThrough, Writable } from 'stream';
 import { registerIntakeStopper, trackInFlight } from '../shutdown-intake';
 import {
   CLUSTER_LOST_ERROR,
+  isClusterUnavailable,
   EXECUTION_QUOTA_ERROR,
   CLUSTER_UNAVAILABLE_ERROR,
   EXECUTION_OUTPUT_TOO_LARGE_ERROR,
@@ -1476,7 +1477,10 @@ describe('ContainerExecutorService', () => {
         close: jest.fn(),
       });
       (configuredService as any).execClient = {
-        exec: jest.fn().mockResolvedValue(socket),
+        exec: jest.fn(async (...args: any[]) => {
+          args[8]({ status: 'Success' });
+          return socket;
+        }),
       };
       const waitForExecSocket = jest.spyOn(
         configuredService as any,
@@ -2068,10 +2072,7 @@ describe('ContainerExecutorService', () => {
         expect(result.success).toBe(!earlyTermination);
         if (earlyTermination)
           expect(result.error).toContain('before requested artifacts');
-        else {
-          expect(service['extractPodArtifacts']).toHaveBeenCalledTimes(1);
-          expect(service['signalExecutionExit']).toHaveBeenCalledTimes(1);
-        }
+        else expect(service['extractPodArtifacts']).toHaveBeenCalledTimes(1);
       },
     );
 
@@ -3501,6 +3502,15 @@ describe('ContainerExecutorService', () => {
       });
       return socket;
     };
+    /** Kubernetes sends the command's status, then closes. */
+    const endExec = (
+      socket: { close: () => void },
+      args: unknown[],
+      status = 'Success',
+    ) => {
+      (args[8] as (status: object) => void)({ status });
+      socket.close();
+    };
     const podState = (state: object) => ({
       status: { containerStatuses: [{ name: 'execution', state }] },
     });
@@ -3567,13 +3577,11 @@ describe('ContainerExecutorService', () => {
       it('returns an archive of exactly the limit', async () => {
         const socket = openSocket();
         service['execClient'] = {
-          exec: jest.fn(
-            async (_ns, _pod, _container, _command, stdout: Writable) => {
-              stdout.write(Buffer.alloc(limit));
-              setImmediate(() => socket.close());
-              return socket;
-            },
-          ),
+          exec: jest.fn(async (...args: unknown[]) => {
+            (args[4] as Writable).write(Buffer.alloc(limit));
+            setImmediate(() => endExec(socket, args));
+            return socket;
+          }),
         } as unknown as NonNullable<(typeof service)['execClient']>;
         await expect(
           service['capturePodTarStream']('pod', '/tmp/supercheck/run/report'),
@@ -3589,6 +3597,108 @@ describe('ContainerExecutorService', () => {
       ).resolves.toBe(0);
       expect(execInPod.mock.calls[0][1][2]).toContain('head -c 16');
     });
+
+    it.each([
+      ['the connection drops', null, '', undefined],
+      ['the connection drops after the code', null, '0', undefined],
+      ['the script still runs', 'Success', '', null],
+      ['the pod cannot start the check', 'Failure', '', null],
+      ['the script has finished', 'Success', '0', 0],
+    ])(
+      'reads the exit code only from a check that ended: %s',
+      async (_name, status, output, expected) => {
+        service['execClient'] = {
+          exec: jest.fn(async (...args: unknown[]) => {
+            const socket = openSocket();
+            setImmediate(() => {
+              if (output) (args[4] as Writable).write(Buffer.from(output));
+              if (status) endExec(socket, args, status);
+              else socket.close();
+            });
+            return socket;
+          }),
+        } as unknown as NonNullable<(typeof service)['execClient']>;
+        await expect(
+          service['readExecutionExitCode']('pod', '/tmp/run/exit'),
+        ).resolves.toBe(expected);
+      },
+    );
+
+    it('blames the cluster, not the test, when the artifact transfer is cut off', async () => {
+      service['execClient'] = {
+        exec: jest.fn(async (...args: unknown[]) => {
+          const socket = openSocket();
+          setImmediate(() => {
+            (args[4] as Writable).write(Buffer.alloc(700, 'x'));
+            socket.close();
+          });
+          return socket;
+        }),
+      } as unknown as NonNullable<(typeof service)['execClient']>;
+      await expect(
+        service['capturePodTarStream']('pod', '/tmp/supercheck/run/report'),
+      ).rejects.toThrow(CLUSTER_LOST_ERROR);
+    });
+
+    it('counts a stuck exec connection as the cluster being unavailable', async () => {
+      jest.useFakeTimers();
+      const stuck = service['waitForExecSocket'](
+        openSocket(),
+        'transfer',
+      ).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(isClusterUnavailable(await stuck)).toBe(true);
+    });
+
+    it.each([
+      ['is sent again after a dropped connection', [false, true], 2, false],
+      ['never gets through', [false], 5, true],
+    ])(
+      'does not call a finished script timed out when its exit signal %s',
+      async (_name, signals, calls, lost) => {
+        const base = Date.UTC(2024, 0, 1);
+        let now = base;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        const signal = jest.fn().mockResolvedValue(signals.at(-1));
+        for (const sent of signals.slice(0, -1))
+          signal.mockResolvedValueOnce(sent);
+        service['signalExecutionExit'] = signal;
+        service['coreApi'] = {
+          readNamespacedPod: jest.fn(async () =>
+            podState(
+              signal.mock.calls.length > 0 &&
+                (await signal.mock.results.at(-1)?.value)
+                ? { terminated: { exitCode: 0, startedAt: new Date(base) } }
+                : { running: { startedAt: new Date(base) } },
+            ),
+          ),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(0);
+        service['sleep'] = jest.fn(async () => {
+          now += 25_000;
+        });
+        const collect = jest.fn().mockResolvedValue(undefined);
+        try {
+          const outcome = service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            5_000,
+            { startedAtMs: null, finishedAtMs: null },
+            collect,
+          );
+          if (lost) await expect(outcome).rejects.toThrow(CLUSTER_LOST_ERROR);
+          else
+            await expect(outcome).resolves.toMatchObject({
+              exitCode: 0,
+              timedOut: false,
+            });
+          expect(signal).toHaveBeenCalledTimes(calls);
+          expect(collect).toHaveBeenCalledTimes(1);
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
 
     it('gives up on an exec connection that never opens, and closes it if it opens later', async () => {
       jest.useFakeTimers();
@@ -3982,17 +4092,16 @@ describe('ContainerExecutorService', () => {
           ]);
         else if (entries === null) archive = Buffer.alloc(2048, 'x');
         service['execClient'] = {
-          exec: jest.fn(
-            async (_n, _p, _c, _cmd, stdout: Writable, stderr: Writable) => {
-              const socket = openSocket();
-              setImmediate(() => {
-                if (archive.length > 0) stdout.write(archive);
-                if (stderrText) stderr.write(Buffer.from(stderrText));
-                socket.close();
-              });
-              return socket;
-            },
-          ),
+          exec: jest.fn(async (...args: unknown[]) => {
+            const socket = openSocket();
+            setImmediate(() => {
+              if (archive.length > 0) (args[4] as Writable).write(archive);
+              if (stderrText)
+                (args[5] as Writable).write(Buffer.from(stderrText));
+              endExec(socket, args);
+            });
+            return socket;
+          }),
         } as unknown as NonNullable<(typeof service)['execClient']>;
         await expect(
           service['extractPodArtifacts'](
@@ -4009,11 +4118,12 @@ describe('ContainerExecutorService', () => {
 
     it('keeps only the start of what an exec in the pod prints', async () => {
       service['execClient'] = {
-        exec: jest.fn(async (_n, _p, _c, _cmd, stdout: Writable) => {
+        exec: jest.fn(async (...args: unknown[]) => {
           const socket = openSocket();
           setImmediate(() => {
-            for (let i = 0; i < 10; i++) stdout.write(Buffer.alloc(3000, '1'));
-            socket.close();
+            for (let i = 0; i < 10; i++)
+              (args[4] as Writable).write(Buffer.alloc(3000, '1'));
+            endExec(socket, args);
           });
           return socket;
         }),

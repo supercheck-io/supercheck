@@ -1263,20 +1263,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               throw extractError;
             }
           }
-
-          if (podName) {
-            await this.signalExecutionExit(podName, workspace).catch(
-              (signalError) => {
-                this.logger.debug(
-                  `Failed to signal execution pod exit for ${podName}: ${
-                    signalError instanceof Error
-                      ? signalError.message
-                      : String(signalError)
-                  }`,
-                );
-              },
-            );
-          }
         },
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
@@ -2611,7 +2597,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // waits for our exit signal, so only the marker check can see it completed.
     let finalPass = false;
     let readFailingSince: number | undefined;
-    let markerUnreadable = false;
+    let exitSignalled = false;
+    let unanswered = false;
     for (;;) {
       if (Date.now() >= timeoutAt) {
         if (finalPass) break;
@@ -2728,11 +2715,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const marker = artifactsCollected
         ? null
         : await this.readExecutionExitCode(podName, exitCodeFile);
-      markerUnreadable = marker === undefined;
-      if (marker != null) {
-        artifactsCollected = true;
+      unanswered = marker === undefined;
+      if (marker != null || (artifactsCollected && !exitSignalled)) {
         const extractionStartedAt = Date.now();
-        await collectArtifacts();
+        if (!artifactsCollected) {
+          artifactsCollected = true;
+          await collectArtifacts();
+        }
+        // The finished script's container waits for this, so a lost signal is sent again.
+        exitSignalled = await this.signalExecutionExit(podName, workspace);
+        unanswered = !exitSignalled;
         // Artifact transfer has its own socket bound. Allow the wrapper's exit
         // signal to reach kubelet without charging that transfer to script time.
         // Never extend past the Job's activeDeadlineSeconds (timeout + 120s), or
@@ -2752,8 +2744,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // The script may have finished and be waiting for us: no exec got through to see it.
-    if (markerUnreadable && startEvidence.startedAtMs !== null)
+    // The script may have finished and be waiting for us: the last exec did not get through.
+    if (unanswered && startEvidence.startedAtMs !== null)
       throw new Error(CLUSTER_LOST_ERROR);
 
     return {
@@ -2827,9 +2819,17 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const stdout = this.execTextSink(stdoutChunks);
     const stderr = this.execTextSink(stderrChunks);
 
-    const socket = await this.openExecSocket(podName, command, stdout, stderr);
+    let answered = false;
+    const socket = await this.openExecSocket(
+      podName,
+      command,
+      stdout,
+      stderr,
+      () => (answered = true),
+    );
 
     await this.waitForExecSocket(socket, `exec in pod ${podName}`);
+    if (!answered) throw new Error(CLUSTER_LOST_ERROR);
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -2852,11 +2852,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * Kubernetes ends every exec with a status, also when the command could not start. A dropped connection only
+   * looks closed, so a close without `onStatus` says nothing about the command.
+   */
   private async openExecSocket(
     podName: string,
     command: string[],
     stdout: Writable,
     stderr: Writable,
+    onStatus: () => void,
   ): Promise<ExecSocket> {
     const opening = this.execClient!.exec(
       this.executionNamespace,
@@ -2867,6 +2872,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       stderr,
       null,
       false,
+      onStatus,
     ) as unknown as Promise<ExecSocket>;
     try {
       return await this.bounded(
@@ -2882,16 +2888,29 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** False when the signal did not reach the pod. */
   private async signalExecutionExit(
     podName: string,
     workspace: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const exitSignalFile = this.getWorkspaceExitSignalFile(workspace);
-    await this.execInPod(podName, [
-      '/bin/sh',
-      '-c',
-      `touch ${this.escapeShellArg(exitSignalFile)}`,
-    ]);
+    try {
+      await this.execInPod(podName, [
+        '/bin/sh',
+        '-c',
+        `touch ${this.escapeShellArg(exitSignalFile)}`,
+      ]);
+      return true;
+    } catch (signalError) {
+      this.logger.debug(
+        `Failed to signal execution pod exit for ${podName}: ${
+          signalError instanceof Error
+            ? signalError.message
+            : String(signalError)
+        }`,
+      );
+      return false;
+    }
   }
 
   private async extractPodArtifacts(
@@ -2972,7 +2991,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       '-c',
       `if [ -e ${this.escapeShellArg(sourcePath)} ]; then tar cf - -C ${this.escapeShellArg(sourcePath)} .; fi`,
     ];
-    const socket = await this.openExecSocket(podName, command, stdout, stderr);
+    let answered = false;
+    const socket = await this.openExecSocket(
+      podName,
+      command,
+      stdout,
+      stderr,
+      () => (answered = true),
+    );
 
     stop = () => socket.close();
     // Data can arrive before the socket is handed over.
@@ -2984,6 +3010,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     );
     if (tooLarge())
       throw new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR);
+    // Part of an archive is the cluster's fault, not the test's.
+    if (!answered) throw new Error(CLUSTER_LOST_ERROR);
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -3152,12 +3180,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         else resolve();
       };
       const timeout = setTimeout(() => {
+        // The code marks it as the cluster's fault: the text alone reads like the test's own timeout.
+        finish(
+          Object.assign(
+            new Error(`${operation} timed out after ${timeoutMs}ms`),
+            { code: 'ETIMEDOUT' },
+          ),
+        );
         try {
           socket.close();
         } catch {
           // Socket may already be closing.
         }
-        finish(new Error(`${operation} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
       socket.on('close', () => finish());
@@ -3184,7 +3218,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       request,
       new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error('Kubernetes request timed out')),
+          () =>
+            reject(
+              Object.assign(new Error('Kubernetes request timed out'), {
+                code: 'ETIMEDOUT',
+              }),
+            ),
           ms,
         );
       }),
