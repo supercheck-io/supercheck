@@ -1,4 +1,4 @@
-import { connectorCredentialSecrets, redactConnectorText, redactExactSecrets, sanitizeConnectorEvidence } from "./output-sanitizer";
+import { connectorCredentialSecrets, redactConnectorText, redactExactSecrets, redactStoredEvidence, sanitizeConnectorEvidence } from "./output-sanitizer";
 import { type ConnectorEvidenceItem } from "./connector-base";
 
 const item: ConnectorEvidenceItem = {
@@ -326,4 +326,16 @@ it.each([
   const startedAt = performance.now();
   redactConnectorText(text);
   expect(performance.now() - startedAt).toBeLessThan(1_000);
+});
+
+describe("redactStoredEvidence", () => {
+  const id = "01a2a127-746e-7ae3-81bf-168decaf19b4";
+  it.each([
+    [`/alerts?tab=sre-alerts&fingerprint=${"a1".repeat(32)}`, `sre_alert_events.id = ${id}`],
+    [`/monitors/${id}?result=${id}`, `monitor_results.id = ${id}`],
+    ["https://loki.example.com/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D", `private_agent_jobs.id = ${id}; evidence.id = connector_ab12`],
+  ])("keeps the link %s and its query as they are", (sourceUri, citationQuery) => {
+    const stored = { title: "Checkout", sourceUri, citationQuery };
+    expect(redactStoredEvidence(stored)).toEqual(stored);
+  });
 });

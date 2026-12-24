@@ -549,7 +549,7 @@ export async function collectPrivateAgentEvidence(input: {
             connectorEvidenceId: item.id,
             source: input.connector.type,
           },
-          citationQuery: input.query,
+          citationQuery: redactConnectorText(input.query),
           citationResultHash: item.resultHash,
           observedAt: item.observedAtDate,
           createdAt: new Date(),

@@ -133,13 +133,17 @@ describe("getSreIncidentDetails investigation summary", () => {
     (db.select as jest.Mock)
       .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
       .mockReturnValue({ ...selectRows([]), from: (table: unknown) => selectRows(table === sreEvidenceItems ? [{
-        id: "ev-1", title: "Pod checkout", summary: "password=hunter2-summary", citationQuery: "pods",
+        id: "ev-1", title: "Pod checkout", summary: "password=hunter2-summary",
+        citationQuery: "logs | client_secret=hunter2-query", sourceUri: "https://logs.example.com/q?range=1h&api_key=hunter2-link",
         rawContentExcerpt: JSON.stringify({ metadata: { annotations: { "last-applied": applied } }, phase: "Running" }),
       }] : []) });
     const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(result.success).toBe(true);
     expect(JSON.stringify(result)).not.toContain("hunter2");
-    expect(result.success && result.detail.evidence[0]).toMatchObject({ title: "Pod checkout", rawContentExcerpt: expect.stringContaining("Running") });
+    expect(result.success && result.detail.evidence[0]).toMatchObject({
+      title: "Pod checkout", rawContentExcerpt: expect.stringContaining("Running"), citationQuery: expect.stringContaining("logs | "),
+      sourceUri: expect.stringContaining("https://logs.example.com/q?range=1h&"),
+    });
   });
 
   it("releases a stale running investigation (scoped) before reading the latest run", async () => {

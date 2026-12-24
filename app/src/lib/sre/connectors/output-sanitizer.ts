@@ -69,12 +69,16 @@ export function redactConnectorText(value: string): string {
 }
 
 /** Saved evidence can hold secrets that the patterns of its day did not know, so it is cleaned again when it is read. */
-export function redactStoredEvidence<T extends { title: string; summary?: string | null; rawContentExcerpt?: string | null }>(item: T): T {
+export function redactStoredEvidence<
+  T extends { title: string; summary?: string | null; rawContentExcerpt?: string | null; sourceUri?: string; citationQuery?: string | null },
+>(item: T): T {
   return {
     ...item,
     title: redactConnectorText(item.title),
     ...(item.summary && { summary: redactConnectorText(item.summary) }),
     ...(item.rawContentExcerpt && { rawContentExcerpt: redactConnectorText(item.rawContentExcerpt) }),
+    ...(item.sourceUri && { sourceUri: redactConnectorText(item.sourceUri) }),
+    ...(item.citationQuery && { citationQuery: redactConnectorText(item.citationQuery) }),
   };
 }
 

@@ -64,12 +64,12 @@ beforeEach(async () => {
   scope = { organizationId: org.id, projectId: project.id, incidentId: incident.id };
 });
 
-const collect = (jobId: string) =>
+const collect = (jobId: string, query = "up") =>
   collectPrivateAgentEvidence({
     scope,
     connector,
     jobId,
-    query: "up",
+    query,
     maxItems: 5,
     resultSummary: {
       evidence: [
@@ -104,6 +104,12 @@ it("stores one evidence row when several runs persist the same result at once", 
     // Every caller gets the same stored row back.
     expect(new Set(results.map(([row]) => row.id))).toEqual(new Set([rows[0].id]));
   }
+});
+
+it("stores the query of a Private Agent result without its secrets", async () => {
+  const [row] = await collect("job-1", 'logs | client_secret="hunter2-query-secret"');
+  expect(row).toMatchObject({ citationQuery: expect.stringContaining("logs | ") });
+  expect(JSON.stringify(row)).not.toContain("hunter2");
 });
 
 it("labels a Private Agent Jira title as untrusted on both writers, whichever stores the result first", async () => {
