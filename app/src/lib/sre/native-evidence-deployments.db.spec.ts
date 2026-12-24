@@ -101,6 +101,33 @@ it("starts the deploy window 24 hours before the incident", async () => {
   expect(result!.evidence.filter((e) => e.evidenceType === "deployment").map((e) => e.title)).toEqual(["Deploy of api: v-23h (succeeded)"]);
 });
 
+it("looks at the time an incident was reopened, not at its first outage", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "OrgR", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [svc] = await mockDatabase.insert(schema.sreServices).values({ organizationId: org.id, projectId: project.id, name: "api" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+    primaryServiceId: svc.id, createdAt: hoursAgo(144), reopenedAt: hoursAgo(1),
+  }).returning();
+  const alert = { organizationId: org.id, projectId: project.id, sourceType: "external", title: "Errors", severity: "sev2" as const, status: "resolved" as const };
+  const [first] = await mockDatabase.insert(schema.sreAlertEvents).values({ ...alert, fingerprintHash: "a".repeat(64), dedupKey: "first", firedAt: hoursAgo(144) }).returning();
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: first.id, role: "trigger" });
+  await mockDatabase.insert(schema.sreServiceDeployments).values([
+    { serviceId: svc.id, projectId: project.id, deployedAt: hoursAgo(145), source: "ci" as const, version: "v-old" },
+    { serviceId: svc.id, projectId: project.id, deployedAt: hoursAgo(2), source: "ci" as const, version: "v-new" },
+  ]);
+  const scope = { organizationId: org.id, projectId: project.id, incidentId: incident.id };
+  // Reopened by a person: the only alert belongs to the first outage.
+  const manual = await collectNativeEvidence(scope);
+  expect(manual!.window.since.getTime()).toBeGreaterThan(hoursAgo(4).getTime());
+  expect(manual!.evidence.filter((e) => e.evidenceType === "deployment").map((e) => e.summary)).toEqual(["api was deployed to production 60 minutes before the incident started."]);
+
+  // Reopened by a new alert, which fired shortly before the reopen: the alert is the anchor, as for a new incident.
+  const [second] = await mockDatabase.insert(schema.sreAlertEvents).values({ ...alert, fingerprintHash: "b".repeat(64), dedupKey: "second", firedAt: hoursAgo(1.1) }).returning();
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: second.id, role: "related" });
+  expect((await collectNativeEvidence(scope))!.window.source).toBe("alert.firedAt");
+});
+
 it("lists stored deploy evidence first, so a short newest-first cut for investigations keeps it", async () => {
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org2", createdAt: new Date() }).returning();
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();

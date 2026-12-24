@@ -22,6 +22,7 @@ import type {
   BriefEvidenceInput,
   EvidenceBrief,
 } from "@/lib/sre/evidence-brief-generator";
+import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
 import {
   collectNativeEvidence,
   type NativeEvidenceCollection,
@@ -39,6 +40,19 @@ const orchestratorLogger = createLogger({
 }) as {
   error: (data: unknown, msg?: string) => void;
 };
+
+/** One brief is written from at most this many items. */
+const MAX_BRIEF_EVIDENCE = 20;
+const RESERVED_CONNECTOR_EVIDENCE = 8;
+
+/** The items a brief is written from. Connector evidence keeps places: native checks alone can fill the list. */
+export function selectBriefEvidence<T extends { sourceType: string }>(rows: T[]): T[] {
+  const connector = rows.filter((row) => row.sourceType !== "native");
+  const native = rows
+    .filter((row) => row.sourceType === "native")
+    .slice(0, MAX_BRIEF_EVIDENCE - Math.min(connector.length, RESERVED_CONNECTOR_EVIDENCE));
+  return [...native, ...connector.slice(0, MAX_BRIEF_EVIDENCE - native.length)];
+}
 
 // Derived from live capabilities so a connector type is accepted exactly when
 // it can actually return evidence.
@@ -409,14 +423,14 @@ export async function completeSreEvidenceBrief(
       )
       .orderBy(desc(sreEvidenceItems.observedAt))
       .limit(100);
-    const allEvidenceRows = Array.from(
+    const briefEvidenceRows = selectBriefEvidence(Array.from(
       new Map(
         [...evidenceRows, ...connectorEvidenceRows, ...storedEvidenceRows].map(
           (item) => [item.id, item],
         ),
       ).values(),
-    ).slice(0, 100);
-    const connectorEvidenceCount = allEvidenceRows.filter(
+    ));
+    const connectorEvidenceCount = briefEvidenceRows.filter(
       (item) => item.sourceType !== "native",
     ).length;
 
@@ -425,15 +439,16 @@ export async function completeSreEvidenceBrief(
       incidentSeverity: collection.incident.severity,
       userId: input.userId,
       organizationId: input.organizationId,
-      evidence: allEvidenceRows.map((item) => ({
+      // Rows stored by older versions can hold credentials from alert text or run errors: clean them before the AI provider sees them.
+      evidence: briefEvidenceRows.map((item) => ({
         id: item.id,
-        title: item.title,
-        summary: item.summary,
+        title: redactConnectorText(item.title),
+        summary: item.summary && redactConnectorText(item.summary),
         evidenceType: item.evidenceType,
         severity: item.severity,
         confidence: item.confidence,
         sourceUri: item.sourceUri,
-        rawContentExcerpt: item.rawContentExcerpt,
+        rawContentExcerpt: item.rawContentExcerpt && redactConnectorText(item.rawContentExcerpt),
         observedAt: item.observedAt,
       })),
     });
@@ -450,7 +465,7 @@ export async function completeSreEvidenceBrief(
             provider: brief.provider,
             summary: brief.summary,
             citedEvidenceIds: brief.citedEvidenceIds,
-            evidenceCount: allEvidenceRows.length,
+            evidenceCount: briefEvidenceRows.length,
             connectorEvidenceCount,
             evidenceWindow: {
               since: collection.window.since.toISOString(),
@@ -541,14 +556,14 @@ export async function completeSreEvidenceBrief(
           type: "native_evidence_brief",
           summary: describeEvidenceBrief({
             suspectedFailureDomain: brief.suspectedFailureDomain,
-            evidenceCount: allEvidenceRows.length,
+            evidenceCount: briefEvidenceRows.length,
             confidenceScore: brief.confidenceScore,
           }),
           provider: brief.provider,
           suspectedFailureDomain: brief.suspectedFailureDomain,
           confidenceScore: brief.confidenceScore,
           citedEvidenceIds: brief.citedEvidenceIds,
-          evidenceCount: allEvidenceRows.length,
+          evidenceCount: briefEvidenceRows.length,
           connectorEvidenceCount,
         },
         actorType: "agent",
@@ -566,7 +581,7 @@ export async function completeSreEvidenceBrief(
       metadata: {
         projectId: input.projectId,
         investigationRunId: run.id,
-        evidenceCount: allEvidenceRows.length,
+        evidenceCount: briefEvidenceRows.length,
         connectorEvidenceCount,
         provider: brief.provider,
       },
@@ -580,7 +595,7 @@ export async function completeSreEvidenceBrief(
           ? "Native evidence brief generated"
           : "Native evidence gathered with fallback brief",
       brief,
-      evidenceCount: allEvidenceRows.length,
+      evidenceCount: briefEvidenceRows.length,
       connectorEvidenceCount,
       investigationRunId: run.id,
     };

@@ -471,7 +471,8 @@ export async function POST(request: NextRequest) {
             : {}),
         },
         // One step goes to getIncident in an incident chat; the last step answers without tools.
-        budget: { maxSteps: 5, maxOutputTokens: 1200, timeoutMs: 45_000 },
+        // History, attachments and the question have their own caps; together they stay below this.
+        budget: { maxSteps: 5, maxOutputTokens: 1200, maxPromptChars: 64_000, timeoutMs: 45_000 },
         finalStepWithoutTools: true,
         onStepFinish: (event) =>
           send("agent.step", sanitizeSreAgentStepEvent(event)),

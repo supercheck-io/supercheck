@@ -101,7 +101,7 @@ export type RunSreIncidentInvestigationResult =
 /** The incident row startSreIncidentInvestigation loads (with evidence counts) and hands to the executor. */
 export type InvestigationIncident = Pick<
   typeof sreIncidents.$inferSelect,
-  "id" | "title" | "severity" | "status" | "primaryServiceId" | "createdAt"
+  "id" | "title" | "severity" | "status" | "primaryServiceId" | "createdAt" | "reopenedAt"
 > & {
   primaryServiceName: string | null;
   evidenceCount: number;
@@ -134,6 +134,7 @@ export async function startSreIncidentInvestigation(
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
@@ -158,6 +159,7 @@ export async function startSreIncidentInvestigation(
       sreIncidents.status,
       sreIncidents.primaryServiceId,
       sreIncidents.createdAt,
+      sreIncidents.reopenedAt,
       sreServices.name,
     )
     .limit(1);
@@ -363,7 +365,8 @@ export async function executeSreIncidentInvestigation(
         status: incident.status,
         serviceName: incident.primaryServiceName,
         serviceId: incident.primaryServiceId,
-        incidentStartedAt: incident.createdAt,
+        // A reopened incident is a new outage: live searches must not go back to the first one.
+        incidentStartedAt: incident.reopenedAt ?? incident.createdAt,
         serviceOtelName: liveConnectors?.primaryService?.otelServiceName,
         liveConnectorLines: liveConnectors?.connectors
           .filter((connector) => connector.type !== "mcp")
@@ -386,6 +389,8 @@ export async function executeSreIncidentInvestigation(
       budget: {
         maxSteps: liveConnectorsEnabled ? 8 : 5,
         maxOutputTokens: 3000,
+        // Every part of the prompt has its own cap; together they stay below this, so a full incident never fails here.
+        maxPromptChars: 64_000,
         timeoutMs: 90_000,
       },
       finalStepWithoutTools: true,

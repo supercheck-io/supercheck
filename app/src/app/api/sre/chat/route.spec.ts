@@ -17,6 +17,7 @@ jest.mock("@/lib/deletion/org-state", () => {
   return new Proxy({}, { get: (_t, key: string) => (key in overrides ? overrides[key] : jest.requireActual("@/lib/deletion/org-state")[key]) });
 });
 
+import { assertSreAgentPromptWithinBudget, resolveSreAgentBudget } from "@/sre/lib/budget-manager";
 import { NextRequest } from "next/server";
 
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
@@ -227,6 +228,26 @@ describe("SRE chat API", () => {
     expect(prompt).toContain("turn-2");
     expect(prompt).toContain("turn-11");
     expect(prompt).not.toContain("junk");
+  });
+
+  it("accepts the longest question, history and attachments within the prompt budget", async () => {
+    const conversationId = "018f0000-0000-7000-8000-000000000004";
+    mockGetSreConversation.mockResolvedValue({ id: conversationId, incidentId: null, status: "active" });
+    mockListSreMessages.mockResolvedValue(Array.from({ length: 10 }, () => ({ role: "user", content: "x".repeat(4000), attachments: [] })));
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        conversationId,
+        message: "q".repeat(4000),
+        // Quotes double in length when the attachment is written as JSON.
+        attachments: Array.from({ length: 3 }, () => ({ type: "text", title: "log", content: '"'.repeat(2000) })),
+      }),
+    }));
+    await responseText(response);
+    const { system, prompt, budget } = mockRunSreAgent.mock.calls[0][0];
+    const length = `${system}\n\n${prompt}`.length;
+    expect(length).toBeGreaterThan(24_000);
+    expect(() => assertSreAgentPromptWithinBudget(`${system}\n\n${prompt}`, resolveSreAgentBudget(budget))).not.toThrow();
   });
 
   it("refuses to chat while the organization is pending deletion", async () => {
