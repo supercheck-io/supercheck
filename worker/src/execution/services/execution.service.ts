@@ -30,6 +30,7 @@ import {
   stripAnsi,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
+import { limitLiveOutput } from '../../common/utils/live-output-limit';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
   ExecutionAdmissionService,
@@ -2149,18 +2150,21 @@ export class ExecutionService implements OnModuleDestroy {
       `[Container] Executing in container: ${command} ${args.join(' ')}`,
     );
 
-    const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
-      if (!options.runId) return;
-      try {
-        await this.redisService
-          .getClient()
-          .publish(`k6:run:${options.runId}:console`, text);
-      } catch (error) {
-        this.logger.warn(
-          `Failed to publish run console: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    });
+    const consoleStream = createSecretStream(
+      runtimeSecrets,
+      limitLiveOutput(async (text) => {
+        if (!options.runId) return;
+        try {
+          await this.redisService
+            .getClient()
+            .publish(`k6:run:${options.runId}:console`, text);
+        } catch (error) {
+          this.logger.warn(
+            `Failed to publish run console: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }),
+    );
 
     // Execute in container - this is the only execution path
     const containerResult =

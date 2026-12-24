@@ -195,6 +195,34 @@ describe('Playwright console publication', () => {
     expect(result.success).toBe(true);
     expect(result.stdout).toBe('hello [SECRET] world');
   });
+
+  it('publishes a bounded amount for a script that never stops printing', async () => {
+    const service = Object.create(
+      ExecutionService.prototype,
+    ) as ExecutionService;
+    const publish = jest.fn().mockResolvedValue(1);
+    Object.assign(service, {
+      logger: { debug: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      redisService: { getClient: () => ({ publish }) },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        executeInContainer: async (
+          _path: unknown,
+          _args: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          for (let i = 0; i < 20; i++)
+            await options.onStdoutChunk('x'.repeat(1024 * 1024));
+          return { success: true, stdout: '', stderr: '', duration: 100 };
+        },
+      },
+    });
+    await service['executeCommandSafely']('npx', ['playwright', 'test'], {
+      runId: 'run-1',
+      inlineScriptContent: 'test()',
+    });
+    expect(publish).toHaveBeenCalledTimes(10);
+  });
 });
 
 describe('single Playwright execution outcome', () => {

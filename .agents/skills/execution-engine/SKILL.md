@@ -77,6 +77,7 @@ flowchart LR
 - A report that could not be built, scrubbed or stored says nothing about the test: the run keeps its result, with null links (Playwright and k6). Up to two files may fail in an upload that still succeeds, so a lost Playwright `index.html` fails the upload and a lost k6 `report/report.html` drops the report link.
 - A script runs exactly as saved, after the prepended variable helpers. `playwright.config.js` records traces, also for a browser the script launches itself, so never inject tracing code.
 - Playwright leaves a file without any `test()` out of its report and still exits 0. A job test with no entry in the report, while others have one, did not run: the job fails with `testsNotRunError`. A runner that exits 0 without a readable report fails with `NO_REPORT_ERROR`. The app therefore sends a test without a script to the worker instead of dropping it.
+- Live console output is published to the shared Redis as it arrives, so `limitLiveOutput` stops it at `LIVE_OUTPUT_MAX_CHARS` per run. The stored console has its own 10 MiB limit, and k6 virtual-user counting still sees every chunk.
 
 ## Cancellation and failures
 

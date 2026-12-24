@@ -17,6 +17,7 @@ import {
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
+import { limitLiveOutput } from '../../common/utils/live-output-limit';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { execa } from 'execa';
@@ -1131,17 +1132,20 @@ export class K6ExecutionService {
         this.decodeSecretsFromRuntimeEnv(overrideEnv),
         overrideEnv,
       );
-      const consoleStream = createSecretStream(runtimeSecrets, async (text) => {
-        try {
-          await this.redisService
-            .getClient()
-            .publish(`k6:run:${runId}:console`, text);
-        } catch (error) {
-          this.logger.warn(
-            `[${runId}] Failed to publish streaming chunk: ${getErrorMessage(error)}`,
-          );
-        }
-      });
+      const consoleStream = createSecretStream(
+        runtimeSecrets,
+        limitLiveOutput(async (text) => {
+          try {
+            await this.redisService
+              .getClient()
+              .publish(`k6:run:${runId}:console`, text);
+          } catch (error) {
+            this.logger.warn(
+              `[${runId}] Failed to publish streaming chunk: ${getErrorMessage(error)}`,
+            );
+          }
+        }),
+      );
       const containerResult =
         await this.containerExecutorService.executeInContainer(
           null, // No host script path - using inline content
