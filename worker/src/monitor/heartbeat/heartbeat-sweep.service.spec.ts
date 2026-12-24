@@ -817,6 +817,33 @@ describe('HeartbeatSweepService.sweep', () => {
     ]);
   });
 
+  // The fifth attempt is the last one: after it the heartbeat goes back to its normal schedule.
+  it.each([
+    [3, true],
+    [4, false],
+  ])(
+    'after %i failed attempts, one more failure is retried: %s',
+    async (attempts, retried) => {
+      const at = new Date(T0 - MIN).toISOString();
+      const m = pinged(80, { alertRetry: { at, attempts } });
+      const ctx = withClaim([claimed(m)]);
+      ctx.monitors.recordExternalResult.mockResolvedValue({
+        deliveryFailed: true,
+      });
+      const steps = ctx.sweep as unknown as Record<
+        'rememberAlertRetry' | 'finish',
+        () => Promise<void>
+      >;
+      const remember = jest.spyOn(steps, 'rememberAlertRetry');
+      const finish = jest.spyOn(steps, 'finish');
+      await ctx.sweep.sweep();
+      expect(remember.mock.calls).toEqual(
+        retried ? [[expect.anything(), { at, attempts: attempts + 1 }]] : [],
+      );
+      expect(finish).toHaveBeenCalledTimes(retried ? 0 : 1);
+    },
+  );
+
   it('records a ping with its start time and client', async () => {
     const m = monitor({
       heartbeatState: {
