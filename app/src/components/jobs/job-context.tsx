@@ -394,8 +394,15 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    // Browsers allow six connections per site over plain HTTP (a local self-hosted install), shared by all tabs. A
+    // hidden tab holds one only while it follows a run, whose result it still has to announce.
+    const canDisconnect = () =>
+      document.visibilityState === "hidden" &&
+      Object.keys(activeRunsRef.current).length === 0;
+
     const connectToGlobalEvents = () => {
       cleanupGlobalEventSource();
+      if (canDisconnect()) return;
 
       const source = new EventSource("/api/job-status/events");
       globalEventSourceRef.current = source;
@@ -440,14 +447,28 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       };
     };
 
+    const onVisibilityChange = () => {
+      if (canDisconnect()) {
+        cleanupGlobalEventSource();
+      } else if (!globalEventSourceRef.current) {
+        // Runs may have ended meanwhile: drop the remembered results and load the lists again.
+        setJobStatuses({});
+        for (const queryKey of [JOBS_QUERY_KEY, JOB_QUERY_KEY, RUNS_QUERY_KEY])
+          queryClient.invalidateQueries({ queryKey });
+        connectToGlobalEvents();
+      }
+    };
+
     void fetchRunningJobs();
     connectToGlobalEvents();
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       isMounted = false;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       cleanupGlobalEventSource();
     };
-  }, [handleGlobalJobEvent, setJobStatus, startJobRun, projectId]);
+  }, [handleGlobalJobEvent, setJobStatus, startJobRun, projectId, queryClient]);
 
   // Clean up event sources on unmount
   useEffect(() => {

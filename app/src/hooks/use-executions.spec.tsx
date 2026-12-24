@@ -80,6 +80,30 @@ describe("useExecutions", () => {
     }
   });
 
+  // Browsers allow six connections per site over plain HTTP, so hidden tabs must not hold any.
+  it("closes the stream while the tab is hidden, and refreshes and reopens it when shown again", async () => {
+    const visibility = jest.spyOn(document, "visibilityState", "get");
+    const show = (state: DocumentVisibilityState) => act(async () => { visibility.mockReturnValue(state); document.dispatchEvent(new Event("visibilitychange")); });
+    const view = render(<Probe id="a" />);
+    await act(async () => {});
+    const first = FakeEventSource.instances.at(-1)!;
+    await show("hidden");
+    expect(first.closed).toBe(true);
+    fetchMock.mockClear();
+    await show("visible");
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.instances[1].closed).toBe(false);
+    expect(fetchMock).toHaveBeenCalled();
+    view.unmount();
+    // A tab opened in the background connects once it is looked at.
+    visibility.mockReturnValue("hidden");
+    const background = render(<Probe id="b" />);
+    await act(async () => {});
+    expect(FakeEventSource.instances).toHaveLength(2);
+    background.unmount();
+    visibility.mockRestore();
+  });
+
   it("settles with empty counts when the first load fails", async () => {
     // A failed request must not leave the indicator loading forever (a project with no cached entry yet).
     mockProjectId = "p-failing";

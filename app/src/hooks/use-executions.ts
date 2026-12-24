@@ -240,15 +240,23 @@ function openStream() {
   }
 }
 
+function closeStream() {
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  eventSource?.close();
+  eventSource = null;
+}
+
+// Browsers allow six connections per site over plain HTTP (a local self-hosted install), shared by all tabs. A hidden
+// tab therefore holds none, and refreshes when it is shown again.
 function onVisibilityChange() {
-  if (document.visibilityState === "visible") {
-    refreshAll(false);
-    if (!eventSource) openStream();
-  }
+  if (document.visibilityState === "hidden") return closeStream();
+  refreshAll(true);
+  if (!eventSource) openStream();
 }
 
 function start() {
-  openStream();
+  if (document.visibilityState !== "hidden") openStream();
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
   // Periodic poll as safety net: if SSE events are missed or cache
@@ -261,11 +269,10 @@ function start() {
 function stop() {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener(EXECUTIONS_CHANGED_EVENT, debouncedRefreshAll);
-  for (const timer of [reconnectTimer, debounceTimer]) if (timer) clearTimeout(timer);
+  if (debounceTimer) clearTimeout(debounceTimer);
   if (pollTimer) clearInterval(pollTimer);
-  reconnectTimer = debounceTimer = pollTimer = null;
-  eventSource?.close();
-  eventSource = null;
+  debounceTimer = pollTimer = null;
+  closeStream();
   reconnectAttempts = 0;
 }
 

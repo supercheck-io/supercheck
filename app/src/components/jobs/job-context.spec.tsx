@@ -1,6 +1,6 @@
-import { act, render } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { JobProvider } from "./job-context";
+import { JobProvider, JobStatusDisplay } from "./job-context";
 import { JOB_QUERY_KEY, JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
 
@@ -10,11 +10,12 @@ jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info
 
 class FakeEventSource {
   static last: FakeEventSource | null = null;
+  closed = false;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
   constructor() { FakeEventSource.last = this; }
-  close() {}
+  close() { this.closed = true; }
 }
 
 beforeAll(() => { (global as unknown as { EventSource: unknown }).EventSource = FakeEventSource; });
@@ -42,4 +43,42 @@ it("leaves job caches alone for a playground run", () => {
   send({ runId: "r-2", jobId: "t-1", status: "passed", hasJobId: false });
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
   expect(invalidate).not.toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
+});
+
+describe("in a hidden tab", () => {
+  const visibility = jest.spyOn(document, "visibilityState", "get");
+  const show = (state: DocumentVisibilityState) => act(() => { visibility.mockReturnValue(state); document.dispatchEvent(new Event("visibilitychange")); });
+  afterEach(() => visibility.mockReturnValue("visible"));
+
+  it("holds no connection, and catches up on what it missed when it is shown again", () => {
+    const client = new QueryClient();
+    const invalidate = jest.spyOn(client, "invalidateQueries");
+    const view = render(<QueryClientProvider client={client}><JobProvider><JobStatusDisplay jobId="j-1" dbStatus="failed" /></JobProvider></QueryClientProvider>);
+    send({ runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true });
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    const first = FakeEventSource.last!;
+    show("hidden");
+    expect(first.closed).toBe(true);
+    expect(FakeEventSource.last).toBe(first);
+    invalidate.mockClear();
+    show("visible");
+    expect(FakeEventSource.last).not.toBe(first);
+    expect(FakeEventSource.last!.closed).toBe(false);
+    for (const queryKey of [JOBS_QUERY_KEY, JOB_QUERY_KEY, RUNS_QUERY_KEY]) expect(invalidate).toHaveBeenCalledWith({ queryKey });
+    // The remembered status may be older than what the list now says.
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("stays connected while it follows a run, so the result still arrives", () => {
+    const client = new QueryClient();
+    const view = render(<QueryClientProvider client={client}><JobProvider><JobStatusDisplay jobId="j-1" dbStatus="failed" /></JobProvider></QueryClientProvider>);
+    send({ runId: "r-3", jobId: "j-1", status: "running", hasJobId: true });
+    const source = FakeEventSource.last!;
+    show("hidden");
+    expect(source.closed).toBe(false);
+    send({ runId: "r-3", jobId: "j-1", status: "passed", hasJobId: true });
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    view.unmount();
+  });
 });
