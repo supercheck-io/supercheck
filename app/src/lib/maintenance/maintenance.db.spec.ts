@@ -60,9 +60,12 @@ const otherActor = { userId: user, organizationId: otherOrg, orgPendingDeletion:
 const MIN = 60_000;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 const hm = (d: Date) => d.toISOString().slice(11, 16);
+/** Taken once per test: two windows built in different minutes would not be identical. */
+let testStart = Date.now();
+beforeEach(() => { testStart = Date.now(); });
 /** A UTC one-off starting `offsetMin` from now. */
 const oneOff = (offsetMin: number, duration = 60, extra: Record<string, unknown> = {}) => {
-  const start = new Date(Math.ceil((Date.now() + offsetMin * MIN) / MIN) * MIN);
+  const start = new Date(Math.ceil((testStart + offsetMin * MIN) / MIN) * MIN);
   return { title: "Deploy", scope: "monitors" as const, targets: { monitorIds: [monA] }, recurrence: "once" as const, timezone: "UTC", localStartTime: hm(start), durationMinutes: duration, startsOn: ymd(start), ...extra };
 };
 /** A UTC weekly series starting at 02:00 on `startsOn`. */
