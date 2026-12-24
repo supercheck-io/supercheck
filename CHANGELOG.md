@@ -133,6 +133,19 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
 - **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
 - **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
+- **Credentials in evidence briefs.** Passwords and tokens in alert messages and run errors are now hidden before an evidence brief is written, as in investigations.
+- **Investigations with a lot of evidence.** An investigation or Copilot answer no longer fails when an incident has a long history and many connectors.
+- **Investigations after a reopen.** A reopened incident is investigated at the time it was reopened. Changes made just before the first outage no longer appear as its likely cause.
+- **Connector evidence in briefs.** An evidence brief always includes results from your connectors, and the count it shows matches what was used.
+- **Cut-off AI answers.** An evidence brief or investigation that the AI could not finish is marked as failed and can be tried again. It used to be saved as if it were complete.
+- **Regenerating a Copilot reply.** **Regenerate** is offered on the newest reply only. On an older reply it replaced the newest one.
+- **Deleting a check during an incident.** Deleting one monitor or job no longer resolves an incident while other checks in it are still failing.
+- **Incident screens.** Incident, Trends and service lists show changes sooner, and an open incident refreshes every minute. If your connection drops while you fill in a form, what you typed stays.
+- **Sentry connector.** A search returns only issues seen in the time window under investigation.
+- **Incomplete connector results.** Jira, Confluence and Notion searches, and MCP tool discovery, now say when there is more than was read. Update the Private Agent to get this fix there.
+- **Expired connector credentials.** Testing or searching a connector whose credential has expired now says so.
+- **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes connectors no longer offer saved queries, which could never run.
+- **AI SRE over MCP and the API.** Errors now give the real reason, such as an expired token or a missing plan, and a brief is still written from the evidence when the daily AI limit is reached, as in the app.
 
 ### Security
 

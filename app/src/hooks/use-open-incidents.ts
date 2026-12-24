@@ -39,13 +39,18 @@ export async function fetchOpenIncidents(projectId: string | null = null): Promi
   }
 }
 
+/** Under "dashboard" so monitor and test changes, which invalidate that prefix, refresh it too. */
+export function getOpenIncidentsQueryKey(projectId: string | null) {
+  return ["dashboard", "open-incidents", projectId] as const;
+}
+
 /** `refetchInterval` keeps a long-lived reader (the sidebar badge) current. */
 export function useOpenIncidents({ refetchInterval }: { refetchInterval?: number } = {}) {
   const { currentProject } = useProjectContext();
   const projectId = currentProject?.id ?? null;
 
   return useQuery({
-    queryKey: ["dashboard", "open-incidents", projectId],
+    queryKey: getOpenIncidentsQueryKey(projectId),
     queryFn: () => fetchOpenIncidents(projectId),
     enabled: !!projectId,
     staleTime: 60 * 1000,

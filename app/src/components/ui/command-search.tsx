@@ -32,7 +32,7 @@ import { useAdminStatus } from "@/hooks/use-admin-status";
 import { useAppConfig } from "@/hooks/use-app-config";
 
 type NavId = keyof typeof NAV;
-type Gate = "investigate" | "configure" | "orgAdmin" | "superAdmin" | "mcp";
+type Gate = "investigate" | "orgAdmin" | "superAdmin" | "mcp";
 
 /** The sidebar's Search entry opens the same palette by dispatching this event. */
 const OPEN_COMMAND_MENU_EVENT = "supercheck:open-command-menu";
@@ -70,7 +70,7 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
   {
     heading: "More",
     items: [
-      { id: "services", url: "/services", gate: "configure" },
+      { id: "services", url: "/services" },
       { id: "requirements", url: "/requirements" },
       { id: "variables", url: "/variables" },
     ],
@@ -93,13 +93,11 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
 interface CommandSearchProps extends Partial<CreateCapabilities> {
   className?: string;
   canInvestigateSre?: boolean;
-  canConfigureSre?: boolean;
 }
 
 export function CommandSearch({
   className,
   canInvestigateSre = false,
-  canConfigureSre = false,
   ...createCapabilities
 }: CommandSearchProps) {
   const [open, setOpen] = React.useState(false);
@@ -109,7 +107,6 @@ export function CommandSearch({
 
   const allowed: Record<Gate, boolean> = {
     investigate: canInvestigateSre,
-    configure: canConfigureSre,
     orgAdmin: Boolean(isOrgAdmin),
     superAdmin: Boolean(isAdmin),
     mcp: isMcpEnabled,

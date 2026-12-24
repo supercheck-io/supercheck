@@ -132,6 +132,24 @@ describe("sanitizeConnectorEvidence", () => {
     expect(plain.title).toBe("status Opa");
   });
 
+  it.each([
+    ["Information", "info"],
+    ["INFORMATIONAL", "info"],
+    ["error", "error"],
+    ["NOTICE_LEVEL_7", "NOTICE_LEV"],
+    ["warn\u0000ing", "warning"],
+  ])("stores log level %j within the 10 characters the database keeps", (severity, expected) => {
+    const [row] = sanitizeConnectorEvidence([{ ...item, metadata: { ...item.metadata, severity } }]).items;
+    expect(row.metadata.severity).toBe(expected);
+  });
+
+  it("cleans tags like every other text", () => {
+    const tags = ["app:api", `token:ghp_${"a1".repeat(18)}`, "service:check\u0000out"];
+    const [row] = sanitizeConnectorEvidence([{ ...item, metadata: { ...item.metadata, tags } }]).items;
+    expect(row.metadata.tags?.[0]).toBe("app:api");
+    expect(JSON.stringify(row.metadata.tags)).not.toMatch(/ghp_|\\u0000/);
+  });
+
   it("enforces row limits", () => {
     const result = sanitizeConnectorEvidence([item, { ...item, id: "evidence_2" }], {
       maxRows: 1,

@@ -8,6 +8,7 @@ const mockRelease = jest.fn();
 const mockForUpdate = jest.fn();
 const mockLockedWhere = jest.fn();
 let mockLockedConfig: Record<string, unknown> | undefined;
+let mockLockedStatus = "configured";
 
 jest.mock("server-only", () => ({}));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -35,7 +36,7 @@ jest.mock("@/utils/db", () => ({
               for: async (...a: unknown[]) => {
                 mockForUpdate(...a);
                 mockLockedWhere(predicate);
-                return [{ config: mockLockedConfig ?? (await mockFindConnector()).config }];
+                return [{ config: mockLockedConfig ?? (await mockFindConnector()).config, status: mockLockedStatus }];
               },
             }),
           }),
@@ -84,6 +85,7 @@ const connector = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockLockedConfig = undefined;
+  mockLockedStatus = "configured";
   mockCan.mockReturnValue(true);
   mockFindConnector.mockResolvedValue(connector());
 });
@@ -135,6 +137,27 @@ describe("MCP connector actions", () => {
       state: { discovered: [{ name: "search", readOnlyHint: true }], allowlist: [] },
     });
     expect(mockUpdateWhere.mock.calls[0][0]).toMatchObject({ status: "valid" });
+  });
+
+  it("remembers that the server has more tools than were listed, until a full discovery", async () => {
+    mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [], truncated: true } } });
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: true, state: { discoveryTruncated: true } });
+
+    const stored = (mockUpdateWhere.mock.calls[0][0] as { config: Record<string, unknown> }).config;
+    mockFindConnector.mockResolvedValue(connector({ config: stored }));
+    expect(await getSreMcpToolState({ id })).toMatchObject({ success: true, state: { discoveryTruncated: true } });
+
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [], truncated: false } } });
+    expect(await discoverSreMcpTools({ id })).toMatchObject({ success: true, state: { discoveryTruncated: false } });
+  });
+
+  it("keeps a connector disabled when it was disabled during discovery", async () => {
+    mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
+    mockWait.mockResolvedValue({ state: "completed", job: { resultSummary: { evidence: [] } } });
+    mockLockedStatus = "disabled";
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "MCP connector not found or disabled" });
+    expect(mockUpdateWhere).not.toHaveBeenCalled();
   });
 
   it("returns a safe error when discovery fails or is still queued", async () => {

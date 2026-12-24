@@ -11,8 +11,8 @@ _openapi:
     headings: []
     contents:
       - content: Returns a durable investigationRunId before background execution
-          finishes. Poll the incident details to review the run status and saved
-          result. Live connectors require explicit opt-in and connector
+          finishes. Poll GET /api/sre/runs/{id} with it for the run status and
+          saved result. Live connectors require explicit opt-in and connector
           investigation permission.
 ---
 

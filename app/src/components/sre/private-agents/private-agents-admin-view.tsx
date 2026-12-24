@@ -87,7 +87,7 @@ export function PrivateAgentsAdminView({
     if (!disablingAgent) return;
 
     startMutationTransition(async () => {
-      const result = await disablePrivateAgent({ id: disablingAgent.id });
+      const result = await disablePrivateAgent({ id: disablingAgent.id }).catch(() => ({ success: false as const, error: "Could not disable the Private Agent. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -123,7 +123,7 @@ export function PrivateAgentsAdminView({
 
   const rotateToken = (agent: PrivateAgentListItem) => {
     startMutationTransition(async () => {
-      const result = await rotatePrivateAgentToken({ id: agent.id });
+      const result = await rotatePrivateAgentToken({ id: agent.id }).catch(() => ({ success: false as const, error: "Could not confirm the new token. Rotate it again to get one you can copy." }));
       if (!result.success) {
         toast.error(result.error);
         return;

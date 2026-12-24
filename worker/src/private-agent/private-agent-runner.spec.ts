@@ -241,6 +241,98 @@ describe('private agent connector execution', () => {
     expect(JSON.stringify(result.evidence)).not.toContain('containerStatuses');
   });
 
+  it('asks Sentry only for issues seen in the time window', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    global.fetch = fetchMock;
+    const now = Date.now();
+    await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'sentry',
+        endpointUrl: 'https://sentry.example.com/api/0/projects/acme/api',
+        query: 'is:unresolved',
+        timeWindow: {
+          start: new Date(now - 600 * 60_000 + 5_000).toISOString(),
+          end: new Date(now - 300 * 60_000).toISOString(),
+        },
+      },
+    });
+    expect(
+      new URL(fetchMock.mock.calls[0][0] as string).searchParams.get('query'),
+    ).toBe('is:unresolved lastSeen:-600m firstSeen:+300m');
+  });
+
+  it.each([
+    ['datadog', { events: [{ id: 1, title: 'Deploy', date_happened: 1e15 }] }],
+    [
+      'loki',
+      {
+        data: {
+          resultType: 'streams',
+          result: [{ stream: { app: 'a' }, values: [['1e30', 'boom']] }],
+        },
+      },
+    ],
+  ])(
+    'keeps a %s result whose date is out of range',
+    async (connectorType, body) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      });
+      const result = await executePrivateAgentConnectorJob({
+        ...baseJob,
+        credential: {
+          credentialType: 'api_key',
+          value: { apiKey: 'k', applicationKey: 'a', secret: 's' },
+        },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: connectorType as never,
+          endpointUrl: 'https://source.example.com',
+          query: '{app="a"}',
+        },
+      });
+      expect(result.evidence[0].observedAt).toBe(
+        baseJob.jobSpec.timeWindow.end,
+      );
+    },
+  );
+
+  it('keeps a quoted CloudWatch value with spaces in one piece', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          '<GetMetricDataResponse><GetMetricDataResult></GetMetricDataResult></GetMetricDataResponse>',
+        ),
+      );
+    global.fetch = fetchMock;
+    await executePrivateAgentConnectorJob({
+      ...baseJob,
+      credential: {
+        credentialType: 'api_key',
+        value: { apiKey: 'AKIA_TEST', secret: 'cloudwatch_secret' },
+      },
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'aws_cloudwatch',
+        endpointUrl: 'https://monitoring.us-east-1.amazonaws.com',
+        query:
+          'namespace:"My App/Orders" metric:Latency dimension:"Queue Name=high priority"',
+      },
+    });
+    const sent = new URLSearchParams(fetchMock.mock.calls[0][1].body as string);
+    expect([...sent.values()]).toEqual(
+      expect.arrayContaining(['My App/Orders', 'Queue Name', 'high priority']),
+    );
+  });
+
   it('executes Sentry jobs and returns issue summaries', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -1813,6 +1905,28 @@ describe('unsupported connector types', () => {
     expect(
       unrunnableLeasedJob({ job: { id: 'not-a-uuid' }, leaseToken: 'x' }),
     ).toBeNull();
+  });
+
+  it('accepts a saved query longer than a typed one', async () => {
+    const leaseQuery = (length: number) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          job: {
+            ...baseJob,
+            id: jobId,
+            jobSpec: { ...baseJob.jobSpec, query: 'x'.repeat(length) },
+          },
+          leaseToken: 'lease-token',
+        }),
+      });
+      return leaseJob(config);
+    };
+    await expect(leaseQuery(5000)).resolves.toMatchObject({
+      job: { id: jobId },
+    });
+    await expect(leaseQuery(5001)).resolves.toBeNull();
   });
 
   it('keeps the agent loop running when the failure report itself fails', async () => {

@@ -168,5 +168,15 @@ function redactEvidenceItem(item: ConnectorEvidenceItem, secrets: readonly strin
       ...item.citation,
       query: redact(item.citation.query),
     },
+    metadata: {
+      ...item.metadata,
+      severity: item.metadata.severity && evidenceSeverity(item.metadata.severity),
+      tags: item.metadata.tags?.map(redact),
+    },
   };
+}
+
+/** Log levels are free text ("Information", "NOTICE_LEVEL_7"); the evidence table keeps at most 10 characters. */
+function evidenceSeverity(value: string) {
+  return /^info/i.test(value) ? "info" : value.replaceAll("\u0000", "").slice(0, 10);
 }

@@ -50,6 +50,7 @@ const saveAllowlistSchema = z.object({
 
 export type SreMcpToolState = {
   discoveredAt: string | null;
+  discoveryTruncated: boolean;
   discovered: McpConnectorConfig["discovered"];
   allowlist: Array<{
     name: string;
@@ -66,6 +67,7 @@ function toState(config: Record<string, unknown> | null | undefined): SreMcpTool
   const parsed = readMcpConfig(config);
   return {
     discoveredAt: parsed.discoveredAt,
+    discoveryTruncated: parsed.discoveryTruncated,
     discovered: parsed.discovered,
     allowlist: parsed.allowlist.map(({ name, description, fixedArguments }) => ({
       name,
@@ -201,7 +203,7 @@ export async function discoverSreMcpTools(
     // allowlist save or endpoint rotation is not overwritten.
     const config = await db.transaction(async (tx) => {
       const [fresh] = await tx
-        .select({ config: externalConnectors.config })
+        .select({ config: externalConnectors.config, status: externalConnectors.status })
         .from(externalConnectors)
         .where(
           and(
@@ -211,6 +213,8 @@ export async function discoverSreMcpTools(
           ),
         )
         .for("update");
+      // Disabled during the wait: storing "valid" would switch it back on.
+      if (fresh?.status === "disabled") return null;
       const freshConfig = fresh?.config ?? connector.config ?? {};
       const previous = readMcpConfig(freshConfig);
       const merged: Record<string, unknown> = {
@@ -219,6 +223,7 @@ export async function discoverSreMcpTools(
           ...previous,
           discovered,
           discoveredAt: new Date().toISOString(),
+          discoveryTruncated: result.job.resultSummary?.truncated === true,
           allowlist: markDestructiveAllowlistEntries(previous.allowlist, discovered),
         },
       };
@@ -241,6 +246,7 @@ export async function discoverSreMcpTools(
         );
       return merged;
     });
+    if (!config) return { success: false, error: "MCP connector not found or disabled" };
 
     await logAuditEvent({
       userId,

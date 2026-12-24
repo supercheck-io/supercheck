@@ -99,12 +99,14 @@ describe("streamEvidenceBrief", () => {
   };
   beforeEach(() => { process.env.AI_PROVIDER = "openai"; process.env.OPENAI_API_KEY = "test-key"; jest.mocked(recordSreTokenUsage).mockClear(); });
 
-  const mockStream = (opts: { chunks: string[]; error?: unknown }) =>
+  const mockStream = (opts: { chunks: string[]; error?: unknown; finishReason?: string; after?: () => void }) =>
     jest.mocked(streamText).mockImplementation(((args: { onError: (e: { error: unknown }) => void; onFinish: (e: unknown) => void }) => ({
       textStream: (async function* () {
         yield* opts.chunks;
+        opts.after?.();
         if (opts.error) args.onError({ error: opts.error });
       })(),
+      finishReason: Promise.resolve(opts.finishReason ?? "stop"),
     })) as never);
 
   it("fails instead of appending the fallback when the stream errors after output started", async () => {
@@ -112,6 +114,31 @@ describe("streamEvidenceBrief", () => {
     const sent: string[] = [];
     await expect(streamEvidenceBrief(input as never, (c) => { sent.push(c); })).rejects.toThrow("boom");
     expect(sent).toEqual(["partial"]);
+  });
+
+  // The SDK ends textStream normally in all of these, with no error.
+  it.each(["length", "content-filter"])("fails a brief the model cut off (%s) instead of saving it as finished", async (finishReason) => {
+    mockStream({ chunks: ["## Summary\nThe checkout API"], finishReason });
+    await expect(streamEvidenceBrief(input as never, () => undefined)).rejects.toThrow(finishReason);
+  });
+
+  it("fails a brief the client disconnected from after some text", async () => {
+    const client = new AbortController();
+    mockStream({ chunks: ["## Summary\nThe checkout API"], after: () => client.abort() });
+    await expect(streamEvidenceBrief(input as never, () => undefined, client.signal)).rejects.toThrow();
+  });
+
+  it("fails a brief that timed out after some text, and falls back when it timed out before any", async () => {
+    const timeout = new AbortController();
+    const spy = jest.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    try {
+      mockStream({ chunks: [], after: () => timeout.abort(new DOMException("timed out", "TimeoutError")) });
+      expect((await streamEvidenceBrief(input as never, () => undefined)).provider).toBe("fallback");
+      mockStream({ chunks: ["## Summary\nThe checkout API"] });
+      await expect(streamEvidenceBrief(input as never, () => undefined)).rejects.toThrow("timed out");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("falls back when the stream errors before any output", async () => {

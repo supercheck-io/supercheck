@@ -14,7 +14,11 @@ const audit = jest.fn();
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => audit(...a) }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
 const rate = jest.fn();
-jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSrePostmortemRateLimit: (...a: unknown[]) => rate(...a) }));
+const updateRate = jest.fn();
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({
+  checkSrePostmortemRateLimit: (...a: unknown[]) => rate(...a),
+  checkSreIncidentUpdateRateLimit: (...a: unknown[]) => updateRate(...a),
+}));
 const subscription = jest.fn();
 jest.mock("@/app/api/sre/_auth", () => ({ requireSreSubscription: (...a: unknown[]) => subscription(...a) }));
 const generate = jest.fn();
@@ -66,6 +70,7 @@ beforeEach(() => {
   queue.length = 0; wheres.length = 0; updates.length = 0; updateRows = [{ id: "row" }];
   perm.mockReturnValue(true);
   rate.mockResolvedValue({ allowed: true, remaining: 4 });
+  updateRate.mockResolvedValue({ allowed: true, remaining: 29 });
   generate.mockResolvedValue({ sections, source: "template" });
   subscription.mockResolvedValue(null);
 });
@@ -229,6 +234,13 @@ describe("generateSrePostmortem usage gate", () => {
 });
 
 describe("saveSrePostmortem", () => {
+  it("shares the incident update limit with the REST route", async () => {
+    updateRate.mockResolvedValue({ allowed: false, remaining: 0 });
+    expect(await saveSrePostmortem({ incidentId, sections })).toEqual({ success: false, error: expect.stringContaining("Too many incident updates") });
+    expect(updateRate).toHaveBeenCalledWith(ctx.userId, incidentId);
+    expect(updates).toEqual([]);
+  });
+
   it("rejects oversized sections and unresolved incidents", async () => {
     expect((await saveSrePostmortem({ incidentId, sections: { ...sections, summary: "x".repeat(4001) } })).success).toBe(false);
     queue.push([{ ...resolved, status: "triggered" }]);

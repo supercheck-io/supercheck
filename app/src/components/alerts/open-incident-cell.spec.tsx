@@ -48,6 +48,7 @@ describe("OpenIncidentCell", () => {
     expect(createIncident).toHaveBeenCalledWith({ alertHistoryId: "a1" });
     // The incident list must not show a stale cache when the user goes back to it.
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(["p1"]) });
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "p1"] });
   });
 
   it("stays on the page when the action fails", async () => {

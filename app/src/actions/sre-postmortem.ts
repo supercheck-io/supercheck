@@ -25,7 +25,7 @@ import {
 } from "@/lib/sre/postmortem";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
-import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { checkSreIncidentUpdateRateLimit, checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { readStoredHypotheses } from "@/sre/lib/investigation-output";
@@ -259,6 +259,8 @@ export async function saveSrePostmortem(
     if (!parsed.success) return { success: false, error: "Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" };
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
+
+    if (!(await checkSreIncidentUpdateRateLimit(auth.userId, parsed.data.incidentId)).allowed) return { success: false, error: "Too many incident updates. Try again in a minute." };
 
     const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections, parsed.data.expectedUpdatedAt);
     if (!saved.ok) return { success: false, error: saved.error, ...(saved.stale && { stale: true as const }) };

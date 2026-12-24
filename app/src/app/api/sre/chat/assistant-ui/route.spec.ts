@@ -558,6 +558,7 @@ describe("Copilot assistant-ui chat API", () => {
     expect(options.messageMetadata({ part: { type: "finish" } })).not.toHaveProperty("interrupted");
     expect(options.messageMetadata({ part: { type: "finish", finishReason: "stop" } })).not.toHaveProperty("lengthLimited");
     expect(options.messageMetadata({ part: { type: "finish", finishReason: "length" } })).toEqual(expect.objectContaining({ lengthLimited: true }));
+    expect(options.messageMetadata({ part: { type: "finish", finishReason: "content-filter" } })).toEqual(expect.objectContaining({ interrupted: true }));
   });
 
   it.each([
@@ -565,6 +566,7 @@ describe("Copilot assistant-ui chat API", () => {
     ["an aborted outcome", () => { streamOutcomeAborted = true; }],
     ["a provider error", () => { streamOutcomeFailed = true; streamFinishReason = "error"; }],
     ["a provider error on a completed stream", () => { streamFinishReason = "error"; }],
+    ["a content filter", () => { streamFinishReason = "content-filter"; }],
   ])("stores the partial reply flagged as interrupted when ended by %s", async (_name, abort) => {
     abort();
     assistantResponseText = "Partial find";
@@ -586,6 +588,14 @@ describe("Copilot assistant-ui chat API", () => {
         attachments: [{ type: "interrupted" }],
       }),
     );
+  });
+
+  it("explains a first reply that was filtered before any text", async () => {
+    streamFinishReason = "content-filter";
+    assistantResponseText = "";
+    await send({ messages: [userTurn("u1", "q")] });
+    await onFinishPromise;
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: expect.stringContaining("filtered this answer") }));
   });
 
   describe("with the real AI SDK stream", () => {

@@ -5,6 +5,18 @@ const logger = createLogger({ module: "sre-sse-stream" }) as {
   error: (data: unknown, message?: string) => void;
 };
 
+/** A comment frame: readers ignore it, but it keeps idle timers in proxies and the CLI from firing during a long model call. */
+const KEEPALIVE = encoder.encode(": keepalive\n\n");
+
+/** Sends a keepalive every 15 s until the returned function is called. */
+export function startSseKeepalive(controller: ReadableStreamDefaultController<Uint8Array>) {
+  const timer = setInterval(() => {
+    // Enqueue throws once the client has gone and the stream is closed.
+    try { controller.enqueue(KEEPALIVE); } catch { clearInterval(timer); }
+  }, 15_000);
+  return () => clearInterval(timer);
+}
+
 const EVENT_NAME_PATTERN = /^[a-z][a-z0-9._-]{0,63}$/i;
 
 /** An error whose message is safe to show the client; any other error is reported generically. */
@@ -39,6 +51,7 @@ export function createSseStream(
         if (cancelled) return;
         controller.enqueue(encodeSseEvent({ event, data }));
       };
+      const stopKeepalive = startSseKeepalive(controller);
 
       try {
         await producer(send, disconnected.signal);
@@ -50,6 +63,7 @@ export function createSseStream(
           message: error instanceof SseClientError ? error.message : "SRE stream failed",
         });
       } finally {
+        stopKeepalive();
         if (!cancelled) controller.close();
       }
     },
