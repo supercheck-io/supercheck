@@ -81,6 +81,9 @@ const statusPage = async (at: Trial, status: "published" | "draft" | "archived")
 const test = (at: Trial) =>
   mockDatabase.insert(schema.tests).values({ organizationId: at.orgId, projectId: at.projectId, title: randomUUID() });
 
+const job = (at: Trial) =>
+  mockDatabase.insert(schema.jobs).values({ organizationId: at.orgId, projectId: at.projectId, name: randomUUID() });
+
 async function run() {
   const sent: TrialReminderDelivery[] = [];
   await sendTrialReminders({ now: NOW, deliver: async (delivery) => { sent.push(delivery); return true; } });
@@ -128,14 +131,17 @@ it("counts what the end of the trial will pause and archive", async () => {
   await statusPage(active, "published");
   await statusPage(active, "draft");
   const empty = await trial(28);
-  await test(empty);
+  const testOnly = await trial(28);
+  await test(testOnly);
+  const jobOnly = await trial(28);
+  await job(jobOnly);
   const idle = await trial(28);
   await monitor(idle, { status: "paused" });
   const sent = await run();
   const of = (at: Trial) => sent.find((d) => d.organizationId === at.orgId);
   expect(of(active)).toMatchObject({ monitorCount: 2, statusPageCount: 1, isEmpty: false });
   expect(of(empty)).toMatchObject({ monitorCount: 0, statusPageCount: 0, isEmpty: true });
-  expect(of(idle)).toMatchObject({ monitorCount: 0, statusPageCount: 0, isEmpty: false });
+  for (const at of [idle, testOnly, jobOnly]) expect(of(at)).toMatchObject({ monitorCount: 0, statusPageCount: 0, isEmpty: false });
 });
 
 it("counts what the end of the trial did pause from its records, ignoring resources since deleted", async () => {
@@ -148,7 +154,12 @@ it("counts what the end of the trial did pause from its records, ignoring resour
     { organizationId: ended.orgId, resourceType: "status_page", resourceId: page.id, previousStatus: "published" },
   ]);
   const empty = await trial(31);
+  const testOnly = await trial(31);
+  await test(testOnly);
+  const jobOnly = await trial(31);
+  await job(jobOnly);
   const sent = await run();
+  for (const at of [testOnly, jobOnly]) expect(sent.find((d) => d.organizationId === at.orgId)).toMatchObject({ kind: "ended", isEmpty: false });
   expect(sent.find((d) => d.organizationId === ended.orgId)).toMatchObject({ kind: "ended", monitorCount: 1, statusPageCount: 1, isEmpty: false });
   expect(sent.find((d) => d.organizationId === empty.orgId)).toMatchObject({ kind: "ended", monitorCount: 0, statusPageCount: 0, isEmpty: true });
 });

@@ -94,6 +94,9 @@ describe("TrialNotificationEmail", () => {
     expect(account("ending", 0, 0)).not.toContain("You have not set up");
     expect(account("ended", 0, 0)).not.toMatch(/are paused|are archived|is paused|is archived/);
     expect(account("ended", 0, 0)).toContain("Nothing was deleted");
+    // Accounts with only tests or jobs land here: their runs stop with the trial.
+    expect(account("ending", 0, 0)).toContain("Test and job runs stop when the trial ends.");
+    expect(account("ended", 0, 0)).toContain("Test and job runs have stopped.");
   });
 
   it("tells a 50% browser-minute user what is used and links to subscribe", () => {

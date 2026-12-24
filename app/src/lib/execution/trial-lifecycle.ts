@@ -1,7 +1,8 @@
-import { liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
+import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
   executionEntitlements,
+  jobs,
   member,
   monitors,
   organization,
@@ -502,7 +503,7 @@ export interface TrialReminderDelivery {
   monitorCount: number;
   /** Status pages it will archive or did archive. */
   statusPageCount: number;
-  /** No monitor and no status page at all. */
+  /** No monitor, status page, test or job. */
   isEmpty: boolean;
   recipients: string[];
 }
@@ -612,7 +613,9 @@ function resourceCounts(kind: TrialNotificationKind) {
       ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")})`
       : sql<number>`(SELECT count(*)::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published')`,
     isEmpty: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${liveMonitor()})
-      AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org}))`,
+      AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org})
+      AND NOT EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${org})
+      AND NOT EXISTS (SELECT 1 FROM ${jobs} WHERE ${jobs.organizationId} = ${org} AND ${liveJob()}))`,
   };
 }
 

@@ -18,7 +18,7 @@ interface TrialNotificationEmailProps {
   /** Ending and ended only: what the trial end will pause and archive, or did. */
   monitorCount?: number;
   statusPageCount?: number;
-  /** No monitor and no status page at all. */
+  /** No monitor, status page, test or job. */
   isEmpty?: boolean;
   subscribeUrl: string;
   /** Where the button goes when it is not the plan page (welcome and tip emails). */
@@ -83,7 +83,7 @@ const COPY: Record<
     if (!change) {
       return {
         ...base,
-        body: "No monitor or status page is active right now, so nothing will be paused when the trial ends. Choose a plan to keep using them.",
+        body: "No monitor or status page is active right now, so nothing will be paused. Test and job runs stop when the trial ends. Choose a plan to keep running them. Nothing is deleted.",
         cta: "See plans",
       };
     }
@@ -111,7 +111,7 @@ const COPY: Record<
     const kept = `Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${catalog.trial.retention.dataRetentionDays} days.`;
     return change
       ? { ...base, body: `${change} ${kept} Choose a plan and they are restored automatically.`, cta: "Restore my setup" }
-      : { ...base, body: `${kept} Choose a plan to start monitoring again.`, cta: "See plans" };
+      : { ...base, body: `Test and job runs have stopped. ${kept} Choose a plan to run them again.`, cta: "See plans" };
   },
   browserHalf: (_days, minutes) => ({
     title: "Half of your trial browser minutes are used",
