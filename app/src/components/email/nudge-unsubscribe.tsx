@@ -34,7 +34,7 @@ export function NudgeUnsubscribe({ token }: { token: string }) {
       <p className="text-muted-foreground mb-2">Stop setup reminders and tips from Supercheck.</p>
       <p className="text-sm text-muted-foreground mb-6">{ACCOUNT_EMAILS}</p>
       {state === "failed" && (
-        <p className="text-sm text-red-600 mb-4" role="alert">That did not work. Try again in a few minutes, or reply to the email.</p>
+        <p className="text-sm text-destructive mb-4" role="alert">That did not work. Try again in a few minutes, or reply to the email.</p>
       )}
       <Button size="lg" onClick={unsubscribe} disabled={state === "sending"}>
         {state === "sending" && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
