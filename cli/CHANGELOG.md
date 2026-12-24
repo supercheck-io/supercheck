@@ -39,6 +39,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
 - **Configs without a `tests` section.** Test files in the default `_supercheck_/` folders are now found by every command. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests.
+- **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
 
 ## [0.9.0] - 2026-12-19
 

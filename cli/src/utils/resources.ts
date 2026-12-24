@@ -141,9 +141,9 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
       }
 
       // Parse metadata from script content (e.g. // @title My Test Title or * @title My Test Title)
-      const titleMatch = script.match(/@title\s+(.+)$/m)
+      const titleAnnotation = readScriptMetadata(script, 'title') || script.match(/@title[ \t]+(\S.*)$/m)?.[1].trim()
       const stem = file.filename.replace(/\.(pw|k6)\.ts$/, '')
-      const title = titleMatch ? titleMatch[1].trim() : testId ? stem.replace(new RegExp(`(?:^|\\.)${testId}$`, 'i'), '') || 'Test' : stem
+      const title = titleAnnotation || (testId ? stem.replace(new RegExp(`(?:^|\\.)${testId}$`, 'i'), '') || 'Test' : stem)
 
       // Strip @title metadata from script for comparison/deploy.
       // The @title annotation is local-only developer convenience;

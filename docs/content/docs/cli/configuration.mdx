@@ -160,7 +160,7 @@ Pulled test files are named `slug.{uuid}.pw.ts` or `slug.{uuid}.k6.ts`. The UUID
 
 `supercheck pull` writes `// @title`, `// @priority` (`low`, `medium`, `high`) and `// @tags` (comma-separated) in each script's header: the leading `//` lines, or a multi-line JSDoc block at the very top. A single-line `/** ... */` header is left alone.
 
-- `@priority` and `@tags` elsewhere are ignored. `@title` is read from the first match anywhere.
+- `@priority` and `@tags` elsewhere are ignored. `@title` is read from the first match anywhere; when it is missing or empty, the title is the file name.
 - The CLI strips them before comparing or sending a script, including `test create --file` and `test update --file`.
 - `deploy` applies `@priority` (any letter case) and `@tags`, and leaves the remote value alone when one is absent. To remove all tags, use `supercheck test tag remove`.
 

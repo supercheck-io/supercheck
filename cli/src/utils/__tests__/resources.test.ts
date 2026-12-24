@@ -333,6 +333,29 @@ describe('fetchRemoteResources requirement scope', () => {
   })
 })
 
+describe('buildLocalResources @title annotation', () => {
+  const title = (script: string) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'supercheck-title-'))
+    mkdirSync(join(cwd, '_supercheck_', 'playwright'), { recursive: true })
+    writeFileSync(join(cwd, '_supercheck_', 'playwright', 'home.019a0000-0000-7000-8000-000000000001.pw.ts'), script)
+    return buildLocalResources(supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'o', project: 'p' } }), cwd)[0]?.definition.title
+  }
+
+  it.each([
+    ["// @title\n\nimport { test } from '@playwright/test'\n"],
+    ["// @title \t\nimport { test } from '@playwright/test'\n"],
+    ["// @title\r\n// @priority high\r\n\r\nimport { test } from '@playwright/test'\r\n"],
+    ["/**\n * @title\n * Signs in.\n */\nimport { test } from '@playwright/test'\n"],
+  ])('uses the file name when the title is empty, never the next line: %j', (script) => {
+    expect(title(script)).toBe('home')
+  })
+
+  it('reads the header first and otherwise the first match in the script', () => {
+    expect(title('// @title Login\n// @tags a\nfoo()\n')).toBe('Login')
+    expect(title('/** docs */\nfoo() // @title Late title\n')).toBe('Late title')
+  })
+})
+
 describe('buildLocalResources @priority annotation', () => {
   const build = (header: string) => {
     const cwd = mkdtempSync(join(tmpdir(), 'supercheck-priority-'))
