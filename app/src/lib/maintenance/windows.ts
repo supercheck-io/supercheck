@@ -601,16 +601,19 @@ export async function updateMaintenanceWindow(
   const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
-  // Edits apply to future occurrences only: an active occurrence keeps its times, and a series that is not running
-  // never picks one that has begun, which may be the one just ended.
-  const occurrence: Occurrence | null = state === "active"
+  // Edits apply to future occurrences only: an active occurrence keeps its times, and a window that is not running
+  // takes one that has begun only if it began just now ("start now").
+  const stored = scheduleOf(row);
+  let occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
-    : nextOccurrence(merged, now, merged.recurrence !== "once" ? now : row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+    : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));
+  // The schedule already had that start and the window is not running: it was ended, so it stays over.
+  if (state !== "active" && occurrence && occurrence.startsAt <= now
+    && occurrenceAtOrAfter(stored, occurrence.startsAt)?.startsAt.getTime() === occurrence.startsAt.getTime()) occurrence = nextOccurrence(merged, now, now);
   // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
   // starts again before this one ends, ending the window would leave its alerts muted.
   if (state === "active" && scheduleEdit) {
     const later = nextOccurrence(merged, row.occurrenceStartsAt!, row.occurrenceStartsAt);
-    const stored = scheduleOf(row);
     const startMoved = merged.startsOn !== stored.startsOn || merged.localStartTime !== stored.localStartTime || merged.timezone !== stored.timezone;
     // A one-off dated before the running occurrence would be lost too; without a new start, "once" only stops the repeats.
     const oneOffMoved = merged.recurrence === "once" && startMoved

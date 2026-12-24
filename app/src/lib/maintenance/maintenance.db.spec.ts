@@ -709,6 +709,49 @@ describe("updates", () => {
   });
 
   it.each([
+    ["alone", false],
+    ["with its start sent again", true],
+  ])("does not bring back an occurrence ended a moment ago when its series is told not to repeat, %s", async (_name, resend) => {
+    const start = oneOff(-2);
+    const series = await createMaintenanceWindow(actor, { ...start, recurrence: "daily" }, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { state: "scheduled" } });
+    expect(await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once", ...(resend ? { startsOn: start.startsOn, localStartTime: start.localStartTime } : {}) })).toEqual(pastStart);
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
+  });
+
+  it("does not bring back an occurrence ended a moment ago when only the first day of its series changes", async () => {
+    const series = await createMaintenanceWindow(actor, { ...oneOff(-2 - 24 * 60), recurrence: "daily" }, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { state: "scheduled" } });
+    expect(await updateMaintenanceWindow(actor, series.window.id, { startsOn: oneOff(-2).startsOn })).toMatchObject({ ok: true, window: { state: "scheduled" } });
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
+  });
+
+  it.each([
+    ["series", "daily" as const, {}],
+    ["one-off that becomes a series", "once" as const, { recurrence: "daily" as const }],
+  ])("starts a scheduled %s now when its new start is the current minute", async (_name, recurrence, extra) => {
+    const created = await createMaintenanceWindow(actor, { ...oneOff(120), recurrence }, "api");
+    if (!created.ok) throw new Error(created.error);
+    const start = oneOff(-1);
+    expect(await updateMaintenanceWindow(actor, created.window.id, { startsOn: start.startsOn, localStartTime: start.localStartTime, timezone: "UTC", ...extra }, "cli"))
+      .toMatchObject({ ok: true, window: { recurrence: "daily", state: "active" } });
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(true);
+  });
+
+  it.each([
+    ["sent every field unchanged", 0],
+    ["moved to a later day", 3],
+  ])("accepts a running series %s and keeps the occurrence running", async (_name, days) => {
+    const input = { ...oneOff(-2), recurrence: "daily" as const };
+    const series = await createMaintenanceWindow(actor, input, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect(await updateMaintenanceWindow(actor, series.window.id, { ...input, startsOn: oneOff(-2 + days * 24 * 60).startsOn }, "ui"))
+      .toMatchObject({ ok: true, window: { state: "active", occurrenceEndsAt: series.window.occurrenceEndsAt } });
+  });
+
+  it.each([
     ["alone", 0],
     ["with the start of the running occurrence", 1],
   ])("completes a running series that was told not to repeat, sent %s", async (_name, days) => {
