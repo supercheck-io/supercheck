@@ -14,6 +14,20 @@ describe("new relic provider", () => {
     expect(() => assertReadOnlyNrql("FROM Log SELECT message")).not.toThrow();
   });
 
+  it.each([
+    "SELECT message FROM Log -- newest first",
+    "SELECT message FROM Log // newest first",
+    "SELECT message FROM Log /* newest first",
+    "SELECT message FROM Log SINCE/**/90 days ago",
+    String.raw`SELECT message FROM Log WHERE a = 'x\'y' -- 'hidden'`,
+  ])("rejects comments, which could cut off the window and limit: %s", (query) => {
+    expect(() => prepareNrql(query, WINDOW, 10)).toThrow(/comments/);
+  });
+
+  it("allows comment characters inside quoted values", () => {
+    expect(() => assertReadOnlyNrql("SELECT count(*) FROM Log WHERE url LIKE 'https://a.example/%' AND flag = \"--force\"")).not.toThrow();
+  });
+
   it("replaces user SINCE/UNTIL with the investigation window and adds a limit", () => {
     const nrql = prepareNrql("SELECT count(*) FROM Transaction SINCE 3 days ago UNTIL now", WINDOW, 10);
     expect(nrql).toBe("SELECT count(*) FROM Transaction LIMIT 10 SINCE '2026-10-27T11:00:00+0000' UNTIL '2026-10-27T12:00:00+0000'");

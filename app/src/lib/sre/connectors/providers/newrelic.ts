@@ -57,6 +57,16 @@ export function assertReadOnlyNrql(query: string) {
   if (trimmed.includes(';')) {
     throw new Error('NRQL queries must be a single statement without ";"');
   }
+  // A trailing comment would swallow the LIMIT and SINCE/UNTIL that prepareNrql appends.
+  // Checked with and without backslash escapes, so an escaped quote cannot hide one.
+  if (
+    [
+      /'[^']*'|"[^"]*"|`[^`]*`/g,
+      /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`/g,
+    ].some((quoted) => /--|\/\/|\/\*/.test(trimmed.replace(quoted, "''")))
+  ) {
+    throw new Error('NRQL queries cannot contain comments');
+  }
   if (/\bcompare\s+with\b/i.test(trimmed)) {
     throw new Error(
       'COMPARE WITH reads outside the investigation time window; run a second windowed query instead',

@@ -1,6 +1,8 @@
 /** @jest-environment node */
 const mockFindConnector = jest.fn();
 const mockSet = jest.fn();
+const mockWhere = jest.fn();
+let mockUpdated: Array<{ id: string }> = [{ id: "c1" }];
 
 jest.mock("server-only", () => ({}));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -26,7 +28,7 @@ jest.mock("@/lib/sre/connectors", () => ({
   })),
 }));
 jest.mock("@/utils/db", () => {
-  const chain = { set: (...a: unknown[]) => { mockSet(...a); return chain; }, where: () => chain, values: () => chain, returning: async () => [] };
+  const chain = { set: (...a: unknown[]) => { mockSet(...a); return chain; }, where: (...a: unknown[]) => { mockWhere(...a); return chain; }, values: () => chain, returning: async () => mockUpdated };
   const tx = { update: () => chain, insert: () => chain };
   return {
     db: {
@@ -39,6 +41,7 @@ jest.mock("@/utils/db", () => {
   };
 });
 
+import { PgDialect } from "drizzle-orm/pg-core";
 import { createSreConnector, getSreConnectors, rotateSreConnectorCredential, validateSreConnector } from "./sre-connectors";
 
 describe("validateSreConnector with a row of a removed type", () => {
@@ -99,6 +102,27 @@ describe("validateSreConnector DNS failures", () => {
     await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
     const persisted = mockSet.mock.calls.find(([v]) => v.lastValidationStatus)?.[0];
     expect(persisted).toMatchObject({ lastValidationStatus: "unreachable", lastValidationError: "Could not resolve host nope.example.com" });
+  });
+});
+
+describe("validateSreConnector while someone disables the connector", () => {
+  it("leaves it disabled and says so", async () => {
+    mockWhere.mockClear();
+    mockUpdated = [];
+    mockFindConnector.mockResolvedValue({
+      id: "018f0000-0000-7000-8000-000000000004",
+      type: "sentry",
+      status: "configured",
+      privateAgentId: null,
+      config: { endpointUrl: "https://sentry.io" },
+      outputLimits: {},
+    });
+    const result = await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
+    mockUpdated = [{ id: "c1" }];
+    expect(result).toEqual({ success: false, error: "Disabled connectors cannot be validated" });
+    const { sql, params } = new PgDialect().sqlToQuery(mockWhere.mock.calls[0]![0] as never);
+    expect(sql).toContain('"status" <> ');
+    expect(params).toContain("disabled");
   });
 });
 

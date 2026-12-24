@@ -11,6 +11,7 @@ import {
   type ConnectorValidationResult,
 } from "../connector-base";
 import { fetchConnectorEndpoint } from "../pinned-fetch";
+import { ConnectorQueryRejectedError } from "./provider-query-guards";
 
 /** Documentation connectors fetch bodies for at most this many top hits. */
 export const KNOWLEDGE_MAX_BODY_FETCHES = 3;
@@ -230,6 +231,13 @@ export async function knowledgeRequest({
   }
   if (response.status === 429) {
     throw new Error(`${provider} rate limit reached (HTTP 429); retry later`);
+  }
+  if (response.status === 400 || response.status === 422) {
+    // A bad query, not a broken connector: the agent may correct it and retry.
+    throw new ConnectorQueryRejectedError(
+      `${provider} rejected the query (HTTP ${response.status}); check its syntax`,
+      response.status,
+    );
   }
   if (!response.ok) {
     throw new Error(`${provider} request failed with HTTP ${response.status}`);

@@ -10,6 +10,8 @@ describe("splunk provider", () => {
     "index=main error | delete",
     "index=main | outputlookup bad.csv",
     "index=main | collect index=summary",
+    "index=main | sumindex index=summary",
+    "index=main | stash index=summary",
     "index=main | sendemail to=a@b.c",
     "index=main |OUTPUTLOOKUP x",
     "index=main | rest /services/server/info",
@@ -35,6 +37,19 @@ describe("splunk provider", () => {
     expect(prepareSpl("| tstats count where index=main")).toBe("| tstats count where index=main");
     expect(splStatisticsError("index=a error")).toMatch(/aggregate/);
     expect(splStatisticsError("index=a | stats count")).toBeNull();
+  });
+
+  it.each([
+    ["index=main startdaysago=90 error", "search index=main error"],
+    ["index=main daysago=30 enddaysago=1", "search index=main"],
+    ["index=main searchtimespanhours=5 starttimeu=1700000000 endtimeu=1700009999", "search index=main"],
+    ['index=main starttime="10/01/2026:00:00:00" endtime=10/05/2026:00:00:00 error', "search index=main error"],
+  ])("strips the older time modifiers: %s", (spl, expected) => {
+    expect(prepareSpl(spl)).toBe(expected);
+  });
+
+  it("keeps a computed field that shares a modifier name", () => {
+    expect(prepareSpl("index=main | eval starttime=strftime(_time, \"%H\")")).toBe("search index=main | eval starttime=strftime(_time, \"%H\")");
   });
 
   it("posts a bounded export with token auth", async () => {

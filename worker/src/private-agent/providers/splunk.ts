@@ -29,7 +29,10 @@ const BLOCKED_COMMANDS = [
   'outputcsv',
   'outputtext',
   'collect',
+  // Aliases of collect.
   'summaryindex',
+  'sumindex',
+  'stash',
   'mcollect',
   'meventcollect',
   'tscollect',
@@ -89,11 +92,15 @@ export function splStatisticsError(query: string) {
 // earliest/latest inside the search would widen the window set on the job.
 const STRIP_TIME_MODIFIER =
   /\b(?:earliest|latest)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s)\]|]+)/gi;
+// Older modifiers do the same. Only literal values: an eval may use the same name for a field.
+const STRIP_LEGACY_TIME_MODIFIER =
+  /\b(?:(?:start|end)?(?:days|hours|minutes|months)ago|searchtimespan(?:days|hours|minutes|months)|(?:start|end)timeu?)\s*=\s*(?:"\d[^"]*"|\d[^\s)\]|]*)/gi;
 
 export function prepareSpl(query: string) {
   assertReadOnlySpl(query);
   const stripped = query
     .replace(STRIP_TIME_MODIFIER, ' ')
+    .replace(STRIP_LEGACY_TIME_MODIFIER, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return /^(?:search\b|\|)/i.test(stripped) ? stripped : `search ${stripped}`;
