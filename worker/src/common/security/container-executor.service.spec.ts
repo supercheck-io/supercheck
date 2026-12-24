@@ -1522,7 +1522,7 @@ describe('ContainerExecutorService', () => {
     });
 
     it.each([
-      ['stops the live Jobs of a cancelled run', true, [['live']]],
+      ['stops the live Jobs of a cancelled run', true, [['live'], ['live']]],
       ['leaves the Jobs of any other run alone', false, []],
     ])('%s', async (_name, cancelled, deleted) => {
       const listNamespacedJob = jest.fn().mockResolvedValue({
@@ -1537,12 +1537,14 @@ describe('ContainerExecutorService', () => {
       service['batchApi'] = { listNamespacedJob } as unknown as NonNullable<
         (typeof service)['batchApi']
       >;
-      const deleteExecutionJob = jest.fn().mockResolvedValue(true);
+      // A failed delete is tried again on the caller's next look.
+      const deleteExecutionJob = jest.fn().mockResolvedValue(false);
       service['deleteExecutionJob'] = deleteExecutionJob;
       const isCancelled = jest
         .spyOn(service['cancellationService'], 'isCancelled')
         .mockResolvedValue(cancelled);
       // Still active: the caller looks again, and closes the run once the Job is gone.
+      await expect(service.hasActiveExecution('run-7')).resolves.toBe(true);
       await expect(service.hasActiveExecution('run-7')).resolves.toBe(true);
       expect(listNamespacedJob).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1551,6 +1553,22 @@ describe('ContainerExecutorService', () => {
       );
       expect(isCancelled).toHaveBeenCalledWith('run-7');
       expect(deleteExecutionJob.mock.calls).toEqual(deleted);
+      listNamespacedJob.mockResolvedValue({ items: [] });
+      await expect(service.hasActiveExecution('run-7')).resolves.toBe(false);
+    });
+
+    it('does not wait for a cancellation lookup that never answers', async () => {
+      service['listLiveJobs'] = jest
+        .fn()
+        .mockResolvedValue([{ metadata: { name: 'live' } }]);
+      const deleteExecutionJob = jest.fn();
+      service['deleteExecutionJob'] = deleteExecutionJob;
+      jest
+        .spyOn(service['cancellationService'], 'isCancelled')
+        .mockReturnValue(new Promise(() => undefined));
+      service['sleep'] = jest.fn().mockResolvedValue(undefined);
+      await expect(service.hasActiveExecution('run-7')).resolves.toBe(true);
+      expect(deleteExecutionJob).not.toHaveBeenCalled();
     });
 
     it('fails loudly after a prolonged outage instead of delaying forever', async () => {
