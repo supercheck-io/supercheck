@@ -139,7 +139,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
     if (!session.draft.completed) session.patchDraft((draft) => ({ ...draft, completed: completedSteps }));
     session.patch({ currentStep: step });
   };
-  // The open step may refuse Continue; it then shows why itself.
+  // The open step may refuse Continue and a later step in the list; it then shows why itself.
   const canContinue = useRef<(() => boolean) | null>(null);
   const go = (target: number, mode: "back" | "continue" | "skip" = "continue") => {
     if (mode === "back" || readOnly) return goTo(steps[target]);
@@ -280,7 +280,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
                     type="button"
                     data-testid={`setup-step-${stepKey}`}
                     aria-current={current ? "step" : undefined}
-                    onClick={() => goTo(stepKey)}
+                    onClick={() => (!readOnly && i > index && canContinue.current?.() === false ? undefined : goTo(stepKey))}
                     // Leaving Review unmounts it and stops a running Create; "Stop and leave" is the way out.
                     disabled={creating && !current}
                     className={cn(

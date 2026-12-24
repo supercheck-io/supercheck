@@ -36,9 +36,9 @@ export const passwordSchema = z
   );
 
 /**
- * A person's name in any language. Names appear in emails to other people, such as invitations, so nothing that
- * a mail app would turn into a link is accepted. The length is checked before trimming, because the server stores
- * the name as it was sent.
+ * A person's name in any language. The verification email greets the person by it, at an address nobody has
+ * confirmed yet, so nothing that a mail app would turn into a link is accepted. The length is checked before
+ * trimming, because the server stores the name as it was sent.
  */
 export const nameSchema = z
   .string()
@@ -51,7 +51,7 @@ export const nameSchema = z
     /^(?=.*\p{L})[\p{L}\p{M}\p{N}\p{Zs}\u200C\u200D\-'’.,()·]+$/u,
     "Name can only contain letters, numbers, spaces, hyphens, apostrophes, periods, commas and parentheses"
   )
-  .regex(/^(?!.*\.[\p{L}\p{M}\p{N}]{2})/u, "Put a space after the period in your name");
+  .regex(/^(?!.*\.[\p{L}\p{M}\p{N}\u200C\u200D]{2})/u, "Put a space after the period in your name");
 
 /**
  * Login form schema

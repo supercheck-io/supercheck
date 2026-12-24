@@ -8,7 +8,7 @@ describe("nameSchema", () => {
     (name) => expect(accepts(name)).toBe(true),
   );
 
-  it.each(["", "   ", "\n\t", "- -", "''", "J", "42", "Jane <b>", "visit evil.example", "Prize at bit.ly", "http://evil", "a@evil", "evil。com", "Jane\nBcc",  "a".repeat(101), "a".repeat(3000)])(
+  it.each(["", "   ", "\n\t", "- -", "''", "J", "42", "Jane <b>", "visit evil.example", "Prize at bit.ly", "http://evil", "a@evil", "evil。com", "Jane\nBcc", "evil.\u200dcom",  "a".repeat(101), "a".repeat(3000)])(
     "refuses %p",
     (name) => expect(accepts(name)).toBe(false),
   );

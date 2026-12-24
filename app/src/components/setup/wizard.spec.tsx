@@ -145,6 +145,14 @@ describe("navigation and draft", () => {
     expect(screen.getByTestId("setup-step-alerts").getAttribute("aria-current")).toBe("step");
   });
 
+  it("does not leave the App step for a later one in the step list while the address is invalid", () => {
+    renderWizard();
+    fireEvent.change(screen.getByLabelText("App URL"), { target: { value: "ftp://new.example.com" } });
+    fireEvent.click(screen.getByTestId("setup-step-alerts"));
+    expect(screen.getByTestId("setup-step-app").getAttribute("aria-current")).toBe("step");
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+  });
+
   it("lets a step with an invalid address be skipped, and an empty one be continued", () => {
     const { unmount } = renderWizard();
     fireEvent.change(screen.getByLabelText("App URL"), { target: { value: "not a url" } });
