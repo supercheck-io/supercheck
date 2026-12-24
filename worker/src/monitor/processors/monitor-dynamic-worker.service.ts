@@ -738,30 +738,27 @@ export class MonitorDynamicWorkerService
     try {
       return await execute();
     } catch (error) {
-      if (error instanceof CheckInterruptedError) {
+      const { monitorId, executionGroupId, executionLocation } = job.data;
+      const interrupted = error instanceof CheckInterruptedError;
+      if (interrupted)
         this.logger.warn(
-          `Monitor ${job.data.monitorId} check skipped: ${error.message}`,
+          `Monitor ${monitorId} check skipped: ${error.message}`,
         );
-        // Only this region has no result; the others still count, unless it was the failing one: without it they
-        // would read as a recovery, so the cycle then ends without a verdict.
-        const { monitorId, executionLocation } = job.data;
+      else if (!(error instanceof ExecutionCapacityError)) throw error;
+      if (
+        interrupted ||
+        (job.data.monitorCycle && executionGroupId && executionLocation)
+      ) {
+        // Only this region has no result and the others still count, unless its absence would change the status:
+        // the group then ends without a verdict. The last region left aborts it.
         const noVerdict =
           !!executionLocation &&
-          (await this.monitorService.lostRegionWasFailing(
+          (await this.monitorService.lostRegionDecides(
             monitorId,
             executionLocation,
+            job.data.expectedLocations,
           ));
         await this.closeSkippedGroup(job, !noVerdict);
-        return null;
-      }
-      if (!(error instanceof ExecutionCapacityError)) throw error;
-      if (
-        job.data.monitorCycle &&
-        job.data.executionGroupId &&
-        job.data.executionLocation
-      ) {
-        // Only this region leaves the cycle; the others' results still count. The last region left aborts it.
-        await this.closeSkippedGroup(job, true);
         return null;
       }
       return deferForCapacity(

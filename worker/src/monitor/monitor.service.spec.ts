@@ -5051,7 +5051,7 @@ describe('MonitorService', () => {
         });
         const { findFirst } = mockDbService.db.query.monitorResults;
         findFirst.mockResolvedValueOnce({ isUp: false });
-        await service.lostRegionWasFailing('monitor-1', 'eu-central');
+        await service.lostRegionDecides('monitor-1', 'eu-central');
         const { where } = findFirst.mock.calls.at(-1)![0] as { where: never };
         expect(new PgDialect().sqlToQuery(where).sql).toContain('superseded');
       });
@@ -5063,11 +5063,11 @@ describe('MonitorService', () => {
           new Error('db down'),
         );
         await expect(
-          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+          service.lostRegionDecides('monitor-1', 'eu-central'),
         ).resolves.toBe(true);
         findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'up' });
         await expect(
-          service.lostRegionWasFailing('monitor-1', 'eu-central'),
+          service.lostRegionDecides('monitor-1', 'eu-central'),
         ).resolves.toBe(false);
       });
 

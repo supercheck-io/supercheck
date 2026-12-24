@@ -225,7 +225,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
         executeMonitor,
         skipDistributedMonitorGroup,
         dropStaleRegion,
-        lostRegionWasFailing: jest.fn().mockResolvedValue(false),
+        lostRegionDecides: jest.fn().mockResolvedValue(false),
       });
       jest
         .spyOn(service as any, 'assertBrowserCapability')
@@ -258,21 +258,21 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
   );
 
   it.each([true, false])(
-    'gives no verdict when the interrupted region was the failing one (cycle: %s)',
+    'gives no verdict when leaving out the interrupted region would change the status (cycle: %s)',
     async (monitorCycle) => {
       const { service } = setup();
       const skipDistributedMonitorGroup = jest
         .fn()
         .mockResolvedValue(undefined);
       const dropStaleRegion = jest.fn();
-      const lostRegionWasFailing = jest.fn().mockResolvedValue(true);
+      const lostRegionDecides = jest.fn().mockResolvedValue(true);
       Object.assign(service['monitorService'], {
         executeMonitor: jest
           .fn()
           .mockRejectedValue(new CheckInterruptedError('lost')),
         skipDistributedMonitorGroup,
         dropStaleRegion,
-        lostRegionWasFailing,
+        lostRegionDecides,
       });
       jest
         .spyOn(service as any, 'assertBrowserCapability')
@@ -291,7 +291,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
       expect(await service['processJob'](job as never)).toEqual([]);
       // Without eu, us alone would read as a recovery.
       expect(dropStaleRegion).not.toHaveBeenCalled();
-      expect(lostRegionWasFailing).toHaveBeenCalledWith('m1', 'eu');
+      expect(lostRegionDecides).toHaveBeenCalledWith('m1', 'eu', ['us', 'eu']);
       expect(skipDistributedMonitorGroup).toHaveBeenCalledTimes(1);
       expect(skipDistributedMonitorGroup).toHaveBeenCalledWith(
         'm1',
@@ -428,6 +428,7 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
           .fn()
           .mockRejectedValue(new ExecutionCapacityError('busy')),
         dropStaleRegion,
+        lostRegionDecides: jest.fn().mockResolvedValue(false),
       });
       jest
         .spyOn(service as never, 'assertBrowserCapability')

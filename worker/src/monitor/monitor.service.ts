@@ -32,7 +32,7 @@ import type {
   monitorResultsSelectSchema,
 } from '../db/schema';
 import type { z } from 'zod';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { monitorDownReason } from './monitor-down-reason';
 import { MonitorAlertService } from './services/monitor-alert.service';
 import { ValidationService } from '../common/validation/validation.service';
@@ -112,6 +112,7 @@ import {
   type GroupReceipt,
   GROUP_NOTIFICATION_BUSY,
 } from './monitor-evaluator';
+import { STALE_INTERVALS } from './stale-location-warning';
 import { markSuperseded, notSuperseded } from './superseded-result';
 import {
   frozenFailureCounters,
@@ -689,7 +690,7 @@ export class MonitorService {
         } catch (error) {
           // Only this location has no result; the others still count.
           if (!(error instanceof CheckInterruptedError)) throw error;
-          if (await this.lostRegionWasFailing(jobData.monitorId, location))
+          if (await this.lostRegionDecides(jobData.monitorId, location))
             throw error;
           interrupted = error;
         }
@@ -710,26 +711,63 @@ export class MonitorService {
   }
 
   /**
-   * True when a region whose check was interrupted is one that keeps the monitor down: judging the cycle by the
-   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. Bounded, since
-   * MAX_CONSECUTIVE_INTERRUPTED_CHECKS interruptions in a row are recorded as an error result.
+   * True when a region whose check never ran would change the monitor's status by its absence: the others alone
+   * could report a recovery nobody observed, or a Down that this region's last good result rules out. Only a
+   * result from the last STALE_INTERVALS checks counts, so a region that stays away cannot hide a real change.
+   * Unknown counts as true.
    */
-  async lostRegionWasFailing(
+  async lostRegionDecides(
     monitorId: string,
     location: MonitoringLocation,
+    expectedLocations?: MonitoringLocation[],
   ): Promise<boolean> {
     try {
       const monitor = await this.getMonitorById(monitorId);
-      if (monitor?.status !== 'down') return false;
-      const last = await this.dbService.db.query.monitorResults.findFirst({
-        where: and(
-          eq(schema.monitorResults.monitorId, monitorId),
-          eq(schema.monitorResults.location, location),
-          notSuperseded,
+      if (monitor?.status !== 'down' && monitor?.status !== 'up') return false;
+      const since = new Date(
+        Date.now() -
+          STALE_INTERVALS * Math.max(monitor.frequencyMinutes ?? 0, 5) * 60_000,
+      );
+      const lastIsUp = async (region: MonitoringLocation) =>
+        (
+          await this.dbService.db.query.monitorResults.findFirst({
+            where: and(
+              eq(schema.monitorResults.monitorId, monitorId),
+              eq(schema.monitorResults.location, region),
+              gte(schema.monitorResults.checkedAt, since),
+              notSuperseded,
+            ),
+            orderBy: [desc(schema.monitorResults.checkedAt)],
+          })
+        )?.isUp;
+      const last = await lastIsUp(location);
+      if (monitor.status === 'down') return last === false;
+      const locationConfig = monitor.config?.locationConfig;
+      if (!last || !locationConfig?.enabled) return false;
+      const others = (
+        expectedLocations?.length
+          ? expectedLocations
+          : this.locationService.getEffectiveLocations(locationConfig)
+      ).filter((region) => region !== location);
+      const statuses = Object.fromEntries(
+        await Promise.all(
+          others.map(
+            async (region) =>
+              [region, (await lastIsUp(region)) ?? true] as const,
+          ),
         ),
-        orderBy: [desc(schema.monitorResults.checkedAt)],
-      });
-      return last?.isUp === false;
+      );
+      const verdict = (regions: MonitoringLocation[]) =>
+        this.locationService.calculateAggregatedStatus(
+          { ...statuses, [location]: true },
+          locationConfig,
+          regions,
+        );
+      return (
+        others.length > 0 &&
+        verdict(others) !== 'up' &&
+        verdict([...others, location]) === 'up'
+      );
     } catch (error) {
       this.logger.warn(
         `Unable to read the last result of ${monitorId}/${location}: ${getErrorMessage(error)}`,
