@@ -358,12 +358,12 @@ export async function getCopilotAction(context: CopilotActionContext, actionId: 
 async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionTool, args: Record<string, unknown>) {
   type Handler = (args: unknown) => Promise<{ structuredContent?: Record<string, unknown>; isError?: boolean }>;
   let handler: Handler | undefined;
-  let shape: z.ZodRawShape = {};
+  let schema: z.ZodObject | undefined;
   const collector = {
-    registerTool(name: string, config: { inputSchema?: z.ZodRawShape }, registered: Handler) {
+    registerTool(name: string, config: { inputSchema: z.ZodObject }, registered: Handler) {
       if (name !== tool) return;
       handler = registered;
-      shape = config.inputSchema ?? {};
+      schema = config.inputSchema;
     },
   };
   registerMcpTools(collector as unknown as McpServer, {
@@ -375,13 +375,13 @@ async function runThroughMcp(context: CopilotActionContext, tool: CopilotActionT
     clientId: "copilot",
     scopes: [MCP_READ_SCOPE, MCP_INCIDENTS_WRITE_SCOPE],
   });
-  if (!handler) throw new Error(`MCP tool ${tool} is not registered`);
+  if (!handler || !schema) throw new Error(`MCP tool ${tool} is not registered`);
   const mcpArgs =
     tool === "create_maintenance_window"
       ? { ...args, recurrence: "once", description: null }
       : args;
   // McpServer validates arguments before calling a handler; do the same, so MCP limits and defaults apply.
-  const parsed = z.object(shape).safeParse(mcpArgs);
+  const parsed = schema.safeParse(mcpArgs);
   if (!parsed.success) return { isError: true, structuredContent: { message: parsed.error.issues[0]?.message ?? "Invalid action" } };
   return handler(parsed.data);
 }

@@ -18,8 +18,8 @@ let mockScopes: string[] = [];
 jest.mock("@/lib/mcp/tools", () => ({
   registerMcpTools: (server: { registerTool: (name: string, config: unknown, handler: unknown) => void }, ctx: { scopes: string[] }) => {
     mockScopes = ctx.scopes;
-    server.registerTool("acknowledge_incident", { inputSchema: { id: z.string().uuid() } }, mockHandler);
-    server.registerTool("resolve_incident", { inputSchema: { id: z.string().uuid(), resolutionSummary: z.string().max(10) } }, mockHandler);
+    server.registerTool("acknowledge_incident", { inputSchema: z.strictObject({ id: z.string().uuid() }) }, mockHandler);
+    server.registerTool("resolve_incident", { inputSchema: z.strictObject({ id: z.string().uuid(), resolutionSummary: z.string().max(10) }) }, mockHandler);
   },
 }));
 
