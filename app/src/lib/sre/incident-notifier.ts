@@ -38,6 +38,7 @@ import {
   validateProviderConfig,
 } from "@/lib/notification-providers/validation";
 import { getRedisConnection } from "@/lib/queue";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { fetchChannelWebhookEndpoint, fetchPublicEndpoint } from "@/lib/sre/connectors/pinned-fetch";
 import { listProjectAdmins, listWatchers } from "@/lib/sre/incident-watchers";
 import { getNotificationPolicy, isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
@@ -143,11 +144,13 @@ async function releaseEvent(input: IncidentNotifyInput, token: string) {
     try {
       const redis = await getRedisConnection();
       // Compare-and-delete: never free a key another invocation has since claimed (so retrying is safe).
-      await redis.eval(
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-        1,
-        eventKey(input),
-        token,
+      await withRedisDeadline(redis, () =>
+        redis.eval(
+          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+          1,
+          eventKey(input),
+          token,
+        ),
       );
       return;
     } catch {
@@ -162,7 +165,8 @@ async function claimEvent(input: IncidentNotifyInput): Promise<string | null> {
     const redis = await getRedisConnection();
     const key = eventKey(input);
     const token = randomUUID();
-    return (await redis.set(key, token, "EX", DEDUPE_TTL_SECONDS, "NX")) === "OK" ? token : null;
+    // Bounded: a client without Redis queues commands and waits, and the message would wait with it.
+    return (await withRedisDeadline(redis, () => redis.set(key, token, "EX", DEDUPE_TTL_SECONDS, "NX"))) === "OK" ? token : null;
   } catch (error) {
     logger.warn({ error }, "Incident notification dedupe unavailable; sending anyway");
     return "";
@@ -454,7 +458,7 @@ async function claimRecipient(input: IncidentNotifyInput, userId: string) {
   try {
     const redis = await getRedisConnection();
     const ttl = PEOPLE_ONLY_EVENTS.includes(input.event) ? BURST_EVENT_TTL_SECONDS : DEDUPE_TTL_SECONDS;
-    return (await redis.set(recipientKey(input, userId), "1", "EX", ttl, "NX")) === "OK";
+    return (await withRedisDeadline(redis, () => redis.set(recipientKey(input, userId), "1", "EX", ttl, "NX"))) === "OK";
   } catch {
     return true;
   }
@@ -465,7 +469,7 @@ async function releaseRecipients(input: IncidentNotifyInput, userIds: string[]) 
   if (userIds.length === 0) return;
   try {
     const redis = await getRedisConnection();
-    await redis.del(...userIds.map((id) => recipientKey(input, id)));
+    await withRedisDeadline(redis, () => redis.del(...userIds.map((id) => recipientKey(input, id))));
   } catch {
     // Best effort; the claim expires on its own.
   }

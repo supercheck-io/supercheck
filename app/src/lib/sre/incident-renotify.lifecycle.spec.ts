@@ -17,16 +17,21 @@ jest.mock("@/lib/queue", () => ({
   getRedisConnection: jest.fn(async () => ({ duplicate: jest.fn(), set: mockSet })),
   queueLogger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
 }));
-jest.mock("@/utils/db", () => ({ db: {} }));
+const mockExecute = jest.fn();
+jest.mock("@/utils/db", () => ({ db: { execute: (...a: unknown[]) => mockExecute(...a) } }));
+const mockSweep = jest.fn();
+jest.mock("@/sre/lib/incident-sweep", () => ({ sweepSreIncidents: () => mockSweep() }));
 
 import { Worker } from "bullmq";
-import { getIncidentRenotifyQueue, initializeIncidentRenotifyScheduler, shutdownIncidentRenotifyScheduler } from "./incident-renotify";
+import { getIncidentRenotifyQueue, initializeIncidentRenotifyScheduler, shutdownIncidentRenotifyScheduler, startIncidentReminders } from "./incident-renotify";
 
 describe("incident-renotify lifecycle", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockQueueClose.mockResolvedValue(undefined);
     mockWorkerClose.mockResolvedValue(undefined);
+    mockExecute.mockReset().mockResolvedValue([]);
+    mockSweep.mockReset().mockResolvedValue(undefined);
   });
 
   afterEach(async () => {
@@ -72,5 +77,67 @@ describe("incident-renotify lifecycle", () => {
 
     await initializeIncidentRenotifyScheduler();
     expect(Worker).toHaveBeenCalledTimes(2);
+  });
+
+  describe("reminder timer", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("ticks every minute without Redis or the queue, once per replica, until shutdown", async () => {
+      startIncidentReminders();
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(60_000);
+      // One look for escalations and one for reminders.
+      expect(mockExecute).toHaveBeenCalledTimes(2);
+      expect(Worker).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(4);
+      await shutdownIncidentRenotifyScheduler();
+      await jest.advanceTimersByTimeAsync(120_000);
+      expect(mockExecute).toHaveBeenCalledTimes(4);
+    });
+
+    it("goes on after a tick that failed", async () => {
+      mockExecute.mockRejectedValueOnce(new Error("db down"));
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(3);
+    });
+
+    it("does not overlap a slow tick, but a stuck one stops blocking after five minutes", async () => {
+      let release: (rows: unknown[]) => void = () => undefined;
+      mockExecute.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(5 * 60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(3);
+      release([]);
+    });
+
+    it("waits for the running tick on shutdown, so a page being sent is not sent twice", async () => {
+      let release: (rows: unknown[]) => void = () => undefined;
+      mockExecute.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(60_000);
+      let closed = false;
+      const closing = shutdownIncidentRenotifyScheduler().then(() => { closed = true; });
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(closed).toBe(false);
+      release([]);
+      await closing;
+      expect(closed).toBe(true);
+    });
+  });
+
+  it("the queue job only sweeps, and a failed sweep does not fail the job", async () => {
+    mockSweep.mockRejectedValueOnce(new Error("db down"));
+    await initializeIncidentRenotifyScheduler();
+    const process = (Worker as unknown as jest.Mock).mock.calls[0][1] as () => Promise<unknown>;
+    await expect(process()).resolves.toBeUndefined();
+    expect(mockSweep).toHaveBeenCalledTimes(1);
+    expect(mockExecute).not.toHaveBeenCalled();
   });
 });

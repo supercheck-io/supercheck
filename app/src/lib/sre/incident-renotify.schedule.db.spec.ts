@@ -107,10 +107,10 @@ it("A1: with N=15, M=60, K=3 reminds at 15, 75 and 135 minutes, then stops", asy
   expect(await tick(400)).toBe(0);
   expect((await row(id)).renotify_count).toBe(3);
   // Each reminder has its own number and dedupe window.
-  expect(sends("unacknowledged").map(([input]) => (input as { reminder: unknown; dedupeDiscriminator: string }))).toEqual([
-    expect.objectContaining({ reminder: { n: 1, of: 3 }, dedupeDiscriminator: "renotify:0:1" }),
-    expect.objectContaining({ reminder: { n: 2, of: 3 }, dedupeDiscriminator: "renotify:0:2" }),
-    expect.objectContaining({ reminder: { n: 3, of: 3 }, dedupeDiscriminator: "renotify:0:3" }),
+  expect(sends("unacknowledged").map(([input]) => input)).toEqual([
+    expect.objectContaining({ reminder: { n: 1, of: 3 }, dedupeDiscriminator: `renotify:${at(15).getTime()}` }),
+    expect.objectContaining({ reminder: { n: 2, of: 3 }, dedupeDiscriminator: `renotify:${at(75).getTime()}` }),
+    expect.objectContaining({ reminder: { n: 3, of: 3 }, dedupeDiscriminator: `renotify:${at(135).getTime()}` }),
   ]);
 });
 
@@ -209,13 +209,15 @@ it("A6: a reopen during the send is not overwritten by the release", async () =>
   await policy({ first: 15 });
   const id = await incident();
   notifyIncidentEvent.mockImplementationOnce(async () => {
-    await client`UPDATE sre_incidents SET renotify_count = 0, renotified_at = NULL, reopened_at = ${at(18).toISOString()} WHERE id = ${id}`;
+    await client`UPDATE sre_incidents SET renotify_count = 0, renotified_at = NULL, renotify_failures = 0, renotify_retry_at = NULL, reopened_at = ${at(18).toISOString()} WHERE id = ${id}`;
     return false;
   });
   await renotifyUnacknowledgedIncidents(at(20));
   const after = await row(id);
   expect(after.renotify_count).toBe(0);
   expect(after.renotified_at).toBeNull();
+  // The failure belongs to the closed period: the new one is not held back by its backoff.
+  expect(await renotifyUnacknowledgedIncidents(at(33))).toBe(1);
 });
 
 it("skips incidents of organizations pending deletion", async () => {
@@ -318,4 +320,85 @@ describe("A9: escalation", () => {
     expect((await row(id)).escalated_at).not.toBeNull();
     expect(sends("escalated")).toHaveLength(2);
   });
+});
+
+describe("a send that never finishes", () => {
+  /** The replica dies mid-send: its tick never settles, so nothing after the send runs. */
+  async function dieDuringSend(minute: number) {
+    const before = notifyIncidentEvent.mock.calls.length;
+    notifyIncidentEvent.mockImplementationOnce(() => new Promise(() => {}));
+    void renotifyUnacknowledgedIncidents(at(minute));
+    while (notifyIncidentEvent.mock.calls.length === before) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const keys = () => notifyIncidentEvent.mock.calls.map(([input]) => (input as { dedupeDiscriminator: string }).dedupeDiscriminator);
+
+  it("escalates again once the claim runs out, and not before (the first replica may only be slow)", async () => {
+    await policy({ escalate: 30, user: randomUUID() });
+    const id = await incident();
+    await dieDuringSend(30);
+    expect((await row(id)).escalated_at).toBeNull();
+    expect(await renotifyUnacknowledgedIncidents(at(33))).toBe(0);
+    expect(await renotifyUnacknowledgedIncidents(at(36))).toBe(1);
+    expect((await row(id)).escalated_at).not.toBeNull();
+    expect(await renotifyUnacknowledgedIncidents(at(90))).toBe(0);
+    // A key of its own, or the notifier's 10 minute dedupe would swallow the second attempt.
+    expect(new Set(keys()).size).toBe(2);
+  });
+
+  it("sends the same reminder again, with its own number, and continues the schedule", async () => {
+    await policy({ first: 15, repeat: 60, max: 3 });
+    const id = await incident();
+    await dieDuringSend(15);
+    expect((await row(id)).renotify_count).toBe(0);
+    expect(await renotifyUnacknowledgedIncidents(at(18))).toBe(0);
+    expect(await renotifyUnacknowledgedIncidents(at(21))).toBe(1);
+    expect(sends("unacknowledged").map(([input]) => (input as { reminder: unknown }).reminder)).toEqual([{ n: 1, of: 3 }, { n: 1, of: 3 }]);
+    expect(new Set(keys()).size).toBe(2);
+    expect((await row(id)).renotify_count).toBe(1);
+    expect(await renotifyUnacknowledgedIncidents(at(81))).toBe(1);
+    expect((await row(id)).renotify_count).toBe(2);
+  });
+
+  it("leaves the claim to run out when the outcome cannot be saved, and goes on with the other incidents", async () => {
+    await policy({ escalate: 30, user: randomUUID() });
+    const [first, second] = [await incident(), await incident({ openedAt: at(1) })];
+    const update = jest.spyOn(mockDatabase, "update").mockImplementationOnce(() => { throw new Error("connection lost"); });
+    expect(await renotifyUnacknowledgedIncidents(at(31))).toBe(2);
+    update.mockRestore();
+    expect((await row(first)).escalated_at).toBeNull();
+    expect((await row(second)).escalated_at).not.toBeNull();
+    expect(await renotifyUnacknowledgedIncidents(at(37))).toBe(1);
+    expect((await row(first)).escalated_at).not.toBeNull();
+  });
+});
+
+it("a reopen during a successful send is not marked as already paged", async () => {
+  await policy({ first: 15, escalate: 15, user: randomUUID() });
+  const id = await incident();
+  notifyIncidentEvent.mockImplementation(async () => {
+    await client`UPDATE sre_incidents SET renotify_count = 0, renotified_at = NULL, renotify_retry_at = NULL, escalated_at = NULL, escalate_retry_at = NULL, reopened_at = ${at(18).toISOString()} WHERE id = ${id}`;
+    return true;
+  });
+  await renotifyUnacknowledgedIncidents(at(20));
+  expect(await row(id)).toMatchObject({ escalated_at: null, renotified_at: null, renotify_count: 0 });
+  notifyIncidentEvent.mockReset().mockResolvedValue(true);
+  // The new open period pages on its own schedule.
+  expect(await renotifyUnacknowledgedIncidents(at(33))).toBe(2);
+});
+
+it("rollout: an escalation claimed by an older replica is not sent again", async () => {
+  await policy({ escalate: 30, user: randomUUID() });
+  const id = await incident();
+  await client`UPDATE sre_incidents SET escalated_at = ${at(30).toISOString()} WHERE id = ${id}`;
+  expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(0);
+});
+
+it("takes turns between organizations, so one with many open incidents does not delay another's escalation", async () => {
+  await policy({ escalate: 30, user: randomUUID() });
+  await policy({ escalate: 30, user: randomUUID() }, otherProject, otherOrg);
+  for (let i = 0; i < 4; i++) await incident({ openedAt: at(i) });
+  await incident({ org: otherOrg, project: otherProject, openedAt: at(10) });
+  await incident({ org: otherOrg, project: otherProject, openedAt: at(11) });
+  await renotifyUnacknowledgedIncidents(at(60));
+  expect(sends("escalated").map(([input]) => ((input as { organizationId: string }).organizationId === org ? "a" : "b")).join("")).toBe("ababaa");
 });

@@ -411,6 +411,36 @@ it("logs a delivery failure when the endpoint answers with a non-2xx status", as
   expect(mockWarn).toHaveBeenCalledWith(expect.objectContaining({ error: "HTTP 404" }), "Incident notification delivery failed");
 });
 
+it("still sends when Redis accepts the connection but never answers", async () => {
+  jest.useFakeTimers();
+  try {
+    redisSet.mockReturnValue(new Promise(() => {}));
+    selectQueue.push([incident], people, []);
+    const result = notifyIncidentEvent(base);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(result).resolves.toBe(true);
+    expect(sendEmailToMultiple).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("a reopen email still goes out, and is released on failure, when Redis never answers", async () => {
+  jest.useFakeTimers();
+  try {
+    redisSet.mockReturnValue(new Promise(() => {}));
+    redisDel.mockReturnValue(new Promise(() => {}));
+    sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["ada@example.com"], errors: {} });
+    selectQueue.push([incident], people, []);
+    const result = notifyIncidentEvent({ ...base, event: "reopened", automatic: true });
+    await jest.advanceTimersByTimeAsync(20_000);
+    await expect(result).resolves.toBe(false);
+    expect(sendEmailToMultiple).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("fails open on dedupe when Redis is unavailable", async () => {
   redisSet.mockRejectedValue(new Error("redis down"));
   selectQueue.push([incident], people, []);

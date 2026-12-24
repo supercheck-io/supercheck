@@ -102,7 +102,7 @@ it("gives the claim back when a send throws, and keeps going with the rest", asy
   notifyIncidentEvent.mockReset().mockResolvedValue(undefined);
 });
 
-it("sends at most 50 reminders per tick, in batches", async () => {
+it("sends at most 50 reminders per tick, claiming one at a time", async () => {
   await client`UPDATE sre_incidents SET renotified_at = now() WHERE project_id = ${policyProject}`;
   const batch: string[] = [];
   for (let i = 0; i < 60; i++) {
@@ -114,11 +114,11 @@ it("sends at most 50 reminders per tick, in batches", async () => {
   // Recorded inside the mock: an expect there would be swallowed by the send try/catch.
   let claimedBeforeFirstSend = Infinity;
   notifyIncidentEvent.mockImplementationOnce(async () => {
-    const [row] = await client`SELECT count(*)::int AS n FROM sre_incidents WHERE id = ANY(${batch}::uuid[]) AND renotified_at IS NOT NULL`;
+    const [row] = await client`SELECT count(*)::int AS n FROM sre_incidents WHERE id = ANY(${batch}::uuid[]) AND renotify_retry_at IS NOT NULL`;
     claimedBeforeFirstSend = row.n;
   });
   expect(await renotifyUnacknowledgedIncidents()).toBe(50);
-  expect(claimedBeforeFirstSend).toBeLessThanOrEqual(10);
+  expect(claimedBeforeFirstSend).toBe(1);
   expect(notifyIncidentEvent).toHaveBeenCalledTimes(50);
   expect(await renotifyUnacknowledgedIncidents()).toBe(10);
 });
