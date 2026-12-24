@@ -363,15 +363,19 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       },
     );
 
-    it('is dropped by the starts it has: a missing one cannot make it newer', async () => {
-      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
-      expect(
-        await cycle('older', 'down', [60, 180], [0, 0], 100, [
-          { workerFailure: true },
-        ]),
-      ).toBeNull();
-      expect(await status()).toBe('up');
-    });
+    it.each([
+      ['an old worker', {}],
+      ['a worker failure', { workerFailure: true }],
+    ])(
+      'is dropped by the starts it has: one missing from %s cannot make it newer',
+      async (_name, unknown) => {
+        expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+        expect(
+          await cycle('older', 'down', [60, 180], [0, 0], 100, [unknown]),
+        ).toBeNull();
+        expect(await status()).toBe('up');
+      },
+    );
 
     it.each([
       ['an old worker', {}],
