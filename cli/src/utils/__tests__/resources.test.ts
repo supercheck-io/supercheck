@@ -346,6 +346,7 @@ describe('buildLocalResources @title annotation', () => {
     ["// @title \t\nimport { test } from '@playwright/test'\n"],
     ["// @title\r\n// @priority high\r\n\r\nimport { test } from '@playwright/test'\r\n"],
     ["/**\n * @title\n * Signs in.\n */\nimport { test } from '@playwright/test'\n"],
+    ["// @title\n\nimport { test } from '@playwright/test'\n// see @title handling in the docs\n"],
   ])('uses the file name when the title is empty, never the next line: %j', (script) => {
     expect(title(script)).toBe('home')
   })

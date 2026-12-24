@@ -45,6 +45,12 @@ beforeEach(() => {
 afterEach(() => { setOutputFormat('table') })
 
 describe('a config the API would refuse', () => {
+  it('refuses a job provider ID in upper case, like the server', async () => {
+    remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }]
+    local = [test, job({ alertConfig: { enabled: true, notificationProviders: [N1.toUpperCase()] } })]
+    await expect(diff()).rejects.toThrow('does not exist in this project')
+  })
+
   it.each<[string, Item, string]>([
     ['monitor interval', monitor({ frequencyMinutes: 5000 }), 'frequencyMinutes must be'],
     ['job cron macro', job({ cronSchedule: '@daily' }), '"@daily" is not a 5-field cron expression'],
@@ -156,6 +162,17 @@ describe('a config the API accepts', () => {
     expect(JSON.parse(outputs[0])).toMatchObject({ summary: { create: 1, update: 1 } })
   })
 
+  it('accepts a provider ID in upper case on a monitor, and sees no change when it is the stored one', async () => {
+    const alertConfig = { enabled: true, notificationProviders: [N1] }
+    remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }, { id: R1, type: 'monitor', name: 'M', raw: { name: 'M', type: 'http_request', target: 'https://example.com', alertConfig } }]
+    local = [{ id: R1, ...monitor({ alertConfig: { enabled: true, notificationProviders: [N1.toUpperCase()] } }) }]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ hasChanges: false })
+    local = [monitor({ name: 'New', alertConfig: { enabled: true, notificationProviders: [N1.toUpperCase()] } })].map((item) => ({ ...item, name: 'New' }))
+    await deploy('--force')
+    expect(write).toHaveBeenCalledWith('/api/monitor', expect.objectContaining({ alertConfig: expect.objectContaining({ notificationProviders: [N1] }) }))
+  })
+
   it('checks a stored timeout against a new interval', async () => {
     remote = [{ id: R1, type: 'monitor', name: 'M', raw: { name: 'M', type: 'http_request', target: 'https://example.com', frequencyMinutes: 5, config: { timeoutSeconds: 120 } } }]
     local = [{ id: R1, ...monitor({ frequencyMinutes: 1 }) }]
@@ -223,6 +240,7 @@ describe('a stored provider whose secret value is not set', () => {
 describe('a new resource whose secret value is not set', () => {
   it.each<[string, Item, string]>([
     ['secret variable', { type: 'variable', name: 'API_KEY', definition: { key: 'API_KEY', value: '', isSecret: true } }, 'has no value'],
+    ['secret variable of spaces', { type: 'variable', name: 'API_KEY', definition: { key: 'API_KEY', value: ' ', isSecret: true } }, 'has no value'],
     ['PagerDuty provider', provider('webhook', { preset: 'pagerduty' }), 'PAGERDUTY_ROUTING_KEY'],
     ['Slack provider', provider('slack', { webhookUrl: '' }), 'needs config.webhookUrl'],
   ])('%s: a preview says so, and only a real deploy stops', async (_name, item, message) => {

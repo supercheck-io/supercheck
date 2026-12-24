@@ -181,10 +181,15 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       return id
     },
     resolveTests(local: LocalResource[]): LocalResource[] {
+      // The server stores the provider IDs of a monitor in lower case, and refuses upper case for a job.
+      const provider = (type: string, ref: unknown) => {
+        const id = lookup('notificationProvider', String(ref)) ?? ref
+        return type === 'monitor' && z.string().guid().safeParse(id).success ? String(id).toLowerCase() : id
+      }
       return local.map((resource) => {
         const definition = { ...resource.definition }
         if (definition.alertConfig && typeof definition.alertConfig === 'object' && 'notificationProviders' in definition.alertConfig && Array.isArray(definition.alertConfig.notificationProviders)) {
-          definition.alertConfig = { ...definition.alertConfig, notificationProviders: definition.alertConfig.notificationProviders.map((ref) => lookup('notificationProvider', String(ref)) ?? ref) }
+          definition.alertConfig = { ...definition.alertConfig, notificationProviders: definition.alertConfig.notificationProviders.map((ref) => provider(resource.type, ref)) }
         }
         const item = { ...resource, definition }
         if (item.type === 'requirement' && Array.isArray(item.definition.tests)) {

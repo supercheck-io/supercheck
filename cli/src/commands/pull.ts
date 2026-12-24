@@ -634,6 +634,11 @@ function buildTagDefinitions(tags: RemoteTag[]): Record<string, unknown>[] {
   })
 }
 
+function warnOmittedTemplates(providers: RemoteNotificationProvider[], warnings: string[]): void {
+  const omitted = notificationTemplateOmissions(providers)
+  if (omitted.length > 0) warnInto(warnings, `Left the body template of ${omitted.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
+}
+
 /** Names of providers whose body template holds a credential and was left out of the pulled config. */
 export function notificationTemplateOmissions(providers: RemoteNotificationProvider[]): string[] {
   return providers
@@ -1083,7 +1088,9 @@ export const pullCommand = new Command('pull')
       const previewTestMap = new Map<string, string>(managedPaths)
       dropUnsupported('monitor', buildMonitorDefinitions(monitors, previewWarnings), monitors, previewSkips)
       dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap, previewWarnings), jobs, previewSkips)
+      buildVariableDefinitions(variables, previewWarnings)
       dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, previewSkips)
+      warnOmittedTemplates(notificationProviders, previewWarnings)
       dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, previewSkips)
       dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), previewSkips)
       skipFileVariables(variables, previewSkips)
@@ -1273,10 +1280,7 @@ export const pullCommand = new Command('pull')
       const variableDefs = buildVariableDefinitions(variables, summary.warnings)
       const tagDefs = buildTagDefinitions(tags)
       const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, summary)
-      const omittedTemplates = notificationTemplateOmissions(notificationProviders)
-      if (omittedTemplates.length > 0) {
-        warnInto(summary.warnings, `Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
-      }
+      warnOmittedTemplates(notificationProviders, summary.warnings)
       const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, summary)
       const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), summary)
 
