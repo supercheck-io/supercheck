@@ -302,14 +302,22 @@ describe('scrubJson', () => {
     });
   });
 
-  it('keeps the names that belong to the format, and only as a whole', () => {
+  it("keeps the format's own names, and only in their place", () => {
     expect(
       scrubJson(
-        { metrics: { 'my metrics': 'metrics' } },
+        {
+          metrics: { 'my metrics': 'metrics', metrics: 1, count: 2 },
+          checks: { metrics: { metrics: 3 } },
+          list: [{ metrics: 4 }],
+        },
         secrets,
-        new Set(['metrics']),
+        { metrics: { count: {} } },
       ),
-    ).toEqual({ metrics: { 'my [SECRET]': '[SECRET]' } });
+    ).toEqual({
+      metrics: { 'my [SECRET]': '[SECRET]', '[SECRET]': 1, count: 2 },
+      checks: { '[SECRET]': { '[SECRET]': 3 } },
+      list: [{ '[SECRET]': 4 }],
+    });
   });
 });
 

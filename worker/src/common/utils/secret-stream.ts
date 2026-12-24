@@ -515,36 +515,40 @@ function scrubText(text: string, variants: string[]): string {
   return out;
 }
 
+/** Names that belong to a JSON format, by their place in it. */
+export type JsonFieldNames = { readonly [name: string]: JsonFieldNames };
+
 /**
- * Parsed JSON with the secrets in its texts and keys replaced, as in a report file. `fieldNames` are the names of the
- * format itself: they hold nothing of the script's, and a reader needs them.
+ * Parsed JSON with the secrets in its texts and keys replaced, as in a report file. `fieldNames` stay as they are in
+ * their place: a reader needs them, and they hold nothing of the script's.
  */
 export function scrubJson<T>(
   json: T,
   secrets: Record<string, string>,
-  fieldNames: ReadonlySet<string> = new Set(),
+  fieldNames: JsonFieldNames = {},
 ): T {
   const variants = secretRedactionVariants(secrets);
   if (variants.length === 0) return json;
-  const scrub = (value: unknown): unknown => {
+  const scrub = (value: unknown, names: JsonFieldNames): unknown => {
     if (typeof value === 'string') return scrubText(value, variants);
-    if (Array.isArray(value)) return value.map(scrub);
+    if (Array.isArray(value)) return value.map((item) => scrub(item, {}));
     if (value === null || typeof value !== 'object') return value;
     const entries = new Map<string, unknown>();
     const repeats = new Map<string, number>();
     for (const [key, item] of Object.entries(value)) {
-      const name = fieldNames.has(key) ? key : scrubText(key, variants);
+      const inside = Object.hasOwn(names, key) ? names[key] : undefined;
+      const name = inside ? key : scrubText(key, variants);
       let unique = name;
       // Names that differed only in a secret are the same now; every entry stays.
       for (let n = repeats.get(name) ?? 2; entries.has(unique); n++) {
         unique = `${name} (${n})`;
         repeats.set(name, n + 1);
       }
-      entries.set(unique, scrub(item));
+      entries.set(unique, scrub(item, inside ?? {}));
     }
     return Object.fromEntries(entries);
   };
-  return scrub(json) as T;
+  return scrub(json, fieldNames) as T;
 }
 
 const MARKER = '<template id="playwrightReportBase64">';

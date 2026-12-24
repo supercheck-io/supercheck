@@ -14,6 +14,7 @@ import {
   createSecretStream,
   redactConsoleText,
   scrubJson,
+  type JsonFieldNames,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
@@ -149,22 +150,15 @@ export interface K6ExecutionResult {
 }
 
 /** k6's own names in summary.json that the run's numbers are read from. */
-const K6_SUMMARY_FIELDS = new Set([
-  'metrics',
-  'http_reqs',
-  'http_req_duration',
-  'http_req_failed',
-  'vus',
-  'vus_max',
-  'count',
-  'rate',
-  'avg',
-  'max',
-  'value',
-  'passes',
-  'p(95)',
-  'p(99)',
-]);
+const K6_SUMMARY_FIELDS: JsonFieldNames = {
+  metrics: {
+    http_reqs: { count: {}, rate: {} },
+    http_req_duration: { avg: {}, 'p(95)': {}, 'p(99)': {} },
+    http_req_failed: { passes: {}, rate: {} },
+    vus: { max: {}, value: {} },
+    vus_max: { max: {}, value: {} },
+  },
+};
 
 /** Reject nonsense env values (e.g. "60m" parses to 60) that would kill runs instantly. */
 const MIN_EXECUTION_TIMEOUT_MS = 1000;

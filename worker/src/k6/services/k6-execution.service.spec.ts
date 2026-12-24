@@ -1649,7 +1649,10 @@ describe('K6ExecutionService', () => {
             http_reqs: { count: 2, rate: 1.5 },
           },
           root_group: {
-            checks: { 'got super-secret-value': { passes: 1, fails: 0 } },
+            checks: {
+              'got super-secret-value': { passes: 1, fails: 0 },
+              http_reqs: { passes: 1, fails: 0 },
+            },
             groups: [
               {
                 name: `login ${Buffer.from('super-secret-value').toString('base64')}`,
@@ -1717,7 +1720,11 @@ describe('K6ExecutionService', () => {
           http_reqs: { count: 2, rate: 1.5 },
         },
         root_group: {
-          checks: { 'got [SECRET]': { passes: 1, fails: 0 } },
+          // The script's own names are masked, also when one looks like a k6 field.
+          checks: {
+            'got [SECRET]': { passes: 1, fails: 0 },
+            '[SECRET]': { passes: 1, fails: 0 },
+          },
           groups: [{ name: 'login [SECRET]' }],
         },
       });
