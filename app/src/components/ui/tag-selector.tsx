@@ -364,9 +364,10 @@ export function TagSelector({
                       )}
                       {onDeleteTag && canDeleteTag && canDeleteTag(tag) && (
                         <Button
+                          aria-label={`Delete tag ${tag.name}`}
                           variant="ghost"
                           size="sm"
-                          className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           onClick={(e) => handleDeleteTag(tag.id, e)}
                         >
                           <Trash2 className={cn("h-3 w-3", ACTION_ICON.delete)} />

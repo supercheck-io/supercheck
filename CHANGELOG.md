@@ -162,6 +162,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Error messages in dark mode.** Form errors, error boxes, delete entries in menus and the red border of an invalid field are now easy to read in dark mode. In light mode the red is a little darker.
 - **Empty lists on phones.** Messages such as "No results" now stay in view when a list is wider than the screen. They used to sit outside the visible part.
 - **Organization members and projects.** When the member or project list cannot be loaded, the **Organization** page now says so and offers a retry. It used to show an empty list and treat an owner as a viewer.
+- **Screen readers and keyboard.** Buttons that show only an icon, such as the page buttons in **Select Tests**, now have a name for screen readers. The search field in **Select Tests** no longer loses focus while you type, and an empty result says so.
 
 ### Security
 

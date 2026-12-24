@@ -30,6 +30,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -222,8 +223,8 @@ export default function TestSelector({
     return formattedTests;
   }, [fetchedTests, performanceMode, testTypeFilter, excludeTypesKey]);
 
-  // Derive loading state from hook loading state
-  const isLoadingTests = isHookLoading;
+  // First load only: a search keeps the field on screen, so it does not lose focus while the user types.
+  const isLoadingTests = isHookLoading && !testFilter && !debouncedSearch;
 
   const useSingleSelection =
     performanceMode || !!testTypeFilter || singleSelection;
@@ -614,7 +615,7 @@ export default function TestSelector({
           </DialogHeader>
           {isLoadingTests ? (
             <div className="flex items-center justify-center py-8">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
               <span className="ml-2 text-muted-foreground">
                 Loading tests...
               </span>
@@ -629,6 +630,7 @@ export default function TestSelector({
                     <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                   )}
                   <Input
+                    aria-label="Search tests"
                     placeholder={
                       performanceMode
                         ? "Search by test name..."
@@ -695,6 +697,11 @@ export default function TestSelector({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
+                    {currentTests.length === 0 && (
+                      <TableMessageRow colSpan={useSingleSelection || hideExecutionOrder ? 6 : 7} className="text-muted-foreground">
+                        {isSearchPending || isHookLoading ? "Searching..." : testFilter ? "No tests match your search." : "No tests to select."}
+                      </TableMessageRow>
+                    )}
                     {currentTests.map((test) => (
                       <TableRow
                         key={test.id}
@@ -852,6 +859,7 @@ export default function TestSelector({
               {/* Pagination */}
               <div className="flex justify-center items-center mt-4 space-x-2">
                 <Button
+                  aria-label="Previous page"
                   variant="outline"
                   size="sm"
                   onClick={() =>
@@ -865,6 +873,7 @@ export default function TestSelector({
                   Page {currentPage} of {totalPages}
                 </span>
                 <Button
+                  aria-label="Next page"
                   variant="outline"
                   size="sm"
                   onClick={() =>

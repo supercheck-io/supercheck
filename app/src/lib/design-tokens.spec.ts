@@ -8,7 +8,7 @@ import { join, relative, sep } from "node:path";
  */
 const BASELINE = 559;
 /** Raw neutral greys (text-gray-500, bg-zinc-100, ...) have their own ratchet; use muted-foreground, border, muted, accent. */
-const NEUTRAL_BASELINE = 184;
+const NEUTRAL_BASELINE = 183;
 
 const SRC = join(__dirname, "..");
 const UTILITIES = "text|bg|border|ring|fill|stroke|from|via|to|outline|divide|accent|caret|decoration";

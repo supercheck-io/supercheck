@@ -174,6 +174,7 @@ export const createRequirementTestColumns = ({
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
+                                            aria-label="Unlink test"
                                             variant="ghost"
                                             size="icon"
                                             className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
@@ -195,6 +196,7 @@ export const createRequirementTestColumns = ({
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
+                                            aria-label="Open in Playground"
                                             variant="ghost"
                                             size="icon"
                                             type="button"

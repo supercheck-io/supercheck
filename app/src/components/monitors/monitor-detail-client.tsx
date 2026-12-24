@@ -2195,6 +2195,7 @@ export function MonitorDetailClient({
                   <h2 className="text-xl font-semibold">Monitor Report</h2>
                 </div>
                 <Button
+                  aria-label="Close report"
                   className="cursor-pointer bg-secondary hover:bg-secondary/90"
                   size="sm"
                   onClick={() => {
