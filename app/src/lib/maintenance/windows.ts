@@ -620,9 +620,9 @@ export async function updateMaintenanceWindow(
   let occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
     : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));
-  // The schedule already had that start and the window is not running: it was ended, so it stays over.
-  if (state !== "active" && occurrence && occurrence.startsAt <= now
-    && occurrenceAtOrAfter(stored, occurrence.startsAt)?.startsAt.getTime() === occurrence.startsAt.getTime()) occurrence = nextOccurrence(merged, now, now);
+  // That start falls inside an occurrence the schedule already had and the window is not running: it was ended, so it stays over.
+  const had = state !== "active" && occurrence && occurrence.startsAt <= now ? occurrenceAtOrAfter(stored, occurrence.startsAt) : null;
+  if (had && had.startsAt <= occurrence!.startsAt) occurrence = nextOccurrence(merged, now, now);
   // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
   // starts again before this one ends, ending the window would leave its alerts muted.
   if (state === "active" && scheduleEdit) {

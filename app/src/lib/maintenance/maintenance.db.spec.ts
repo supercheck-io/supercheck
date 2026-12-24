@@ -721,6 +721,7 @@ describe("updates", () => {
   it.each([
     ["renamed", () => ({ title: "Renamed" })],
     ["moved to a start that has passed", () => ({ localStartTime: oneOff(-30).localStartTime, startsOn: oneOff(-30).startsOn })],
+    ["moved to a start a moment ago, inside the ended occurrence", () => ({ localStartTime: oneOff(-2).localStartTime, startsOn: oneOff(-2).startsOn })],
   ])("keeps an ended occurrence over when its series is %s", async (_name, edit) => {
     const series = await createMaintenanceWindow(actor, { ...oneOff(-60), durationMinutes: 120, recurrence: "daily" }, "api");
     if (!series.ok) throw new Error(series.error);
