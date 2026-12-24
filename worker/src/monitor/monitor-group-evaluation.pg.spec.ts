@@ -107,6 +107,66 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
     ).aggregatedAlertState?.consecutiveFailureCount;
   };
 
+  describe('a group older than the last evaluated one', () => {
+    // One row per region, `secondsAgo` in the order the config lists them, so results[0] is eu.
+    async function cycle(
+      group: string,
+      status: 'up' | 'down',
+      secondsAgo: [number, number],
+      tookSeconds: [number, number] = [0, 0],
+    ) {
+      const times = secondsAgo.map((s) => new Date(Date.now() - s * 1000));
+      for (const [i, location] of ['eu', 'us'].entries()) {
+        await db.insert(schema.monitorResults).values({
+          monitorId,
+          location,
+          checkedAt: times[i],
+          responseTimeMs: tookSeconds[i] * 1000,
+          status,
+          isUp: status === 'up',
+          executionGroupId: group,
+        });
+      }
+      return evaluator.prepareGroupEvaluation(
+        monitorId,
+        group,
+        status,
+        times[0],
+        2,
+      );
+    }
+    const status = async () => {
+      const [monitor] = await db
+        .select({ status: schema.monitors.status })
+        .from(schema.monitors)
+        .where(eq(schema.monitors.id, monitorId));
+      return monitor.status;
+    };
+
+    it('is dropped, even when the region passed as checkedAt is its late one', async () => {
+      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+      // eu reported a minute ago, but us ran this older cycle before the newer one.
+      expect(await cycle('older', 'down', [60, 180])).toBeNull();
+      expect(await status()).toBe('up');
+      expect(await receiptRows('older')).toHaveLength(0);
+    });
+
+    // A manual run started during a slow scheduled cycle answers in one region before that cycle times out.
+    it('keeps a group that started later, even if one region answered first', async () => {
+      expect(await cycle('slow', 'down', [60, 60], [60, 60])).not.toBeNull();
+      // 'slow' started 120 s ago, 'manual' 110 s ago: eu took 1 s, us 60 s.
+      expect(await cycle('manual', 'up', [109, 50], [1, 60])).not.toBeNull();
+      expect(await status()).toBe('up');
+    });
+
+    it('does not drop the next cycle after one with a slow region', async () => {
+      // The previous cycle's eu answered after this cycle had started.
+      expect(await cycle('previous', 'up', [30, 180])).not.toBeNull();
+      expect(await cycle('next', 'down', [120, 119])).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+  });
+
   it('writes one receipt and leaves result rows untouched until the claim', async () => {
     await report('g1');
     const prepared = await evaluator.prepareGroupEvaluation(

@@ -12,8 +12,8 @@ import type {
   AgentUsage,
 } from './types';
 
-// Node tries each address of a host for only 250 ms by default, so an agent more than ~250 ms away
-// fails with ETIMEDOUT although curl reaches it. The setting is process-wide; only agent test processes load this module.
+// Node tries each address of a host for only 250 ms by default, so a target more than ~250 ms away (or one lost SYN)
+// fails with ETIMEDOUT although curl reaches it. Process-wide: agent tests load this, and the worker through pinned-lookup.
 export const CONNECT_ATTEMPT_MS = 2_000;
 if (getDefaultAutoSelectFamilyAttemptTimeout() < CONNECT_ATTEMPT_MS)
   setDefaultAutoSelectFamilyAttemptTimeout(CONNECT_ATTEMPT_MS);

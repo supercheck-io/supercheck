@@ -99,6 +99,8 @@ jest.mock('net', () => {
       | 'refused-timeout'
       | 'enotfound',
     // Per-attempt outcomes for createConnection (ping), consumed in order before `behavior`.
+    /** The first argument of the last Socket.connect (the port check). */
+    lastConnect: undefined as unknown,
     attempts: [] as Array<{
       outcome: 'connect' | 'refused' | 'mixed' | 'timeout' | 'enotfound';
       delayMs?: number;
@@ -109,6 +111,7 @@ jest.mock('net', () => {
     destroy = jest.fn();
     // Accepts both connect(port, host, cb) and connect(options, cb).
     connect = jest.fn((...args: unknown[]) => {
+      state.lastConnect = args[0];
       const callback = args.find((a) => typeof a === 'function') as
         (() => void) | undefined;
       process.nextTick(() => {
@@ -1450,6 +1453,17 @@ describe('MonitorService', () => {
       });
     });
 
+    it('bounds each address attempt within the SSL check timeout', async () => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      tls.connect.mockClear();
+      await service['executeSslCheck']('https://example.com', {
+        timeoutSeconds: 3,
+      });
+      expect(tls.connect.mock.calls[0][0]).toMatchObject({
+        autoSelectFamilyAttemptTimeout: 1000,
+      });
+    });
+
     it('keeps credentials in the target URL out of the logs', async () => {
       const logged: unknown[] = [];
       for (const level of ['debug', 'log', 'warn', 'error'] as const)
@@ -2242,6 +2256,16 @@ describe('MonitorService', () => {
         expect(result).toMatchObject({ status: 'down', isUp: false });
       });
 
+      it('bounds each address attempt within the ping timeout', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.attempts.push({ outcome: 'connect' });
+        await runCheck({ ...pingJob, config: { timeoutSeconds: 3 } });
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject({
+          autoSelectFamilyAttemptTimeout: 1000,
+        });
+      });
+
       it('times only the attempt that answered', async () => {
         netState.attempts.push(
           { outcome: 'timeout', delayMs: 300 },
@@ -2263,6 +2287,18 @@ describe('MonitorService', () => {
           expect(result).toMatchObject({ status: 'timeout', isUp: false });
         },
       );
+
+      // 3 s check: 1 s per address, so a dead first address still leaves time for the next one.
+      it('bounds each address attempt of the connect and the liveness probe', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.behavior = 'error';
+        netState.attempts.push({ outcome: 'connect' }, { outcome: 'connect' });
+        await runCheck(portJob({ expectClosed: true, timeoutSeconds: 3 }));
+        const bounded = { autoSelectFamilyAttemptTimeout: 1000 };
+        expect(net.__state.lastConnect).toMatchObject(bounded);
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject(bounded);
+      });
 
       it('does not start a liveness probe unless expectClosed is set', async () => {
         const net = jest.requireMock('net');
@@ -2430,6 +2466,69 @@ describe('MonitorService', () => {
         expect(result?.details?.errorMessage).toContain('DNS lookup failed');
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
+
+      it('HTTP: a retry the worker cannot run keeps the first DNS error', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        const manager = service['resourceManager'];
+        const acquire = manager.acquireConnection.bind(manager);
+        jest
+          .spyOn(manager, 'acquireConnection')
+          .mockImplementationOnce(acquire)
+          .mockImplementationOnce(() => {
+            throw new Error('Memory limit exceeded: 600MB > 512MB');
+          });
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+      });
+
+      // The worker's own limit says nothing about the target, but a monitor must not stay silent for good either.
+      it.each([
+        ['memory', 'http_request', { maxMemoryUsageMB: 0 }],
+        ['connection', 'website', { maxConcurrentConnections: 0 }],
+      ])(
+        'skips a check over the worker %s limit twice, then records an error (%s)',
+        async (_name, type, limit) => {
+          const redis = mockRedisService.getClient();
+          const strike = (count: number) =>
+            redis.multi.mockReturnValueOnce({
+              incr: jest.fn().mockReturnThis(),
+              expire: jest.fn().mockReturnThis(),
+              exec: jest.fn().mockResolvedValue([[null, count]]),
+            });
+          const manager = service['resourceManager'];
+          const { limits } = manager.getResourceStats();
+          const before = { ...limits };
+          const job = { ...httpJob, type } as never;
+          redis.del.mockClear();
+          manager.updateLimits(limit);
+          try {
+            for (const count of [1, 2]) {
+              strike(count);
+              await expect(runCheck(job)).rejects.toBeInstanceOf(
+                CheckInterruptedError,
+              );
+            }
+            strike(3);
+            const recorded = await runCheck(job);
+            expect(recorded).toMatchObject({ status: 'error', isUp: false });
+            // Says whose fault it is, without the worker's own numbers.
+            expect(recorded?.details?.errorMessage).toMatch(/did not run/);
+            expect(JSON.stringify(recorded)).not.toMatch(/limit|MB/);
+            expect(requestPinnedMonitorTarget).not.toHaveBeenCalled();
+            expect(redis.del).not.toHaveBeenCalled();
+          } finally {
+            manager.updateLimits(before);
+          }
+          // A check that ran ends the row.
+          await runCheck(job);
+          expect(redis.del).toHaveBeenCalledWith(
+            expect.stringMatching(/^monitor:interrupted:/),
+          );
+        },
+      );
 
       it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
         jest

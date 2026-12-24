@@ -82,6 +82,7 @@ import {
   vettedLookup,
 } from '../common/utils/pinned-monitor-request';
 import { isIP, type LookupFunction } from 'node:net';
+import { connectAttemptMs } from '../common/utils/pinned-lookup';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import {
   AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
@@ -334,6 +335,7 @@ export class MonitorService {
     let executionError: string | undefined;
     let testExecutionId: string | undefined;
     let testReportS3Url: string | undefined;
+    const interruptedKey = `monitor:interrupted:${jobData.monitorId}:${location ?? ''}`;
 
     try {
       switch (jobData.type) {
@@ -571,12 +573,21 @@ export class MonitorService {
           return _exhaustiveCheck;
         }
       }
+      if (jobData.type === 'http_request' || jobData.type === 'website')
+        this.resetInterruptedChecks(interruptedKey);
     } catch (error) {
       // A busy organization slot is not a target failure; let the processor
       // defer the check instead of recording a false down result.
       if (error instanceof ExecutionCapacityError) throw error;
-      // Only this location has no result: the processor drops it and still judges the others.
-      if (error instanceof CheckInterruptedError) throw error;
+      // Only this location has no result: the processor drops it and still judges the others. One interrupted too
+      // often is recorded as an error, so the monitor cannot stay silent; a synthetic check counts its own.
+      if (
+        error instanceof CheckInterruptedError &&
+        (jobData.type === 'synthetic_test' ||
+          (await this.countInterruptedCheck(interruptedKey)) <
+            MAX_CONSECUTIVE_INTERRUPTED_CHECKS)
+      )
+        throw error;
       if (error instanceof ExecutionEntitlementError) {
         // No entitlement or allowance is not a target failure: skip the check
         // like a billing hold instead of recording a false down result.
@@ -1606,8 +1617,14 @@ export class MonitorService {
     );
     const remainingMs = deadline - Date.now();
     if (remainingMs < MIN_RETRY_MS) return first;
-    const retry = await check(remainingMs / 1000);
-    return retry.isUp ? retry : first;
+    try {
+      const retry = await check(remainingMs / 1000);
+      return retry.isUp ? retry : first;
+    } catch (error) {
+      // A retry the worker could not run leaves the first attempt's answer.
+      if (error instanceof CheckInterruptedError) return first;
+      throw error;
+    }
   }
 
   /** The config with the retry's remaining time as its timeout; unchanged for the first attempt. */
@@ -1731,6 +1748,7 @@ export class MonitorService {
         },
       );
     } catch (error) {
+      if (error instanceof CheckInterruptedError) throw error;
       const standardError = this.errorHandler.mapError(error, errorContext);
 
       return {
@@ -1797,9 +1815,18 @@ export class MonitorService {
       url.protocol as 'http:' | 'https:',
     );
 
-    const connection = this.resourceManager.acquireConnection(
-      connectionPool.id,
-    );
+    // The worker's own heap or connection limit says nothing about the target.
+    let connection: ReturnType<ResourceManagerService['acquireConnection']>;
+    try {
+      connection = this.resourceManager.acquireConnection(connectionPool.id);
+    } catch (error) {
+      this.logger.warn(
+        `[${monitorId}] Check not run: ${getErrorMessage(error)}`,
+      );
+      throw new CheckInterruptedError(
+        'The check did not run because the monitoring worker was busy',
+      );
+    }
 
     try {
       // Build request configuration
@@ -2258,6 +2285,7 @@ export class MonitorService {
               host: target,
               lookup,
               autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
               port: port,
               timeout: timeout,
             });
@@ -2367,6 +2395,7 @@ export class MonitorService {
             host: target,
             lookup,
             autoSelectFamily: true,
+            autoSelectFamilyAttemptTimeout: connectAttemptMs(budgetMs),
             port,
           });
           const timer = setTimeout(() => {
@@ -2475,7 +2504,13 @@ export class MonitorService {
           }, timeout);
 
           socket.connect(
-            { port, host: target, lookup, autoSelectFamily: true },
+            {
+              port,
+              host: target,
+              lookup,
+              autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
+            },
             () => {
               clearTimeout(timeoutHandle);
               socket.destroy();
@@ -2780,6 +2815,8 @@ export class MonitorService {
           {
             host: hostname,
             lookup, // Node's default autoSelectFamily falls back across the vetted addresses
+            // Spread: tls passes it to the socket, but @types/node omits it from ConnectionOptions.
+            ...{ autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout) },
             port: port,
             rejectUnauthorized: false, // Allow connection to inspect invalid/expired certificates
             // SNI is for names only (RFC 6066): a literal IP sends none.
