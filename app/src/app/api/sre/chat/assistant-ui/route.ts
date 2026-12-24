@@ -50,7 +50,7 @@ import { createSreConnectorTools } from "@/sre/tools/connector-tools";
 import { COPILOT_PROJECT_DATA_RULE, copilotTimeRule, COPILOT_PROJECT_LINK_RULE, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
 import { createSreSimilarIncidentTools } from "@/sre/tools/similar-incident-tools";
 import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evidence-tools";
-import { requireSreSameOriginRequest, requireSreSubscription } from "../../_auth";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 type SreAssistantUiMessageMetadata = {
@@ -130,11 +130,6 @@ const assistantUiChatRequestSchema = z.object({
   messageId: z.string().trim().min(1).max(200).optional(),
   messages: z.array(assistantUiMessageSchema).min(1).max(MAX_REQUEST_MESSAGES),
 });
-
-function authErrorResponse(error: unknown) {
-  void error; // never echo the underlying error to the client
-  return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-}
 
 function citationAttachments(citations: SreChatCitation[]) {
   return citations.length ? [{ type: SRE_CITATIONS_ATTACHMENT, items: citations }] : [];
@@ -271,7 +266,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireProjectContext();
   } catch (error) {
-    return authErrorResponse(error);
+    return sreAuthErrorResponse(error, "Unable to authorize Copilot");
   }
 
   if (!isSreEnabled()) {

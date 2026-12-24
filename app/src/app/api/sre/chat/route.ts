@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { createLogger } from "@/lib/logger/index";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreChatRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -16,6 +16,7 @@ import {
   isSreMessageSuperseded,
   listSreMessages,
   SRE_MESSAGE_INTERRUPTED,
+  SreSessionStoreError,
 } from "@/sre/lib/session-store";
 import {
   createSseResponse,
@@ -29,7 +30,7 @@ import { createSreConnectorTools } from "@/sre/tools/connector-tools";
 import { createSreSimilarIncidentTools } from "@/sre/tools/similar-incident-tools";
 import { COPILOT_PROJECT_DATA_RULE, copilotTimeRule, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
 import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evidence-tools";
-import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -59,17 +60,6 @@ const CHAT_HISTORY_CHARS = 1500;
 const chatLogger = createLogger({ module: "sre-chat-api" }) as {
   error: (data: unknown, msg?: string) => void;
 };
-
-function authErrorResponse(error: unknown) {
-  return NextResponse.json(
-    {
-      error: isAuthError(error)
-        ? "Authentication required"
-        : "Unable to authorize Copilot",
-    },
-    { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-  );
-}
 
 type SreChatTextAttachment = z.infer<
   typeof chatRequestSchema
@@ -277,7 +267,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return authErrorResponse(error);
+    return sreAuthErrorResponse(error, "Unable to authorize Copilot");
   }
 
   if (!isSreEnabled()) {
@@ -383,6 +373,8 @@ export async function POST(request: NextRequest) {
             source: "sre_chat_api",
             incidentId: parsed.data.incidentId ?? null,
           },
+        }).catch((error) => {
+          throw error instanceof SreSessionStoreError && error.code === "incident_not_found" ? new SseClientError(error.message) : error;
         });
 
     if (!conversation) {

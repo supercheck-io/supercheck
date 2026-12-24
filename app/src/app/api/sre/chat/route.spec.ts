@@ -32,6 +32,7 @@ jest.mock("@/lib/services/subscription-service", () => ({
 
 
 jest.mock("@/lib/auth-context", () => ({
+  authErrorResponse: (error: Error) => Response.json({ error: error.message }, { status: 401 }),
   requireAuthContext: jest.fn(),
   isAuthError: jest.fn((error: unknown) => error instanceof Error && error.message === "Authentication required"),
 }));
@@ -58,6 +59,9 @@ jest.mock("@/sre/lib/session-store", () => ({
   listSreMessages: jest.fn(),
   isSreMessageSuperseded: (row: { attachments?: Array<{ type: string }> | null }) => Boolean(row.attachments?.some((a) => a.type === "superseded")),
   SRE_MESSAGE_INTERRUPTED: "interrupted",
+  SreSessionStoreError: class extends Error {
+    constructor(message: string, readonly code: string) { super(message); }
+  },
 }));
 
 jest.mock("@/sre/lib/agent-runner", () => ({
@@ -483,6 +487,17 @@ describe("SRE chat API", () => {
     })));
     expect(text).not.toContain("agent.fallback");
     expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: expect.stringMatching(expected) }));
+  });
+
+  it("names an unknown incident instead of a generic stream failure", async () => {
+    const { SreSessionStoreError } = jest.requireMock("@/sre/lib/session-store");
+    mockCreateSreConversation.mockRejectedValueOnce(new SreSessionStoreError("Incident not found or access denied", "incident_not_found"));
+    const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "check", incidentId: "018f0000-0000-7000-8000-0000000000ff" }),
+    })));
+    expect(text).toContain("Incident not found or access denied");
+    expect(mockRunSreAgent).not.toHaveBeenCalled();
   });
 
   it("streams sanitized agent step metadata without raw tool payloads", async () => {

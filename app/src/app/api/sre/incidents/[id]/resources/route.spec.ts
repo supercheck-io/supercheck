@@ -9,6 +9,7 @@ jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: ()
 const mockList = jest.fn();
 jest.mock("@/lib/sre/incident-resources", () => ({ listIncidentResources: (...a: unknown[]) => mockList(...a) }));
 jest.mock("@/lib/auth-context", () => ({
+  authErrorResponse: (error: Error) => Response.json({ error: error.message }, { status: 401 }),
   requireAuthContext: () => mockRequireAuthContext(),
   isAuthError: (error: unknown) => error instanceof Error && error.message.startsWith("auth:"),
   authErrorStatus: () => 401,

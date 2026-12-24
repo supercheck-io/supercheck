@@ -1,26 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreTriageRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isSreTriageAgentEnabled } from "@/sre/lib/feature-gates";
 import { runSreIncidentTriage } from "@/sre/lib/triage-runner";
-import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 const triageRequestSchema = z.object({
   incidentId: z.string().guid(),
 });
-
-function authErrorResponse(error: unknown) {
-  return NextResponse.json(
-    { error: isAuthError(error) ? "Authentication required" : "Unable to authorize SRE triage" },
-    { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-  );
-}
 
 function featureDisabledResponse() {
   return NextResponse.json(
@@ -43,7 +36,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return authErrorResponse(error);
+    return sreAuthErrorResponse(error, "Unable to authorize SRE triage");
   }
 
   if (!isSreTriageAgentEnabled()) {
