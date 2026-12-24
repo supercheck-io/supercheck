@@ -22,7 +22,7 @@ const updateCliTokenSchema = z.object({
   name: z
     .string()
     .min(1, "Name cannot be empty")
-    .max(100, "Name must be less than 100 characters")
+    .max(100, "Name must be at most 100 characters")
     .transform((val) => val.trim())
     .refine((val) => val.length > 0, "Name cannot be empty after trimming")
     .optional(),

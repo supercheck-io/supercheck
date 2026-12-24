@@ -78,6 +78,8 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  /** The status the server holds; `status` changes before it is saved. */
+  const [savedStatus, setSavedStatus] = useState(initial.status);
   /** The server's own reason for the last failed save, shown next to "Could not save the draft". */
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -102,6 +104,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
         try {
           const res = await putWithRateLimitRetry(projectId, body);
           updatedAt.current = res.state.updatedAt;
+          if (body.status) setSavedStatus(body.status);
           baseMarks.current = sentMarks;
           lastSaveOk.current = true;
           setSaveError(null);
@@ -153,6 +156,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
           latest.current = { ...fromState({ ...server, draft: merged, skipped: mergedSkipped }), ...pending };
           baseMarks.current = { completed: server.draft.completed, skipped: server.skipped };
           updatedAt.current = server.updatedAt;
+          setSavedStatus(server.status);
           setState(latest.current);
           if (!same) toast.error("Setup was changed somewhere else. Your view was reloaded with the saved version.");
           const keepCompleted = merged.completed !== undefined && (server.draft.completed === undefined || !sameSet(mergedCompleted, server.draft.completed));
@@ -219,7 +223,7 @@ export function useSetupSession(projectId: string, initial: SetupStateDto, lockT
 
   useEffect(() => () => void flush(), [flush]);
 
-  return { ...state, saveState, saveError, patch, patchDraft, flush, recordCreated, getCreated, adoptServerVersion };
+  return { ...state, savedStatus, saveState, saveError, patch, patchDraft, flush, recordCreated, getCreated, adoptServerVersion };
 }
 
 /** Take the lock on mount (silently only from an idle tab of the same user), heartbeat every 60 s, release on unmount. Another holder makes it read-only. */

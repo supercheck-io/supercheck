@@ -150,6 +150,24 @@ describe("ReviewStep", () => {
     expect(stopRef.current).toBeNull();
   });
 
+  it("says setup is finished only once that is saved", async () => {
+    let saved: (ok: boolean) => void = () => undefined;
+    const base = makeStepProps({ draft: { monitors: { pages: [{ url: "https://app.example.com/", name: "app.example.com" }] } } });
+    const complete = jest.fn(() => {
+      // The session shows the new status at once, while the save is still on its way.
+      rerender(<ReviewStep {...props} completed />);
+      return new Promise<boolean>((resolve) => (saved = resolve));
+    });
+    const { props, rerender } = setup({ ...base, complete });
+    fireEvent.click(screen.getByRole("button", { name: "Create 1 item" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    // Leaving now would lose the status, so nothing may say it is done yet.
+    expect(screen.queryByText(/Setup is finished/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Saving..." }) as HTMLButtonElement).disabled).toBe(true);
+    saved(true);
+    expect(await screen.findByText(/Setup is finished/)).toBeTruthy();
+  });
+
   it("offers Continue creating after a stopped run instead of Finish", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));

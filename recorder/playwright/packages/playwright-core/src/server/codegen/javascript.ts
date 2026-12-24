@@ -141,7 +141,9 @@ export class JavaScriptLanguageGenerator implements LanguageGenerator {
 
   generateTestHeader(options: LanguageGeneratorOptions, includeContext?: boolean): string {
     const formatter = new JavaScriptFormatter();
-    const useText = formatContextOptions(options.contextOptions, options.deviceName, this._isTest);
+    // getByTestId() looks for data-testid unless the test says otherwise.
+    const testIdOptions = options.testIdAttributeName && options.testIdAttributeName !== 'data-testid' ? { testIdAttribute: options.testIdAttributeName } : {};
+    const useText = formatContextOptions({ ...options.contextOptions, ...testIdOptions }, options.deviceName, this._isTest);
     formatter.add(`
       import { test, expect${options.deviceName ? ', devices' : ''} } from '@playwright/test';
 ${useText ? '\ntest.use(' + useText + ');\n' : ''}

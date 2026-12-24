@@ -6,6 +6,7 @@
  */
 
 import { codeTemplates } from "@/components/playground/template-data";
+import { sanitizeTestScript } from "@/lib/test-script";
 
 export enum ScriptType {
   Browser = "browser",
@@ -33,7 +34,8 @@ const scriptTypeToTemplateId: Record<ScriptType, string> = {
 export function getSampleScript(type: ScriptType): string {
   const templateId = scriptTypeToTemplateId[type];
   const template = codeTemplates.find((t) => t.id === templateId);
-  return template?.code || getDefaultScript();
+  // Compared with a sanitized copy to detect unsaved changes, so it has to be sanitized too.
+  return sanitizeTestScript(template?.code || getDefaultScript());
 }
 
 /**

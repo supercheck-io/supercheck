@@ -11,7 +11,8 @@ import { DataTableRowActions } from "./data-table-row-actions";
 import { AlertHistory } from "./schema";
 import { UUIDField } from "@/components/ui/uuid-field";
 import { toast } from "sonner";
-import { getAlertTypeLabel, getNotificationProviderConfig } from "./data";
+import { ChannelTypeIcon } from "./channel-icon";
+import { getAlertTypeLabel, getNotificationProviderConfig, PAGING_SERVICE_NAMES } from "./data";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { OpenIncidentCell, isEscalatableAlert } from "./open-incident-cell";
 import { WARNING_KINDS, isWarningKind } from "@/lib/alerts/warning-kinds";
@@ -37,6 +38,12 @@ const typeTones: Record<string, TableBadgeTone> = {
 export function warningKindLabel(alert: AlertHistory): string | null {
   const kind = (alert.metadata?.warning as { kind?: unknown } | undefined)?.kind;
   return typeof kind === "string" && isWarningKind(kind) ? WARNING_KINDS[kind].label : null;
+}
+
+/** Provider key for the Provider column, its filter and search: the paging preset of a webhook channel, else the channel type. */
+export function alertProviderKey(alert: AlertHistory): string {
+  const preset = alert.notificationProvider === "webhook" ? alert.metadata?.provider?.preset : undefined;
+  return typeof preset === "string" && PAGING_SERVICE_NAMES[preset] ? preset : alert.notificationProvider;
 }
 
 // Separate component for notification provider cell to fix React hooks issue
@@ -74,7 +81,11 @@ const NotificationProviderCell = ({
 
   return (
     <div className="flex items-center space-x-2">
-      <IconComponent className={`h-4 w-4 ${config.color}`} />
+      {PAGING_SERVICE_NAMES[providerType] ? (
+        <ChannelTypeIcon type="webhook" presetId={providerType} />
+      ) : (
+        <IconComponent className={`h-4 w-4 ${config.color}`} />
+      )}
       <span>{config.label}</span>
     </div>
   );
@@ -226,7 +237,8 @@ export const columns: ColumnDef<AlertHistory>[] = [
     },
   },
   {
-    accessorKey: "notificationProvider",
+    id: "notificationProvider",
+    accessorFn: alertProviderKey,
     meta: { label: "Provider" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Provider" />

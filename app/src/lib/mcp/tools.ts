@@ -338,9 +338,10 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
     // Resolve the cursor once and page from that saved position, so a run deleted meanwhile cannot end the list early.
     let after: SQL | undefined;
     if (cursor) {
-      const [pos] = await db.select({ createdAt: runs.createdAt, id: runs.id }).from(runs).where(and(eq(runs.id, cursor), eq(runs.projectId, ctx.projectId))).limit(1);
+      // As text: the driver refuses a Date in raw SQL, and a Date would drop the microseconds and skip runs.
+      const [pos] = await db.select({ createdAt: sql<string>`${runs.createdAt}::text`, id: runs.id }).from(runs).where(and(eq(runs.id, cursor), eq(runs.projectId, ctx.projectId))).limit(1);
       if (!pos) throw new McpToolFailure("invalid", "The cursor run no longer exists. List again without a cursor.");
-      after = sql`(${runs.createdAt}, ${runs.id}) < (${pos.createdAt}, ${pos.id})`;
+      after = sql`(${runs.createdAt}, ${runs.id}) < (${pos.createdAt}::timestamptz, ${pos.id}::uuid)`;
     }
     const rows = await db
       .select(runColumns)

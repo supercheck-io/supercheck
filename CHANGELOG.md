@@ -12,6 +12,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
+- **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 
 ### Changed
 
@@ -40,6 +41,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Queue alerts on self-hosted servers.** The queue alert webhook now also tells you when scheduled work is overdue, or when a running worker has not reached Redis for 5 minutes. Both used to be silent.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
+- **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
 - **Elasticsearch connector.** Elasticsearch API keys now work as connector credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
@@ -59,6 +61,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Connector query errors.** When **Preview data** fails, it now says why, such as a query the source did not accept, refused credentials or an endpoint it could not reach. Searches through a Private Agent name the connection problem too, after you update the Private Agent.
 - **Alerts for jobs that waited but never started.** A job with failure alerts now notifies you when its run is given up after waiting for free capacity, or because its runner could not be reached. It used to fail silently.
 - **k6 reports on phones.** Comparing two k6 reports on a small screen now shows them one below the other.
+- **Finishing project setup.** **Setup is finished** now appears once that is saved. Leaving the page right after the click could bring the setup guide back.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 - **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
@@ -68,6 +71,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 - **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
 - **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
+- **Failed runs say why.** A failed Playwright run now names the failing test and its error even when its console output could not be read in full. Secrets are hidden in that text, also when they have several lines or appear in escaped or encoded form. A run that crashes is no longer recorded as cancelled, without an alert, because its error text mentions a cancellation.
+- **No false Down from a short hiccup.** A monitor is no longer marked **Down** when Supercheck briefly fails to start its check and the retry succeeds. If the retries fail too, that counts as one failure instead of three.
 - **Incidents from multi-location monitors.** A short outage that ends within a minute now still opens an incident, an acknowledged incident notes when its monitor recovers, and reminders count towards the incident's alerts, also when the monitor only opens incidents.
 - **Incident severity back to Auto.** Changing a monitor's or job's incident **Severity** from a fixed level back to **Auto** is now saved.
 - **Telegram channels.** A Telegram channel whose bot token was pasted with a space now receives alerts, and a token that cannot work is refused when it is saved.
@@ -106,13 +111,18 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
 - **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames and members joining.
-- **Leaving an organization.** The docs and the Leave dialog no longer tell owners to transfer ownership, which Supercheck does not offer.
 - **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
 - **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
 - **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.
 - **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
+- **Runs in AI tools.** The MCP `list_runs` tool returns the second and later pages. It answered with an internal error before.
+- **Clearer error messages.** Variables, tokens, trigger keys, recordings, maintenance windows, status page updates, incident reminders and Copilot questions now name the field and the limit when a value is refused.
+- **Service owners.** The Services list and a service's page now show the person set as **Owner**. The list used to say **Unassigned** when only a person, not an owner team, was set.
+- **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
+- **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
+- **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
 
 ### Security
 

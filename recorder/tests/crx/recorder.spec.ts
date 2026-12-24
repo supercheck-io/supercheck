@@ -218,22 +218,26 @@ test('should record with custom testid', async ({ page, attachRecorder, recordAc
     <button data-testid='btn-testid'>Button</button>
     <button data-foobar='btn-foobar'>Button</button>
   `);
-  await recordAction(() => page.locator('button').first().click());
   await extensionServiceWorker.evaluate(async () => {
     await (globalThis as any).setTestIdAttributeName('data-foobar');
   });
   // injected recorder poll period
   await page.waitForTimeout(1000);
+  await recordAction(() => page.locator('button').first().click());
   await recordAction(() => page.locator('button').nth(1).click());
 
   await recorderPage.getByTitle('Record', { exact: true }).click();
 
   const code = `import { test, expect } from '@playwright/test';
 
+test.use({
+  testIdAttribute: 'data-foobar'
+});
+
 test('test', async ({ page }) => {
   await page.goto('${baseURL}/empty.html');
-  await page.getByTestId('btn-testid').click();
-  await page.getByRole('button', { name: 'Button' }).nth(1).click();
+  await page.locator('[data-testid="btn-testid"]').click();
+  await page.getByTestId('btn-foobar').click();
 });`;
 
   await expect(recorderPage.locator('.CodeMirror-line')).toHaveText(code.split('\n'));

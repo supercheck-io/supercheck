@@ -25,6 +25,8 @@ import {
 } from '../../common/utils/script-analysis';
 import {
   createSecretStream,
+  maskSecrets,
+  secretRedactionVariants,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
@@ -1530,24 +1532,27 @@ export class ExecutionService implements OnModuleDestroy {
           !execResult.stderr.toLowerCase().includes('deprecationwarning')
         ) {
           extractedError = execResult.stderr.trim();
-        } else if (execResult.stdout) {
-          // Look for common Playwright failure summaries in stdout
-          const failureMatch = execResult.stdout.match(/(\d+ failed)/);
-          if (failureMatch) {
-            // Name the first failing test and its error, so `run get` says why without opening the report.
-            const failures = await this.playwrightFailures(extractedReportsDir);
-            extractedError =
-              failures.length > 1
-                ? `${failureMatch[1]}. Failures: ${failures.join('; ')}. See the report for details.`
-                : failures.length
-                  ? `${failureMatch[1]}. First failure: ${failures[0]}. See the report for details.`
-                  : `${failureMatch[1]}. See the report for details.`;
-          } else {
-            extractedError =
-              'Script execution failed. See the report for details.'; // Fallback if stderr is empty/unhelpful
-          }
         } else {
-          extractedError = 'Script execution failed with no error message.'; // Absolute fallback
+          // Name the failing tests and their errors from the report, so `run get` says why without opening it. The
+          // summary line is missing when the runner's output could not be read, or only in part.
+          const summary = execResult.stdout?.match(/(\d+ failed)/)?.[1];
+          const failures = await this.playwrightFailures(
+            extractedReportsDir,
+            runtimeEnvOverrides,
+          );
+          const reasons = [
+            summary,
+            failures.length > 1
+              ? `Failures: ${failures.join('; ')}`
+              : failures.length
+                ? `First failure: ${failures[0]}`
+                : undefined,
+          ].filter(Boolean);
+          extractedError = reasons.length
+            ? `${reasons.join('. ')}. See the report for details.`
+            : execResult.stdout
+              ? 'Script execution failed. See the report for details.'
+              : 'Script execution failed with no error message.';
         }
       }
 
@@ -1919,20 +1924,31 @@ export class ExecutionService implements OnModuleDestroy {
 
   /**
    * Up to `limit` failing tests in results.json as "<test title>: <first line of its error>", one per spec, in report
-   * order; [] when the report is missing or names none. ANSI codes are removed; callers redact project secrets from it.
+   * order; [] when the report is missing or names none. ANSI codes and the run's secrets, in any encoded form, are removed.
    */
   private async playwrightFailures(
     extractedReportsDir: string,
+    env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // First line, without ANSI colour codes (ESC [ ... m). Not clipped: callers redact project secrets from the
-    // whole text afterwards, and a clipped secret would no longer match.
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match. ANSI codes
+    // (ESC [ ... letter, or a lone ESC) are removed from the text first, so each form of a secret is matched without
+    // them too.
+    const ansi = new RegExp(
+      `${String.fromCharCode(27)}(?:\\[[0-?]*[ -/]*[@-~])?`,
+      'g',
+    );
+    const plain = (text: string) => text.replace(ansi, '');
+    const forms = secretRedactionVariants(
+      withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
+      1,
+    );
+    const redactions = Object.fromEntries(
+      [...forms, ...forms.map(plain)].entries(),
+    );
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (text
-            .split(String.fromCharCode(27))
-            .map((part, i) => (i ? part.replace(/^\[[0-9;]*m/, '') : part))
-            .join('')
+        ? (this.redactSecretsFromText(plain(text), redactions)
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')
@@ -2570,34 +2586,10 @@ export class ExecutionService implements OnModuleDestroy {
       return '';
     }
 
-    const secretValues = Object.values(secrets).filter(
-      (value) => typeof value === 'string' && value.length > 0,
+    return maskSecrets(
+      text,
+      Object.values(secrets).filter((value) => typeof value === 'string'),
     );
-
-    if (secretValues.length === 0) {
-      return text;
-    }
-
-    // Deduplicate and sort longest-first to avoid partial matches
-    const uniqueSecrets = Array.from(new Set(secretValues)).sort(
-      (first, second) => second.length - first.length,
-    );
-
-    try {
-      const pattern = new RegExp(
-        uniqueSecrets
-          .map((secret) => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-          .join('|'),
-        'g',
-      );
-      return text.replace(pattern, '[SECRET]');
-    } catch {
-      let redacted = text;
-      for (const secret of uniqueSecrets) {
-        redacted = redacted.split(secret).join('[SECRET]');
-      }
-      return redacted;
-    }
   }
 
   private decodeRuntimeSecretsFromEnv(

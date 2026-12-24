@@ -29,13 +29,13 @@
   "commands": {
     "record": {
       "suggested_key": {
-        "default": "Shift+Alt+R"
+        "default": "Alt+Shift+E"
       },
       "description": "Start recording"
     },
     "inspect": {
       "suggested_key": {
-        "default": "Shift+Alt+C"
+        "default": "Alt+Shift+L"
       },
       "description": "Start inspecting"
     }

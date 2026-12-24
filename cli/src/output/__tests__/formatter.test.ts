@@ -29,6 +29,26 @@ jest.unstable_mockModule('../../utils/logger.js', () => ({
 const { output, outputDetail, setOutputFormat, getOutputFormat, setWideOutput, outputNarrative } = await import('../formatter.js')
 const { setRevealSecrets } = await import('../../utils/redact.js')
 
+describe('Formatter numbers and dates', () => {
+  beforeEach(() => { mockOutput.mockClear(); setOutputFormat('table') })
+  const shown = () => String(mockOutput.mock.calls[0]![0])
+  it('shows an uptime percentage as a number, not as a date', () => {
+    outputDetail({ uptime: 63.33 })
+    expect(shown()).toContain('63.33')
+    expect(shown()).not.toContain('1970')
+  })
+  it('shows a small number under a date-like key as it is, and a millisecond timestamp as a date', () => {
+    outputDetail({ responseTime: 120, resetTime: Date.UTC(2026, 11, 1) })
+    expect(shown()).toContain('120')
+    expect(shown()).toContain('2026-12-01 00:00:00')
+    expect(shown()).not.toContain('1970')
+  })
+  it('still formats ISO dates', () => {
+    outputDetail({ createdAt: '2026-12-01T10:00:00.000Z' })
+    expect(shown()).toContain('2026-12-01 10:00:00')
+  })
+})
+
 describe('Formatter large and cyclic values', () => {
   beforeEach(() => { mockOutput.mockClear(); setOutputFormat('table') })
   it('terminates on a very long nested cell', () => {

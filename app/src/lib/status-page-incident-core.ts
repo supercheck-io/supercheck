@@ -50,7 +50,7 @@ export const createIncidentSchema = z.object({
     ])
     .default("investigating"),
   impact: z.enum(["none", "minor", "major", "critical"]).default("minor"),
-  body: z.string().max(INCIDENT_MESSAGE_MAX_LENGTH, "Body is too long").optional(),
+  body: z.string().max(INCIDENT_MESSAGE_MAX_LENGTH, "Message is too long").optional(),
   affectedComponentIds: z
     .array(z.string().guid())
     .min(1, "Select at least one affected component")

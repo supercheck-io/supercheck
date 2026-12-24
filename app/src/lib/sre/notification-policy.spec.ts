@@ -46,7 +46,7 @@ describe("saveNotificationPolicy rejections (A19)", () => {
     [{ renotifyUnackedMinutes: 60, renotifyRepeatMinutes: 1440, renotifyMax: 3 }, "Reminders must finish within 2 days"],
     [{ escalateAfterMinutes: 30, escalateChannelId: channel, escalateUserId: member }, "Escalate to a channel or a member, not both"],
     [{ escalateAfterMinutes: 30 }, "Choose who to escalate to"],
-    [{ renotifyRepeatMinutes: 60, renotifyMax: 1 }, "Repeating needs at most 2 or more reminders"],
+    [{ renotifyRepeatMinutes: 60, renotifyMax: 1 }, "Repeating needs 2 or more reminders in total"],
     [{ renotifyMax: 11 }, "Invalid notification policy"],
     [{ renotifyRepeatMinutes: 4 }, "Invalid notification policy"],
     [{ escalateAfterMinutes: 1441, escalateUserId: member }, "Invalid notification policy"],

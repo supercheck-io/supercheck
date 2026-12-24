@@ -321,7 +321,7 @@ export class PlaywrightExecutionProcessor
 
       // Check if this was a cancellation
       const isCancellation =
-        !result.success && result.error?.includes(RUN_CANCELLATION_MARKER);
+        !result.success && result.error === RUN_CANCELLATION_MARKER;
       const status = isCancellation
         ? 'error'
         : result.success
@@ -398,9 +398,11 @@ export class PlaywrightExecutionProcessor
         throw error;
       }
       const errorMessage = (error as Error).message;
+      // An UnrecoverableError (a crash after the container ran) is never a cancellation, whatever its text says.
       const isCancellation =
-        errorMessage.includes('cancelled') ||
-        errorMessage.includes('cancellation');
+        !(error instanceof UnrecoverableError) &&
+        (errorMessage.includes('cancelled') ||
+          errorMessage.includes('cancellation'));
       if (
         !isCancellation &&
         !(error instanceof UnrecoverableError) &&
@@ -615,7 +617,7 @@ export class PlaywrightExecutionProcessor
       runWasCancelled =
         jobDeleting ||
         result.interrupted === true ||
-        (!result.success && !!result.error?.includes(RUN_CANCELLATION_MARKER));
+        (!result.success && result.error === RUN_CANCELLATION_MARKER);
 
       await job
         .updateProgress(100)
@@ -640,7 +642,7 @@ export class PlaywrightExecutionProcessor
       let finalStatus: 'passed' | 'failed' | 'error';
       if (
         jobDeleting ||
-        (!result.success && result.error?.includes(RUN_CANCELLATION_MARKER))
+        (!result.success && result.error === RUN_CANCELLATION_MARKER)
       ) {
         // Execution was cancelled (or its job is being deleted), keep 'error' status
         finalStatus = 'error';
@@ -799,8 +801,9 @@ export class PlaywrightExecutionProcessor
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       const isCancellation =
-        errorMessage.includes('cancelled') ||
-        errorMessage.includes('cancellation') ||
+        (!(error instanceof UnrecoverableError) &&
+          (errorMessage.includes('cancelled') ||
+            errorMessage.includes('cancellation'))) ||
         (await this.dbService.isJobDeleting(originalJobId));
       if (
         !isCancellation &&
