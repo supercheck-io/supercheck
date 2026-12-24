@@ -12,6 +12,8 @@ import {
 } from '../../common/billable-ms';
 import {
   createSecretStream,
+  redactConsoleText,
+  scrubJson,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
@@ -615,18 +617,15 @@ export class K6ExecutionService {
       const interrupted = execResult.interrupted === true;
       interruptedRun = interrupted;
 
-      execResult.stdout = this.redactSecretsFromText(
+      execResult.stdout = redactConsoleText(
         execResult.stdout,
         redactionSecrets,
       );
-      execResult.stderr = this.redactSecretsFromText(
+      execResult.stderr = redactConsoleText(
         execResult.stderr,
         redactionSecrets,
       );
-      execResult.error = this.redactSecretsFromText(
-        execResult.error,
-        redactionSecrets,
-      );
+      execResult.error = redactConsoleText(execResult.error, redactionSecrets);
 
       const timedOut = execResult.timedOut;
       const exitCode = execResult.exitCode;
@@ -847,7 +846,7 @@ export class K6ExecutionService {
       const executionError =
         (summary && !timedOut && !interrupted && !execResult.cancelled
           ? // Threshold names and URL tags come from the script, so they can hold a secret.
-            this.redactSecretsFromText(
+            redactConsoleText(
               k6FailureReason(summary, exitCode),
               redactionSecrets,
             )
@@ -867,7 +866,8 @@ export class K6ExecutionService {
         durationMs: Date.now() - startTime,
         billableMs: totalBillableMs,
         billingVirtualUsers,
-        summary,
+        // Stored with the run, so it is masked like the uploaded summary.json.
+        summary: scrubJson(summary, redactionSecrets),
         thresholdsPassed,
         reportUrl,
         summaryUrl,
@@ -1206,18 +1206,15 @@ export class K6ExecutionService {
         stopReason && containerResult.exitCode === 0
           ? 1
           : containerResult.exitCode;
-      const stdout = this.redactSecretsFromText(
+      const stdout = redactConsoleText(
         containerResult.stdout,
         runtimeSecrets,
+        containerResult.stdoutTruncated,
       );
-      const stderr = this.redactSecretsFromText(
-        containerResult.stderr,
-        runtimeSecrets,
-      );
+      const stderr = redactConsoleText(containerResult.stderr, runtimeSecrets);
       if (workloadTimer) clearTimeout(workloadTimer);
       const redactedError =
-        stopReason ??
-        this.redactSecretsFromText(containerResult.error, runtimeSecrets);
+        stopReason ?? redactConsoleText(containerResult.error, runtimeSecrets);
 
       // Persist stdout + stderr to console.log so it can be fetched/archived later
       try {
@@ -1539,47 +1536,6 @@ globalThis.getFile = function getFile(key) {
     // Always first: imports are hoisted, so the helpers never need to go after the script's own. Looking for
     // the end of the import block broke scripts whose imports have no semicolons.
     return `${k6EncodingImport}${helperCode}\n${script}`;
-  }
-
-  private redactSecretsFromText(
-    text: string | null | undefined,
-    secrets: Record<string, string>,
-  ): string {
-    if (text == null) {
-      return '';
-    }
-
-    const secretValues = Object.values(secrets).filter(
-      (value) => typeof value === 'string' && value.length > 0,
-    );
-
-    if (secretValues.length === 0) {
-      return text;
-    }
-
-    const uniqueSecrets = Array.from(new Set(secretValues)).sort(
-      (first, second) => second.length - first.length,
-    );
-
-    try {
-      const pattern = new RegExp(
-        uniqueSecrets
-          .map((secret) => this.escapeRegexPattern(secret))
-          .join('|'),
-        'g',
-      );
-      return text.replace(pattern, '[SECRET]');
-    } catch {
-      let redacted = text;
-      for (const secret of uniqueSecrets) {
-        redacted = redacted.split(secret).join('[SECRET]');
-      }
-      return redacted;
-    }
-  }
-
-  private escapeRegexPattern(value: string): string {
-    return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   /**

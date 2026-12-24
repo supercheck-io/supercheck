@@ -998,8 +998,83 @@ describe('K6ExecutionService', () => {
       expect(result.stdout).toBe('ENVB64=[SECRET]');
     });
 
+    it('masks an encoded secret in the stored and live console output', async () => {
+      const publish = jest.fn(async (_channel: string, _text: string) => 1);
+      jest
+        .spyOn(service['redisService'], 'getClient')
+        .mockReturnValueOnce({ publish } as never)
+        .mockReturnValueOnce({ publish } as never);
+      mockContainerExecutorService.executeInContainer.mockImplementationOnce(
+        async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          await options.onStdoutChunk('GET /?t=p%40ss');
+          await options.onStdoutChunk('%2Fword\n');
+          return {
+            exitCode: 0,
+            stdout: 'GET /?t=p%40ss%2Fword\n',
+            stderr: 'Basic cEBzcy93b3Jk',
+            error: null,
+            timedOut: false,
+          };
+        },
+      );
+
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        {
+          SUPERCHECK_SECRETS_B64: Buffer.from(
+            JSON.stringify({ PASSWORD: 'p@ss/word' }),
+          ).toString('base64'),
+        },
+      );
+
+      expect(result.stdout).toBe('GET /?t=[SECRET]\n');
+      expect(result.stderr).toBe('Basic [SECRET]');
+      expect(publish.mock.calls.map(([, text]) => text).join('')).toBe(
+        'GET /?t=[SECRET]\n',
+      );
+    });
+
+    it('drops a secret that the size limit cut off from the returned output and console.log', async () => {
+      const note = secretStream.OUTPUT_TRUNCATED_NOTE;
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: 'line one\ncEBzcy93',
+        stdoutTruncated: true,
+        stderr: '',
+        error: null,
+        timedOut: false,
+      });
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        {
+          SUPERCHECK_SECRETS_B64: Buffer.from(
+            JSON.stringify({ PASSWORD: 'p@ss/word' }),
+          ).toString('base64'),
+        },
+      );
+      expect(result.stdout).toBe(`line one\n${note}`);
+      const log = jest
+        .mocked(jest.requireMock<typeof import('fs/promises')>('fs/promises'))
+        .writeFile.mock.calls.findLast(
+          ([file]) => file === '/tmp/k6-test/console.log',
+        )?.[1];
+      expect(log).toBe(`line one\n${note}`);
+    });
+
     it('should redact literal secrets containing regex chars and overlapping values', () => {
-      const redacted = (service as any).redactSecretsFromText(
+      const redacted = secretStream.redactConsoleText(
         'a.b[c] then abc then ab',
         {
           TOKEN_1: 'a.b[c]',
@@ -1530,7 +1605,7 @@ describe('K6ExecutionService', () => {
       },
     );
 
-    it('redacts a secret in a crossed threshold from the failure reason', async () => {
+    it('redacts a secret in a crossed threshold from the failure reason and the stored summary', async () => {
       const fs = jest.requireMock('fs/promises');
       fs.readdir = jest.fn().mockResolvedValue([]);
       fs.readFile.mockResolvedValueOnce(
@@ -1539,6 +1614,15 @@ describe('K6ExecutionService', () => {
             'http_req_duration{url:https://api.test/?key=super-secret-value}': {
               thresholds: { 'p(95)<600': true },
             },
+            http_reqs: { count: 2, rate: 1.5 },
+          },
+          root_group: {
+            checks: { 'got super-secret-value': { passes: 1, fails: 0 } },
+            groups: [
+              {
+                name: `login ${Buffer.from('super-secret-value').toString('base64')}`,
+              },
+            ],
           },
         }),
       );
@@ -1589,6 +1673,18 @@ describe('K6ExecutionService', () => {
       expect(result.error).toBe(
         '1 threshold crossed: http_req_duration{url:https://api.test/?key=[SECRET]} p(95)<600. See the report for details.',
       );
+      expect(result.summary).toEqual({
+        metrics: {
+          'http_req_duration{url:https://api.test/?key=[SECRET]}': {
+            thresholds: { 'p(95)<600': true },
+          },
+          http_reqs: { count: 2, rate: 1.5 },
+        },
+        root_group: {
+          checks: { 'got [SECRET]': { passes: 1, fails: 0 } },
+          groups: [{ name: 'login [SECRET]' }],
+        },
+      });
     });
 
     it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {

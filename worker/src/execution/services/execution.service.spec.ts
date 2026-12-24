@@ -35,6 +35,7 @@ import {
   ensureProperTraceConfiguration,
   isWindows,
 } from './execution.service';
+import { redactConsoleText } from '../../common/utils/secret-stream';
 import { LIMITED_RUN_OVERHEAD_MS } from './execution-admission.service';
 
 describe('ExecutionService', () => {
@@ -458,6 +459,56 @@ describe('single Playwright execution outcome', () => {
     ).resolves.toMatchObject({ success: false, ...example.expected });
   });
 
+  it('masks an encoded secret in the stored output, the error and the live console', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executeCommandSafely: (...args: unknown[]) => Promise<unknown>;
+    };
+    const live: string[] = [];
+    Object.assign(service, {
+      logger: { log: jest.fn(), debug: jest.fn(), error: jest.fn() },
+      redisService: {
+        getClient: () => ({
+          publish: async (_channel: string, text: string) => live.push(text),
+        }),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        executeInContainer: async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          await options.onStdoutChunk('GET /?t=p%40ss');
+          await options.onStdoutChunk('%2Fword\n');
+          return {
+            success: false,
+            stdout: 'GET /?t=p%40ss%2Fword\np%40ss',
+            stdoutTruncated: true,
+            stderr: 'Basic cEBzcy93b3Jk',
+            error: 'p@ss\u001b[31m/word',
+            duration: 1,
+          };
+        },
+      },
+    });
+    const result = await service.executeCommandSafely('npx', [], {
+      runId: 'run-1',
+      inlineScriptContent: 'test()',
+      env: {
+        SUPERCHECK_SECRETS_B64: Buffer.from(
+          JSON.stringify({ PASSWORD: 'p@ss/word' }),
+        ).toString('base64'),
+      },
+    });
+    expect(result).toMatchObject({
+      // The start of a secret at the cut is dropped.
+      stdout: 'GET /?t=[SECRET]\n\n[Supercheck output truncated at 10 MiB]\n',
+      stderr: 'Basic [SECRET]',
+      error: '[SECRET]\u001b[0m',
+    });
+    expect(live.join('')).toBe('GET /?t=[SECRET]\n');
+  });
+
   it('passes a timeout on to the job result', async () => {
     const service = Object.create(
       ExecutionService.prototype,
@@ -625,10 +676,6 @@ describe('single Playwright execution outcome', () => {
     const message = `${'x'.repeat(190)} ${secret} tail`;
     const service = Object.create(ExecutionService.prototype) as unknown as {
       playwrightFailures: (dir: string) => Promise<string[]>;
-      redactSecretsFromText: (
-        text: string,
-        secrets: Record<string, string>,
-      ) => string;
     };
     Object.assign(service, {
       loadPlaywrightReport: async () => ({
@@ -652,9 +699,9 @@ describe('single Playwright execution outcome', () => {
     });
     const [reason] = await service.playwrightFailures('/tmp/reports');
     expect(reason).toBe(`login: ${message}`);
-    expect(
-      service.redactSecretsFromText(reason, { TOKEN: secret }),
-    ).not.toContain(secret.slice(0, 8));
+    expect(redactConsoleText(reason, { TOKEN: secret })).not.toContain(
+      secret.slice(0, 8),
+    );
   });
 
   it('redacts a secret with several lines before it keeps the first line of an error', async () => {
@@ -730,6 +777,9 @@ describe('single Playwright execution outcome', () => {
         [colored, colored],
         ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
         ['alpha-token\nomega', 'alpha\u001b[2K-to\u001b[?25lken\nomega'],
+        // As many codes in a row as live output looks past, and one more.
+        ['private-token', `private-${'\u001b[31m'.repeat(25)}token`],
+        ['private-token', `private-${'\u001b[31m'.repeat(26)}token`],
         // Starts inside another secret (SHORT), which must not hide its beginning.
         ['1-private\nomega', '31-private\nomega'],
       ]) {

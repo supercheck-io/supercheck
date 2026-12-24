@@ -24,6 +24,7 @@ import * as tar from 'tar';
 import type * as k8s from '@kubernetes/client-node';
 import { PassThrough, Readable, Writable } from 'stream';
 import { finished } from 'stream/promises';
+import { StringDecoder } from 'string_decoder';
 import { CancellationService } from '../services/cancellation.service';
 import { inFlightCount, stopIntake, trackInFlight } from '../shutdown-intake';
 import {
@@ -206,6 +207,8 @@ export interface ContainerExecutionResult {
   success: boolean;
   exitCode: number;
   stdout: string;
+  /** The size limit cut `stdout`. The caller masks secrets in it and adds the note, see redactConsoleText. */
+  stdoutTruncated?: boolean;
   stderr: string;
   duration: number;
   /**
@@ -228,6 +231,11 @@ export interface ContainerExecutionResult {
   clusterUnavailable?: boolean;
   error?: string;
 }
+
+type CollectedOutput = Pick<
+  ContainerExecutionResult,
+  'stdout' | 'stdoutTruncated'
+>;
 
 /** Last container-start evidence observed while polling an execution pod. */
 interface ContainerStartEvidence {
@@ -1073,7 +1081,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let cancellationInterval: NodeJS.Timeout | null = null;
     let killed = false;
     let timedOut = false;
-    let combinedLogs = '';
     let podStartupDurationMs = 0;
     let artifactExtractionDurationMs = 0;
     let artifactsExtracted = false;
@@ -1330,9 +1337,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         logAbort.abort();
       }
 
-      combinedLogs = logCollector.getOutput();
-      combinedLogs = await this.fetchPodLogsSnapshot(podName).catch(
-        () => combinedLogs,
+      const collected = logCollector.getOutput();
+      const output = await this.fetchPodLogsSnapshot(podName).catch(
+        () => collected,
       );
 
       const duration = Date.now() - startTime;
@@ -1346,7 +1353,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return {
         success: exitCode === 0 && !timedOut && !killed,
         exitCode,
-        stdout: combinedLogs,
+        ...output,
         stderr: '',
         duration,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
@@ -1377,7 +1384,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         return {
           success: false,
           exitCode: 137,
-          stdout: podName ? logCollector.getOutput() : '',
+          ...(podName ? logCollector.getOutput() : { stdout: '' }),
           stderr: '',
           duration: Date.now() - startTime,
           billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
@@ -1438,7 +1445,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return {
         success: false,
         exitCode: 1,
-        stdout: logCollector.getOutput(),
+        ...logCollector.getOutput(),
         stderr: interrupted ? '' : message,
         duration: Date.now() - startTime,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
@@ -2246,17 +2253,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       suppressLiveForwarding: () => void;
       resumeLiveForwarding: () => void;
     };
-    getOutput: () => string;
+    getOutput: () => CollectedOutput;
     suppressLiveForwarding: () => void;
     resumeLiveForwarding: () => void;
   } {
     let output = '';
     let suppressLive = false;
     let truncated = false;
+    // A chunk can end inside a character. Decoded alone, both halves are lost, and a secret with that character shows.
+    const decoder = new StringDecoder('utf8');
     const stream = new Writable({
       write: (chunk, _encoding, callback) => {
         const text = Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
+          ? decoder.write(chunk)
           : String(chunk);
         if (output.length < ContainerExecutorService.MAX_OUTPUT_BYTES) {
           const remaining =
@@ -2290,10 +2299,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     return {
       stream: streamWithControls,
-      getOutput: () =>
-        truncated
-          ? `${output}\n[Supercheck output truncated at 10 MiB]\n`
-          : output,
+      getOutput: () => ({ stdout: output, stdoutTruncated: truncated }),
       suppressLiveForwarding: streamWithControls.suppressLiveForwarding,
       resumeLiveForwarding: streamWithControls.resumeLiveForwarding,
     };
@@ -2519,7 +2525,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return controller;
   }
 
-  private async fetchPodLogsSnapshot(podName: string): Promise<string> {
+  private async fetchPodLogsSnapshot(
+    podName: string,
+  ): Promise<CollectedOutput> {
     const chunks: Buffer[] = [];
     let bytes = 0;
     let truncated = false;
@@ -2557,10 +2565,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     );
     await finished(sink);
 
-    const output = Buffer.concat(chunks, bytes).toString('utf8');
-    return truncated
-      ? `${output}\n[Supercheck output truncated at 10 MiB]`
-      : output;
+    return {
+      stdout: Buffer.concat(chunks, bytes).toString('utf8'),
+      stdoutTruncated: truncated,
+    };
   }
 
   private async waitForExecutionOutcome(

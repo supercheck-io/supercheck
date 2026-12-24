@@ -818,7 +818,9 @@ describe('ContainerExecutorService', () => {
         service['startLogStreamWithReconnect'] = jest
           .fn()
           .mockReturnValue(new AbortController());
-        service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+        service['fetchPodLogsSnapshot'] = jest
+          .fn()
+          .mockResolvedValue({ stdout: '' });
         service['waitForExecutionOutcome'] = jest
           .fn()
           .mockResolvedValue(outcome);
@@ -1104,7 +1106,9 @@ describe('ContainerExecutorService', () => {
       service['startLogStreamWithReconnect'] = jest
         .fn()
         .mockReturnValue(new AbortController());
-      service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+      service['fetchPodLogsSnapshot'] = jest
+        .fn()
+        .mockResolvedValue({ stdout: '' });
       const deleteJob = jest.fn().mockResolvedValue(undefined);
       service['deleteExecutionJob'] = deleteJob;
       let trackedKey = '';
@@ -2187,10 +2191,10 @@ describe('ContainerExecutorService', () => {
           }),
         } as unknown as NonNullable<(typeof service)['logClient']>;
         const output = await service['fetchPodLogsSnapshot']('pod');
-        const marker = '\n[Supercheck output truncated at 10 MiB]';
-        expect(output).toBe(
-          'a'.repeat(limit - 2) + 'bb' + (overflow ? marker : ''),
-        );
+        expect(output).toEqual({
+          stdout: 'a'.repeat(limit - 2) + 'bb',
+          stdoutTruncated: overflow > 0,
+        });
         expect(service['logClient'].log).toHaveBeenCalledWith(
           expect.any(String),
           'pod',
@@ -2233,7 +2237,9 @@ describe('ContainerExecutorService', () => {
         service['signalExecutionExit'] = jest.fn().mockResolvedValue(undefined);
         service['extractPodArtifacts'] = jest.fn().mockResolvedValue(undefined);
         service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
-        service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+        service['fetchPodLogsSnapshot'] = jest
+          .fn()
+          .mockResolvedValue({ stdout: '' });
         const result = await service.executeInContainer(null, ['node'], {
           ...defaultOptions,
           extractFromContainer: '/tmp/report',
@@ -2474,7 +2480,7 @@ describe('ContainerExecutorService', () => {
         );
         service['signalExecutionExit'] = jest.fn().mockResolvedValue(undefined);
         service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
-        const snapshot = jest.fn().mockResolvedValue('line\n');
+        const snapshot = jest.fn().mockResolvedValue({ stdout: 'line\n' });
         service['fetchPodLogsSnapshot'] = snapshot;
         if (snapshotFails)
           snapshot.mockRejectedValue(new Error('snapshot unavailable'));
@@ -2526,7 +2532,9 @@ describe('ContainerExecutorService', () => {
           service['deleteExecutionJob'] = jest
             .fn()
             .mockResolvedValue(undefined);
-          service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+          service['fetchPodLogsSnapshot'] = jest
+            .fn()
+            .mockResolvedValue({ stdout: '' });
           if (deletedByShutdown) service['shutdownDeletedRunIds'].add('run-9');
 
           const result = await service.executeInContainer(null, ['node'], {
@@ -2571,7 +2579,9 @@ describe('ContainerExecutorService', () => {
         .fn()
         .mockReturnValue(new AbortController());
       service['deleteExecutionJob'] = jest.fn().mockResolvedValue(undefined);
-      service['fetchPodLogsSnapshot'] = jest.fn().mockResolvedValue('');
+      service['fetchPodLogsSnapshot'] = jest
+        .fn()
+        .mockResolvedValue({ stdout: '' });
       return service.executeInContainer(null, ['node'], {
         ...defaultOptions,
         ...options,
@@ -3255,6 +3265,17 @@ describe('ContainerExecutorService', () => {
       controller.abort();
     });
 
+    it('keeps a character whole that is cut between two chunks', () => {
+      const forward = jest.fn();
+      const collector = service['createLogCollector']({
+        onStdoutChunk: forward,
+      });
+      const text = Buffer.from('p\u00e4ssw\u00f6rt \u{1f511}\n');
+      for (const byte of text) collector.stream.write(Buffer.from([byte]));
+      expect(forward.mock.calls.join('')).toBe(text.toString());
+      expect(collector.getOutput().stdout).toBe(text.toString());
+    });
+
     it('waits for the execution container to start before attaching', async () => {
       const log = jest
         .fn()
@@ -3301,7 +3322,7 @@ describe('ContainerExecutorService', () => {
 
       await jest.advanceTimersByTimeAsync(2_000);
       expect(log).toHaveBeenCalledTimes(1);
-      expect(collector.getOutput()).toBe('after start\n');
+      expect(collector.getOutput().stdout).toBe('after start\n');
       controller.abort();
     });
 
@@ -3519,7 +3540,7 @@ describe('ContainerExecutorService', () => {
         expect(requests[0].signal.aborted).toBe(true);
         expect(log.mock.calls[1][4]).toMatchObject({ sinceSeconds: 5 });
         sources[1].write('after reconnect\n');
-        expect(collector.getOutput()).toBe(
+        expect(collector.getOutput().stdout).toBe(
           'before disconnect\nafter reconnect\n',
         );
         controller.abort();
@@ -3584,7 +3605,7 @@ describe('ContainerExecutorService', () => {
       expect(onStdoutChunk).toHaveBeenCalledTimes(2);
       expect(onStdoutChunk).toHaveBeenNthCalledWith(1, 'line-1\n');
       expect(onStdoutChunk).toHaveBeenNthCalledWith(2, 'line-3\n');
-      expect(collector.getOutput()).toBe('line-1\nline-2\nline-3\n');
+      expect(collector.getOutput().stdout).toBe('line-1\nline-2\nline-3\n');
     });
   });
 

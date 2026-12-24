@@ -66,7 +66,7 @@ flowchart LR
 - Never enqueue decrypted variables or persist them in capacity/job payloads.
 - File variables use the supported upload path and size/type controls. They are not serialized into CLI config.
 - Playwright and k6 variable/file semantics differ. In k6, `readFile()` is unsupported; use `open(getFile('KEY'))` during init.
-- Redact resolved secret values from stdout, stderr, execution logs, notifications, traces, and error objects.
+- Redact resolved secret values from stdout, stderr, execution logs, notifications, traces, and error objects. Run console text goes through `redactConsoleText` (stored) or `createSecretStream` (live) in `worker/src/common/utils/secret-stream.ts`: both use the same masker, so they cannot differ. It looks past at most 128 characters of escape codes in a row, which bounds what live output holds back. Report files go through `scrubSecretsFromReportDir`, which also finds secrets with escape codes inside them.
 
 ## Input, browser, and network security
 

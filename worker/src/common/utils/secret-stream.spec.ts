@@ -4,8 +4,9 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   createSecretStream,
-  maskSecrets,
   readZip,
+  OUTPUT_TRUNCATED_NOTE,
+  redactConsoleText,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from './secret-stream';
@@ -86,6 +87,48 @@ describe('scrubSecretsFromReportDir', () => {
     expect(await fsp.readFile(path.join(dir, 'index.html'), 'utf8')).toBe(
       'raw [SECRET] / esc [SECRET]',
     );
+  });
+
+  it('scrubs secrets that overlap', async () => {
+    const overlapping = { A: 'first-shared', B: 'shared-end', C: 'x/first' };
+    const text = 'GET /x/first-shared-end ok';
+    for (const file of ['index.html', 'report.json'])
+      await fsp.writeFile(path.join(dir, file), text);
+    await scrubSecretsFromReportDir(dir, overlapping);
+    for (const file of ['index.html', 'report.json'])
+      expect(await fsp.readFile(path.join(dir, file), 'utf8')).toBe(
+        'GET /[SECRET] ok',
+      );
+  });
+
+  it('scrubs a secret with colour codes inside it, as Playwright shows the part of a value that differs', async () => {
+    const token = { TOKEN: 'tok-8f3kd92jQx71' };
+    const message =
+      'Expected: \u001b[32m"tok-8f3k\u001b[7mZ\u001b[27m92jQx71"\u001b[39m\nReceived: \u001b[31m"tok-8f3k\u001b[7md\u001b[27m92jQx71"\u001b[39m';
+    const masked = message.replace(/tok-8f3k\S{4}d\S{5}92jQx71/, '[SECRET]');
+    const long = '\u001b[1m'.repeat(1000);
+    const files = {
+      'report.json': [
+        JSON.stringify({ message }),
+        JSON.stringify({ message: masked }),
+      ],
+      'error.txt': [message, masked],
+      'long.txt': [
+        `a tok-${long}8f3kd92jQx71 b ${long}`,
+        `a [SECRET] b ${long}`,
+      ],
+      // Long texts are searched in parts of this size.
+      'border.txt': [
+        `${'x'.repeat(1024 * 1024 - 8)}tok-8f3k\u001b[7md\u001b[27m92jQx71 b`,
+        `${'x'.repeat(1024 * 1024 - 8)}[SECRET] b`,
+      ],
+      'clean.json': [JSON.stringify({ long }), JSON.stringify({ long })],
+    };
+    for (const [file, [text]] of Object.entries(files))
+      await fsp.writeFile(path.join(dir, file), text);
+    await scrubSecretsFromReportDir(dir, token);
+    for (const [file, [, expected]] of Object.entries(files))
+      expect(await fsp.readFile(path.join(dir, file), 'utf8')).toBe(expected);
   });
 
   it('scrubs secrets inside the zip Playwright embeds in index.html', async () => {
@@ -257,7 +300,7 @@ describe('withEncodedSecretsBlob', () => {
   });
 });
 
-describe('maskSecrets', () => {
+describe('redactConsoleText', () => {
   it('masks every character of every occurrence, also where secrets overlap or repeat', () => {
     // All texts of 9 characters and secrets of up to 5 over two letters, against a plain search at every position.
     const words = (length: number) =>
@@ -280,18 +323,229 @@ describe('maskSecrets', () => {
       secrets.forEach((secret, i) => {
         const used = [secret, secrets[(i * 7 + 3) % secrets.length]];
         for (const list of [[secret], used])
-          if (maskSecrets(text, list) !== expected(text, list))
+          if (
+            redactConsoleText(text, Object.fromEntries(list.entries())) !==
+            expected(text, list)
+          )
             throw new Error(`${text} with ${list.join()}`);
       });
-    expect(maskSecrets('a.b 31 a.b', ['a.b', ''])).toBe('[SECRET] 31 [SECRET]');
-    expect(maskSecrets('', ['a'])).toBe('');
+    expect(redactConsoleText('a.b 31 a.b', { A: 'a.b', B: '' })).toBe(
+      '[SECRET] 31 [SECRET]',
+    );
+    expect(redactConsoleText('', { A: 'a' })).toBe('');
   });
 
   it('stays fast for a long repetitive secret in long output', () => {
     const text = 'a'.repeat(2 * 1024 * 1024);
     const started = performance.now();
-    expect(maskSecrets(text, ['a'.repeat(8192)])).toBe('[SECRET]');
-    // About 20 ms; comparing the secret again at every position takes seconds.
+    expect(redactConsoleText(text, { A: 'a'.repeat(8192) })).toBe('[SECRET]');
+    // About 60 ms; comparing the secret again at every position takes about 7 seconds.
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('stays fast for long output with many colour codes', () => {
+    const text = '\u001b[32mok\u001b[39m step\n'.repeat(50_000);
+    const started = performance.now();
+    expect(redactConsoleText(text, { A: 'token123' })).toBe(text);
+    // About 50 ms; searching for the next secret again at every code takes tens of seconds.
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it.each([
+    ['URL', 'https://x.test/?k=p%40ss%20w%2Frd! end'],
+    ['lower-case URL', 'https://x.test/?k=p%40ss%20w%2frd! end'],
+    ['query string', 'https://x.test/?k=p%40ss+w%2Frd%21 end'],
+    ['base64', 'Basic cEBzcyB3L3JkIQ== end'],
+    ['unpadded base64', 'Basic cEBzcyB3L3JkIQ end'],
+  ])('masks a secret that is %s encoded', (_name, text) => {
+    const out = redactConsoleText(text, { PASSWORD: 'p@ss w/rd!' });
+    expect(out).toMatch(/^(https:\/\/x\.test\/\?k=|Basic )\[SECRET\] end$/);
+  });
+
+  it.each(['base64', 'base64url'] as const)(
+    'masks a secret inside a longer text that is %s encoded, as in a basic login header',
+    (encoding) => {
+      const secret = 'p>ss?w0rd~~é';
+      for (const before of ['', 'u:', 'me:', 'user:'])
+        for (const after of ['', '\n', ':x', ':xy']) {
+          const text = Buffer.from(before + secret + after).toString(encoding);
+          const out = redactConsoleText(`Basic ${text} end`, { T: secret });
+          expect(out).toMatch(/^Basic [\w+/-]*\[SECRET\][\w+/=-]* end$/);
+          // What stays decodes to the text around the secret and at most a part of one character on each side.
+          const [head, tail] = out.slice(6, -4).split('[SECRET]');
+          expect(head.length).toBeLessThanOrEqual(
+            Math.ceil((Buffer.byteLength(before) * 8) / 6),
+          );
+          expect(tail.replace(/=+$/, '').length).toBeLessThanOrEqual(
+            Math.ceil((Buffer.byteLength(after) * 8) / 6) + 1,
+          );
+        }
+    },
+  );
+
+  it('does not look for a short secret inside longer encoded text', () => {
+    // "test1" inside "a test1" would be the five characters "ZXN0M".
+    const text = Buffer.from('a test1').toString('base64');
+    expect(redactConsoleText(text, { T: 'test1' })).toBe(text);
+  });
+
+  it('masks unpadded base64 that has characters base64url replaces', () => {
+    expect(redactConsoleText('fn5+YWJjZA end', { T: '~~~abcd' })).toBe(
+      '[SECRET] end',
+    );
+  });
+
+  it('does not mask ordinary words for the encoded form of a very short secret', () => {
+    expect(redactConsoleText('RabbitMQ 1', { FLAG: '1' })).toBe(
+      'RabbitMQ [SECRET]',
+    );
+  });
+
+  it.each([
+    ['Hunter2pass', '\u001b[Hunter2pass end', '\u001b[[SECRET] end'],
+    ['mysecret', '\u001b[31mysecret end', '\u001b[31[SECRET] end'],
+    ['[Abc12345', '\u001b[Abc12345 end', '\u001b[SECRET] end'],
+    ['123456', '\u001b[123456m end', '\u001b[[SECRET]m end'],
+  ])(
+    'masks %s where a broken escape takes in its start',
+    (secret, text, out) => {
+      expect(redactConsoleText(text, { T: secret })).toBe(out);
+    },
+  );
+
+  it('masks a secret with colour codes inside it and leaves other colours alone', () => {
+    const mask = (text: string) => redactConsoleText(text, { T: 'token123' });
+    expect(mask('\u001b[32mok\u001b[39m token\u001b[31m123 end')).toBe(
+      '\u001b[32mok\u001b[39m [SECRET]\u001b[0m end',
+    );
+    expect(mask('\u001b[31mtoken123\u001b[39m end')).toBe(
+      '\u001b[31m[SECRET]\u001b[39m end',
+    );
+  });
+});
+
+describe('live console output', () => {
+  const live = async (secrets: Record<string, string>, chunks: string[]) => {
+    const out: string[] = [];
+    const stream = createSecretStream(secrets, async (text) => {
+      out.push(text);
+    });
+    for (const chunk of chunks) await stream.write(chunk);
+    await stream.flush();
+    return out.join('');
+  };
+
+  it('is masked like the stored output wherever the chunks are cut', async () => {
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    // The quote matters: its other encoded forms do not start with the character itself.
+    const parts = ['a', 'b', '"', '1', 'm', '[', '\u001b', '\u001b[31m'];
+    const word = (length: number) =>
+      Array.from({ length }, () => parts[random(parts.length)]).join('');
+    for (let n = 0; n < 4000; n++) {
+      const secrets = {
+        A: word(1 + random(4)),
+        B: word(1 + random(5)),
+      };
+      const text = word(16);
+      const chunks: string[] = [];
+      for (let at = 0; at < text.length;) {
+        const size = 1 + random(6);
+        chunks.push(text.slice(at, at + size));
+        at += size;
+      }
+      const stored = redactConsoleText(text, secrets);
+      if ((await live(secrets, chunks)) !== stored)
+        throw new Error(JSON.stringify({ secrets, chunks, stored }));
+    }
+  });
+
+  it('masks an encoded secret cut between two chunks', async () => {
+    expect(
+      await live({ T: 'p@ss/word' }, ['GET /?t=p%40ss', '%2Fword HTTP']),
+    ).toBe('GET /?t=[SECRET] HTTP');
+  });
+
+  it('shows text at once that cannot become a secret, also after a masked one', async () => {
+    const out: string[] = [];
+    const stream = createSecretStream({ T: 'aa' }, async (text) => {
+      out.push(text);
+    });
+    await stream.write('x aaaaaa');
+    expect(out.join('')).toBe('x [SECRET]');
+    await stream.write('a\u001b[0m done');
+    expect(out.join('')).toBe('x [SECRET]\u001b[0m done');
+  });
+
+  it('holds back little and stays fast when a script prints only escapes', async () => {
+    let shown = 0;
+    const stream = createSecretStream({ T: 'token123' }, async (text) => {
+      shown += text.length;
+    });
+    const started = performance.now();
+    await stream.write('t');
+    const chunk = '\u001b[m'.repeat(5_000);
+    for (let n = 0; n < 200; n++) {
+      await stream.write(chunk);
+      expect((n + 1) * chunk.length + 1 - shown).toBeLessThan(200);
+    }
+    // About 50 ms for 3 MB; keeping every escape takes tens of seconds and gigabytes.
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('stays fast when a long secret is printed in tiny pieces', async () => {
+    const secret = Array.from({ length: 4_000 }, (_, n) => `k${n}`).join('');
+    const pieces = secret.match(/.{1,10}/g)!;
+    const started = performance.now();
+    expect(await live({ T: secret }, pieces)).toBe('[SECRET]');
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('stays fast when a long secret is printed line by line in colour', async () => {
+    const lines = Array.from({ length: 2_000 }, (_, n) =>
+      `${n}`.padEnd(64, 'x'),
+    );
+    const cpu = process.cpuUsage();
+    const out = await live(
+      { T: lines.join('\n') },
+      lines.map((line, n) => `\u001b[31m${line}${n < 1_999 ? '\n' : ''}`),
+    );
+    expect(out).toBe('\u001b[31m[SECRET]\u001b[0m');
+    // About 0.3 s; searching everything again for every line takes over 10 s.
+    expect(process.cpuUsage(cpu).user / 1000).toBeLessThan(3000);
+  });
+
+  it.each([
+    ['x'.repeat(5000), 'no'],
+    ['x'.repeat(2500) + '\u001b[1m' + 'x'.repeat(2500), 'no\n'],
+  ])(
+    'shows text at once when a long partial match ends',
+    async (start, end) => {
+      const shown: string[] = [];
+      const stream = createSecretStream(
+        { T: 'x'.repeat(8192) + 'b' },
+        async (text) => {
+          shown.push(text);
+        },
+      );
+      await stream.write(start);
+      expect(shown.join('')).toBe('');
+      await stream.write(end);
+      expect(shown.join('')).toBe(start + end);
+    },
+  );
+
+  it.each([
+    ['token-', '1234567', 'the start of a secret'],
+    ['dG9rZW4', '1234567', 'the start of an encoded one'],
+    ['tok\u001b[31men', '1234567', 'the start of one with a colour code'],
+  ])('drops %j where the size limit cut the output: %s%s', (start) => {
+    const secrets = { T: 'token-1234567' };
+    expect(redactConsoleText(`line one\n${start}`, secrets, true)).toBe(
+      `line one\n${OUTPUT_TRUNCATED_NOTE}`,
+    );
+    // A script that prints the note itself keeps its output.
+    const printed = `line one\n${start}${OUTPUT_TRUNCATED_NOTE}`;
+    expect(redactConsoleText(printed, secrets)).toBe(printed);
   });
 });
