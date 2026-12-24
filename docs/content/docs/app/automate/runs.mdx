@@ -20,6 +20,8 @@ Every test or job execution creates a run with results, logs and artifacts.
 | **Queued** | Waiting to execute |
 | **Blocked** | Execution denied by access or spending controls |
 
+A run that loses its runner partway, for example during a restart, ends with the message **Interrupted by worker restart**. It is not run again and sends no alert.
+
 ## View runs
 
 Open **Check → Runs** and select a run. The list shows the newest 1000 runs, and search and filters cover only those.

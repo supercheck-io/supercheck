@@ -35,6 +35,7 @@ flowchart LR
 - Return `401` when identity is absent/invalid and `403` when an authenticated identity lacks permission.
 - Permission failures from `AuthError` return `403`, never a hard-coded `401`. Status page unsubscribe links are signed tokens only (the legacy `unsubscribe_token` column was dropped in 0056) and subscriber webhook secrets exist only encrypted (`webhook_secret_encrypted`).
 - An authenticator code is accepted once: `claimTotpCode` in `app/src/lib/auth/two-factor.ts` records the last accepted step on `two_factor.last_totp_step`. Any new check of an authenticator code must go through it, and a used code gets the same answer and attempt count as a wrong one.
+- End a person's sessions with `sessionsHeldBy(userId)` (`app/src/lib/security/user-sessions.ts`), never by `session.userId` alone: a session that is impersonating carries the other user's id.
 - Session cookies retain secure, HTTP-only, same-site, domain, expiration, revocation, and proxy-aware behavior.
 - OAuth redirect URLs must exactly match provider configuration. GitHub applications require access to user email; Google requires configured consent and callback URLs.
 

@@ -60,7 +60,7 @@ Pick an hourly, daily, weekly, monthly or yearly time, or leave the schedule emp
 
 | Setting | Description |
 |---------|-------------|
-| **Job failures** | Notify when any test in the job fails |
+| **Job failures** | Notify when any test in the job fails, or when a run fails before it can start |
 | **Job success completion** | Notify when all tests pass (optional) |
 | **Job timeouts** | Notify if the job exceeds its maximum execution time |
 | **Notification Channels** | Email, Slack, Discord, Telegram, Microsoft Teams or webhook |
@@ -233,7 +233,7 @@ k6 scripts are rejected when a literal `vus`, `maxVUs`, `preAllocatedVUs`, `star
 <Accordions>
 <Accordion title="Notification contents" id="notification-contents">
 
-Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on.
+Every notification has the job name, project, duration and a report link. A failure adds a short reason, such as the first failed test or the crossed k6 thresholds. The report lists every failed test and its errors. When a job reaches its execution limit it is stopped, partial results are saved and the notification says how long the limit was. With **Job timeouts** on it is sent as a timeout, otherwise as a failure if **Job failures** is on. A run that is cancelled, or [interrupted](/docs/app/automate/runs#run-status) by Supercheck, sends no alert.
 
 </Accordion>
 <Accordion title="Deleting jobs" id="deleting-jobs">
