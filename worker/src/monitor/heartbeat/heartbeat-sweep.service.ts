@@ -75,6 +75,8 @@ export type HeartbeatDecision = {
   finish: HeartbeatFinish;
 };
 
+/** Attempts to deliver one alert, one per lease (3 minutes): the same number a channel gets per alert. */
+const MAX_ALERT_ATTEMPTS = 5;
 const DAY_MS = 24 * 60 * 60_000;
 const FAIL_REASON = 'Job reported failure';
 
@@ -232,6 +234,14 @@ export function decideHeartbeat(
 
   if (now > deadline) {
     const lastMissedAt = toMs(state.lastMissedAt);
+    // This miss is stored already and its alert still has to go out: judge it again as it was observed. An entry
+    // from before the last ping, resume or finished miss belongs to something else.
+    const retryAt = toMs(state.alertRetry?.at);
+    const observedMs =
+      retryAt !== null &&
+      retryAt > Math.max(last, lastMissedAt ?? Number.NEGATIVE_INFINITY)
+        ? retryAt
+        : now;
     // One missed row per interval, unless the last one's alert was held by maintenance that is over.
     if (
       lastMissedAt !== null &&
@@ -239,12 +249,12 @@ export function decideHeartbeat(
       !heldMissReleased
     )
       return { finish };
-    finish.lastMissedAt = new Date(now).toISOString();
+    finish.lastMissedAt = new Date(observedMs).toISOString();
     return {
       result: {
         kind: 'missed',
         isUp: false,
-        checkedAt: new Date(now),
+        checkedAt: new Date(observedMs),
         reason: `No ping received in the expected interval (${formatMinutes(monitor.frequencyMinutes)}) or the grace period after it (${formatMinutes(graceMinutes)}).`,
       },
       finish,
@@ -528,7 +538,28 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
             ...(isUp ? {} : { errorMessage: reason }),
           },
         };
-        await this.monitorService.recordExternalResult(monitor, result);
+        const attempts =
+          state.alertRetry?.at === checkedAt.toISOString()
+            ? state.alertRetry.attempts
+            : 0;
+        const { deliveryFailed } =
+          await this.monitorService.recordExternalResult(monitor, result, {
+            alreadyStored: attempts > 0,
+          });
+        if (deliveryFailed) {
+          if (attempts + 1 < MAX_ALERT_ATTEMPTS) {
+            // Not finished: the lease runs out and the alert is tried again. Otherwise the next try would be the
+            // next ping or miss, for a daily job a day later.
+            await this.rememberAlertRetry(monitor, {
+              at: checkedAt.toISOString(),
+              attempts: attempts + 1,
+            });
+            return;
+          }
+          this.logger.error(
+            `Giving up delivering the alert for heartbeat ${monitor.id} after ${attempts + 1} failed attempts`,
+          );
+        }
         // The alert service holds a miss observed in maintenance; remember it so the end of the window
         // re-checks at once instead of up to one interval later (a day, for a daily job).
         if (kind === 'missed')
@@ -616,6 +647,22 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Notes the undelivered alert while this sweep still holds the lease, and keeps the lease. */
+  private async rememberAlertRetry(
+    monitor: HeartbeatMonitor,
+    retry: { at: string; attempts: number },
+  ): Promise<void> {
+    const monitors = schema.monitors;
+    await this.dbService.db
+      .update(monitors)
+      .set({
+        heartbeatState: sql`coalesce(${monitors.heartbeatState}, '{}'::jsonb) || jsonb_build_object('alertRetry', ${JSON.stringify(retry)}::jsonb)`,
+      })
+      .where(
+        sql`${monitors.id} = ${monitor.id} AND ${monitors.heartbeatState}->>'leaseUntil' = ${monitor.heartbeatState?.leaseUntil ?? null}::text`,
+      );
+  }
+
   /** Writes the sweep's keys on top of the row's current state and releases this sweep's lease. */
   private async finish(
     monitor: HeartbeatMonitor,
@@ -625,7 +672,7 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
     const current = sql`coalesce(${monitors.heartbeatState}, '{}'::jsonb)`;
     const lease = monitor.heartbeatState?.leaseUntil ?? null;
     // Only our own lease is released: an expired one may already belong to another worker.
-    let base = sql`(CASE WHEN ${current}->>'leaseUntil' = ${lease}::text THEN ${current} - 'leaseUntil' ELSE ${current} END)`;
+    let base = sql`(CASE WHEN ${current}->>'leaseUntil' = ${lease}::text THEN ${current} - 'leaseUntil' - 'alertRetry' ELSE ${current} END)`;
     if (finish.newPing)
       // A ping ends the miss episode: the next miss is a new one, whatever the gap to the last.
       base = sql`(${base} - 'lateEpisodeKey' - 'deadlineShiftMs' - 'missHeld' - 'lastMissedAt')`;

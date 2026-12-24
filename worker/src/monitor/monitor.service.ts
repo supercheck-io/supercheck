@@ -1017,16 +1017,18 @@ export class MonitorService {
    * Records a result observed outside a check (the heartbeat sweep) through the single-location path:
    * result row with its counters and outage key, monitor status, then threshold evaluation and alerts.
    * Holds no lock on the monitor row. Throws when the row cannot be saved, so the caller retries.
+   * Returns whether an alert was due that no channel accepted; the caller repeats it with `alreadyStored`.
    */
   async recordExternalResult(
     monitor: { id: string },
     result: MonitorExecutionResult,
     /** The row is already stored (a retry after a failed status write): only update status and alert from it. */
     options: { alreadyStored?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<{ deliveryFailed: boolean }> {
     const current = await this.getMonitorById(monitor.id);
     // Paused or disabled after the caller read it: nothing is recorded.
-    if (!current || current.status === 'paused' || !current.enabled) return;
+    if (!current || current.status === 'paused' || !current.enabled)
+      return { deliveryFailed: false };
     // A heartbeat goes back to pending on resume or restore, and a new one may first report /fail. Its first
     // missed run or /fail is a real outage: a new failure sequence (counters and outage key not carried over from
     // before a pause), alerted as from up. A first ping (pending -> up) still does not alert.
@@ -1037,7 +1039,7 @@ export class MonitorService {
     const resultId = options.alreadyStored
       ? undefined
       : await this.insertResultWithRetry(result, freshOutage);
-    if (!options.alreadyStored && !resultId) return;
+    if (!options.alreadyStored && !resultId) return { deliveryFailed: false };
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).
@@ -1048,7 +1050,7 @@ export class MonitorService {
       true,
     );
     const previousStatus = freshOutage ? 'up' : current.status;
-    await this.evaluateAndSendAlert({
+    const outcome = await this.evaluateAndSendAlert({
       monitorId: current.id,
       monitor: current,
       previousStatus,
@@ -1069,6 +1071,7 @@ export class MonitorService {
         ],
       },
     });
+    return { deliveryFailed: outcome.deliveryFailed === true };
   }
 
   private isMultiLocationEvaluation(
