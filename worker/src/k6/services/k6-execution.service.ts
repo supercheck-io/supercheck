@@ -14,7 +14,6 @@ import {
   createSecretStream,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
-  redactSecretsInJson,
 } from '../../common/utils/secret-stream';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -868,8 +867,7 @@ export class K6ExecutionService {
         durationMs: Date.now() - startTime,
         billableMs: totalBillableMs,
         billingVirtualUsers,
-        // Stored, shown and sent to AI analysis. The verdict above reads the original names.
-        summary: redactSecretsInJson(summary, redactionSecrets),
+        summary,
         thresholdsPassed,
         reportUrl,
         summaryUrl,

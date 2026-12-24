@@ -1590,13 +1590,6 @@ describe('K6ExecutionService', () => {
       expect(result.error).toBe(
         '1 threshold crossed: http_req_duration{url:https://api.test/?key=[SECRET]} p(95)<600. See the report for details.',
       );
-      expect(result.summary).toEqual({
-        metrics: {
-          'http_req_duration{url:https://api.test/?key=[SECRET]}': {
-            thresholds: { 'p(95)<600': true },
-          },
-        },
-      });
     });
 
     it('writes the summary as the report and links the console log when the dashboard wrote no HTML', async () => {
