@@ -2477,7 +2477,7 @@ describe('ContainerExecutorService', () => {
             jest.fn(),
           ),
         ).rejects.toThrow('request timed out');
-        expect(evidence.finishedAtMs).toBe(base);
+        expect(computeBillableMs(evidence)).toBe(10_000);
       } finally {
         clock.mockRestore();
       }
@@ -4020,6 +4020,169 @@ describe('ContainerExecutorService', () => {
       await jest.advanceTimersByTimeAsync(25_000);
       await expect(outcome).resolves.toMatchObject({ exitCode: 0 });
       expect(computeBillableMs(evidence, 60_000)).toBe(5_000);
+    });
+
+    // Seconds from the start of the wait. The API is away from `away[0]` to `away[1]`.
+    it.each([
+      ['began before the container did', [0, 60], [50, 75], 15],
+      ['was still on when the container crashed', [20, 100], [10, 30], 10],
+      ['lay inside the run', [20, 40], [10, 70], 40],
+    ])(
+      'takes only the time the container ran off the bill when the outage %s',
+      async (_when, away, ran, billed) => {
+        jest.useFakeTimers();
+        const base = Date.now();
+        const at = (seconds: number) => new Date(base + seconds * 1000);
+        const evidence = { startedAtMs: null, finishedAtMs: null };
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
+        usePodReads(
+          jest.fn(async () => {
+            const now = (Date.now() - base) / 1000;
+            if (now >= away[0] && now < away[1])
+              throw new Error('ECONNREFUSED');
+            if (now < ran[0]) return podState({ waiting: {} });
+            if (now < ran[1])
+              return podState({ running: { startedAt: at(ran[0]) } });
+            return podState({
+              terminated: {
+                exitCode: 1,
+                startedAt: at(ran[0]),
+                finishedAt: at(ran[1]),
+              },
+            });
+          }),
+        );
+        const outcome = service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          300_000,
+          evidence,
+          jest.fn().mockResolvedValue(undefined),
+        );
+        await jest.advanceTimersByTimeAsync(120_000);
+        await outcome;
+        // An outage is noticed, and seen to end, at the next poll.
+        const seconds = computeBillableMs(evidence, 300_000) / 1000;
+        expect(Math.abs(seconds - billed)).toBeLessThanOrEqual(3);
+      },
+    );
+
+    it('does not bill the wait when the pod is gone once the API is back', async () => {
+      jest.useFakeTimers();
+      const base = Date.now();
+      const evidence = { startedAtMs: null, finishedAtMs: null };
+      service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
+      usePodReads(
+        jest.fn(async () => {
+          const now = Date.now() - base;
+          if (now < 10_000)
+            return podState({ running: { startedAt: new Date(base) } });
+          if (now < 100_000) throw new Error('ECONNREFUSED');
+          throw Object.assign(new Error('not found'), { code: 404 });
+        }),
+      );
+      const outcome = service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        600_000,
+        evidence,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      await jest.advanceTimersByTimeAsync(120_000);
+      await expect(outcome).resolves.toMatchObject({ podLost: true });
+      expect(computeBillableMs(evidence, 600_000)).toBeLessThan(15_000);
+    });
+
+    it.each([
+      ['copying the report', 15_000, 0],
+      ['telling the pod to exit', 0, 15_000],
+      ['both, one after the other', 9_000, 9_000],
+    ])(
+      'does not bill a finished test for an outage while %s',
+      async (_what, copyAway, signalAway) => {
+        jest.useFakeTimers();
+        const base = Date.now();
+        const evidence = { startedAtMs: null, finishedAtMs: null };
+        let exitedAt = 0;
+        usePodReads(
+          jest.fn(async () => {
+            const startedAt = new Date(base - 60_000);
+            return podState(
+              exitedAt
+                ? {
+                    terminated: {
+                      exitCode: 0,
+                      startedAt,
+                      finishedAt: new Date(exitedAt),
+                    },
+                  }
+                : { running: { startedAt } },
+            );
+          }),
+        );
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(0);
+        service['capturePodTarStream'] = jest.fn(async () => {
+          if (Date.now() < base + copyAway) throw new Error('ECONNREFUSED');
+          return Buffer.alloc(0);
+        });
+        service['signalExecutionExit'] = jest.fn(async () => {
+          if (Date.now() < base + copyAway + signalAway)
+            throw new Error('ECONNREFUSED');
+          exitedAt = Date.now();
+        });
+        const outcome = service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          300_000,
+          evidence,
+          () =>
+            service['extractPodArtifacts'](
+              'pod',
+              '/tmp/run/report',
+              '/tmp/none',
+              '/tmp/run',
+              evidence,
+            ),
+        );
+        await jest.advanceTimersByTimeAsync(60_000);
+        await expect(outcome).resolves.toMatchObject({ exitCode: 0 });
+        expect(computeBillableMs(evidence, 300_000)).toBe(60_000);
+      },
+    );
+
+    it('does not bill the retries of a report copy that never works', async () => {
+      jest.useFakeTimers();
+      const evidence = { startedAtMs: Date.now() - 60_000, finishedAtMs: null };
+      service['capturePodTarStream'] = jest
+        .fn()
+        .mockRejectedValue(new Error('ECONNREFUSED'));
+      const failure = expect(
+        service['extractPodArtifacts'](
+          'pod',
+          '/tmp/run/report',
+          '/tmp/none',
+          '/tmp/run',
+          evidence,
+        ),
+      ).rejects.toThrow('ECONNREFUSED');
+      await jest.advanceTimersByTimeAsync(130_000);
+      await failure;
+      expect(computeBillableMs(evidence, 300_000)).toBe(60_000);
+    });
+
+    it('takes overlapping outages off the bill once', () => {
+      const base = Date.now();
+      expect(
+        computeBillableMs({
+          startedAtMs: base,
+          finishedAtMs: base + 100_000,
+          outages: [
+            [base + 30_000, base + 60_000],
+            [base + 20_000, base + 50_000],
+            [base + 90_000, Infinity],
+          ],
+        }),
+      ).toBe(50_000);
     });
 
     it('reads the real result when the API is away at the deadline', async () => {
