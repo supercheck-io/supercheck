@@ -161,6 +161,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Restoring a backup on another server.** `backup.sh --restore` now restores the files into the storage Supercheck uses when the backup had another project name. It keeps the server's own addresses and ports, so a backup from a multi-server setup no longer fails half-way. It also checks the settings before it changes anything.
 - **Error messages in dark mode.** Form errors, error boxes, delete entries in menus and the red border of an invalid field are now easy to read in dark mode. In light mode the red is a little darker.
 - **Empty lists on phones.** Messages such as "No results" now stay in view when a list is wider than the screen. They used to sit outside the visible part.
+- **Organization members and projects.** When the member or project list cannot be loaded, the **Organization** page now says so and offers a retry. It used to show an empty list and treat an owner as a viewer.
 
 ### Security
 
