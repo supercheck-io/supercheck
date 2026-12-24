@@ -742,6 +742,10 @@ const linkedSourceMatch = (source: SourceRef) =>
 
 const triggerSourceMatch = (source: SourceRef) => and(linkedSourceMatch(source), eq(sreIncidentAlerts.role, "trigger"));
 
+/** In a query on incidents: an alert opened it, also when a person made the incident from that alert. */
+const openedByAlert = () =>
+  sql`exists (select 1 from ${sreIncidentAlerts} opener where opener.incident_id = ${sreIncidents.id} and opener.role = 'trigger')`;
+
 /** In a query that left-joins the alert's monitor and job: false once that check is paused, disabled or deleted. */
 const sourceStillCounts = () =>
   or(
@@ -898,7 +902,7 @@ export async function applySourceRecovery(
         ne(sreIncidents.status, "resolved"),
         recoveryInCurrentOpenPeriod(sql`${source.recoveredAt.toISOString()}::timestamptz`),
         // Never end what a person declared because a check that joined it recovered.
-        or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
+        or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
       ),
     )
     .orderBy(desc(sreIncidentAlerts.role)); // "trigger" before "related", which the loop below keeps
@@ -1082,7 +1086,7 @@ export async function resolveIncidentsOfDeletedSource(tx: Executor, source: Sour
         eq(sreIncidents.organizationId, source.organizationId),
         eq(sreIncidents.projectId, source.projectId),
         // Same rule as a recovery: a check that joined what a person declared never ends it.
-        or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
+        or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
         eq(sreAlertEvents.sourceType, source.sourceType),
         eq(sreAlertEvents.sourceId, source.sourceId),
         ne(sreIncidents.status, "resolved"),

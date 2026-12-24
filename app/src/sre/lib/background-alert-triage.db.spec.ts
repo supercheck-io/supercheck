@@ -27,7 +27,7 @@ import { getTriageSkippedReason, recordAutoInvestigationRefused, recordTriageSki
 import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
-import { resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { resolveIncident, resolveIncidentsOfDeletedSource } from "@/lib/sre/incident-lifecycle";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -644,11 +644,29 @@ describe("an incident that groups two failing checks", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it("ends an incident a person opened from an alert when the joined check recovers last", async () => {
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
+    await recovery(monitorId, minutes(5));
+    expect((await incidents())[0].status).toBe("triggered");
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("ends an incident a person opened from an alert when the last failing check is deleted", async () => {
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
+    await recovery(monitorId, minutes(5));
+    await setMonitor(secondId, { deletingAt: new Date() });
+    await mockDatabase.transaction((tx) => resolveIncidentsOfDeletedSource(tx, { organizationId: orgId, projectId, sourceType: "monitor", sourceId: secondId, targetName: "Checkout API EU" }));
+    expect(await incidents()).toMatchObject([{ status: "resolved", resolutionSummary: "Resolved automatically: Checkout API EU was deleted." }]);
+  });
+
   it("never ends an incident a person declared", async () => {
     await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
     await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "related" });
     await recovery(monitorId, minutes(5));
     await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+    await mockDatabase.transaction((tx) => resolveIncidentsOfDeletedSource(tx, { organizationId: orgId, projectId, sourceType: "monitor", sourceId: secondId, targetName: "Checkout API EU" }));
     expect((await incidents())[0].status).toBe("triggered");
   });
 });
