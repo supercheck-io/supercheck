@@ -148,7 +148,7 @@ export function ConnectorCredentialDialog({
                   ? { email: atlassianEmail.trim() }
                   : {}),
               },
-      });
+      }).catch(() => ({ success: false as const, error: "Could not save the credential. Try again." }));
 
       if (!result.success) {
         toast.error(result.error);

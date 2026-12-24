@@ -243,7 +243,7 @@ export function SreAiConsole({
     }
 
     startArchiveTransition(async () => {
-      const result = await archiveSreCopilotChat({ conversationId });
+      const result = await archiveSreCopilotChat({ conversationId }).catch(() => ({ success: false as const, error: "Could not archive the session. Try again." }));
       setConfirmingArchive(false);
       if (!result.success) {
         toast.error(result.error);

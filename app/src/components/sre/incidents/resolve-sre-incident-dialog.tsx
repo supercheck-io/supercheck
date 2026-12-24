@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
   getSreIncidentAnalyticsQueryKey,
@@ -115,6 +116,7 @@ export function ResolveSreIncidentDialog({
             getSreIncidentTimelineQueryKey(projectId, incidentId),
             getSreIncidentsQueryKey(projectId),
             getSreIncidentAnalyticsQueryKey(projectId),
+            getOpenIncidentsQueryKey(projectId),
           ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
         );
       } catch {

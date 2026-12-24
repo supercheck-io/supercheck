@@ -88,7 +88,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
 
   const discover = () =>
     startTransition(async () => {
-      const result = await discoverSreMcpTools({ id: connector.id });
+      const result = await discoverSreMcpTools({ id: connector.id }).catch(() => ({ success: false as const, error: "Could not load the tools. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -126,7 +126,7 @@ export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialog
         }
         tools.push({ name, fixedArguments });
       }
-      const result = await saveSreMcpToolAllowlist({ id: connector.id, tools });
+      const result = await saveSreMcpToolAllowlist({ id: connector.id, tools }).catch(() => ({ success: false as const, error: "Could not save the tools. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;

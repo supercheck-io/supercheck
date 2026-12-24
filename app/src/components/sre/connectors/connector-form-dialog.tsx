@@ -221,7 +221,7 @@ export function ConnectorFormDialog({
                     },
                   }
                 : undefined,
-      });
+      }).catch(() => ({ success: false as const, error: "Could not confirm that the integration was saved. Check the list before you try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);

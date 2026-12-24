@@ -5,7 +5,17 @@ import { GenerateEvidenceBriefButton } from "./generate-evidence-brief-button";
 const mockInvalidate = jest.fn().mockResolvedValue(undefined);
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: mockInvalidate }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "project-a" }) }));
-jest.mock("@/actions/sre-evidence", () => ({ generateSreEvidenceBrief: jest.fn() }));
+const mockGenerate = jest.fn();
+jest.mock("@/actions/sre-evidence", () => ({ generateSreEvidenceBrief: (...args: unknown[]) => mockGenerate(...args) }));
+jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+
+it("says so and can be pressed again when the server cannot be reached without streaming", async () => {
+  mockGenerate.mockRejectedValue(new TypeError("Failed to fetch"));
+  render(<GenerateEvidenceBriefButton incidentId="incident-a" hasBrief={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Generate brief" }));
+  await waitFor(() => expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith("Could not generate the brief. Try again."));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Generate brief" })).toBeEnabled());
+});
 
 describe("brief stream completion", () => {
   const originalFetch = global.fetch;

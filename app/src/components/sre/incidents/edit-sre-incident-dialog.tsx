@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/form-sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
 import { toDisplayStatus } from "@/lib/sre/incident-status-display";
 import { useProjectContext } from "@/hooks/use-project-context";
 import {
@@ -147,7 +148,7 @@ export function EditSreIncidentDialog({
         primaryServiceId:
           primaryServiceId === noServiceValue ? null : primaryServiceId,
         expected: loaded,
-      });
+      }).catch(() => ({ success: false as const, error: "Could not save the incident. Try again.", fieldErrors: undefined, stale: undefined }));
 
       if (!result.success && result.stale) {
         // Reopening reseeds the form from the latest incident; keeping it open would refuse every save.
@@ -175,6 +176,9 @@ export function EditSreIncidentDialog({
         }),
         queryClient.invalidateQueries({
           queryKey: getSreIncidentAnalyticsQueryKey(projectId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: getOpenIncidentsQueryKey(projectId),
         }),
         queryClient.invalidateQueries({
           queryKey: getSreIncidentTimelineQueryKey(projectId, incident.id),

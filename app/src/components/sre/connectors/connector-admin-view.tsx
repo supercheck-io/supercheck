@@ -420,7 +420,7 @@ export function ConnectorAdminView({
         externalConnectorId: bindingConnectorId,
         serviceIds: bindingServiceId === "all" ? [] : [bindingServiceId],
         metadata: {},
-      });
+      }).catch(() => ({ success: false as const, error: "Could not save the context link. Try again." }));
 
       if (!result.success) {
         toast.error(result.error);
@@ -445,7 +445,7 @@ export function ConnectorAdminView({
     startBindingTransition(async () => {
       const result = await disableSreIntegrationBinding({
         id: disablingBinding.id,
-      });
+      }).catch(() => ({ success: false as const, error: "Could not disable the context link. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;
@@ -644,7 +644,7 @@ export function ConnectorAdminView({
         query: searchQuery,
         timeWindowMinutes: windowMinutes,
         filters: searchFilters,
-      });
+      }).catch(() => ({ success: false as const, error: "The search could not be sent. Check your connection and try again." }));
 
       if (generation !== searchGenerationRef.current) return;
       if (!result.success) {
@@ -662,7 +662,7 @@ export function ConnectorAdminView({
     startJobResultTransition(async () => {
       const result = await getPrivateAgentConnectorJobResult({
         jobId,
-      });
+      }).catch(() => ({ success: false as const, error: "Could not load the result. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;
