@@ -23,6 +23,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` 1 minute to 7 days, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
 - **Clearer errors.** A failed request starts with the server's reason, lists the fields it rejected and suggests a next step where there is one. The JSON output is unchanged.
 - **`diff` and `deploy` list what is not in your config.** Resources that exist only in the project were left out of the plan, which could read "Everything is in sync". They are still kept unless you use `--delete`.
+- **Configs without a full `tests` section.** Test files in the default `_supercheck_/` folders are now found by every command, also when the config sets only `playwright` or only `k6`. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests. Run `supercheck diff` before your first deploy: old local files can replace newer scripts in the project.
 
 ### Fixed
 
@@ -38,7 +39,6 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
 - **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
 - **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
-- **Configs without a `tests` section.** Test files in the default `_supercheck_/` folders are now found by every command. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests.
 - **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
 - **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
 - **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.
