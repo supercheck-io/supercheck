@@ -2,9 +2,6 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { crc32, deflateRawSync, inflateRawSync } from 'zlib';
 
-/** Live output goes through the shared Redis, so one run may send only about as much as its stored console keeps. */
-export const LIVE_CONSOLE_MAX_CHARS = 10 * 1024 * 1024;
-
 /** Hold back only a trailing partial secret, so matches across transport chunks stay private. */
 export function createSecretStream(
   secrets: Record<string, string>,
@@ -38,19 +35,8 @@ export function createSecretStream(
     for (const value of values) text = text.split(value).join('[SECRET]');
     return text;
   };
-  let sent = 0;
-  const send = async (output: string) => {
-    if (!output || sent >= LIVE_CONSOLE_MAX_CHARS) return;
-    sent += output.length;
-    await emit(
-      sent < LIVE_CONSOLE_MAX_CHARS
-        ? redact(output)
-        : `${redact(output)}\n[Supercheck live output stopped at 10 MiB; the run continues]\n`,
-    );
-  };
   return {
     async write(chunk: string) {
-      if (sent >= LIVE_CONSOLE_MAX_CHARS) return;
       pending += chunk;
       let end = pending.length - heldSuffix(pending);
       let previousEnd: number;
@@ -66,12 +52,12 @@ export function createSecretStream(
       } while (end !== previousEnd);
       const output = pending.slice(0, end);
       pending = pending.slice(end);
-      await send(output);
+      if (output) await emit(redact(output));
     },
     async flush() {
       const output = pending;
       pending = '';
-      await send(output);
+      if (output) await emit(redact(output));
     },
   };
 }

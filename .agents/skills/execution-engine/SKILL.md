@@ -74,7 +74,7 @@ flowchart LR
 - Workers resolve current scoped variables immediately before execution and redact values from output.
 - Large scripts/results/artifacts belong in bounded payload/storage paths, not oversized Redis values or unbounded process memory.
 - Artifact upload failures have explicit timeout/retry behavior and cannot leave runs permanently active.
-- Live console output is published to the shared Redis as it arrives, so `createSecretStream` stops it at `LIVE_CONSOLE_MAX_CHARS` per run. The stored console has its own 10 MiB limit, and k6 virtual-user counting still sees every chunk.
+- Live console output is published to the shared Redis as it arrives, so `limitLiveOutput` stops it at `LIVE_OUTPUT_MAX_CHARS` per run. The stored console has its own 10 MiB limit, and k6 virtual-user counting still sees every chunk.
 
 ## Cancellation and failures
 

@@ -567,6 +567,34 @@ describe('K6ExecutionService', () => {
       );
       errorSpy.mockRestore();
     });
+    it('publishes a bounded amount for a script that never stops printing', async () => {
+      const publish = jest.fn().mockResolvedValue(1);
+      const getClient = jest
+        .spyOn(mockRedisService, 'getClient')
+        .mockReturnValue({ publish } as never);
+      mockContainerExecutorService.executeInContainer.mockImplementationOnce(
+        async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          for (let i = 0; i < 20; i++)
+            await options.onStdoutChunk('x'.repeat(1024 * 1024));
+          return { exitCode: 0, stdout: '', stderr: '' };
+        },
+      );
+      await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-flood',
+        'run-flood-abc',
+        {},
+        60000,
+      );
+      expect(publish).toHaveBeenCalledTimes(10);
+      getClient.mockRestore();
+    });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();
       try {
