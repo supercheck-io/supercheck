@@ -204,6 +204,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Edits by two people.** When someone else changed a monitor, a requirement or the same status page setting after you opened it, your save is now refused and your text stays. It used to undo their change without a word. `PUT /api/monitors/{id}` offers the same check with `expectedUpdatedAt`.
 - **Invitations to several projects.** An invitation still works when one of its projects has been deleted.
 - **Unsaved status page settings.** What you typed in **Settings** stays when you look at another tab of the status page.
+- **Editing a status page component.** Saving a component changes only what you edited. It used to write every field back, so it could reset a status that a monitor had set, or undo a change by someone else, while the form was open.
 - **Subscribing twice to a status page.** Subscribing by email now gives the same answer for every address, and says how to change an existing subscription. It used to announce an email that never came.
 - **Subscribe errors in the page's language.** When a subscription is refused, the status page says why in its own language. In Arabic, the **Subscribe** dialog runs from right to left.
 - **Status pages on a phone.** Components, status updates and subscribers no longer make the page scroll sideways.

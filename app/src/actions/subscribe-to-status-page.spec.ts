@@ -646,6 +646,30 @@ describe("public subscribe hardening", () => {
     expect(result).toEqual({ success: false, code, message: expect.any(String) });
   });
 
+  describe("a webhook or Slack subscription is refused with a stable code", () => {
+    const open = { id: pageId, status: "published", allowPageSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true };
+    const webhook = "https://example.com/webhooks/status";
+    const slackUrl = "https://hooks.slack.com/services/T/B/x";
+    it.each([
+      ["the page is gone", "not_available", "webhook", webhook, null, undefined],
+      ["subscriptions are off", "not_available", "webhook", webhook, { ...open, allowPageSubscribers: false }, undefined],
+      ["webhooks are off", "not_available", "webhook", webhook, { ...open, allowWebhookSubscribers: false }, undefined],
+      ["Slack is off", "not_available", "slack", slackUrl, { ...open, allowSlackSubscribers: false }, undefined],
+      ["the webhook is on a private address", "invalid_address", "webhook", "https://10.0.0.1/hook", open, undefined],
+      ["the webhook is subscribed already", "already_subscribed", "webhook", webhook, open, { verifiedAt: new Date() }],
+      ["the limit is reached when a Slack channel comes back", "limit_reached", "slack", slackUrl, { ...open, organizationId: "org" }, { purgeAt: new Date(Date.now() + 86400000) }],
+    ] as const)("when %s", async (_name, code, subscriptionMode, endpoint, page, existing) => {
+      (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue(page);
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(
+        existing && { id: "00000000-0000-4000-8000-000000000777", mode: subscriptionMode, endpoint, verifiedAt: null, purgeAt: null, quarantinedAt: null, ...existing },
+      );
+      if (code === "limit_reached") mockSubscriberLimit.mockResolvedValueOnce({ allowed: false });
+      const result = await subscribeToStatusPage({ statusPageId: pageId, subscriptionMode, endpoint, subscribeToAllComponents: true, subscribeToAllIncidents: false });
+      expect(result).toEqual({ success: false, code, message: expect.any(String) });
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
+  });
+
   describe("Slack channel verification", () => {
     const slack = () =>
       subscribeToStatusPage({

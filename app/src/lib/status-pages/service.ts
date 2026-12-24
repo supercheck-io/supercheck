@@ -1019,8 +1019,8 @@ export async function updateComponent(
     if (validatedData.name !== undefined) updateData.name = validatedData.name;
     if (validatedData.description !== undefined) updateData.description = validatedData.description;
     if (validatedData.status !== undefined) updateData.status = validatedData.status;
-    // A new status set by hand replaces the outage a manual resolve kept, so reconciliation must not reset it. The form
-    // always sends the status, so an unchanged one keeps the suppression. Compared on the locked row, not the read above.
+    // A new status set by hand replaces the outage a manual resolve kept, so reconciliation must not reset it. A client may
+    // send every field, so an unchanged one keeps the suppression. Compared on the locked row, not the read above.
     const suppression =
       validatedData.status === undefined
         ? {}
