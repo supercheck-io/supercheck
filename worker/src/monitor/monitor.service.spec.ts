@@ -732,12 +732,12 @@ describe('MonitorService', () => {
           .mockResolvedValueOnce(down as never)
           .mockRejectedValueOnce(skipped);
         const save = jest
-          .spyOn(service as never, 'saveMonitorResultToDb')
-          .mockResolvedValue(true as never);
+          .spyOn(service as never, 'insertResultWithRetry')
+          .mockRejectedValue(new Error('db down') as never);
         const run = service.executeMonitorWithLocations(mockJobData);
         if (kept) await expect(run).resolves.toEqual([down]);
         else await expect(run).rejects.toBe(skipped);
-        // No verdict without the failing location, but the check that ran stays in the history.
+        // No verdict without the failing location, but the check that ran is saved; a failed save does not re-run it.
         expect(save.mock.calls).toEqual(kept ? [] : [[down]]);
       },
     );
@@ -761,8 +761,8 @@ describe('MonitorService', () => {
         isUp: false,
       });
       jest
-        .spyOn(service as never, 'saveMonitorResultToDb')
-        .mockResolvedValue(true as never);
+        .spyOn(service as never, 'insertResultWithRetry')
+        .mockResolvedValue('id' as never);
       const skipped = new CheckInterruptedError('over the worker limit');
       jest
         .spyOn(service, 'executeMonitor')
