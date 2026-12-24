@@ -24,6 +24,7 @@ import {
   filterFileVariablesToUsedKeys,
 } from '../../common/utils/script-analysis';
 import {
+  consoleRedactor,
   createSecretStream,
   redactConsoleText,
   stripAnsi,
@@ -1717,7 +1718,7 @@ export class ExecutionService implements OnModuleDestroy {
       const tests = await readAgentSummaries(
         await report,
         extractedReportsDir,
-        (text) => redactConsoleText(text, secrets),
+        consoleRedactor(secrets),
       );
       agent = agentMetadata(tests);
     } catch (err) {
@@ -1919,14 +1920,14 @@ export class ExecutionService implements OnModuleDestroy {
     env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    const secrets = withEncodedSecretsBlob(
-      this.decodeRuntimeSecretsFromEnv(env),
-      env,
+    const redact = consoleRedactor(
+      withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
     );
-    // Redacted before the first line is taken: half of a secret with several lines would no longer match.
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match. And both before
+    // and after the escapes go, because a broken one can take the first character of a secret with it.
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (redactConsoleText(stripAnsi(text), secrets)
+        ? (redact(stripAnsi(redact(text)))
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')

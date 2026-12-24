@@ -325,6 +325,18 @@ describe('redactConsoleText', () => {
     );
   });
 
+  it.each([
+    ['Hunter2pass', '\u001b[Hunter2pass end', '\u001b[[SECRET] end'],
+    ['mysecret', '\u001b[31mysecret end', '\u001b[31[SECRET] end'],
+    ['[Abc12345', '\u001b[Abc12345 end', '\u001b[SECRET] end'],
+    ['123456', '\u001b[123456m end', '\u001b[[SECRET]m end'],
+  ])(
+    'masks %s where a broken escape takes in its start',
+    (secret, text, out) => {
+      expect(redactConsoleText(text, { T: secret })).toBe(out);
+    },
+  );
+
   it('masks a secret with colour codes inside it and leaves other colours alone', () => {
     const mask = (text: string) => redactConsoleText(text, { T: 'token123' });
     expect(mask('\u001b[32mok\u001b[39m token\u001b[31m123 end')).toBe(
@@ -350,25 +362,16 @@ describe('live console output', () => {
   it('is masked like the stored output wherever the chunks are cut', async () => {
     let seed = 7;
     const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
-    const parts = [
-      'a',
-      'b',
-      'c',
-      '\u001b[31m',
-      '\u001b[0m',
-      '\u001b',
-      '[',
-      'm',
-    ];
-    const word = (length: number, from: number) =>
-      Array.from({ length }, () => parts[random(from)]).join('');
+    // The quote matters: its other encoded forms do not start with the character itself.
+    const parts = ['a', 'b', '"', '1', 'm', '[', '\u001b', '\u001b[31m'];
+    const word = (length: number) =>
+      Array.from({ length }, () => parts[random(parts.length)]).join('');
     for (let n = 0; n < 4000; n++) {
       const secrets = {
-        A: word(1 + random(4), 2),
-        B: word(1 + random(5), 3),
-        C: word(1 + random(3), 4),
+        A: word(1 + random(4)),
+        B: word(1 + random(5)),
       };
-      const text = word(16, parts.length);
+      const text = word(16);
       const chunks: string[] = [];
       for (let at = 0; at < text.length;) {
         const size = 1 + random(6);
@@ -396,5 +399,29 @@ describe('live console output', () => {
     expect(out.join('')).toBe('x [SECRET]');
     await stream.write('a\u001b[0m done');
     expect(out.join('')).toBe('x [SECRET]\u001b[0m done');
+  });
+
+  it('holds back little and stays fast when a script prints only escapes', async () => {
+    let shown = 0;
+    const stream = createSecretStream({ T: 'token123' }, async (text) => {
+      shown += text.length;
+    });
+    const started = performance.now();
+    await stream.write('t');
+    const chunk = '\u001b[m'.repeat(5_000);
+    for (let n = 0; n < 200; n++) {
+      await stream.write(chunk);
+      expect((n + 1) * chunk.length + 1 - shown).toBeLessThan(200);
+    }
+    // About 50 ms for 3 MB; keeping every escape takes tens of seconds and gigabytes.
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('stays fast when a long secret is printed in tiny pieces', async () => {
+    const secret = Array.from({ length: 4_000 }, (_, n) => `k${n}`).join('');
+    const pieces = secret.match(/.{1,10}/g)!;
+    const started = performance.now();
+    expect(await live({ T: secret }, pieces)).toBe('[SECRET]');
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
