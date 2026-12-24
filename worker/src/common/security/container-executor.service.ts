@@ -697,10 +697,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
       // Its worker died, so nobody else watches for the cancellation. The caller looks again until the Job is gone.
-      if (
-        jobs.length > 0 &&
-        (await this.cancellationService.isCancelled(runId))
-      )
+      if (jobs.length > 0 && (await this.cancellationRequested(runId)))
         for (const job of jobs)
           await this.deleteExecutionJob(job.metadata?.name ?? '');
       return jobs.length > 0;
@@ -742,6 +739,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       // Fail safe: uncertainty must not cause a live run to be marked terminal.
       return true;
     }
+  }
+
+  /** Bounded: with Redis down the lookup waits for it instead of failing, and would hold the caller. */
+  private cancellationRequested(runId: string): Promise<boolean> {
+    return Promise.race([
+      this.cancellationService.isCancelled(runId).catch(() => false),
+      this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
+    ]);
   }
 
   private async listLiveJobs(runId: string): Promise<k8s.V1Job[]> {
@@ -1337,13 +1342,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const podLost = outcome.podLost && !stoppedByDeadline;
       // A cancellation may be requested just before the poller's next look.
       if (podLost && !killed && !deletedByShutdown && options.runId) {
-        // Bounded: with Redis down the lookup waits for it instead of failing, and would hold the run open.
-        const requested = await Promise.race([
-          this.cancellationService
-            .isCancelled(options.runId)
-            .catch(() => false),
-          this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
-        ]);
+        const requested = await this.cancellationRequested(options.runId);
         killed = killed || requested;
       }
       // A pod nobody cancelled was lost with its node, or deleted by shutdown (seen gone or killed first).
