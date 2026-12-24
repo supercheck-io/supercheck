@@ -29,6 +29,7 @@ import {
   parseStagedEvidenceToolName,
   PatternBudgetError,
   redactConnectorText,
+  redactStoredEvidence,
   renderDiagnosticQueryTemplate,
   resolveConnectorCredential,
   sanitizeConnectorEvidence,
@@ -523,7 +524,8 @@ export async function collectPrivateAgentEvidence(input: {
                 .set({ summary: item.summary, rawContentExcerpt: item.summary.slice(0, 4000) })
                 .where(eq(sreEvidenceItems.id, existing.id))
                 .returning();
-        persisted.push(refreshed);
+        // Rows from before redaction was added can still hold a secret.
+        persisted.push(redactStoredEvidence(refreshed));
         continue;
       }
 

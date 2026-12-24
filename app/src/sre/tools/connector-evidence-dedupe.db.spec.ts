@@ -112,6 +112,17 @@ it("stores the query of a Private Agent result without its secrets", async () =>
   expect(JSON.stringify(row)).not.toContain("hunter2");
 });
 
+it("hides secrets in a result that an earlier version stored as it was", async () => {
+  const [stored] = await collect("job-1");
+  await mockDatabase
+    .update(schema.sreEvidenceItems)
+    .set({ title: 'Health client_secret="hunter2-title-secret"', citationQuery: 'client_secret="hunter2-query-secret"' })
+    .where(eq(schema.sreEvidenceItems.id, stored.id));
+  const [row] = await collect("job-2");
+  expect(row.id).toBe(stored.id);
+  expect(JSON.stringify(row)).not.toContain("hunter2");
+});
+
 it("labels a Private Agent Jira title as untrusted on both writers, whichever stores the result first", async () => {
   const [service] = await mockDatabase.insert(schema.sreServices).values({ organizationId: scope.organizationId, projectId: scope.projectId, name: "checkout" }).returning();
   const [jira] = await mockDatabase
