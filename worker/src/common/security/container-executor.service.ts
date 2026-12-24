@@ -3119,11 +3119,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
-    if (stderrText || !succeeded) {
-      throw new ExecutionOutputError(
-        `tar extraction failed: ${stderrText || 'no reason given'}`,
-      );
+    if (stderrText) {
+      throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
     }
+    // Shown to the user as the reason, so without the pod's name.
+    if (!succeeded)
+      throw new Error('The report files could not be copied from the runner');
 
     return Buffer.concat(chunks);
   }

@@ -4534,9 +4534,14 @@ describe('ContainerExecutorService', () => {
           return socket;
         }),
       } as unknown as NonNullable<(typeof service)['execClient']>;
-      await expect(
-        service['capturePodTarStream']('pod', '/tmp/run'),
-      ).rejects.toThrow('tar extraction failed: no reason given');
+      const error = await service['capturePodTarStream'](
+        'pod',
+        '/tmp/run',
+      ).catch((e: unknown) => e);
+      expect(error).not.toBeInstanceOf(ExecutionOutputError);
+      expect(error).toEqual(
+        new Error('The report files could not be copied from the runner'),
+      );
     });
   });
 
