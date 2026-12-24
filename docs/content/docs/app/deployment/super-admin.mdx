@@ -181,6 +181,5 @@ The reset removes the user's authenticator, backup codes and trusted devices, si
 
 | Control | Details |
 |---|---|
-| **Single admin** | One super admin email per deployment |
-| **Validation** | Multiple emails in `SUPER_ADMIN_EMAIL` cause a startup error |
+| **First admin** | The setup command accepts one email and stops if another super admin already exists. Add more from the dashboard |
 | **Audit trail** | All super admin actions are logged with timestamps |

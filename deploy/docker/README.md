@@ -39,7 +39,7 @@ Execution workers use the worker readiness endpoint (`/health/ready`) for health
 
 Use `./init-secrets.sh` to generate secure defaults, then configure:
 
-This section covers the variables the Compose files forward. Advanced tunables you can add to the `app` or `worker` `environment:` block are listed, commented, in `app/.env.example` and `worker/.env.example`.
+This section covers the main variables the Compose files forward. Advanced tunables you can add to the `app` or `worker` `environment:` block are listed, commented, in `app/.env.example` and `worker/.env.example`.
 
 ### Base (all deployments)
 
@@ -78,12 +78,18 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `MCP_DYNAMIC_CLIENT_REGISTRATION` | With the MCP server on, accept self-registering clients. `false` accepts only clients that identify themselves with a Client ID Metadata Document | `true` |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Optional GitHub social sign-in | - |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google social sign-in | - |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` (+ optional `SMTP_USER`/`SMTP_PASSWORD`) | Email notifications (disabled if SMTP_HOST not set) | `SMTP_PORT` `587` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL` (+ optional `SMTP_USER`/`SMTP_PASSWORD`, `SMTP_SECURE`) | Email notifications (disabled if SMTP_HOST not set) | `SMTP_PORT` `587` |
 | `SMTP_FROM_NAME`, `SMTP_REPLY_TO` | Optional display name for the From address (default `Supercheck`) and a Reply-To address on every email | - |
 | `AI_PROVIDER` | AI provider (`openai`, `azure`, `anthropic`, `gemini`, `google-vertex`, `bedrock`, `openrouter`, `deepseek`) | `openai` |
 | `AI_MODEL` | AI model name; empty uses the provider default | `gpt-6-luna` (OpenAI) |
 | `OPENAI_API_KEY` | AI features (for default OpenAI provider) | - |
 | `DEEPSEEK_API_KEY` | API key required when `AI_PROVIDER=deepseek` | - |
+| `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENROUTER_API_KEY` | API key for `AI_PROVIDER` `anthropic`, `gemini` or `openrouter` | - |
+| `AZURE_RESOURCE_NAME`, `AZURE_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_USE_MANAGED_IDENTITY` | For `AI_PROVIDER=azure` | `AZURE_USE_MANAGED_IDENTITY` `false` |
+| `GOOGLE_VERTEX_PROJECT`, `GOOGLE_VERTEX_LOCATION` | For `AI_PROVIDER=google-vertex` | `GOOGLE_VERTEX_LOCATION` `us-central1` |
+| `BEDROCK_AWS_REGION`, `BEDROCK_AWS_ACCESS_KEY_ID`, `BEDROCK_AWS_SECRET_ACCESS_KEY`, `BEDROCK_AWS_SESSION_TOKEN` | For `AI_PROVIDER=bedrock`, separate from the S3 credentials | - |
+| `SRE_DAILY_TOKEN_LIMIT_PER_ORG` | Daily AI token limit per organization; `0` turns it off | `2000000` |
+| `TRUSTED_PROXY_HOPS`, `TRUST_CF_CONNECTING_IP` | How the app finds the client IP address behind your own proxies or Cloudflare | `0`, `false` |
 | `MISSING_CYCLE_CLOSURE_ENABLED` | App-side: close each multi-region monitor run at a deadline and count silent regions as failed. Start the `monitor-control` profile (`COMPOSE_PROFILES`) first | `false` |
 | `MISSING_CYCLE_DEADLINE_SECONDS` | App-side: seconds a run waits before silent regions count as failed (two check timeouts are added) | `300` |
 | `COMPOSE_PROFILES` | Optional profiles started by `docker compose up`: `https`, `private-agent`, `monitor-control` | - |
@@ -96,6 +102,8 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 | `QUEUED_CAPACITY` | App-side gate: max queued test runs before new submissions are rejected | `10` |
 | `WORKER_LOCATION` | Worker queue mode (`local` for single-server self-hosted, or any enabled Super Admin location code) | `local` |
 | `WORKER_QUEUES` | Comma list of queue consumers: `monitor`, `k6`, `global-playwright`, `global-k6`. Empty starts all for self-hosted and development deployments. Cloud production (`SELF_HOSTED=false`, `NODE_ENV=production`, non-agent) requires an explicit list; use `monitor` for a monitoring-only worker. The private-agent runtime consumes no queues | all for self-hosted |
+
+`docker-compose-external.yml` also needs `REDIS_HOST`, `REDIS_PASSWORD`, `S3_ENDPOINT`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For Redis over TLS, set `REDIS_TLS_ENABLED=true` (default `false`); `REDIS_TLS_REJECT_UNAUTHORIZED` (default `true`) checks the server certificate.
 
 OpenAI GPT-6 Luna is the default. To opt into DeepSeek V4.1 Flash, set `AI_PROVIDER=deepseek`, `AI_MODEL=deepseek-flash`, and `DEEPSEEK_API_KEY`. This sends AI prompts, code, requirement text, and supplied evidence to DeepSeek's hosted API; review data handling and China-related residency requirements first. To use DeepSeek V4.1 Flash through OpenRouter instead, set `AI_PROVIDER=openrouter`, `AI_MODEL=deepseek/deepseek-v4.1-flash-1214`, and `OPENROUTER_API_KEY`. `deepseek/deepseek-v4.1-flash-1214` is the default model with OpenRouter. Requests use zero-data-retention routing with data collection denied, and models from any vendor other than Anthropic, OpenAI, Google, xAI, Mistral, Cohere, Amazon, Microsoft and Meta (including DeepSeek) go only to DeepInfra, Fireworks, Together and BaseTen. Set the OpenRouter account privacy setting to zero data retention only. `AI_PROVIDER` must be one of the listed values; anything else disables AI. Provider selection applies to the entire installation.
 
