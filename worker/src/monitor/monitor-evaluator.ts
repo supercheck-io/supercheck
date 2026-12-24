@@ -75,6 +75,8 @@ export type AggregatedAlertState = {
    */
   recoveryHeldAt?: string;
   recoveryHeldKey?: string;
+  /** When the held recovery was first due. The outage ended then, not at the check that sends the alert later. */
+  recoveredAt?: string;
 };
 
 /**
@@ -226,6 +228,9 @@ export class MonitorEvaluator {
             ...(typeof rawAlertState.recoveryHeldKey === 'string'
               ? { recoveryHeldKey: rawAlertState.recoveryHeldKey }
               : {}),
+            ...(typeof rawAlertState.recoveredAt === 'string'
+              ? { recoveredAt: rawAlertState.recoveredAt }
+              : {}),
           }
         : {}),
     };
@@ -340,6 +345,9 @@ export class MonitorEvaluator {
             ...(previousState.recoveryHeldKey
               ? { recoveryHeldKey: previousState.recoveryHeldKey }
               : {}),
+            ...(previousState.recoveredAt
+              ? { recoveredAt: previousState.recoveredAt }
+              : {}),
           }
         : {}),
     };
@@ -411,6 +419,7 @@ export class MonitorEvaluator {
   private async persistRecoveryHold(
     monitorId: string,
     heldAt: string,
+    recoveredAt: string,
     outageKey: string | undefined,
     sameOutage: boolean,
   ): Promise<boolean> {
@@ -418,7 +427,7 @@ export class MonitorEvaluator {
       await this.dbService.db
         .update(schema.monitors)
         .set({
-          config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
+          config: sql`jsonb_set(coalesce(${schema.monitors.config}, '{}'::jsonb), '{aggregatedAlertState}', (coalesce(${schema.monitors.config}->'aggregatedAlertState', '{}'::jsonb) - 'recoveryHeldKey') || jsonb_build_object('recoveryHeldAt', ${heldAt}::text, 'recoveredAt', ${recoveredAt}::text) || ${JSON.stringify(outageKey ? { recoveryHeldKey: outageKey } : {})}::jsonb)`,
         })
         .where(
           and(
@@ -591,6 +600,7 @@ export class MonitorEvaluator {
         : undefined;
     // The recovery of an outage that sent a failure alert (not recorded as a short or maintenance-only blip).
     let alertedOutageRecovery = false;
+    let heldRecoveredAt: string | undefined;
 
     // Determine alert type and whether thresholds are met
     let shouldSendAlert = false;
@@ -733,6 +743,7 @@ export class MonitorEvaluator {
         Number.isFinite(heldAtMs) &&
         Date.now() - heldAtMs < holdMs &&
         heldState?.recoveryHeldKey === outageKey;
+      if (recoveryHeldRecently) heldRecoveredAt = heldState?.recoveredAt;
 
       const recoveryDue =
         consecutiveSuccessCount >= recoveryThreshold &&
@@ -821,6 +832,7 @@ export class MonitorEvaluator {
         ...(options.observedAt
           ? { observedAt: options.observedAt.toISOString() }
           : {}),
+        ...(heldRecoveredAt ? { recoveredAt: heldRecoveredAt } : {}),
       };
 
       // Without alerts there is nothing to deliver: the failure only reaches the incident queue.
@@ -848,6 +860,8 @@ export class MonitorEvaluator {
       // first up check after the window. One whose outage sent nothing has no alert to follow up.
       if (maintenanceSuppressed && alertedOutageRecovery) {
         const heldAt = new Date().toISOString();
+        const recoveredAt =
+          heldRecoveredAt ?? options.observedAt?.toISOString() ?? heldAt;
         // A manual run's state is not group-owned yet: it is written whole, with the hold.
         const held =
           isMultiLocationEvaluation &&
@@ -856,11 +870,13 @@ export class MonitorEvaluator {
             ? await this.persistAggregatedAlertState(monitorId, {
                 ...aggregatedAlertState,
                 recoveryHeldAt: heldAt,
+                recoveredAt,
                 ...(outageKey ? { recoveryHeldKey: outageKey } : {}),
               })
             : await this.persistRecoveryHold(
                 monitorId,
                 heldAt,
+                recoveredAt,
                 outageKey,
                 isMultiLocationEvaluation,
               );
