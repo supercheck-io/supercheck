@@ -8,6 +8,7 @@ import {
   readZip,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
+  LIVE_CONSOLE_MAX_CHARS,
 } from './secret-stream';
 
 describe('secret console stream', () => {
@@ -294,4 +295,23 @@ describe('maskSecrets', () => {
     // About 20 ms; comparing the secret again at every position takes seconds.
     expect(performance.now() - started).toBeLessThan(1000);
   });
+});
+
+it('stops live output at the limit, says so once, and still hides secrets until then', async () => {
+  const sent: string[] = [];
+  const stream = createSecretStream({ TOKEN: 'private-token' }, (text) => {
+    sent.push(text);
+    return Promise.resolve();
+  });
+  await stream.write('private-token ');
+  const chunk = 'x'.repeat(64 * 1024);
+  for (let i = 0; i < 400; i++) await stream.write(chunk);
+  await stream.write('private-token');
+  await stream.flush();
+  const all = sent.join('');
+  expect(all.startsWith('[SECRET] ')).toBe(true);
+  expect(all).not.toContain('private-token');
+  expect(all.length).toBeLessThan(LIVE_CONSOLE_MAX_CHARS + 2 * chunk.length);
+  expect(all.match(/live output stopped/g)).toHaveLength(1);
+  expect(all.endsWith('the run continues]\n')).toBe(true);
 });
