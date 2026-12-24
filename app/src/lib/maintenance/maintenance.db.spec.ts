@@ -697,6 +697,27 @@ describe("updates", () => {
     expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
   });
 
+
+  it.each([
+    ["daily", {}],
+    ["monthly", { monthDay: Math.min(28, new Date().getUTCDate()) }],
+  ] as const)("starts a %s series at once when its start is moved to now", async (recurrence, extra) => {
+    const series = await createMaintenanceWindow(actor, { ...oneOff(300), recurrence, ...extra }, "api");
+    if (!series.ok) throw new Error(series.error);
+    const { startsOn, localStartTime } = oneOff(-1);
+    const moved = await updateMaintenanceWindow(actor, series.window.id, { startsOn, localStartTime, ...(recurrence === "monthly" ? { monthDay: Number(startsOn.slice(8)) } : {}) });
+    expect(moved).toMatchObject({ ok: true, window: { state: "active" } });
+    expect(await isMonitorInMaintenance(monA, new Date())).toBe(true);
+  });
+
+  it("does not bring back an occurrence ended moments ago when the series stops repeating", async () => {
+    const series = await createMaintenanceWindow(actor, { ...oneOff(-3), recurrence: "daily" }, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect((await endMaintenanceWindow(actor, series.window.id)).ok).toBe(true);
+    expect(await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once" })).toEqual(pastStart);
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + 1000))).toBe(false);
+  });
+
   it.each([
     ["renamed", () => ({ title: "Renamed" })],
     ["moved to a start that has passed", () => ({ localStartTime: oneOff(-30).localStartTime, startsOn: oneOff(-30).startsOn })],
