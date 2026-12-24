@@ -2611,12 +2611,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // waits for our exit signal, so only the marker check can see it completed.
     let finalPass = false;
     let readFailingSince: number | undefined;
+    let markerUnreadable = false;
     for (;;) {
       if (Date.now() >= timeoutAt) {
         if (finalPass) break;
         finalPass = true;
       }
       let pod: k8s.V1Pod;
+      const readAt = Date.now();
       try {
         pod = await this.coreApi!.readNamespacedPod({
           name: podName,
@@ -2643,7 +2645,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         }
         // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
         // only a successful read tells a finished script from a timed-out one.
-        readFailingSince ??= Date.now();
+        readFailingSince ??= readAt;
         if (Date.now() - readFailingSince >= POD_READ_OUTAGE_MS) {
           // Not billed for the outage.
           startEvidence.finishedAtMs ??= readFailingSince;
@@ -2723,10 +2725,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
       // The tenant-writable marker only signals artifact readiness. Kubernetes
       // termination status above is the sole source of the execution exit code.
-      if (
-        !artifactsCollected &&
-        (await this.readExecutionExitCode(podName, exitCodeFile)) !== null
-      ) {
+      const marker = artifactsCollected
+        ? null
+        : await this.readExecutionExitCode(podName, exitCodeFile);
+      markerUnreadable = marker === undefined;
+      if (marker != null) {
         artifactsCollected = true;
         const extractionStartedAt = Date.now();
         await collectArtifacts();
@@ -2748,6 +2751,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         this.getExecutionOutcomePollIntervalMs(startedAt, timeoutAt),
       );
     }
+
+    // The script may have finished and be waiting for us: no exec got through to see it.
+    if (markerUnreadable && startEvidence.startedAtMs !== null)
+      throw new Error(CLUSTER_LOST_ERROR);
 
     return {
       exitCode: 124,
@@ -2776,10 +2783,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return Math.min(intervalMs, remainingMs);
   }
 
+  /** Null while the script runs; undefined when the exec itself failed, which says nothing about the script. */
   private async readExecutionExitCode(
     podName: string,
     exitCodeFile: string,
-  ): Promise<number | null> {
+  ): Promise<number | null | undefined> {
     const command = [
       '/bin/sh',
       '-c',
@@ -2801,8 +2809,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       } else {
         this.logger.debug(`Exit code read failed for ${podName}: ${msg}`);
       }
-      return '';
+      return undefined;
     });
+    if (stdout === undefined) return undefined;
     const trimmed = stdout.trim();
     if (!trimmed) {
       return null;
