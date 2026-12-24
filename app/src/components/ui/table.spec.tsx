@@ -22,6 +22,6 @@ it("spans every column and keeps the message as wide as the visible part of the 
 it("is the only way a table shows a full-width message", () => {
   const src = join(__dirname, "../..");
   const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx") && !/\.spec\.tsx$|^emails|^components.ui.table\.tsx$/.test(f));
-  const handRolled = files.filter((f) => /<TableCell\s[^>]*colSpan/.test(readFileSync(join(src, f), "utf8")));
+  const handRolled = files.filter((f) => /<(TableCell|td)\s[^>]*colSpan/.test(readFileSync(join(src, f), "utf8")));
   expect(handRolled).toEqual([]);
 });

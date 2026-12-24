@@ -99,6 +99,7 @@ import { SupercheckLogo } from "@/components/logo/supercheck-logo";
 import { Home } from "lucide-react";
 import { maskUrlPassword } from "@/lib/mask-url-password";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
+import { TableMessageRow } from "@/components/ui/table";
 import { TableBadge } from "@/components/ui/table-badge";
 import {
   isMonitoringLocation,
@@ -1830,7 +1831,7 @@ export function MonitorDetailClient({
             </CardHeader>
             <CardContent ref={resultsPanelRef} className="p-0 flex-1 flex min-h-0 flex-col">
               {/* Desktop never scrolls here: the page size is the rows that fit, and the columns fit the card width. */}
-              <div className="w-full flex-1 overflow-x-auto lg:overflow-y-auto">
+              <div className="w-full flex-1 overflow-x-auto has-[[data-slot=table-message]]:@container lg:overflow-y-auto">
                 <div className="w-full">
                   <table className={`w-full ${aiEndpoint ? "min-w-[600px]" : "min-w-[480px]"} table-fixed lg:min-w-0`}>
                     {/* Location and Error share the leftover width; long text ends in an ellipsis and shows in full on hover. */}
@@ -2093,20 +2094,15 @@ export function MonitorDetailClient({
                         })
                       ) : (
                         // Empty state
-                        <tr>
-                          <td
-                            colSpan={resultColumnCount}
-                            className="px-4 py-10 text-center"
-                          >
-                            <PanelState
-                              icon={resultsError ? TriangleAlert : ListChecks}
-                              title={emptyTitle}
-                              hint={emptyDescription}
-                              role={resultsError ? "alert" : undefined}
-                              action={resultsError ? <Button type="button" variant="outline" size="sm" onClick={() => void refetchResults()}>Retry</Button> : undefined}
-                            />
-                          </td>
-                        </tr>
+                        <TableMessageRow colSpan={resultColumnCount} className="py-10">
+                          <PanelState
+                            icon={resultsError ? TriangleAlert : ListChecks}
+                            title={emptyTitle}
+                            hint={emptyDescription}
+                            role={resultsError ? "alert" : undefined}
+                            action={resultsError ? <Button type="button" variant="outline" size="sm" onClick={() => void refetchResults()}>Retry</Button> : undefined}
+                          />
+                        </TableMessageRow>
                       )}
                     </tbody>
                   </table>

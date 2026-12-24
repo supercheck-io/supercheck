@@ -106,7 +106,7 @@ function TableMessageRow({
   children: React.ReactNode;
 }) {
   return (
-    <TableRow>
+    <TableRow className="last:border-b-0">
       <TableCell colSpan={colSpan} className="h-24 p-0 text-center whitespace-normal first:pl-0">
         <div data-slot="table-message" className={cn("sticky left-0 w-[100cqw] px-4", className)}>
           {children}
