@@ -1432,7 +1432,7 @@ describe('ContainerExecutorService', () => {
 
         await expect(
           (service as any).readExecutionExitCode('execution-pod', '/tmp/exit'),
-        ).resolves.toBeNull();
+        ).resolves.toBeUndefined();
         expect(warn).toHaveBeenCalledWith(
           `Exit code read via exec failed for execution-pod (will retry silently): ${message}`,
         );
@@ -2157,6 +2157,82 @@ describe('ContainerExecutorService', () => {
         }
       },
     );
+
+    it.each([
+      ['the last exec failed', [null, undefined], true, true],
+      ['an earlier exec failed', [undefined, null], true, false],
+      ['the container never started', [undefined, undefined], false, false],
+    ])(
+      'tells a timeout from a lost connection at the deadline: %s',
+      async (_name, [first, last], started, lost) => {
+        const base = Date.UTC(2024, 0, 1);
+        let now = base;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        service['coreApi'] = {
+          readNamespacedPod: jest.fn().mockResolvedValue({
+            status: {
+              containerStatuses: [
+                {
+                  name: 'execution',
+                  state: started
+                    ? { running: { startedAt: new Date(base) } }
+                    : { waiting: {} },
+                },
+              ],
+            },
+          }),
+        } as unknown as NonNullable<(typeof service)['coreApi']>;
+        service['readExecutionExitCode'] = jest
+          .fn()
+          .mockResolvedValueOnce(first)
+          .mockResolvedValue(last);
+        service['sleep'] = jest.fn().mockImplementation(() => {
+          now += 1_000;
+          return Promise.resolve();
+        });
+        try {
+          const outcome = service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            5_000,
+            { startedAtMs: null, finishedAtMs: null },
+            jest.fn(),
+          );
+          if (lost) await expect(outcome).rejects.toThrow(CLUSTER_LOST_ERROR);
+          else await expect(outcome).resolves.toMatchObject({ timedOut: true });
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
+
+    it('bills nothing for the pod read that an outage kept waiting', async () => {
+      const base = Date.UTC(2024, 0, 1);
+      let now = base;
+      const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+      service['coreApi'] = {
+        readNamespacedPod: jest.fn().mockImplementation(() => {
+          now += 30_000;
+          return Promise.reject(new Error('request timed out'));
+        }),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      service['sleep'] = jest.fn().mockResolvedValue(undefined);
+      const evidence = { startedAtMs: base - 10_000, finishedAtMs: null };
+      try {
+        await expect(
+          service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            600_000,
+            evidence,
+            jest.fn(),
+          ),
+        ).rejects.toThrow('request timed out');
+        expect(evidence.finishedAtMs).toBe(base);
+      } finally {
+        clock.mockRestore();
+      }
+    });
 
     it('checks for completion once more before reporting a timeout', async () => {
       const base = Date.UTC(2024, 0, 1);
@@ -3522,7 +3598,7 @@ describe('ContainerExecutorService', () => {
       } as unknown as NonNullable<(typeof service)['execClient']>;
       const read = service['readExecutionExitCode']('pod', '/tmp/run/exit');
       await jest.advanceTimersByTimeAsync(30_000);
-      await expect(read).resolves.toBeNull();
+      await expect(read).resolves.toBeUndefined();
       const socket = openSocket();
       open(socket);
       await jest.advanceTimersByTimeAsync(0);
