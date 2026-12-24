@@ -2467,6 +2467,48 @@ describe('MonitorService', () => {
         expect(requestPinnedMonitorTarget).toHaveBeenCalledTimes(2);
       });
 
+      it('HTTP: a retry the worker cannot run keeps the first DNS error', async () => {
+        jest
+          .mocked(requestPinnedMonitorTarget)
+          .mockRejectedValueOnce(code('ENOTFOUND'));
+        const manager = service['resourceManager'];
+        const acquire = manager.acquireConnection.bind(manager);
+        jest
+          .spyOn(manager, 'acquireConnection')
+          .mockImplementationOnce(acquire)
+          .mockImplementationOnce(() => {
+            throw new Error('Memory limit exceeded: 600MB > 512MB');
+          });
+        const result = await runCheck(httpJob);
+        expect(result).toMatchObject({ status: 'down', isUp: false });
+        expect(result?.details?.errorMessage).toContain('DNS lookup failed');
+      });
+
+      // The worker's own limit says nothing about the target, however often it repeats.
+      it.each([
+        ['memory', { maxMemoryUsageMB: 0 }],
+        ['connection', { maxConcurrentConnections: 0 }],
+      ])('skips a check over the worker %s limit', async (_name, limit) => {
+        const manager = service['resourceManager'];
+        const { limits } = manager.getResourceStats();
+        const before = { ...limits };
+        manager.updateLimits(limit);
+        try {
+          for (const type of [
+            'http_request',
+            'website',
+            'http_request',
+            'http_request',
+          ])
+            await expect(
+              runCheck({ ...httpJob, type } as never),
+            ).rejects.toBeInstanceOf(CheckInterruptedError);
+          expect(requestPinnedMonitorTarget).not.toHaveBeenCalled();
+        } finally {
+          manager.updateLimits(before);
+        }
+      });
+
       it('HTTP: an AI endpoint check is retried after a DNS failure', async () => {
         jest
           .mocked(requestPinnedMonitorTarget)

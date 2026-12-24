@@ -690,8 +690,8 @@ export class MonitorService {
 
   /**
    * True when a region whose check was interrupted is one that keeps the monitor down: judging the cycle by the
-   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. Bounded, since
-   * MAX_CONSECUTIVE_INTERRUPTED_CHECKS interruptions in a row are recorded as an error result.
+   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. A lost synthetic
+   * runner is bounded by MAX_CONSECUTIVE_INTERRUPTED_CHECKS; a worker over its own limit is not.
    */
   async lostRegionWasFailing(
     monitorId: string,
@@ -1607,8 +1607,14 @@ export class MonitorService {
     );
     const remainingMs = deadline - Date.now();
     if (remainingMs < MIN_RETRY_MS) return first;
-    const retry = await check(remainingMs / 1000);
-    return retry.isUp ? retry : first;
+    try {
+      const retry = await check(remainingMs / 1000);
+      return retry.isUp ? retry : first;
+    } catch (error) {
+      // A retry the worker could not run leaves the first attempt's answer.
+      if (error instanceof CheckInterruptedError) return first;
+      throw error;
+    }
   }
 
   /** The config with the retry's remaining time as its timeout; unchanged for the first attempt. */
@@ -1732,6 +1738,7 @@ export class MonitorService {
         },
       );
     } catch (error) {
+      if (error instanceof CheckInterruptedError) throw error;
       const standardError = this.errorHandler.mapError(error, errorContext);
 
       return {
@@ -1798,9 +1805,13 @@ export class MonitorService {
       url.protocol as 'http:' | 'https:',
     );
 
-    const connection = this.resourceManager.acquireConnection(
-      connectionPool.id,
-    );
+    // The worker's own heap or connection limit: no result for the target, never a down one.
+    let connection: ReturnType<ResourceManagerService['acquireConnection']>;
+    try {
+      connection = this.resourceManager.acquireConnection(connectionPool.id);
+    } catch (error) {
+      throw new CheckInterruptedError(getErrorMessage(error));
+    }
 
     try {
       // Build request configuration
