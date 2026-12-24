@@ -172,6 +172,24 @@ it("keeps the newest forced refresh when an older request resolves later", async
   }
 });
 
+it("shows the newest data when a direct caller's request overtook the one of the display", async () => {
+  mockProjectId = "p-overtaken";
+  try {
+    const answers: ((value: unknown) => void)[] = [];
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const view = render(<Probe id="overtaken" />);
+    const direct = getExecutionsData("p-overtaken", true);
+    const answer = (running: object[]) => ({ ok: true, json: async () => ({ running, queued: [], runningCapacity: 2, queuedCapacity: 5 }) });
+    await act(async () => { answers[1](answer([])); await direct; });
+    await act(async () => { answers[0](answer(running)); });
+    await waitFor(() => expect(view.getByTestId("overtaken")).toHaveTextContent("0/2"));
+    view.unmount();
+  } finally {
+    mockProjectId = "p1";
+  }
+});
+
 it("loads the list anew instead of from the cache when asked for a fresh one", async () => {
   await getExecutionsData("p-fresh");
   await getExecutionsData("p-fresh");

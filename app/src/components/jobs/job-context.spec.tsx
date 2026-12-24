@@ -1,11 +1,12 @@
 import { act, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { JobProvider, JobStatusDisplay } from "./job-context";
+import { JobProvider, JobStatusDisplay, useJobContext } from "./job-context";
 import { JOB_QUERY_KEY, JOBS_QUERY_KEY } from "@/hooks/use-jobs";
 import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
 import { getExecutionsData } from "@/hooks/use-executions";
+import { toast } from "sonner";
 
-jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }) }));
+jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ currentProject: { id: "p-1" } }) }));
 jest.mock("@/hooks/use-executions", () => ({ getExecutionsData: jest.fn(async () => ({ running: [], queued: [] })) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 
@@ -102,10 +103,32 @@ describe("in a hidden tab", () => {
     expect(getExecutionsData).toHaveBeenCalled();
     view.unmount();
   });
+
+  it("announces a run whose start was only confirmed after the tab was hidden", async () => {
+    function Run() {
+      const { activeRuns, startJobRun } = useJobContext();
+      return <button onClick={() => startJobRun("r-6", "j-1", "Nightly")}>{`follows ${Object.keys(activeRuns).join()}`}</button>;
+    }
+    const view = render(<QueryClientProvider client={new QueryClient()}><JobProvider><Run /></JobProvider></QueryClientProvider>);
+    show("hidden");
+    expect(FakeEventSource.last!.closed).toBe(true);
+    act(() => screen.getByRole("button").click());
+    const source = FakeEventSource.last!;
+    expect(source.closed).toBe(false);
+    // Other runs of the project are not followed: they would keep the connection open.
+    (getExecutionsData as jest.Mock).mockResolvedValueOnce({ running: ["r-6", "r-7"].map((runId, i) => ({ runId, jobId: `j-${i + 1}`, source: "job", projectId: "p-1" })), queued: [] });
+    await act(async () => { source.onopen!(); });
+    expect(screen.getByText("follows j-1")).toBeInTheDocument();
+    (toast.success as jest.Mock).mockClear();
+    send({ runId: "r-6", jobId: "j-1", status: "passed", hasJobId: true });
+    expect(toast.success).toHaveBeenCalledTimes(1);
+    expect(source.closed).toBe(true);
+    view.unmount();
+  });
 });
 
 describe("when the connection was lost", () => {
-  const item = (runId: string, jobId: string) => ({ runId, jobId, jobName: jobId, source: "job" });
+  const item = (runId: string, jobId: string, projectId = "p-1") => ({ runId, jobId, jobName: jobId, source: "job", projectId });
   const list = (running: object[], queued: object[] = []) => (getExecutionsData as jest.Mock).mockResolvedValue({ running, queued });
   const reconnect = () => act(async () => { FakeEventSource.last!.onopen!(); });
   const mount = async (client: QueryClient) => {
@@ -131,7 +154,7 @@ describe("when the connection was lost", () => {
     expect(screen.getAllByText("Running")).toHaveLength(1);
     expect(screen.getByText("Failed")).toBeInTheDocument();
     // The cached list may be older than the run, so it was loaded anew.
-    expect(getExecutionsData).toHaveBeenLastCalledWith(undefined, true);
+    expect(getExecutionsData).toHaveBeenLastCalledWith("p-1", true);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: JOBS_QUERY_KEY });
     view.unmount();
   });
@@ -145,6 +168,34 @@ describe("when the connection was lost", () => {
     await act(async () => answer({ running: [item("r-1", "j-1")], queued: [] }));
     expect(screen.getByText("Passed")).toBeInTheDocument();
     expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("loads the list anew once connected: an older one may name a run that ended before that", async () => {
+    const view = await mount(new QueryClient());
+    await reconnect();
+    expect(getExecutionsData).toHaveBeenLastCalledWith("p-1", true);
+    view.unmount();
+  });
+
+  it("does not follow a run of another project, whose end is never sent here", async () => {
+    list([item("r-1", "j-1", "p-2"), item("r-2", "j-2")]);
+    const view = await mount(new QueryClient());
+    await reconnect();
+    expect(screen.getAllByText("Running")).toHaveLength(1);
+    view.unmount();
+  });
+
+  it("still announces a result that arrives after the list no longer has the run", async () => {
+    const view = await mount(new QueryClient());
+    send({ runId: "r-1", jobId: "j-1", status: "running", hasJobId: true });
+    await reconnect();
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    (toast.success as jest.Mock).mockClear();
+    const passed = { runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true };
+    send(passed);
+    send(passed);
+    expect(toast.success).toHaveBeenCalledTimes(1);
     view.unmount();
   });
 });

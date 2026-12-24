@@ -193,17 +193,14 @@ const emit = () => listeners.forEach((listener) => listener());
 
 async function refreshProject(projectId: string | null, forceRefresh = false): Promise<void> {
   const key = projectId || "unknown";
-  const dataPromise = getExecutionsData(projectId, forceRefresh);
-  const generation = requestGenerations.get(key) ?? 0;
-  const data = await dataPromise;
-  // A newer response already landed and emitted; this one is stale.
-  if ((writtenGenerations.get(key) ?? 0) > generation) return;
+  const data = await getExecutionsData(projectId, forceRefresh);
   if (!data && !executionsCache[key]) {
     // A failed first load still settles (empty, default capacity) instead of loading forever.
     executionsCache[key] = {
       running: [], queued: [], runningCapacity: DEFAULT_RUNNING_CAPACITY, queuedCapacity: DEFAULT_QUEUED_CAPACITY, timestamp: 0,
     };
   }
+  // The cache holds the newest answer, also when a direct caller's request overtook this one.
   emit();
 }
 

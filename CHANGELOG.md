@@ -206,6 +206,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Unsaved status page settings.** What you typed in **Settings** stays when you look at another tab of the status page.
 - **Pages that could not be loaded.** During a short outage, a run or requirement was shown as not existing. The page now says that it could not be loaded. **Try Again** on the error page loads it again; before, it only showed the same error.
 - **Jobs that stayed on Running.** A job whose run ended while the browser was offline or asleep kept showing **Running** until you reloaded the page. It now updates when the connection is back.
+- **Queued runs in the header.** The number of waiting runs is right again when more than 20 wait.
 - **Several tabs over HTTP.** On a self-hosted install without HTTPS, the third open Supercheck tab stopped loading. Tabs in the background no longer hold live connections and refresh when you return to them.
 - **Editing a status page component.** Saving a component changes only what you edited. It used to write every field back, so it could reset a status that a monitor had set, or undo a change by someone else, while the form was open. Changing a component's monitors also no longer shows it as **Operational** for a moment while an open incident affects it.
 - **Subscribing twice to a status page.** Subscribing by email now gives the same answer for every address, and says how to change an existing subscription. It used to announce an email that never came.

@@ -33,11 +33,17 @@ jest.mock("@/utils/db", () => {
   for (const method of ["from", "innerJoin", "where"])
     builder[method] = jest.fn(() => builder);
   builder.then = (resolve: (value: unknown[]) => unknown) =>
-    Promise.resolve([]).then(resolve);
+    Promise.resolve(mockRows).then(resolve);
   return { db: { select: jest.fn(() => builder) } };
 });
 
+let mockRows: unknown[] = [];
+jest.mock("@/lib/queue", () => ({
+  getRedisConnection: jest.fn(async () => ({ zrange: async () => [] })),
+}));
+
 beforeEach(() => {
+  mockRows = [];
   jest.clearAllMocks();
   jest
     .mocked(requireAuthContext)
@@ -61,6 +67,21 @@ it("reports the organization's capacity alongside its runs", async () => {
     runningCapacity: 3,
     queuedCapacity: 30,
   });
+});
+
+it("lists every queued run a plan allows, so the count is right", async () => {
+  jest
+    .mocked(checkCapacityLimits)
+    .mockResolvedValue({ runningCapacity: 10, queuedCapacity: 100 });
+  mockRows = Array.from({ length: 100 }, (_, i) => ({
+    id: `run-${i}`,
+    jobId: null,
+    status: "queued",
+    projectId: "project-1",
+    projectName: "P",
+  }));
+  const { queued } = await (await GET()).json();
+  expect(queued).toHaveLength(100);
 });
 
 it("still answers with zero capacity when the organization has no active entitlement", async () => {
