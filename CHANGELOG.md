@@ -38,7 +38,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Secrets in console output and reports.** The live and stored console output of a run now also hides a secret that a script prints URL-encoded, base64-encoded (also as part of a login header) or with colour codes inside it. The stored summary of a k6 run hides secrets too. Reports now also hide a secret in which Playwright highlights the characters that differ from the expected value.
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.
-- **False downtime.** A monitor no longer goes down when Supercheck could not run the check, or when an older check finishes after a newer one.
+- **False downtime.** A monitor no longer goes down when Supercheck was briefly unable to run the check, or when an older check finishes after a newer one.
 - **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
 - **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.
 - **Alerts for jobs that could not start.** A scheduled job that fails before it runs, for example because no location is available or its scripts cannot be prepared, now sends the job failure alert you set up.
@@ -49,7 +49,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Stopped Copilot answers.** An answer you stop, or leave by reloading or closing the tab, stays marked as interrupted. It used to look complete after a reload, and Copilot treated it as complete.
 - **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
 - **Queue alerts on self-hosted servers.** The queue alert webhook now also tells you when scheduled work is overdue, or when a running worker has not reached Redis for 5 minutes. Both used to be silent.
-- **Changing a recurring maintenance window while it runs.** Moving its start to a later time is now refused, with a message to end it first. The new date used to be dropped, or the window kept muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again.
+- **Changing a recurring maintenance window while it runs.** A new start that falls inside the running window is now refused, with a message to end it first. The new date used to be dropped, or the window kept muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again, unless you set its start to now.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
@@ -103,7 +103,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Incident commander.** Someone made commander of an incident now gets an email.
 - **Incident wording.** Copilot now writes incident numbers as #12 like the rest of the app, the email for a started maintenance says **Under Maintenance** instead of Monitoring, maintenance emails no longer open with a line about an incident, and a note you also posted to a status page says so in **Activity**.
 - **Copilot and resolved incidents.** Copilot no longer offers to acknowledge, assign or resolve an incident that is already resolved.
-- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated, except in Jira, Confluence and Notion, so a partial result no longer looks complete.
+- **Cut-off connector results.** A Direct connector search that reaches its row limit is now marked truncated, so a partial result no longer looks complete.
 - **Deleting a Private Agent.** The message for an agent that is still in use now says to delete its connectors, instead of moving them, which is not possible.
 - **Private Agent connector addresses.** A connector with a localhost or cloud metadata address is now refused when you save it, instead of failing when it is used.
 - **Saved query permissions.** Saved queries and alert links now say when your role does not allow a change, instead of showing a general error.

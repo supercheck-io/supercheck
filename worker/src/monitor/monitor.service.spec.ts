@@ -3696,6 +3696,8 @@ describe('MonitorService', () => {
         select: (fields?: Record<string, unknown>) => ({
           from: (table: unknown) => ({
             where: () => ({
+              // The order check's subquery; ordering is covered in monitor-group-evaluation.pg.spec.ts.
+              groupBy: () => ({ as: () => ({}) }),
               limit: () => {
                 if (table === schema.monitors) return limited([monitor]);
                 if (table === schema.monitorGroupEvaluations) {

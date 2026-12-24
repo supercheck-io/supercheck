@@ -159,6 +159,71 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       expect(await status()).toBe('up');
     });
 
+    // One region is backlogged and the prompt one lost its worker, so this cycle has only its late result.
+    it('compares only the regions both groups have', async () => {
+      const at = (s: number) => new Date(Date.now() - s * 1000);
+      const partial = {
+        monitorId,
+        location: 'us',
+        checkedAt: at(20),
+        responseTimeMs: 100,
+        status: 'up' as const,
+        isUp: true,
+        executionGroupId: 'partial',
+      };
+      await db.insert(schema.monitorResults).values(partial);
+      expect(
+        await evaluator.prepareGroupEvaluation(
+          monitorId,
+          'partial',
+          'up',
+          partial.checkedAt,
+          2,
+        ),
+      ).not.toBeNull();
+      // eu ran this next cycle on time, before 'partial' got its turn in us.
+      expect(await cycle('next', 'down', [130, 10])).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
+    it('is dropped for a monitor checked from one location', async () => {
+      await db
+        .update(schema.monitors)
+        .set({ config: {} })
+        .where(eq(schema.monitors.id, monitorId));
+      const check = async (
+        group: string,
+        state: 'up' | 'down',
+        secondsAgo: number,
+        tookSeconds: number,
+      ) => {
+        const checkedAt = new Date(Date.now() - secondsAgo * 1000);
+        await db.insert(schema.monitorResults).values({
+          monitorId,
+          location: 'eu',
+          checkedAt,
+          responseTimeMs: tookSeconds * 1000,
+          status: state,
+          isUp: state === 'up',
+          executionGroupId: group,
+        });
+        return evaluator.prepareGroupEvaluation(
+          monitorId,
+          group,
+          state,
+          checkedAt,
+          1,
+        );
+      };
+      // "Run now" answered while the scheduled check was still waiting for its timeout.
+      expect(await check('run-now', 'up', 109, 1)).not.toBeNull();
+      expect(await check('scheduled', 'down', 60, 60)).toBeNull();
+      expect(await status()).toBe('up');
+      // The next check decides as usual.
+      expect(await check('next', 'down', 5, 1)).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
     it('does not drop the next cycle after one with a slow region', async () => {
       // The previous cycle's eu answered after this cycle had started.
       expect(await cycle('previous', 'up', [30, 180])).not.toBeNull();

@@ -43,6 +43,8 @@ function fakeGroupStore(
   const select = (fields?: Record<string, unknown>) => ({
     from: (table: unknown) => ({
       where: () => ({
+        // The order check's subquery; the pg spec covers ordering, so no row here reports `older`.
+        groupBy: () => ({ as: () => ({}) }),
         limit: () => {
           if (table === schema.monitors) return thenable([monitor]);
           if (table === schema.monitorGroupEvaluations) {

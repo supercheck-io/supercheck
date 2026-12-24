@@ -1,7 +1,7 @@
 import { isMonitorInMaintenance } from './maintenance';
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql, inArray } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql, inArray } from 'drizzle-orm';
 import { liveMonitor } from '../db/deletion-visibility';
 import type { z } from 'zod';
 import { DbService } from '../db/db.service';
@@ -979,6 +979,30 @@ export class MonitorEvaluator {
     );
   }
 
+  /** The group behind the monitor's current status. A single-location monitor stores no group ID, only its check time. */
+  private async lastEvaluatedGroupId(
+    tx: Parameters<Parameters<DbService['db']['transaction']>[0]>[0],
+    monitor: typeof schema.monitors.$inferSelect,
+  ): Promise<string | null | undefined> {
+    const stored = (
+      monitor.config as {
+        aggregatedAlertState?: { executionGroupId?: string };
+      } | null
+    )?.aggregatedAlertState?.executionGroupId;
+    if (stored || !monitor.lastCheckAt) return stored;
+    const [last] = await tx
+      .select({ groupId: schema.monitorResults.executionGroupId })
+      .from(schema.monitorResults)
+      .where(
+        and(
+          eq(schema.monitorResults.monitorId, monitor.id),
+          eq(schema.monitorResults.checkedAt, monitor.lastCheckAt),
+        ),
+      )
+      .limit(1);
+    return last?.groupId;
+  }
+
   async prepareGroupEvaluation(
     monitorId: string,
     executionGroupId: string,
@@ -1059,19 +1083,17 @@ export class MonitorEvaluator {
       // A group that started before the last evaluated one arrived late and must not overwrite the newer
       // status. Compared by each group's earliest check start (checkedAt is when it finished), since
       // checkedAt and lastCheckAt can be a slow region's, and a slow cycle can finish after a later one began.
-      // shortcut: orders multi-location groups only, and one whose every region was retried after a network error or
-      // lost its worker looks later than it was; store each check's start time if either shows up.
-      const lastGroupId = (
-        monitor.config as {
-          aggregatedAlertState?: { executionGroupId?: string };
-        } | null
-      )?.aggregatedAlertState?.executionGroupId;
-      if (lastGroupId) {
+      // Only regions both groups have count: a group missing its prompt region would look later than it was.
+      // shortcut: a group whose every region was retried after a network error or lost its worker looks later than
+      // it was; store each check's start time if that shows up.
+      const lastGroupId = await this.lastEvaluatedGroupId(tx, monitor);
+      if (lastGroupId && lastGroupId !== executionGroupId) {
         const startedAt = (groupId: string) =>
           sql`min(${schema.monitorResults.checkedAt} - make_interval(secs => coalesce(${schema.monitorResults.responseTimeMs}, 0) / 1000.0)) filter (where ${schema.monitorResults.executionGroupId} = ${groupId})`;
-        const [order] = await tx
+        const starts = tx
           .select({
-            older: sql<boolean>`${startedAt(executionGroupId)} < ${startedAt(lastGroupId)}`,
+            current: startedAt(executionGroupId).as('current_start'),
+            last: startedAt(lastGroupId).as('last_start'),
           })
           .from(schema.monitorResults)
           .where(
@@ -1083,6 +1105,14 @@ export class MonitorEvaluator {
               ]),
             ),
           )
+          .groupBy(schema.monitorResults.location)
+          .as('starts');
+        const [order] = await tx
+          .select({
+            older: sql<boolean>`min(${starts.current}) < min(${starts.last})`,
+          })
+          .from(starts)
+          .where(and(isNotNull(starts.current), isNotNull(starts.last)))
           .limit(1);
         if (order?.older) {
           this.logger.warn(
