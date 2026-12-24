@@ -902,7 +902,8 @@ export function SreMessageContent({
   }
 
   return (
-    <div className="flex flex-col gap-2" data-sentry-block>
+    // A long URL, ID or token wraps inside the bubble instead of running out of it.
+    <div className="flex flex-col gap-2 break-words" data-sentry-block>
       {rendered}
       {cite && <CitationFootnotes context={cite} />}
     </div>

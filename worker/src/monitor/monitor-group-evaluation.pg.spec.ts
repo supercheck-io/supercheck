@@ -8,6 +8,8 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
 import type { DbService } from '../db/db.service';
+import { MonitorService } from './monitor.service';
+import type { MonitorExecutionResult } from './types/monitor-result.type';
 import {
   GROUP_NOTIFICATION_BUSY,
   GROUP_NOTIFICATION_LEASE_MS,
@@ -106,6 +108,297 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       }
     ).aggregatedAlertState?.consecutiveFailureCount;
   };
+
+  describe('a group older than the last evaluated one', () => {
+    // One row per region, `secondsAgo` in the order the config lists them, so results[0] is eu.
+    // `tookSeconds: null` is a row from a worker that did not record when its check started.
+    async function cycle(
+      group: string,
+      status: 'up' | 'down',
+      secondsAgo: [number, number],
+      tookSeconds: [number, number] | null = [0, 0],
+      requestMs = 100,
+      /** Replaces the details of eu, then us. */
+      details: object[] = [],
+    ) {
+      const times = secondsAgo.map((s) => new Date(Date.now() - s * 1000));
+      for (const [i, location] of ['eu', 'us'].entries()) {
+        await db.insert(schema.monitorResults).values({
+          monitorId,
+          location,
+          checkedAt: times[i],
+          // The request alone; a check can take longer (certificate, retry).
+          responseTimeMs: requestMs,
+          status,
+          isUp: status === 'up',
+          executionGroupId: group,
+          details: (details[i] ??
+            (tookSeconds
+              ? { startedAtMs: times[i].getTime() - tookSeconds[i] * 1000 }
+              : {})) as never,
+        });
+      }
+      return evaluator.prepareGroupEvaluation(
+        monitorId,
+        group,
+        status,
+        times[0],
+        2,
+      );
+    }
+    const status = async () => {
+      const [monitor] = await db
+        .select({ status: schema.monitors.status })
+        .from(schema.monitors)
+        .where(eq(schema.monitors.id, monitorId));
+      return monitor.status;
+    };
+
+    it('is dropped, even when the region passed as checkedAt is its late one', async () => {
+      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+      // eu reported a minute ago, but us ran this older cycle before the newer one.
+      expect(await cycle('older', 'down', [60, 180])).toBeNull();
+      expect(await status()).toBe('up');
+      expect(await receiptRows('older')).toHaveLength(0);
+    });
+
+    // A manual run started during a slow scheduled cycle answers in one region before that cycle times out.
+    it('keeps a group that started later, even if one region answered first', async () => {
+      expect(await cycle('slow', 'down', [60, 60], [60, 60])).not.toBeNull();
+      // 'slow' started 120 s ago, 'manual' 110 s ago: eu took 1 s, us 60 s.
+      expect(await cycle('manual', 'up', [109, 50], [1, 60])).not.toBeNull();
+      expect(await status()).toBe('up');
+    });
+
+    // One region is backlogged and the prompt one lost its worker, so this cycle has only its late result.
+    it('compares only the regions both groups have', async () => {
+      const at = (s: number) => new Date(Date.now() - s * 1000);
+      const partial = {
+        monitorId,
+        location: 'us',
+        checkedAt: at(20),
+        responseTimeMs: 100,
+        status: 'up' as const,
+        isUp: true,
+        executionGroupId: 'partial',
+        details: { startedAtMs: at(20).getTime() } as never,
+      };
+      await db.insert(schema.monitorResults).values(partial);
+      expect(
+        await evaluator.prepareGroupEvaluation(
+          monitorId,
+          'partial',
+          'up',
+          partial.checkedAt,
+          2,
+        ),
+      ).not.toBeNull();
+      // eu ran this next cycle on time, before 'partial' got its turn in us.
+      expect(await cycle('next', 'down', [130, 10])).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
+    it('is dropped for a monitor checked from one location', async () => {
+      await db
+        .update(schema.monitors)
+        .set({ config: {} })
+        .where(eq(schema.monitors.id, monitorId));
+      const check = async (
+        group: string,
+        state: 'up' | 'down',
+        secondsAgo: number,
+        tookSeconds: number,
+      ) => {
+        const checkedAt = new Date(Date.now() - secondsAgo * 1000);
+        await db.insert(schema.monitorResults).values({
+          monitorId,
+          location: 'eu',
+          checkedAt,
+          responseTimeMs: tookSeconds * 1000,
+          status: state,
+          isUp: state === 'up',
+          executionGroupId: group,
+          details: {
+            startedAtMs: checkedAt.getTime() - tookSeconds * 1000,
+          } as never,
+        });
+        return evaluator.prepareGroupEvaluation(
+          monitorId,
+          group,
+          state,
+          checkedAt,
+          1,
+        );
+      };
+      // "Run now" answered while the scheduled check was still waiting for its timeout.
+      expect(await check('run-now', 'up', 109, 1)).not.toBeNull();
+      expect(await check('scheduled', 'down', 60, 60)).toBeNull();
+      expect(await status()).toBe('up');
+      // The next check decides as usual.
+      expect(await check('next', 'down', 5, 1)).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
+    describe('a dropped check of a monitor with one location', () => {
+      // Stored through the real save, so the alert counters are the ones production writes.
+      async function check(
+        group: string,
+        state: 'up' | 'down',
+        secondsAgo: number,
+        tookSeconds = 1,
+        location = 'eu',
+      ) {
+        const service = Object.assign(Object.create(MonitorService.prototype), {
+          dbService: { db },
+          logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+        }) as {
+          saveMonitorResultToDb(
+            result: MonitorExecutionResult,
+            rethrow: boolean,
+          ): Promise<boolean>;
+        };
+        const checkedAt = new Date(Date.now() - secondsAgo * 1000);
+        await service.saveMonitorResultToDb(
+          {
+            monitorId,
+            location,
+            checkedAt,
+            responseTimeMs: tookSeconds * 1000,
+            status: state,
+            isUp: state === 'up',
+            details: {
+              executionGroupId: group,
+              startedAtMs: checkedAt.getTime() - tookSeconds * 1000,
+            },
+          },
+          true,
+        );
+        const evaluated = await evaluator.prepareGroupEvaluation(
+          monitorId,
+          group,
+          state,
+          checkedAt,
+          1,
+        );
+        const [row] = await db
+          .select()
+          .from(schema.monitorResults)
+          .where(eq(schema.monitorResults.executionGroupId, group));
+        return { evaluated: evaluated !== null, row };
+      }
+      const oneLocation = (config: object = {}) =>
+        db
+          .update(schema.monitors)
+          .set({ config: config as never })
+          .where(eq(schema.monitors.id, monitorId));
+
+      it('does not count toward a recovery', async () => {
+        await oneLocation();
+        expect((await check('newer', 'down', 109)).evaluated).toBe(true);
+        expect((await check('late', 'up', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'up', 5);
+        // The first real pass: this count is what tells the incident to recover.
+        expect(row.consecutiveSuccessCount).toBe(1);
+        expect(row.details?.recoverySequence).toBe(true);
+      });
+
+      it('does not start an outage that never was', async () => {
+        await oneLocation();
+        expect((await check('newer', 'up', 109)).evaluated).toBe(true);
+        expect((await check('late', 'down', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'up', 5);
+        expect(row.consecutiveSuccessCount).toBe(2);
+        expect(row.details?.recoverySequence).toBe(false);
+      });
+
+      it('does not end the outage that is going on', async () => {
+        await oneLocation();
+        const newer = await check('newer', 'down', 109);
+        expect((await check('late', 'up', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'down', 5);
+        expect(row.consecutiveFailureCount).toBe(2);
+        expect(row.details?.outageKey).toBe(newer.row.details?.outageKey);
+      });
+
+      it('is recognised after the monitor had several locations', async () => {
+        // The state of the last cycle with several locations stays behind in the config.
+        await oneLocation({
+          aggregatedAlertState: { executionGroupId: 'long-ago' },
+        });
+        expect((await check('newer', 'up', 109)).evaluated).toBe(true);
+        expect((await check('late', 'down', 60, 59)).evaluated).toBe(false);
+        expect(await status()).toBe('up');
+      });
+
+      it('is recognised after the monitor moved to another location', async () => {
+        await oneLocation();
+        expect((await check('new-place', 'up', 109, 1, 'us')).evaluated).toBe(
+          true,
+        );
+        expect((await check('old-place', 'down', 60, 59, 'eu')).evaluated).toBe(
+          false,
+        );
+        expect(await status()).toBe('up');
+      });
+    });
+
+    it('keeps an outage seen while an older website check was still reading a slow certificate', async () => {
+      expect(await cycle('slow-ssl', 'up', [60, 60], [40, 40])).not.toBeNull();
+      // Started 10 s after 'slow-ssl' and timed out after it had finished.
+      expect(
+        await cycle('outage', 'down', [50, 50], [40, 40], 40_000),
+      ).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
+    it.each([
+      ['the late group', [0, 0], null],
+      ['the last evaluated group', null, [0, 0]],
+    ] as Array<[string, [number, number] | null, [number, number] | null]>)(
+      'judges a late group when %s has no start time',
+      async (_name, last, late) => {
+        expect(await cycle('last', 'up', [120, 119], last)).not.toBeNull();
+        expect(await cycle('late', 'down', [180, 180], late)).not.toBeNull();
+        expect(await status()).toBe('down');
+      },
+    );
+
+    it.each([
+      ['an old worker', {}],
+      ['a worker failure', { workerFailure: true }],
+    ])(
+      'is dropped by the starts it has: one missing from %s cannot make it newer',
+      async (_name, unknown) => {
+        expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+        expect(
+          await cycle('older', 'down', [60, 180], [0, 0], 100, [unknown]),
+        ).toBeNull();
+        expect(await status()).toBe('up');
+      },
+    );
+
+    it.each([
+      ['an old worker', {}],
+      ['a worker failure', { workerFailure: true }],
+    ])(
+      'judges a group when the last evaluated one has a region without a start, from %s',
+      async (_name, unknown) => {
+        // That region may have started first, so this group can be the newer one.
+        expect(
+          await cycle('last', 'up', [120, 119], [0, 0], 100, [unknown]),
+        ).not.toBeNull();
+        expect(await cycle('next', 'down', [130, 130])).not.toBeNull();
+        expect(await status()).toBe('down');
+      },
+    );
+
+    it('does not drop the next cycle after one with a slow region', async () => {
+      // The previous cycle's eu answered after this cycle had started.
+      expect(await cycle('previous', 'up', [30, 180])).not.toBeNull();
+      expect(await cycle('next', 'down', [120, 119])).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+  });
 
   it('writes one receipt and leaves result rows untouched until the claim', async () => {
     await report('g1');

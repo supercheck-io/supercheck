@@ -129,6 +129,42 @@ describe("step rail", () => {
 });
 
 describe("navigation and draft", () => {
+  it.each(["not a url", "ftp://files.example.com", "http://"])("Continue stays on the App step while the address is %p, and says why", (typed) => {
+    renderWizard(makeResponse({}, { status: "in_progress", currentStep: "app", draft: { app: { url: "https://old.example.com" } } }));
+    const input = screen.getByLabelText("App URL");
+    fireEvent.change(input, { target: { value: typed } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByTestId("setup-step-app").getAttribute("aria-current")).toBe("step");
+    expect(within(screen.getByTestId("setup-step-app")).queryByText("(done)")).toBeNull();
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveFocus();
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "app.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByTestId("setup-step-alerts").getAttribute("aria-current")).toBe("step");
+  });
+
+  it("does not leave the App step for a later one in the step list while the address is invalid", () => {
+    renderWizard();
+    fireEvent.change(screen.getByLabelText("App URL"), { target: { value: "ftp://new.example.com" } });
+    fireEvent.click(screen.getByTestId("setup-step-alerts"));
+    expect(screen.getByTestId("setup-step-app").getAttribute("aria-current")).toBe("step");
+    expect(screen.getByText(/Enter a full http or https address/)).toBeTruthy();
+  });
+
+  it("lets a step with an invalid address be skipped, and an empty one be continued", () => {
+    const { unmount } = renderWizard();
+    fireEvent.change(screen.getByLabelText("App URL"), { target: { value: "not a url" } });
+    fireEvent.click(screen.getByRole("button", { name: "Skip this step" }));
+    expect(screen.getByTestId("setup-step-alerts").getAttribute("aria-current")).toBe("step");
+    unmount();
+    renderWizard();
+    fireEvent.change(screen.getByLabelText("App URL"), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByTestId("setup-step-alerts").getAttribute("aria-current")).toBe("step");
+  });
+
   it("Continue, Skip and Back move through steps and save the position and skipped steps", async () => {
     renderWizard();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));

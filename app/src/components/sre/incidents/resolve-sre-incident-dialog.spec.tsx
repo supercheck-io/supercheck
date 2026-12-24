@@ -55,7 +55,8 @@ describe("ResolveSreIncidentDialog", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Resolve incident" }),
     );
-    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(invalidateQueries).toHaveBeenCalledTimes(5));
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "project-1"] });
     expect(fetch).toHaveBeenCalledWith(
       "/api/sre/incidents/incident-1/resolve",
       expect.objectContaining({

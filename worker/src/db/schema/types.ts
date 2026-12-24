@@ -309,6 +309,8 @@ export type HeartbeatState = {
   deadlineShiftMs?: number;
   /** The last missed row's alert was held by maintenance; the end of the window re-checks at once. */
   missHeld?: boolean;
+  /** An alert no channel accepted yet: the time of its stored result, and the attempts made. */
+  alertRetry?: { at: string; attempts: number };
 };
 
 // Alert types

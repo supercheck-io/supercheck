@@ -11,6 +11,14 @@ export type ConnectorCredentialContext = {
   projectId?: string | null;
 };
 
+/** The stored credential does not decrypt, for example because the encryption key was changed. Safe to show. */
+export class ConnectorCredentialUnreadableError extends Error {
+  constructor() {
+    super("The stored connector credential cannot be read. Enter it again.");
+    this.name = "ConnectorCredentialUnreadableError";
+  }
+}
+
 export type EncryptedConnectorCredential = {
   encryptedCredential: string;
   encryptionVersion: 1;
@@ -39,9 +47,12 @@ export function decryptConnectorCredential<T extends ConnectorCredentialValue = 
   encryptedCredential: string,
   context: ConnectorCredentialContext
 ): T {
-  const envelope = JSON.parse(encryptedCredential) as SecretEnvelope;
-  const plaintext = decryptSecret(envelope, { context: buildConnectorCredentialContext(context) });
-  return JSON.parse(plaintext) as T;
+  try {
+    const envelope = JSON.parse(encryptedCredential) as SecretEnvelope;
+    return JSON.parse(decryptSecret(envelope, { context: buildConnectorCredentialContext(context) })) as T;
+  } catch {
+    throw new ConnectorCredentialUnreadableError();
+  }
 }
 
 export function maskConnectorCredential(credential: ConnectorCredentialValue): ConnectorCredentialValue {

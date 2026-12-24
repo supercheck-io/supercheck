@@ -119,6 +119,7 @@ export type CreateStatusPageIncidentResult =
   | { success: true; message: string; incident: typeof incidents.$inferSelect }
   | IncidentFailure;
 
+const NEWER_AUTOMATIC_OPEN = "A newer automatic incident is already open for this component. Update that one instead.";
 /** Posts per status page that may notify its subscribers, across every member and token. */
 const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
 
@@ -547,6 +548,7 @@ export async function updateStatusPageIncident(
     }
 
     // Runs under the incident's lock, so a concurrent change of its notice settings cannot slip past, and a conflict costs nothing.
+    let tookAllowance = false;
     const takeAllowance = async (current: LockedIncident) => {
       // Turning the later start and end notices on counts too, as it does on a maintenance window.
       const turnsNoticesOn = validatedData.maintenanceNotifications === true &&
@@ -559,13 +561,18 @@ export async function updateStatusPageIncident(
       const advice = schedulesNotices && !validatedData.deliverNotifications ? "This post's start and end notices are on, so try again later." : undefined;
       const limited = await notifyLimitFailure(validatedData.statusPageId, advice);
       if (limited) throw new NotifyLimitError(limited);
+      tookAllowance = true;
     };
 
     // A caller that sent no explicit choice restores components only when this update first resolves the incident.
     const toWrite = options?.restoreWhenOpen && existingIncident.status !== "resolved" ? { ...validatedData, restoreComponentStatus: true } : validatedData;
     const result = await db.transaction((tx) =>
       writeStatusPageIncidentUpdate(tx, existingIncident, toWrite, userId, options?.expectedStatus, options?.skipNotifyLimit ? undefined : takeAllowance),
-    );
+    ).catch(async (error) => {
+      // Nothing was posted, so nobody was notified.
+      if (tookAllowance) await refundNotifyAllowance(validatedData.statusPageId);
+      throw error;
+    });
     if (!result) {
       return { success: false, message: "The public incident changed since it was read; refresh and try again" };
     }
@@ -596,6 +603,9 @@ export async function updateStatusPageIncident(
     return { success: true, message: reopened ? "Incident reopened" : "Incident updated successfully", incident: result.incident, reopened };
   } catch (error) {
     if (error instanceof NotifyLimitError) return error.failure;
+    // One open automatic incident per component: this one was resolved, and a newer outage has opened its own.
+    const pg = [error, (error as { cause?: unknown } | null)?.cause].find((x) => (x as { code?: string } | null)?.code === "23505") as { constraint_name?: string } | undefined;
+    if (pg?.constraint_name === "incidents_open_automatic_component_idx") return { success: false, message: NEWER_AUTOMATIC_OPEN };
     console.error("Error updating incident status:", error);
     if (error instanceof z.ZodError) {
       return { success: false, message: error.issues[0]?.message || "Invalid data provided" };
@@ -698,6 +708,6 @@ export function httpStatusForIncidentFailure(result: { forbidden?: boolean; mess
   if (result.forbidden) return 403;
   if (result.limit) return result.limit.unavailable ? 503 : 429;
   if (/not found/i.test(result.message)) return 404;
-  if (/changed since/i.test(result.message)) return 409;
+  if (/changed since/i.test(result.message) || result.message === NEWER_AUTOMATIC_OPEN) return 409;
   return /^Failed to/.test(result.message) ? 500 : 400;
 }

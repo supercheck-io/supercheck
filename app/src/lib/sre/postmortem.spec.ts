@@ -108,6 +108,7 @@ describe("postmortemTimeline", () => {
       { at: at(i * 3 + 2), eventType: "ai_finding", eventData: { type: "sre_investigation", summary: report(i) } },
     ]).flat().map((row) => ({ ...row, at: new Date(row.at.getTime() + 3600_000) })),
     { at: new Date(Date.UTC(2026, 9, 6, 16, 0)), eventType: "state_change", eventData: { state: "assigned", assigneeUserId: "u1" } },
+    { at: new Date(Date.UTC(2026, 9, 6, 16, 0)), eventType: "state_change", eventData: { state: "triage_skipped", comment: "Your organization has reached its spending cap." } },
     { at: new Date(Date.UTC(2026, 9, 6, 16, 1)), eventType: "state_change", eventData: { state: "acknowledged" } },
     { at: new Date(Date.UTC(2026, 9, 6, 16, 2)), eventType: "comment", eventData: { text: "We are   investigating.\nMore soon." } },
     { at: new Date(Date.UTC(2026, 9, 6, 16, 3)), eventType: "ai_finding", eventData: { type: "sre_investigation", summary: "**Inconclusive.** Logs lack detail." } },

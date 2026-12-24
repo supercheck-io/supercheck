@@ -588,6 +588,8 @@ interface MonitorFormProps {
   onCancel?: () => void;
   alertConfig?: AlertConfiguration | null; // Use proper type
   initialConfig?: Record<string, unknown> | null; // Monitor config including locationConfig
+  /** The updatedAt loaded with initialData, so a save over someone else's change is refused. */
+  updatedAt?: string | null;
   setMonitorData?: (data: Record<string, unknown>) => void; // For wizard state management
 }
 
@@ -626,6 +628,7 @@ export function MonitorForm({
   onCancel,
   alertConfig: initialAlertConfig,
   initialConfig,
+  updatedAt,
   setMonitorData,
 }: MonitorFormProps) {
   const router = useRouter();
@@ -683,6 +686,7 @@ export function MonitorForm({
   const prevSelectedTestIdRef = React.useRef<string | null>(null);
   const formRef = React.useRef<HTMLFormElement>(null);
   const invalidSubmitMessageRef = React.useRef<string | null>(null);
+  const loadedUpdatedAtRef = React.useRef(updatedAt);
 
   // Get current monitor type from URL params if not provided as prop
   // AI Endpoint is a UI type stored as an HTTP monitor with config.aiEndpoint
@@ -1284,11 +1288,13 @@ export function MonitorForm({
           "Content-Type": "application/json",
           ...(openedProjectId ? { [PROJECT_HEADER]: openedProjectId } : {}),
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(editMode ? { ...body, expectedUpdatedAt: loadedUpdatedAtRef.current } : body),
       });
 
       if (!response.ok) {
         const errorData = await response.json();
+        // Saved, but not scheduled: the retry builds on this save.
+        if (errorData.updatedAt) loadedUpdatedAtRef.current = errorData.updatedAt;
         // A rejected field (for example the name) carries its reason in `details`.
         throw new Error((typeof errorData.details === "string" && errorData.details) || errorData.error || "Failed to save monitor");
       }
@@ -2259,6 +2265,7 @@ export function MonitorForm({
                               <FormItem>
                                 <FormControl>
                                   <Switch
+                                    aria-label="SSL Check"
                                     checked={field.value}
                                     disabled={!sslTargetIsHttps && !field.value}
                                     onCheckedChange={(checked) => {

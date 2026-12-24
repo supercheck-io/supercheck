@@ -5,6 +5,7 @@ import { useMemo, Suspense } from "react";
 import { useParams } from "next/navigation";
 import { useTest } from "@/hooks/use-tests";
 import { PlaygroundSkeleton } from "@/components/playground/playground-skeleton";
+import { ListErrorState } from "@/components/shared/list-states";
 import Link from "next/link";
 import { AlertCircle } from "lucide-react";
 
@@ -51,7 +52,7 @@ function PlaygroundIdClientBoundary() {
 
   // Use React Query hook for test data - loading state handled by React Query
   // fresh: the editor starts from this script, so it must not be an older cached copy.
-  const { data: testData, isLoading: isQueryLoading, error } = useTest(id, { fresh: true });
+  const { data: testData, isLoading: isQueryLoading, error, refetch } = useTest(id, { fresh: true });
 
   const breadcrumbs = [
     { label: "Home", href: "/" },
@@ -97,7 +98,12 @@ function PlaygroundIdClientBoundary() {
     return <PlaygroundSkeleton />;
   }
 
-  // Show not-found state if test doesn't exist or error occurred
+  // A failed request does not mean the test is gone.
+  if (error && (error as { status?: number }).status !== 404) {
+    return <ListErrorState title="Failed to load test" error={error} onRetry={() => refetch()} />;
+  }
+
+  // Show not-found state if the test doesn't exist
   // This is rendered inline instead of calling notFound() since we're in a client component
   if (error || !testData) {
     return <TestNotFound />;

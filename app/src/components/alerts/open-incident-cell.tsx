@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { createSreIncidentFromAlert } from "@/actions/sre-incidents";
 import { Button } from "@/components/ui/button";
+import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { isActionableAlertForIncident } from "@/lib/alert-escalation";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
@@ -44,6 +45,7 @@ export function OpenIncidentCell({ alertHistoryId, targetName }: { alertHistoryI
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getSreIncidentsQueryKey(projectId) }),
           queryClient.invalidateQueries({ queryKey: getSreIncidentAnalyticsQueryKey(projectId) }),
+          queryClient.invalidateQueries({ queryKey: getOpenIncidentsQueryKey(projectId) }),
         ]);
         router.push(`/incidents/${result.incident.id}`);
       } catch {

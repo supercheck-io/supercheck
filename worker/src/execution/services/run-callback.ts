@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../db/schema';
+import { retryWhileDatabaseIsAway } from './db-retry';
 import type { ExecutionUsageTransaction } from './execution-usage-receipts';
 
 type Database = PostgresJsDatabase<typeof schema>;
@@ -127,15 +128,17 @@ export async function withRunCallback<T>(
       await Promise.allSettled([...scope.pending]);
       clearInterval(timer);
       await heartbeat;
-      await db
-        .update(schema.runCallbacks)
-        .set({ finishedAt: new Date() })
-        .where(
-          and(
-            eq(schema.runCallbacks.runId, runId),
-            eq(schema.runCallbacks.owner, owner),
+      await retryWhileDatabaseIsAway(() =>
+        db
+          .update(schema.runCallbacks)
+          .set({ finishedAt: new Date() })
+          .where(
+            and(
+              eq(schema.runCallbacks.runId, runId),
+              eq(schema.runCallbacks.owner, owner),
+            ),
           ),
-        );
+      );
     } catch (cleanupError) {
       // The callback's own error (for example an UnrecoverableError that forbids a retry) wins;
       // a failed cleanup must not turn it into a retryable one.
@@ -162,22 +165,25 @@ export function writeRunArtifact<T>(
     );
   }
   const pending = (async () => {
-    await scope.db.transaction(async (tx) => {
-      if (!(await canPersistRunCallback(tx)))
-        throw new RunCallbackFencedError('Run callback fenced');
-      const [registered] = await tx
-        .update(schema.runCallbacks)
-        .set({ bucket })
-        .where(
-          and(
-            eq(schema.runCallbacks.runId, scope.runId),
-            sql`(${schema.runCallbacks.bucket} IS NULL OR ${schema.runCallbacks.bucket} = ${bucket})`,
-          ),
-        )
-        .returning({ id: schema.runCallbacks.runId });
-      if (!registered)
-        throw new RunCallbackFencedError('Run artifact bucket changed');
-    });
+    // Before anything is sent: one dropped connection must not cost the run its report.
+    await retryWhileDatabaseIsAway(() =>
+      scope.db.transaction(async (tx) => {
+        if (!(await canPersistRunCallback(tx)))
+          throw new RunCallbackFencedError('Run callback fenced');
+        const [registered] = await tx
+          .update(schema.runCallbacks)
+          .set({ bucket })
+          .where(
+            and(
+              eq(schema.runCallbacks.runId, scope.runId),
+              sql`(${schema.runCallbacks.bucket} IS NULL OR ${schema.runCallbacks.bucket} = ${bucket})`,
+            ),
+          )
+          .returning({ id: schema.runCallbacks.runId });
+        if (!registered)
+          throw new RunCallbackFencedError('Run artifact bucket changed');
+      }),
+    );
     return write();
   })();
   scope.pending.add(pending);

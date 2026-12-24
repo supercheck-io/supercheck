@@ -151,7 +151,10 @@ export function GenerateEvidenceBriefButton({
         return;
       }
 
-      const result = await generateSreEvidenceBrief({ incidentId });
+      const result = await generateSreEvidenceBrief({ incidentId }).catch(() => ({
+        success: false as const,
+        error: "Could not generate the brief. Try again.",
+      }));
 
       if (!result.success) {
         toast.error(result.error);

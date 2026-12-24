@@ -453,7 +453,7 @@ async function discoverTools(
   input: McpJobInput,
   endpoint: string,
 ) {
-  const { tools } = await client.listTools(MAX_DISCOVERED_TOOLS);
+  const { tools, hasMore } = await client.listTools(MAX_DISCOVERED_TOOLS);
 
   const observedAt = new Date().toISOString();
   const evidence: McpEvidence[] = [];
@@ -496,7 +496,10 @@ async function discoverTools(
       resultHash: sha256(`${raw.name}:${summary}`),
     });
   }
-  return { evidence, truncated: tools.length > MAX_DISCOVERED_TOOLS };
+  return {
+    evidence,
+    truncated: hasMore || tools.length > MAX_DISCOVERED_TOOLS,
+  };
 }
 
 async function callTool(

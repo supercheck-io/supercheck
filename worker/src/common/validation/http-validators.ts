@@ -75,20 +75,6 @@ export function methodSupportsBody(method: string): boolean {
 }
 
 /**
- * Gets appropriate default status codes for a monitor type
- */
-export function getDefaultExpectedStatusCodes(monitorType: string): string {
-  switch (monitorType) {
-    case 'website':
-      return '200-299'; // Only successful responses for websites
-    case 'http_request':
-      return '200-299,300-399'; // Allow redirects for general HTTP requests
-    default:
-      return '200-299';
-  }
-}
-
-/**
  * Determines if a status code represents a successful response
  */
 export function isSuccessStatus(statusCode: number): boolean {

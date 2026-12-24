@@ -175,6 +175,14 @@ describe("IncidentSidebar", () => {
     expect(screen.getByText("2 h 5 min")).toBeInTheDocument();
   });
 
+  it("times the acknowledgement of a reopened incident from the reopen", () => {
+    const detail = detailFixture();
+    detail.incident.reopenedAt = new Date("2026-06-25T09:00:00Z");
+    detail.incident.acknowledgedAt = new Date("2026-06-25T09:04:00Z");
+    render(<IncidentSidebar detail={detail} />);
+    expect(screen.getByText("4 min")).toBeInTheDocument();
+  });
+
   it("shows how long an open incident has been open, and Not yet before acknowledgement", () => {
     const detail = detailFixture();
     detail.incident.createdAt = new Date(Date.now() - 90 * 60_000);

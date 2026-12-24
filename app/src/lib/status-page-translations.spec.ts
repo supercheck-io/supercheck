@@ -34,3 +34,17 @@ describe("status page language resolution", () => {
     }
   });
 });
+
+it.each(SUPPORTED_LANGUAGES.filter(({ code }) => code !== "en").map(({ code }) => code))(
+  "has its own subscription replies in %s, not the English ones",
+  (code) => {
+    const keys = [
+      "toastSubscriptionSuccess", "checkEmailForVerification", "subscribeTooManyRequests", "subscribeNotAvailable",
+      "subscribeSelectionGone", "subscribeLimitReached", "subscribeAlreadySubscribed",
+    ] as const;
+    for (const key of keys) {
+      expect(getTranslations(code)[key]).toBeTruthy();
+      expect(getTranslations(code)[key]).not.toBe(getTranslations("en")[key]);
+    }
+  },
+);

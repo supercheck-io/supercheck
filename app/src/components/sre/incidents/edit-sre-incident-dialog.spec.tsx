@@ -79,6 +79,23 @@ describe("EditSreIncidentDialog", () => {
     expect(mockRefetchQueries.mock.invocationCallOrder[0]).toBeLessThan(onOpenChange.mock.invocationCallOrder[0]);
   });
 
+  it("keeps the sheet and the typed title when the server cannot be reached", async () => {
+    updateSreIncident.mockRejectedValue(new TypeError("Failed to fetch"));
+    const onOpenChange = jest.fn();
+    render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={onOpenChange} />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Checkout down hard" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(jest.requireMock("sonner").toast.error).toHaveBeenCalledWith("Could not save the incident. Try again."));
+    expect(screen.getByLabelText("Title")).toHaveValue("Checkout down hard");
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the open-incidents list used by the dashboard and sidebar badge", async () => {
+    render(<EditSreIncidentDialog incident={incident("investigating")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "p1"] }));
+  });
+
   it("shows an acknowledged incident as Acknowledged and saves other fields without a status", async () => {
     const acked = { ...(incident("triggered") as object), acknowledgedAt: "2026-01-01T00:00:00Z" } as never;
     render(<EditSreIncidentDialog incident={acked} services={[]} canUpdate open onOpenChange={jest.fn()} />);

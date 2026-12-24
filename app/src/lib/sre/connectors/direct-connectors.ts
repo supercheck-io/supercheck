@@ -9,7 +9,13 @@ import {
   isObservabilityProviderType,
 } from "./providers/provider-connectors";
 import { isValidKubernetesLabelSelector } from "./kubernetes-label-selector";
-import { elasticsearchAuthHeaders } from "./providers/provider-core";
+import {
+  datadogEventFilter,
+  elasticsearchAuthHeaders,
+  elasticsearchNewestFirst,
+  isPartialAnswer,
+  sentryWindowQuery,
+} from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
 import { NotionConnector } from "./providers/notion";
@@ -93,7 +99,11 @@ async function fetchJson({
     throw new Error(`request failed with HTTP ${response.status}`);
   }
 
-  return response.json();
+  return response.json().catch((error: Error) => {
+    // A sign-in page or a wrong path answers with HTML.
+    if (error.name === "SyntaxError") throw new Error("the endpoint did not answer with JSON; check the endpoint URL");
+    throw error;
+  });
 }
 
 async function fetchOk({
@@ -858,6 +868,8 @@ export class PagerDutyConnector extends BaseDirectConnector {
         : params.query
             .toLowerCase()
             .split(/\s+/)
+            // PagerDuty has already applied these, and matches any one of several.
+            .filter((term) => !/^(status|urgency):./.test(term))
             .map((term) => term.replace(/^(status|urgency|service):/, ""))
             .filter(Boolean);
 
@@ -1033,7 +1045,7 @@ export class PrometheusConnector extends BaseDirectConnector {
     const result =
       (payload as { data?: { result?: unknown[] } }).data?.result ?? [];
 
-    return this.capped(result, params.budget.maxRows).map((series, index) => {
+    return this.capped(result, params.budget.maxRows, isPartialAnswer(payload)).map((series, index) => {
       const metricSeries = series as {
         metric?: Record<string, string>;
         values?: Array<[number, string]>;
@@ -1258,6 +1270,7 @@ export class KubernetesConnector extends BaseDirectConnector {
           uid?: string;
           creationTimestamp?: string;
           labels?: Record<string, string>;
+          ownerReferences?: unknown[];
         };
         status?: {
           phase?: string;
@@ -1298,7 +1311,15 @@ export class KubernetesConnector extends BaseDirectConnector {
           .filter(Boolean)
           .join(" · "),
         rawContent: JSON.stringify({
-          metadata: item.metadata,
+          // No annotations: "kubectl apply" keeps a copy of the manifest there, with its environment values.
+          metadata: {
+            name: item.metadata?.name,
+            namespace: item.metadata?.namespace,
+            uid: item.metadata?.uid,
+            creationTimestamp: item.metadata?.creationTimestamp,
+            labels: item.metadata?.labels,
+            ownerReferences: item.metadata?.ownerReferences,
+          },
           status: item.status,
           spec: {
             nodeName: item.spec?.nodeName,
@@ -1374,7 +1395,7 @@ export class SentryConnector extends BaseDirectConnector {
       throw new Error("Sentry project API endpoint URL is required");
 
     const url = new URL(`${this.endpointUrl}/issues/`);
-    url.searchParams.set("query", params.query);
+    url.searchParams.set("query", sentryWindowQuery(params.query, params.timeWindow.start, params.timeWindow.end));
     const limit = Math.min(params.budget.maxRows, 50);
     url.searchParams.set("limit", String(limit + 1));
 
@@ -1520,8 +1541,14 @@ export class DatadogConnector extends BaseDirectConnector {
       String(Math.floor(params.timeWindow.end.getTime() / 1000)),
     );
     url.searchParams.set("unaggregated", "true");
-    if (params.query.trim()) {
-      url.searchParams.set("tags", params.query.trim());
+    let filter: Record<string, string>;
+    try {
+      filter = datadogEventFilter(params.query);
+    } catch (error) {
+      throw new ConnectorQueryRejectedError((error as Error).message);
+    }
+    for (const [name, value] of Object.entries(filter)) {
+      url.searchParams.set(name, value);
     }
 
     const payload = await this.datadogFetch(url.toString(), this.timeoutMs(params));
@@ -1562,9 +1589,7 @@ export class DatadogConnector extends BaseDirectConnector {
         rawContent: JSON.stringify(item),
         evidenceType: "event",
         metadata: {
-          timestamp: item.date_happened
-            ? new Date(item.date_happened * 1000)
-            : params.timeWindow.end,
+          timestamp: dateFromUnixSeconds(item.date_happened || undefined, params.timeWindow.end),
           severity: item.alert_type ?? undefined,
           tags: ["datadog", ...(item.tags ?? [])],
         },
@@ -1672,10 +1697,32 @@ export class LokiConnector extends BaseDirectConnector {
         .map(([key, value]) => `${key}=${value}`)
         .join(", ");
 
-      // Metric (matrix) values are oldest-first with Unix-second timestamps; logs are newest-first in nanoseconds.
-      // Read metrics newest-first so the row cap keeps the latest values.
-      // An instant (vector) result is one [time, value] pair per series.
-      const values = item.value ? [item.value] : isMetricResult ? [...(item.values ?? [])].reverse() : item.values ?? [];
+      // One row per statistics series, as for Prometheus: a row per sample would let one series fill the row cap.
+      if (resultType === "matrix") {
+        if (entries.length >= rowCap) {
+          this.lastSearchTruncated = true;
+          return entries;
+        }
+        const sourceUri = `${this.endpointUrl}/loki/api/v1/query_range?query=${encodeURIComponent(params.query)}`;
+        entries.push({
+          id: evidenceId(this.id, sourceUri, JSON.stringify(labels)),
+          source: "loki",
+          sourceUri,
+          title: `Loki statistic: ${clipRedacted(labelSummary || params.query, 160)}`,
+          summary: prometheusSeriesSummary(params.query, labels, item.values as unknown as Array<[number, string]>),
+          rawContent: JSON.stringify(item),
+          evidenceType: "metric",
+          metadata: {
+            timestamp: dateFromUnixSeconds(item.values?.at(-1)?.[0], params.timeWindow.end),
+            tags: ["loki", ...Object.entries(labels).map(([key, value]) => `${key}:${value}`)],
+          },
+          citation: { connectorId: this.id, query: params.query, resultHash: hashConnectorPayload(item) },
+        });
+        continue;
+      }
+
+      // Log lines are newest-first in nanoseconds; an instant (vector) result is one [time, value] pair per series.
+      const values = item.value ? [item.value] : item.values ?? [];
       for (const [timestampNs, line] of values) {
         if (entries.length >= rowCap) {
           this.lastSearchTruncated = true;
@@ -1720,7 +1767,7 @@ export class LokiConnector extends BaseDirectConnector {
     }
 
     // A full page of log lines may have left older ones unread.
-    this.lastSearchTruncated = !isMetricResult && entries.length >= rowCap;
+    this.lastSearchTruncated = (!isMetricResult && entries.length >= rowCap) || isPartialAnswer(payload);
     return entries;
   }
 }
@@ -1791,6 +1838,9 @@ export class ElasticsearchConnector extends BaseDirectConnector {
     );
     url.searchParams.set("ignore_unavailable", "true");
     url.searchParams.set("allow_no_indices", "true");
+    for (const [name, value] of Object.entries(elasticsearchNewestFirst(timestampField))) {
+      url.searchParams.set(name, value);
+    }
     // Over-fetch; sanitizeConnectorEvidence compacts repeats and applies maxRows.
     const { result: payload, rows: fetchRows } = await withLogFetchFallback(
       logFetchRows(params.budget.maxRows),
@@ -1808,7 +1858,7 @@ export class ElasticsearchConnector extends BaseDirectConnector {
       : [];
 
     // A full page may have left older lines unread.
-    return this.capped(hits, fetchRows, hits.length >= fetchRows).map((hit) => {
+    return this.capped(hits, fetchRows, hits.length >= fetchRows || isPartialAnswer(payload)).map((hit) => {
       const item = hit as {
         _id?: string;
         _index?: string;

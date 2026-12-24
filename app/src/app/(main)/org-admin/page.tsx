@@ -303,9 +303,13 @@ function OrgAdminDashboardContent() {
     invitations,
     currentUserRole,
     isLoading: membersLoading,
+    error: membersError,
+    refetch: refetchMembers,
   } = useOrgMembers();
-  const { projects: orgProjects, isLoading: projectsLoading } =
+  const { projects: orgProjects, isLoading: projectsLoading, error: projectsError, refetch: refetchProjects } =
     useOrgProjects();
+  // Without the members response the role is unknown, and the hook falls back to a viewer.
+  const membersFailed = Boolean(membersError) && members.length === 0;
   const {
     invalidateStats,
     invalidateMembers,
@@ -957,9 +961,18 @@ function OrgAdminDashboardContent() {
           }
         />
 
+        {membersFailed && activeTab !== "members" && (
+          <p role="alert" className="text-sm text-destructive">
+            Could not load your role, so some actions are missing or disabled.{" "}
+            <button type="button" className="underline" onClick={() => void refetchMembers()}>Retry</button>
+          </p>
+        )}
+
         <TabsContent value="projects" className="mt-0 space-y-4">
           {projectsLoading && projects.length === 0 ? (
             <TabLoadingSpinner message="Loading projects..." />
+          ) : projectsError && projects.length === 0 ? (
+            <ListErrorState title="Failed to load projects" error={projectsError} onRetry={() => void refetchProjects()} />
           ) : (
             <ProjectsTable
               projects={tableProjects}
@@ -1192,6 +1205,8 @@ function OrgAdminDashboardContent() {
         <TabsContent value="members" className="mt-0 space-y-4">
           {membersLoading ? (
             <TabLoadingSpinner message="Loading members..." />
+          ) : membersFailed ? (
+            <ListErrorState title="Failed to load members" error={membersError} onRetry={() => void refetchMembers()} />
           ) : (
             <MembersTable
               members={[

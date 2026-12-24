@@ -45,7 +45,7 @@ type LatestMonitorResult = {
  * GET /api/monitors/[id]/location-stats
  * Returns aggregated statistics per location for a monitor.
  * Query params:
- *  - days: number of days to look back (default: 7)
+ *  - days: number of days to look back (default: 7); meta.startDate is later when older checks were purged
  */
 export async function GET(
   request: NextRequest,
@@ -101,8 +101,10 @@ export async function GET(
     }
 
     // Calculate date range
-    const startDate = new Date();
+    let startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
+    // Like /stats: retention keeps only some rows before this instant, which would skew totals and uptime.
+    if (monitor.rawPurgedBefore && monitor.rawPurgedBefore > startDate) startDate = monitor.rawPurgedBefore;
 
     // Run both queries in parallel for better performance
     const [locationStats, latestResults] = await Promise.all([

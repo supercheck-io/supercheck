@@ -28,6 +28,11 @@ import {
 } from "@/lib/sre/query-keys";
 
 const MEMORY_ONLY_QUERY = { persist: false } as const;
+// The app-wide default never refetches on mount, so a page opened again would keep showing data that a
+// change made elsewhere had already marked stale.
+const LIVE_QUERY = { refetchOnMount: true, meta: MEMORY_ONLY_QUERY } as const;
+// Teammates, alerts and recoveries change an open incident while someone is looking at it.
+const OPEN_INCIDENT_POLL_MS = 60_000;
 
 export function useSreIncidents(scope: "active" | "all" = "active") {
   const { projectId } = useProjectContext();
@@ -39,7 +44,7 @@ export function useSreIncidents(scope: "active" | "all" = "active") {
     placeholderData: keepPreviousData,
     enabled: Boolean(projectId),
     staleTime: 30_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }
 
@@ -50,7 +55,7 @@ export function useSreIncidentAnalytics() {
     queryFn: getSreIncidentAnalytics,
     enabled: Boolean(projectId),
     staleTime: 60_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }
 
@@ -67,12 +72,14 @@ export function useSreIncidentPageData(incidentId: string) {
     },
     enabled: Boolean(projectId && incidentId),
     staleTime: 30_000,
-    refetchInterval: (query) =>
-      query.state.data?.incidentResult.detail?.latestInvestigation?.status ===
-      "running"
-        ? 5_000
-        : false,
-    meta: MEMORY_ONLY_QUERY,
+    refetchOnWindowFocus: true,
+    refetchInterval: (query) => {
+      const detail = query.state.data?.incidentResult.detail;
+      if (!detail) return false;
+      if (detail.latestInvestigation?.status === "running") return 5_000;
+      return detail.incident.status === "resolved" ? false : OPEN_INCIDENT_POLL_MS;
+    },
+    ...LIVE_QUERY,
   });
 }
 
@@ -83,7 +90,9 @@ export function useSreIncidentTimeline(incidentId: string) {
     queryFn: () => getSreIncidentTimeline(incidentId),
     enabled: Boolean(projectId && incidentId),
     staleTime: 15_000,
-    meta: MEMORY_ONLY_QUERY,
+    refetchOnWindowFocus: true,
+    refetchInterval: OPEN_INCIDENT_POLL_MS,
+    ...LIVE_QUERY,
   });
 }
 
@@ -95,7 +104,7 @@ export function useSreSimilarIncidents(incidentId: string) {
     queryFn: () => getSreSimilarIncidents(incidentId),
     enabled: Boolean(projectId && incidentId),
     staleTime: 5 * 60_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }
 
@@ -106,7 +115,7 @@ export function useSreIncidentAssignees(enabled = true) {
     queryFn: getSreIncidentAssignees,
     enabled: Boolean(projectId) && enabled,
     staleTime: 60_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }
 
@@ -134,7 +143,7 @@ export function useSreServiceDetail(serviceId: string) {
     // Health, incidents and alerts change elsewhere; the page has no Refresh button.
     refetchOnWindowFocus: true,
     refetchInterval: 60_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }
 
@@ -146,6 +155,6 @@ export function useSreCopilotHistories(options?: { enabled?: boolean; incidentId
     queryFn: () => getSreCopilotChatHistories(incidentId),
     enabled: Boolean(projectId) && options?.enabled !== false,
     staleTime: 30_000,
-    meta: MEMORY_ONLY_QUERY,
+    ...LIVE_QUERY,
   });
 }

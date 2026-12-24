@@ -200,7 +200,7 @@ describe("MCP connectors in the AI tool layer", () => {
       { ...search, query: '{service_name="checkout-api"} |= "error"', stage: "sample" },
     );
     expect(execute).toHaveBeenCalled();
-    expect(result).toMatchObject({ stage: null, truncated: true, message: expect.stringContaining("capped sample") });
+    expect(result).toMatchObject({ stage: null, truncated: true, message: expect.stringContaining("only part of its answer") });
     // Grouped log lines: the summary says how many raw rows the items came from.
     expect((result as { message: string }).message).toContain("Returned 0 connector evidence item(s) from 120 raw row(s)");
     expect(values).toHaveBeenCalledWith(
@@ -227,7 +227,7 @@ describe("MCP connectors in the AI tool layer", () => {
     } as unknown as ReturnType<typeof sanitizeConnectorEvidence>);
     db.insert.mockReturnValue({ values: jest.fn(() => ({ returning: async () => [] })) });
     const result = await searchIncidentLiveConnectorEvidence({ ...scope, serviceId }, { ...search, query: "logs: severity>=ERROR" });
-    expect(result).toMatchObject({ truncated: true, evidence: [], message: expect.stringContaining("not a complete list") });
+    expect(result).toMatchObject({ truncated: true, evidence: [], message: expect.stringContaining("does not mean that nothing matched") });
   });
 
   describe("windows and policy rejections", () => {
@@ -998,7 +998,7 @@ describe("Copilot connector service scope", () => {
     expect(await mcp()).toMatchObject({ retryable: true });
   });
 
-  it.each(["connector_credential_expired", "private-secret-error"])("reports safe Private Agent failure diagnostics (%s)", async (errorCode) => {
+  it.each(["connector_credential_expired", "connector_credential_unreadable", "private-secret-error"])("reports safe Private Agent failure diagnostics (%s)", async (errorCode) => {
     db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
     db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
     db.select
@@ -1021,9 +1021,52 @@ describe("Copilot connector service scope", () => {
     db.insert.mockReturnValue({ values });
     const expected = errorCode === "connector_credential_expired"
       ? "Connector credential expired — re-authenticate the connector"
-      : "Private Agent connector search failed";
+      : errorCode === "connector_credential_unreadable"
+        ? "The stored connector credential cannot be read. Enter it again."
+        : "Private Agent connector search failed";
     await expect(searchIncidentLiveConnectorEvidence(scope, search)).rejects.toThrow(expected);
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ status: "error", errorMessage: expected }));
+  });
+
+  const agentConnector = () => {
+    db.query.sreServices.findFirst.mockResolvedValue({ id: serviceId });
+    db.query.privateAgents.findFirst.mockResolvedValue({ id: "private-agent" });
+    const connector = {
+      id: connectorId, type: "prometheus", privateAgentId: "private-agent",
+      config: { endpointUrl: "https://prometheus.example" }, status: "configured",
+      permissionLevel: "read", sideEffectLevel: "none", defaultTimeWindowMinutes: 60,
+      outputLimits: { maxRows: 10, maxBytes: 1024, maxSeconds: 15 },
+    };
+    db.select.mockReset();
+    for (let search = 0; search < 2; search += 1)
+      db.select.mockReturnValueOnce(selectRows([{ connector }])).mockReturnValueOnce(selectRows([{ connectorId, serviceId }]));
+    jest.mocked(checkSreConnectorSearchRateLimit).mockResolvedValue({ allowed: true, remaining: 10 });
+    return jest.requireMock("@/lib/private-agents/job-router").routeSreConnectorQuery as jest.Mock;
+  };
+
+  it("lets a run use the connector again once its Private Agent is back", async () => {
+    const route = agentConnector().mockReset().mockReturnValue({ routed: false, code: "private_agent_unhealthy", reason: "Configured private agent is not healthy" });
+    const tools = createSreConnectorTools(scope);
+    const call = () => tools.searchLiveConnectorEvidence.execute!(search, { toolCallId: "pa", messages: [] });
+    for (const result of [await call(), await call()])
+      expect(result).toMatchObject({ error: true, retryable: true, message: expect.stringContaining("Private Agent is not connected") });
+    expect(route).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [0, true, "only part of its answer"],
+    [2, true, "capped sample"],
+    [0, false, null],
+  ])("says when a Private Agent answer is incomplete (%s rows, truncated %s)", async (rows, truncated, note) => {
+    agentConnector().mockReturnValue({ routed: true, privateAgentId: "private-agent", jobClass: "connector-query", jobSpec: {}, jobSpecHash: "hash", idempotencyKey: "job-key" });
+    jest.requireMock("@/lib/sre/private-agent-job-waiter").waitForPrivateAgentConnectorJob.mockReset().mockResolvedValue({
+      state: "completed",
+      job: { resultHash: "hash", resultSummary: { truncated, evidence: Array.from({ length: rows }, (_, i) => ({ id: `e${i}`, sourceUri: `https://prometheus.example/${i}`, title: `t${i}`, summary: "up=0", evidenceType: "metric", observedAt: "2026-11-20T10:00:00.000Z", resultHash: String(i).repeat(64) })) } },
+    });
+    db.insert.mockReturnValue({ values: jest.fn(() => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "job" }] }), returning: async () => [] })) });
+    const { message } = (await searchIncidentLiveConnectorEvidence(scope, search)) as { message: string };
+    if (note) expect(message).toContain(note);
+    else expect(message).toBe("Returned 0 connector evidence item(s)");
   });
 
   it.each([

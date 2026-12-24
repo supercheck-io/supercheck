@@ -111,7 +111,9 @@ function service(redis = fakeRedis()) {
     shouldBlockExecution: jest.fn().mockResolvedValue({ blocked: false }),
   };
   const monitors = {
-    recordExternalResult: jest.fn().mockResolvedValue(undefined),
+    recordExternalResult: jest
+      .fn()
+      .mockResolvedValue({ deliveryFailed: false }),
   };
   const alerts = {
     sendWarning: jest.fn().mockResolvedValue({ delivered: true }),
@@ -286,6 +288,45 @@ describe('decideHeartbeat', () => {
     const held = pinged(200, { lastMissedAt: recent, missHeld: true });
     expect(decideHeartbeat(held, T0, UP)).toEqual({ finish: {} });
     expect(decideHeartbeat(held, T0, UP, true).result?.kind).toBe('missed');
+  });
+
+  it('judges a miss whose alert is still owed at its own time, but never an entry of another episode', () => {
+    const at = new Date(T0 - 3 * MIN).toISOString();
+    const alertRetry = { at, attempts: 1 };
+    const missedAt = (state: object) =>
+      decideHeartbeat(pinged(80, { alertRetry, ...state }), T0, {
+        up: true,
+      }).result?.checkedAt.toISOString();
+    expect(missedAt({})).toBe(at);
+    const now = new Date(T0).toISOString();
+    // Left behind by a worker of an older version, which finished this miss itself.
+    expect(
+      decideHeartbeat(
+        pinged(200, {
+          alertRetry: {
+            at: new Date(T0 - 100 * MIN).toISOString(),
+            attempts: 1,
+          },
+          lastMissedAt: new Date(T0 - 90 * MIN).toISOString(),
+        }),
+        T0,
+        { up: true },
+      ).result?.checkedAt.toISOString(),
+    ).toBe(now);
+    // From before the monitor was resumed.
+    expect(
+      decideHeartbeat(
+        pinged(300, {
+          alertRetry: {
+            at: new Date(T0 - 200 * MIN).toISOString(),
+            attempts: 1,
+          },
+          anchorAt: new Date(T0 - 80 * MIN).toISOString(),
+        }),
+        T0,
+        { up: true },
+      ).result?.checkedAt.toISOString(),
+    ).toBe(now);
   });
 
   it('counts the deadline from the newer of the last ping and the resume anchor', () => {
@@ -642,6 +683,7 @@ describe('HeartbeatSweepService.sweep', () => {
             'No ping received in the expected interval (1 hour) or the grace period after it (12 minutes).',
         },
       }),
+      { storedResultId: undefined, afterFailure: false },
     );
     expect(ctx.finishWhere).toHaveBeenCalledTimes(1);
   });
@@ -685,6 +727,7 @@ describe('HeartbeatSweepService.sweep', () => {
     expect(ctx.monitors.recordExternalResult).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ isUp: true }),
+      { storedResultId: undefined, afterFailure: false },
     );
   });
 
@@ -769,10 +812,37 @@ describe('HeartbeatSweepService.sweep', () => {
     await ctx.sweep.sweep();
     const calls = ctx.monitors.recordExternalResult.mock.calls;
     expect(calls.map((c) => [c[1].isUp, c[2]])).toEqual([
-      [false, { alreadyStored: true }],
-      [true, undefined],
+      [false, { storedResultId: 'r1', keepStatus: false }],
+      [true, { storedResultId: undefined, afterFailure: true }],
     ]);
   });
+
+  // The fifth attempt is the last one: after it the heartbeat goes back to its normal schedule.
+  it.each([
+    [3, true],
+    [4, false],
+  ])(
+    'after %i failed attempts, one more failure is retried: %s',
+    async (attempts, retried) => {
+      const at = new Date(T0 - MIN).toISOString();
+      const m = pinged(80, { alertRetry: { at, attempts } });
+      const ctx = withClaim([claimed(m)]);
+      ctx.monitors.recordExternalResult.mockResolvedValue({
+        deliveryFailed: true,
+      });
+      const steps = ctx.sweep as unknown as Record<
+        'rememberAlertRetry' | 'finish',
+        () => Promise<void>
+      >;
+      const remember = jest.spyOn(steps, 'rememberAlertRetry');
+      const finish = jest.spyOn(steps, 'finish');
+      await ctx.sweep.sweep();
+      expect(remember.mock.calls).toEqual(
+        retried ? [[expect.anything(), { at, attempts: attempts + 1 }]] : [],
+      );
+      expect(finish).toHaveBeenCalledTimes(retried ? 0 : 1);
+    },
+  );
 
   it('records a ping with its start time and client', async () => {
     const m = monitor({

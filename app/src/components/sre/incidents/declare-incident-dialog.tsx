@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useAllMonitors } from "@/hooks/use-all-monitors";
+import { getOpenIncidentsQueryKey } from "@/hooks/use-open-incidents";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSreIncidentAssignees } from "@/hooks/use-sre";
 import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
@@ -155,6 +156,7 @@ export function DeclareIncidentDialog({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: getSreIncidentsQueryKey(projectId) }),
         queryClient.invalidateQueries({ queryKey: getSreIncidentAnalyticsQueryKey(projectId) }),
+        queryClient.invalidateQueries({ queryKey: getOpenIncidentsQueryKey(projectId) }),
       ]);
       router.push(`/incidents/${result.incident.id}`);
     });
@@ -228,7 +230,7 @@ export function DeclareIncidentDialog({
                   <ChevronsUpDown className="h-4 w-4 opacity-50" />
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+              <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
                 <Command>
                   <CommandInput placeholder="Search monitors" />
                   <CommandList>
@@ -286,7 +288,8 @@ export function DeclareIncidentDialog({
                         {(statusPages.statusPages ?? []).map((page: { id: string; name: string }) => <SelectItem key={page.id} value={page.id}>{page.name}</SelectItem>)}
                       </SelectContent>
                     </Select>
-                    {!statusPages.loading && (statusPages.statusPages ?? []).length === 0 && (
+                    {statusPages.error && <p className="text-xs text-destructive">Status pages could not be loaded.</p>}
+                    {!statusPages.loading && !statusPages.error && (statusPages.statusPages ?? []).length === 0 && (
                       <p className="text-xs text-muted-foreground">This project has no status pages.</p>
                     )}
                   </div>

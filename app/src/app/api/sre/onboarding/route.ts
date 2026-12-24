@@ -10,6 +10,7 @@ export async function GET() {
   ]);
   if (!auth.success) return auth.response;
 
+  // Permissions were checked above, so a failure here is ours.
   const result = await getSreOnboardingStatus(auth.context);
-  return NextResponse.json(result, { status: result.success ? 200 : 403 });
+  return NextResponse.json(result, { status: result.success ? 200 : 500 });
 }

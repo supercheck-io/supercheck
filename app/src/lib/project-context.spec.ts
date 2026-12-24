@@ -187,6 +187,15 @@ describe("requireProjectContext expected-project header", () => {
     expect(foreign).toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
   });
 
+  it("refuses a member removed from the active project's organization with PROJECT_ACCESS_DENIED, without the header too", async () => {
+    withHeaders({});
+    mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: "Not a member of this project's organization" });
+    const error = await requireProjectContext().catch((caught) => caught);
+    expect(error).toMatchObject({ code: "PROJECT_ACCESS_DENIED" });
+    const { isAuthError, authErrorStatus } = jest.requireActual("./auth-context");
+    expect([isAuthError(error), authErrorStatus(error)]).toEqual([true, 403]);
+  });
+
   it.each(["Internal auth error", "Invalid session", "User is banned"])("keeps %s its own failure, not an access denial", async (reason) => {
     withHeaders({ "x-project-id": "project-x" });
     mockGetUnifiedAuthContext.mockResolvedValue({ isValid: false, error: reason });

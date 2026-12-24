@@ -35,6 +35,49 @@ describe('EnhancedValidationService URL validation', () => {
     ).toMatchObject({ valid: false });
   });
 
+  // The app saves these, so refusing them at check time made the monitor permanently down.
+  it.each([
+    'https://example.com/compare/v1...v2',
+    'https://api.example.com/q?filter=metadata:prod',
+    'https://api.example.com/q?next=data:text/plain,file:x,ftp:y,javascript:z',
+    'https://example.com/a@b/c@d',
+    'https://localhost.example.com/',
+  ])('accepts the public URL %s', (url) => {
+    expect(service.validateAndSanitizeUrl(url)).toEqual({
+      valid: true,
+      sanitized: url,
+    });
+  });
+
+  it.each([
+    'http://localhost/',
+    'http://localhost./',
+    'http://127.0.0.1/',
+    'http://127.1/',
+    'http://2130706433/',
+    'http://0.0.0.0/',
+    'http://10.1.2.3/',
+    'http://172.31.0.1/',
+    'http://192.168.0.1/',
+    'http://100.64.0.1/',
+    'http://169.254.169.254/latest/meta-data',
+    'http://[::1]/',
+    'http://[fd00:ec2::254]/',
+    'http://[fe80::1]/',
+    'http://[64:ff9b::a9fe:a9fe]/',
+    'http://metadata.google.internal/',
+    'http://metadata.azure.internal./',
+    'ftp://example.com/',
+    'file:///etc/passwd',
+    'gopher://example.com/',
+    'data:text/plain,hi',
+    'javascript:alert(1)',
+  ])('still rejects %s', (url) => {
+    expect(service.validateAndSanitizeUrl(url)).toMatchObject({
+      valid: false,
+    });
+  });
+
   it('preserves the explicit internal-target opt-in', () => {
     expect(
       service.validateAndSanitizeUrl(

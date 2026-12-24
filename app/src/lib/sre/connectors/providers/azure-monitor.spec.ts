@@ -102,3 +102,10 @@ describe("azure monitor provider", () => {
 function form(call: { body?: string }) {
   return new URLSearchParams(call.body);
 }
+
+it("marks a partial KQL answer, which Azure sends with HTTP 200, as incomplete", async () => {
+  const table = { tables: [{ columns: [{ name: "count_" }], rows: [[0]] }] };
+  const run = (json: unknown) => searchAzure(makeContext(mockHttp((req) => (hostOf(req.url) === "login.microsoftonline.com" ? token : { json })).http, cred), params("AppExceptions | count"));
+  expect((await run({ ...table, error: { code: "PartialError", message: "There were some errors when processing your query." } })).truncated).toBe(true);
+  expect((await run(table)).truncated).toBe(false);
+});

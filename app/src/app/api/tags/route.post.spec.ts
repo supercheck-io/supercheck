@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: async (_org: unknown, message: string) => Response.json({ error: message }, { status: 403 }),
 }));
@@ -53,6 +54,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { tagColorError, tagNameError } from "@/lib/tag-validation";
 import { POST } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 
 const post = (body: object) => POST(new NextRequest("http://localhost/api/tags", { method: "POST", body: JSON.stringify(body) }));
 
@@ -112,6 +114,7 @@ describe("tag create", () => {
     const res = await post({ name: " release-1 ", color: "#3B82F6" });
     expect(res.status).toBe(201);
     expect(mockInsert).toHaveBeenCalledWith(expect.objectContaining({ name: "release-1", color: "#3B82F6" }));
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: "u", organizationId: "o", action: "tag_created", resource: "tag" }));
   });
 
   it("takes the project-tag lock in the same transaction as the lookup, count and insert", async () => {

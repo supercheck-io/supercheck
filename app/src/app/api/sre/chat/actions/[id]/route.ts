@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireSreSameOriginRequest, requireSreSubscription } from "@/app/api/sre/_auth";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "@/app/api/sre/_auth";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext, getImpersonationState } from "@/lib/rbac/middleware";
@@ -21,8 +21,8 @@ async function gate(request: NextRequest, params: Promise<{ id: string }>): Prom
   let context: Awaited<ReturnType<typeof requireProjectContext>>;
   try {
     context = await requireProjectContext();
-  } catch {
-    return { error: NextResponse.json({ error: "Authentication required" }, { status: 401 }) };
+  } catch (error) {
+    return { error: sreAuthErrorResponse(error, "Unable to authorize Copilot") };
   }
   if (!isSreEnabled()) return { error: NextResponse.json({ error: "AI SRE is disabled", code: "feature_disabled" }, { status: 503 }) };
   if (!checkPermissionWithContext("sre_investigation", "investigate", context)) {

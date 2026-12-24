@@ -20,6 +20,8 @@ Every test or job execution creates a run with results, logs and artifacts.
 | **Queued** | Waiting to execute |
 | **Blocked** | Execution denied by access or spending controls |
 
+A run that ends with the message **Interrupted by worker restart** lost its runner partway. It is not run again and sends no alert. If the worker itself stops responding, the run ends later with **Execution timed out - marked as stalled by automatic recovery**, and job alerts apply as usual.
+
 ## View runs
 
 Open **Check → Runs** and select a run. The list shows the newest 1000 runs, and search and filters cover only those.

@@ -165,6 +165,19 @@ describe("monitor PUT write boundary", () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s keeps a synthetic monitor's target equal to its test", async (method, handler) => {
+    const [oldTest, newTest] = ["00000000-0000-4000-8000-000000000009", "00000000-0000-4000-8000-0000000000aa"];
+    findFirst.mockResolvedValue({ ...stored, type: "synthetic_test", target: oldTest, config: { testId: oldTest } });
+    expect((await call(handler, method, { config: { testId: newTest } })).status).toBe(200);
+    expect(payload()).toMatchObject({ target: newTest, config: { testId: newTest } });
+    set.mockClear();
+    expect((await call(handler, method, { target: "https://example.com" })).status).toBe(200);
+    expect(payload()).toMatchObject({ target: oldTest });
+    set.mockClear();
+    expect((await call(handler, method, { name: "Renamed" })).status).toBe(200);
+    expect(payload()).not.toHaveProperty("target", newTest);
+  });
+
   it("defaults alertOnRecovery to true like create does (c11)", async () => {
     providerRows = [{ id: "00000000-0000-4000-8000-0000000000c1" }];
     await call(PUT, "PUT", { alertConfig: { enabled: true, notificationProviders: ["00000000-0000-4000-8000-0000000000c1"], alertOnFailure: true } });

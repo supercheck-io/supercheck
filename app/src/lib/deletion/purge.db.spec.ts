@@ -703,6 +703,40 @@ describe("open incidents of a deleted job or monitor", () => {
     expect(await client`SELECT 1 FROM sre_incident_timeline_events WHERE incident_id = ${done.incidentId}`).toHaveLength(0);
   });
 
+  it("keeps a grouped incident open while another of its checks still fails, and resolves it when the last one is deleted", async () => {
+    const opener = await seedMonitor(0);
+    const joined = await seedMonitor(0, opener);
+    await client`UPDATE monitors SET status = 'down' WHERE id IN (${opener.monitorId}, ${joined.monitorId})`;
+    const { incidentId } = await seedIncident(opener, "monitor", opener.monitorId);
+    const [related] = await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at, status)
+      VALUES (uuidv7(), ${opener.orgId}, ${opener.projectId}, ${randomUUID().replaceAll("-", "")}, 'monitor', ${joined.monitorId}, 'B: Monitor down', now(), 'firing') RETURNING id`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (uuidv7(), ${incidentId}, ${related.id}, 'related')`;
+
+    await requestMonitorDeletion(scope(opener));
+
+    expect(await incidentState(incidentId)).toMatchObject({ status: "triggered", resolution_summary: null, resolved_at: null });
+    const notes = () => client`SELECT event_data->>'state' AS state FROM sre_incident_timeline_events WHERE incident_id = ${incidentId} ORDER BY created_at`;
+    expect(await notes()).toEqual([{ state: "source_deleted" }]);
+
+    // Deleting the last failing check leaves nothing that could recover the incident, also when it only joined it.
+    await requestMonitorDeletion(scope(joined));
+
+    expect((await incidentState(incidentId)).status).toBe("resolved");
+    expect(await notes()).toEqual([{ state: "source_deleted" }, { state: "resolved" }]);
+  });
+
+  it("does not end an incident a person declared because a check that joined it was deleted", async () => {
+    const seeded = await seedMonitor(0);
+    const { incidentId } = await seedIncident(seeded, "monitor", seeded.monitorId);
+    const [person] = await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (uuidv7(), 'P', ${`${randomUUID()}@example.test`}, true, now(), now()) RETURNING id`;
+    await client`UPDATE sre_incidents SET created_by_user_id = ${person.id} WHERE id = ${incidentId}`;
+    await client`UPDATE sre_incident_alerts SET role = 'related' WHERE incident_id = ${incidentId}`;
+
+    await requestMonitorDeletion(scope(seeded));
+
+    expect((await incidentState(incidentId)).status).toBe("triggered");
+  });
+
   it("is idempotent: a repeated request changes nothing more", async () => {
     const seeded = await seedMonitor(0);
     const open = await seedIncident(seeded, "monitor", seeded.monitorId);

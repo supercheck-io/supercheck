@@ -131,6 +131,7 @@ function DocumentDetailsDialog({
     const [requirements, setRequirements] = useState<{ id: string; title: string; priority: string | null; createdAt: Date | null }[]>([]);
     // Track if we've initiated a fetch for the current documentId
     const [fetchedDocId, setFetchedDocId] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState<string | null>(null);
 
     // Fetch data when dialog opens with a new document
     const shouldFetch = open && documentId && documentId !== fetchedDocId;
@@ -143,14 +144,25 @@ function DocumentDetailsDialog({
         let cancelled = false;
 
         const fetchData = async () => {
-            const [docResult, reqsResult] = await Promise.all([
+            const results = await Promise.all([
                 getDocumentAction(documentId!),
                 getDocumentRequirements(documentId!),
-            ]);
+            ]).catch(() => null);
 
             if (cancelled) return;
 
-            if (docResult.success && docResult.document) {
+            setFetchedDocId(documentId);
+            if (!results) {
+                setLoadError("Could not reach the server. Try again, or reload the page.");
+                return;
+            }
+            const [docResult, reqsResult] = results;
+            if (!docResult.success || !reqsResult.success) {
+                setLoadError(docResult.error ?? reqsResult.error ?? "Could not load the document. Close this and try again.");
+                return;
+            }
+
+            if (docResult.document) {
                 setDocument({
                     id: docResult.document.id,
                     name: docResult.document.name,
@@ -161,10 +173,7 @@ function DocumentDetailsDialog({
                     status: "processed",
                 });
             }
-            if (reqsResult.success && reqsResult.requirements) {
-                setRequirements(reqsResult.requirements);
-            }
-            setFetchedDocId(documentId);
+            setRequirements(reqsResult.requirements ?? []);
         };
 
         fetchData();
@@ -181,12 +190,11 @@ function DocumentDetailsDialog({
             setFetchedDocId(null);
             setDocument(null);
             setRequirements([]);
+            setLoadError(null);
         }
         onOpenChange(newOpen);
     }, [onOpenChange]);
 
-    // Derive loading state from whether we need to fetch
-    const derivedIsLoading = shouldFetch || (open && documentId && !document);
 
     const formatFileSize = (bytes: number | null) => {
         if (!bytes) return "Unknown";
@@ -208,7 +216,7 @@ function DocumentDetailsDialog({
                     </DialogDescription>
                 </DialogHeader>
 
-                {derivedIsLoading ? (
+                {shouldFetch ? (
                     <div className="flex items-center justify-center py-12">
                         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                     </div>
@@ -269,8 +277,8 @@ function DocumentDetailsDialog({
                         </div>
                     </div>
                 ) : (
-                    <div className="text-center py-8 text-muted-foreground">
-                        Document not found
+                    <div role="alert" className="text-center py-8 text-muted-foreground">
+                        {loadError ?? "Document not found"}
                     </div>
                 )}
             </DialogContent>
@@ -363,7 +371,7 @@ function DocumentCard({
                         </div>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                <Button aria-label={`Actions for ${document.name}`} variant="ghost" size="icon" className="h-8 w-8">
                                     <MoreHorizontal className="h-4 w-4" />
                                 </Button>
                             </DropdownMenuTrigger>

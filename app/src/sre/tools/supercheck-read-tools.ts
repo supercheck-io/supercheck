@@ -1,6 +1,6 @@
 import { tool, type Tool } from "ai";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
+import type { z } from "zod";
 
 import { registerMcpTools } from "@/lib/mcp/tools";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -19,7 +19,7 @@ const EXCLUDED = new Set(["prepare_local_authoring", "get_context"]);
 
 type Registered = {
   description?: string;
-  inputSchema?: z.ZodRawShape;
+  inputSchema: z.ZodObject;
   annotations?: { readOnlyHint?: boolean };
 };
 type Handler = (args: unknown) => Promise<{ structuredContent?: Record<string, unknown> }>;
@@ -84,7 +84,7 @@ export function createSreSupercheckReadTools(scope: SreSupercheckReadToolScope):
       if (config.annotations?.readOnlyHint !== true || EXCLUDED.has(name)) return;
       tools[name] = tool({
         description: config.description ?? name,
-        inputSchema: z.object(config.inputSchema ?? {}),
+        inputSchema: config.inputSchema,
         execute: async (args: unknown) => capResult((await handler(args)).structuredContent ?? {}),
       });
     },

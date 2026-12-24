@@ -25,6 +25,8 @@ import {
 import { db } from "@/utils/db";
 import { escapeCSV } from "@/lib/csv";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
+import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
+import { unchangedSince } from "@/lib/unchanged-since";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { PlanLimitBusyError } from "@/lib/middleware/plan-limit-lock";
 import { isTagNameConflict } from "@/lib/tag-validation";
@@ -63,7 +65,11 @@ export type ServiceResult = {
   success: boolean;
   error?: string;
   code?: ServiceFailureCode;
+  /** After an update: send it as `expectedUpdatedAt` to save again. */
+  updatedAt?: string;
 };
+
+export const REQUIREMENT_CONFLICT_ERROR = "Requirement changed since you opened it — reload";
 
 export const createRequirementSchema = requirementsInsertSchema
   .omit({
@@ -92,6 +98,8 @@ export const updateRequirementSchema = z.object({
   externalId: z.string().optional().nullable().or(z.literal("")),
   externalUrl: httpUrlSchema.optional().nullable().or(z.literal("")),
   externalProvider: z.string().optional().nullable().or(z.literal("")),
+  // The updatedAt the editor loaded; when set, the save only applies if the requirement is unchanged since.
+  expectedUpdatedAt: expectedUpdatedAtSchema,
 });
 
 export type CreateRequirementInput = z.infer<typeof createRequirementSchema>;
@@ -386,7 +394,8 @@ export async function updateRequirementRecord(
   }
 
   // Only columns present in the request are written, so concurrent edits to other fields are not clobbered.
-  const changes: Partial<typeof requirements.$inferInsert> = { updatedAt: new Date() };
+  const updatedAt = new Date();
+  const changes: Partial<typeof requirements.$inferInsert> = { updatedAt };
   if (validatedData.title !== undefined) changes.title = validatedData.title;
   if (validatedData.description !== undefined) changes.description = validatedData.description;
   if (validatedData.priority !== undefined) {
@@ -400,21 +409,24 @@ export async function updateRequirementRecord(
   const linkTestIds = options?.testIds === undefined ? undefined : Array.from(new Set(options.testIds));
 
   // Row, tags and test links commit together; a failure part-way leaves the requirement untouched.
-  let found: boolean;
+  const inScope = and(
+    eq(requirements.id, validatedData.id),
+    eq(requirements.projectId, projectId),
+    eq(requirements.organizationId, organizationId)
+  );
+  let outcome: "saved" | "not_found" | "conflict";
   try {
-    found = await db.transaction(async (tx) => {
+    outcome = await db.transaction(async (tx) => {
       const updatedRequirements = await tx
         .update(requirements)
         .set(changes)
-        .where(
-          and(
-            eq(requirements.id, validatedData.id),
-            eq(requirements.projectId, projectId),
-            eq(requirements.organizationId, organizationId)
-          )
-        )
+        .where(and(inScope, unchangedSince(requirements.updatedAt, validatedData.expectedUpdatedAt)))
         .returning({ id: requirements.id });
-      if (updatedRequirements.length === 0) return false;
+      if (updatedRequirements.length === 0) {
+        if (validatedData.expectedUpdatedAt === undefined) return "not_found";
+        const [existing] = await tx.select({ id: requirements.id }).from(requirements).where(inScope).limit(1);
+        return existing ? "conflict" : "not_found";
+      }
 
       if (uniqueTagIds !== undefined) {
         await syncRequirementTags(validatedData.id, uniqueTagIds, tx);
@@ -437,7 +449,7 @@ export async function updateRequirementRecord(
         await replaceTestLinks(tx, validatedData.id, linkTestIds);
         await updateCoverageSnapshot(validatedData.id, tx);
       }
-      return true;
+      return "saved";
     });
   } catch (error) {
     if (isTagLimitError(error)) {
@@ -449,7 +461,10 @@ export async function updateRequirementRecord(
     throw error;
   }
 
-  if (!found) {
+  if (outcome === "conflict") {
+    return { success: false, error: REQUIREMENT_CONFLICT_ERROR, code: "conflict" };
+  }
+  if (outcome === "not_found") {
     return {
       success: false,
       error: "Requirement not found or access denied",
@@ -489,7 +504,7 @@ export async function updateRequirementRecord(
     });
   }
 
-  return { success: true };
+  return { success: true, updatedAt: updatedAt.toISOString() };
 }
 
 // ============================================================================

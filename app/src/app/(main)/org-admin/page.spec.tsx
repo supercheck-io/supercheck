@@ -22,19 +22,27 @@ jest.mock("@/hooks/use-app-config", () => ({
 const mockRefetchDetails = jest.fn();
 const loadedOrgDetails = { details: { id: "org-1", name: "Test organization" }, isLoading: false, error: null, refetch: mockRefetchDetails };
 let mockOrgDetails: Omit<typeof loadedOrgDetails, "details" | "error"> & { details: { id: string; name: string } | null; error: Error | null } = loadedOrgDetails;
+const loadedOrgMembers = {
+  members: [{ id: "user-1", name: "Olivia Owner", role: "org_owner" }],
+  invitations: [],
+  currentUserRole: "org_owner",
+  isLoading: false,
+  error: null as Error | null,
+  refetch: jest.fn(),
+};
+// What useOrgMembers returns when its request fails: no members, and the viewer role as a fallback.
+const failedOrgMembers = { ...loadedOrgMembers, members: [], currentUserRole: "project_viewer", error: new Error("Failed to fetch organization members") };
+let mockOrgMembers: typeof loadedOrgMembers = loadedOrgMembers;
+const loadedOrgProjects = { projects: [] as { id: string; name: string }[], isLoading: false, error: null as Error | null, refetch: jest.fn() };
+let mockOrgProjects = loadedOrgProjects;
 let mockProjectId = "project-1";
 jest.mock("@/hooks/use-project-context", () => ({
   useProjectContext: () => ({ projectId: mockProjectId }),
 }));
 jest.mock("@/hooks/use-organization", () => ({
   useOrgDetails: () => mockOrgDetails,
-  useOrgMembers: () => ({
-    members: [],
-    invitations: [],
-    currentUserRole: "org_owner",
-    isLoading: false,
-  }),
-  useOrgProjects: () => ({ projects: [], isLoading: false }),
+  useOrgMembers: () => mockOrgMembers,
+  useOrgProjects: () => mockOrgProjects,
   useOrgDataInvalidation: () => ({
     invalidateStats: jest.fn(),
     invalidateMembers: jest.fn(),
@@ -49,10 +57,10 @@ jest.mock("@/components/admin/cli-tokens-table", () => ({
   CliTokensTable: () => null,
 }));
 jest.mock("@/components/org-admin/members-table", () => ({
-  MembersTable: () => null,
+  MembersTable: () => <p>Members table</p>,
 }));
 jest.mock("@/components/org-admin/projects-table", () => ({
-  ProjectsTable: () => null,
+  ProjectsTable: () => <p>Projects table</p>,
 }));
 jest.mock("@/components/org-admin/project-locations-dialog", () => ({
   ProjectLocationsDialog: () => null,
@@ -98,6 +106,10 @@ function renderPage() {
 beforeEach(() => {
   mockProjectId = "project-1";
   mockOrgDetails = loadedOrgDetails;
+  mockOrgMembers = loadedOrgMembers;
+  mockOrgProjects = loadedOrgProjects;
+  loadedOrgMembers.refetch.mockClear();
+  loadedOrgProjects.refetch.mockClear();
   mockReplace.mockClear();
   mockFetch.mockReset();
   mockSearchParams = new URLSearchParams("tab=integrations");
@@ -244,3 +256,45 @@ it("says why the organization did not load and offers a retry", () => {
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(mockRefetchDetails).toHaveBeenCalledTimes(1);
 });
+
+it("says the members did not load instead of showing an empty table, and offers a retry", () => {
+  mockSearchParams = new URLSearchParams("tab=members");
+  mockOrgMembers = failedOrgMembers;
+  renderPage();
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed to load members");
+  expect(screen.queryByText("Members table")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(loadedOrgMembers.refetch).toHaveBeenCalledTimes(1);
+});
+
+it("says why an owner has no actions on the other tabs when the members request fails", () => {
+  mockSearchParams = new URLSearchParams("tab=projects");
+  mockOrgMembers = failedOrgMembers;
+  renderPage();
+  expect(screen.getByText("Projects table")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load your role");
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(loadedOrgMembers.refetch).toHaveBeenCalledTimes(1);
+});
+
+it("says the projects did not load and offers a retry", () => {
+  mockSearchParams = new URLSearchParams("tab=projects");
+  mockOrgProjects = { ...loadedOrgProjects, error: new Error("Failed to fetch organization projects") };
+  renderPage();
+  expect(screen.getByRole("alert")).toHaveTextContent("Failed to load projects");
+  expect(screen.queryByText("Projects table")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(loadedOrgProjects.refetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([["members", "Members table"], ["projects", "Projects table"]])(
+  "keeps the loaded %s when a later refresh fails",
+  (tab, table) => {
+    mockSearchParams = new URLSearchParams(`tab=${tab}`);
+    mockOrgMembers = { ...loadedOrgMembers, error: new Error("offline") };
+    mockOrgProjects = { ...loadedOrgProjects, projects: [{ id: "project-1", name: "Default" }], error: new Error("offline") };
+    renderPage();
+    expect(screen.getByText(table)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  },
+);

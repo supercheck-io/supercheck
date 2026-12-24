@@ -57,3 +57,15 @@ it("checks permissions before subscription or model work", async () => {
   expect(subscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
   expect(runSreEvidenceBriefGeneration).not.toHaveBeenCalled();
 });
+it("refuses when AI SRE is switched off for the deployment, before any other work", async () => {
+  const previous = process.env.SRE_ENABLED;
+  process.env.SRE_ENABLED = "false";
+  try {
+    expect(await generateSreEvidenceBrief(input)).toEqual({ success: false, error: "AI SRE is disabled" });
+    expect(subscriptionService.blockUntilSubscribed).not.toHaveBeenCalled();
+    expect(runSreEvidenceBriefGeneration).not.toHaveBeenCalled();
+  } finally {
+    if (previous === undefined) delete process.env.SRE_ENABLED;
+    else process.env.SRE_ENABLED = previous;
+  }
+});

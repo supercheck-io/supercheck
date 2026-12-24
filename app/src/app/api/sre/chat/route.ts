@@ -3,12 +3,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { createLogger } from "@/lib/logger/index";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreChatRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { buildSreTriageSystemPrompt } from "@/sre/agents/triage";
-import { runSreAgent } from "@/sre/lib/agent-runner";
+import { runSreAgent, SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
 import {
   createSreConversation,
   appendSreMessage,
@@ -16,6 +16,7 @@ import {
   isSreMessageSuperseded,
   listSreMessages,
   SRE_MESSAGE_INTERRUPTED,
+  SreSessionStoreError,
 } from "@/sre/lib/session-store";
 import {
   createSseResponse,
@@ -29,7 +30,7 @@ import { createSreConnectorTools } from "@/sre/tools/connector-tools";
 import { createSreSimilarIncidentTools } from "@/sre/tools/similar-incident-tools";
 import { COPILOT_PROJECT_DATA_RULE, copilotTimeRule, createSreCopilotProjectTools } from "@/sre/tools/supercheck-read-tools";
 import { createSreEvidenceTools, createSreIncidentTool } from "@/sre/tools/evidence-tools";
-import { requireSreSameOriginRequest, requireSreSubscription } from "../_auth";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../_auth";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -59,17 +60,6 @@ const CHAT_HISTORY_CHARS = 1500;
 const chatLogger = createLogger({ module: "sre-chat-api" }) as {
   error: (data: unknown, msg?: string) => void;
 };
-
-function authErrorResponse(error: unknown) {
-  return NextResponse.json(
-    {
-      error: isAuthError(error)
-        ? "Authentication required"
-        : "Unable to authorize Copilot",
-    },
-    { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-  );
-}
 
 type SreChatTextAttachment = z.infer<
   typeof chatRequestSchema
@@ -277,7 +267,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return authErrorResponse(error);
+    return sreAuthErrorResponse(error, "Unable to authorize Copilot");
   }
 
   if (!isSreEnabled()) {
@@ -383,6 +373,8 @@ export async function POST(request: NextRequest) {
             source: "sre_chat_api",
             incidentId: parsed.data.incidentId ?? null,
           },
+        }).catch((error) => {
+          throw error instanceof SreSessionStoreError && error.code === "incident_not_found" ? new SseClientError(error.message) : error;
         });
 
     if (!conversation) {
@@ -479,7 +471,8 @@ export async function POST(request: NextRequest) {
             : {}),
         },
         // One step goes to getIncident in an incident chat; the last step answers without tools.
-        budget: { maxSteps: 5, maxOutputTokens: 1200, timeoutMs: 45_000 },
+        // History, attachments and the question have their own caps; together they stay below this.
+        budget: { maxSteps: 5, maxOutputTokens: 1200, maxPromptChars: 64_000, timeoutMs: 45_000 },
         finalStepWithoutTools: true,
         onStepFinish: (event) =>
           send("agent.step", sanitizeSreAgentStepEvent(event)),
@@ -489,12 +482,22 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       // The user stopped the chat: nothing failed, so no failure reply is stored (the question already is).
       if (signal.aborted) return;
-      chatLogger.error({ err: error }, "SRE agent error");
-      assistantText =
-        "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
-      send("agent.fallback", {
-        reason: "ai_unavailable",
-      });
+      const cutOff = error instanceof SreAgentIncompleteResponseError ? error : null;
+      if (cutOff?.finishReason === "length") {
+        // The model answered; only the end is missing, so show what it wrote, as the web chat does.
+        assistantText = cutOff.text
+          ? `${cutOff.text}\n\n_This answer reached its length limit. Ask a narrower question for the rest._`
+          : "This answer reached its length limit before any text. Ask a narrower question.";
+      } else if (cutOff?.finishReason === "content-filter") {
+        assistantText = "The AI provider filtered this answer. Rephrase the question and try again.";
+      } else {
+        chatLogger.error({ err: error }, "SRE agent error");
+        assistantText =
+          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
+        send("agent.fallback", {
+          reason: "ai_unavailable",
+        });
+      }
     }
 
     const assistantMessage = await appendSreMessage({

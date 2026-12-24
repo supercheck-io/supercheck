@@ -1,4 +1,5 @@
-import { verifyContext, describeTarget, managedState } from '../utils/managed.js'
+import { verifyContext, describeTarget, managedState, rejectAmbiguousCreates } from '../utils/managed.js'
+import { checkPlan } from './deploy.js'
 import { getOutputFormat } from '../output/formatter.js'
 import { Command } from 'commander'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
@@ -6,7 +7,9 @@ import { loadConfig } from '../config/loader.js'
 import { logger } from '../utils/logger.js'
 import {
   reconcile,
+  changeSummary,
   formatChangePlan,
+  reportSecretsNotCompared,
 } from '../utils/reconcile.js'
 import { buildLocalResources, fetchRemoteResources } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -32,8 +35,8 @@ export const diffCommand = new Command('diff')
     const { localResources, remoteResources } = await withSpinner(
       'Comparing local and remote resources...',
       async () => {
-        const local = state.resolveTests(state.apply(builtLocal))
         const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
+        const local = state.resolveTests(state.apply(builtLocal, remote, cwd))
         return { localResources: local, remoteResources: remote }
       },
       { successText: 'Resources compared' },
@@ -41,8 +44,12 @@ export const diffCommand = new Command('diff')
 
     logger.debug(`Local: ${localResources.length} resources, Remote: ${remoteResources.length} resources`)
 
+    // The checks of deploy, so a plan shown here is one that deploy accepts.
+    rejectAmbiguousCreates(localResources, remoteResources)
     const all = reconcile(localResources, remoteResources, { deleteMissing: options.delete === true })
     const changes = all.filter((change) => options.delete === true || change.action !== 'delete')
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) }))
-  else formatChangePlan(changes, options.delete === true ? [] : all.filter((change) => change.action === 'delete'))
+    await checkPlan(client, changes, remoteResources, state, { preview: true })
+    if (getOutputFormat() !== 'json') formatChangePlan(changes, options.delete === true ? [] : all.filter((change) => change.action === 'delete'))
+    const secrets = reportSecretsNotCompared(changes)
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(changeSummary), ...secrets }))
   })

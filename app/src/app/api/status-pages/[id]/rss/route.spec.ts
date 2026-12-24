@@ -106,6 +106,14 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(db.query.incidents.findMany).not.toHaveBeenCalled();
   });
 
+  it("drops control characters, which would make the whole feed invalid", async () => {
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([{ ...incident, name: "Log \u0007", updates: [{ ...incident.updates[0], body: "\u001b[31mERROR\u001b[0m\nrefused \ud83d" }] }]);
+    const xml = await (await call()).text();
+    expect(xml).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+    expect(xml.isWellFormed()).toBe(true);
+    expect(xml).toContain("[31mERROR[0m\nrefused");
+  });
+
   it("only looks up published pages", async () => {
     await call();
     const query = (db.query.statusPages.findFirst as jest.Mock).mock.calls[0][0];

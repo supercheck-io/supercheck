@@ -34,6 +34,16 @@ describe("pinned public fetch", () => {
     });
   });
 
+  // Node's 250 ms default per address failed a far-away dual-stack receiver.
+  it("gives each vetted address 2 s to connect", async () => {
+    (mockLookup as jest.Mock).mockResolvedValueOnce([{ address: "203.0.114.10", family: 4 }]);
+    (mockRequest as unknown as jest.Mock).mockImplementation(() => {
+      throw new Error("stop");
+    });
+    await expect(fetchPublicEndpoint("https://hooks.example/x")).rejects.toThrow("stop");
+    expect((mockRequest.mock.calls[0] as unknown[])[1]).toMatchObject({ autoSelectFamilyAttemptTimeout: 2000 });
+  });
+
   it.each([204, 205, 304])(
     "accepts the bodyless HTTP status %s",
     async (statusCode) => {

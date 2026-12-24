@@ -12,6 +12,8 @@ jest.mock("@/actions/publish-status-page", () => ({
   unpublishStatusPage: jest.fn(),
 }));
 
+jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isSelfHosted: true }) }));
+
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -232,5 +234,38 @@ describe("StatusPageDetail overview", () => {
     renderDetail();
     expect(screen.getByRole("button", { name: "Archive" })).not.toHaveClass("bg-destructive");
     expect(screen.getByRole("button", { name: "Unpublish" })).toHaveClass("bg-destructive");
+  });
+});
+
+describe("StatusPageDetail settings tab", () => {
+  const show = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <StatusPageDetail statusPage={statusPage} statusPageDomain="example.com" monitors={monitors} components={[]} canUpdate />
+      </QueryClientProvider>,
+    );
+  const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
+  const headline = () => document.querySelector<HTMLInputElement>('[name="headline"]');
+
+  it("keeps typed settings while another tab is open", () => {
+    show();
+    openTab("Settings");
+    fireEvent.change(headline()!, { target: { value: "Typed" } });
+    openTab("Overview");
+    // Kept but not shown: out of the layout, the tab order and the accessibility tree.
+    expect(headline()!.closest('[role="tabpanel"]')).toHaveClass("data-[state=inactive]:hidden");
+    expect(headline()!.closest('[role="tabpanel"]')).toHaveAttribute("data-state", "inactive");
+    openTab("Settings");
+    expect(headline()).toHaveValue("Typed");
+  });
+
+  it("loads the settings only when they are opened, and lets go of them when nothing is typed", () => {
+    show();
+    expect(headline()).toBeNull();
+    openTab("Settings");
+    fireEvent.change(headline()!, { target: { value: "Typed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    openTab("Overview");
+    expect(headline()).toBeNull();
   });
 });

@@ -6,7 +6,7 @@
  *   where a test that failed then passed must not fail the run.
  * - `prependVariableRuntimeHelpers` is what `getVariable`/`getSecret`/`getFile`
  *   in a customer script actually execute.
- * - `redactSecretsFromText` decides what secrets can reach stored logs.
+ * - `redactConsoleText` decides what secrets can reach stored logs.
  *
  * Filesystem access is real here (temp directories) instead of mocked, so a
  * change to the report path layout fails these tests.
@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
+import { redactConsoleText } from '../../common/utils/secret-stream';
 import { ExecutionService } from './execution.service';
 
 function createService(env: Record<string, string> = {}) {
@@ -324,18 +325,17 @@ describe('ExecutionService variable and secret transport', () => {
     expect(service['decodeRuntimeSecretsFromEnv'](undefined)).toEqual({});
   });
 
-  describe('redactSecretsFromText', () => {
+  describe('redactConsoleText', () => {
     it('replaces every occurrence of each secret', () => {
-      const redacted = service['redactSecretsFromText'](
-        'token=abc and abc again',
-        { TOKEN: 'abc' },
-      );
+      const redacted = redactConsoleText('token=abc and abc again', {
+        TOKEN: 'abc',
+      });
 
       expect(redacted).toBe('token=[SECRET] and [SECRET] again');
     });
 
     it('replaces the longest overlapping secret first', () => {
-      const redacted = service['redactSecretsFromText']('abcdef', {
+      const redacted = redactConsoleText('abcdef', {
         SHORT: 'abc',
         LONG: 'abcdef',
       });
@@ -344,7 +344,7 @@ describe('ExecutionService variable and secret transport', () => {
     });
 
     it('handles secrets containing regular-expression metacharacters', () => {
-      const redacted = service['redactSecretsFromText']('value a$b.*c!', {
+      const redacted = redactConsoleText('value a$b.*c!', {
         TOKEN: 'a$b.*c',
       });
 
@@ -352,16 +352,10 @@ describe('ExecutionService variable and secret transport', () => {
     });
 
     it('leaves text untouched when there is nothing to redact', () => {
-      expect(service['redactSecretsFromText']('plain', {})).toBe('plain');
-      expect(service['redactSecretsFromText'](null, { TOKEN: 'secret' })).toBe(
-        '',
-      );
-      expect(
-        service['redactSecretsFromText'](undefined, { TOKEN: 'secret' }),
-      ).toBe('');
-      expect(service['redactSecretsFromText']('plain', { EMPTY: '' })).toBe(
-        'plain',
-      );
+      expect(redactConsoleText('plain', {})).toBe('plain');
+      expect(redactConsoleText(null, { TOKEN: 'secret' })).toBe('');
+      expect(redactConsoleText(undefined, { TOKEN: 'secret' })).toBe('');
+      expect(redactConsoleText('plain', { EMPTY: '' })).toBe('plain');
     });
   });
 

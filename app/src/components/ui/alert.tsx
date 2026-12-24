@@ -10,7 +10,7 @@ const alertVariants = cva(
       variant: {
         default: "bg-background text-foreground",
         destructive:
-          "border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive",
+          "border-destructive/50 text-destructive [&>svg]:text-destructive",
         // Status callouts (DESIGN.md): tinted background, tokenised border and icon, readable body text.
         info: "border-blue-500/30 bg-blue-500/10 text-foreground [&>svg]:text-blue-700 dark:[&>svg]:text-blue-300",
         success: "border-success/30 bg-success/10 text-foreground [&>svg]:text-success",

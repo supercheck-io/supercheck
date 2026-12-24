@@ -114,7 +114,7 @@ GITHUB_CLIENT_SECRET=
 # STATUS_PAGE_HIDE_BRANDING=false    # Set to true to hide the public status page branding footer globally
 
 # ────────────────────────────────────────────────────────────
-# OPTIONAL: Colocated Private Agent (register it in Admin → Private Agents first)
+# OPTIONAL: Colocated Private Agent (register it in Settings → Organization → Private Agents first)
 # Add private-agent to COMPOSE_PROFILES (for example: https,private-agent).
 # PRIVATE_AGENT_ID=
 # PRIVATE_AGENT_TOKEN=

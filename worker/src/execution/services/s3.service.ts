@@ -614,6 +614,7 @@ export class S3Service implements OnModuleInit {
       .replace(/^\/+/, '')
       .replace(/\/*$/, '');
     let uploadErrors = 0;
+    let entryPageFailed = false;
 
     const walk = async (dir: string) => {
       try {
@@ -648,6 +649,7 @@ export class S3Service implements OnModuleInit {
               }
             } catch (fileUploadError) {
               uploadErrors++;
+              if (relativePath === 'index.html') entryPageFailed = true;
               this.logger.error(
                 `[S3 UPLOAD] Failed to upload file ${fullLocalPath} to ${s3Key}: ${getErrorMessage(fileUploadError)}`,
               );
@@ -677,6 +679,9 @@ export class S3Service implements OnModuleInit {
     try {
       // Start the recursive walk from the root directory
       await walk(localDirPath);
+
+      // Its link would open nothing.
+      if (entryPageFailed) throw new Error('index.html failed to upload');
 
       if (uploadedKeys.length === 0) {
         this.logger.error(

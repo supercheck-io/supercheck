@@ -13,12 +13,13 @@ beforeAll(() => {
 });
 
 const mockPush = jest.fn();
+const mockInvalidate = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/actions/sre-incidents", () => ({ createManualSreIncident: jest.fn() }));
 jest.mock("@/actions/sre-services", () => ({ getSreServices: jest.fn() }));
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: { services: [{ id: "svc-1", name: "Checkout API", status: "active" }] } }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }),
+  useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
 }));
 let mockRole = "project_editor";
 jest.mock("@/hooks/use-project-context", () => ({
@@ -28,12 +29,14 @@ jest.mock("@/hooks/use-all-monitors", () => ({ useAllMonitors: () => ({ data: [{
 jest.mock("@/hooks/use-sre", () => ({ useSreIncidentAssignees: () => ({ data: { assignees: [{ id: "u-2", name: "Priya", image: null }] } }) }));
 let mockComponents: Array<{ id: string; name: string }> = [{ id: "c-1", name: "API" }];
 let mockDetailError: Error | null = null;
+let mockPages: { statusPages: Array<{ id: string; name: string }>; loading: boolean; error: Error | null };
 beforeEach(() => {
   mockComponents = [{ id: "c-1", name: "API" }];
   mockDetailError = null;
+  mockPages = { statusPages: [{ id: "sp-1", name: "Public" }], loading: false, error: null };
 });
 jest.mock("@/hooks/use-status-pages", () => ({
-  useStatusPages: () => ({ statusPages: [{ id: "sp-1", name: "Public" }], loading: false }),
+  useStatusPages: () => mockPages,
   useStatusPageDetail: () => ({ components: mockComponents, isLoading: false, error: mockDetailError }),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn(), warning: jest.fn() };
@@ -56,6 +59,7 @@ describe("DeclareIncidentDialog", () => {
       title: "Down", severity: "sev3", primaryServiceId: null, affected: { monitorIds: ["m-1"] }, commanderUserId: null, statusPage: null,
     }));
     expect(mockToast.success).toHaveBeenCalledWith("Incident #5 created");
+    expect(mockInvalidate).toHaveBeenCalledWith({ queryKey: ["dashboard", "open-incidents", "p-1"] });
   });
 
   it("requires a page and a component before posting publicly", async () => {
@@ -86,6 +90,17 @@ describe("DeclareIncidentDialog", () => {
     const declare = screen.getByRole("button", { name: "Declare incident" });
     expect(declare).toBeDisabled();
     expect(declare).toHaveAccessibleDescription("Components could not be loaded. Try again, or turn off Post to a status page.");
+  });
+
+  it.each([
+    [new Error("boom"), "Status pages could not be loaded.", "This project has no status pages."],
+    [null, "This project has no status pages.", "Status pages could not be loaded."],
+  ])("tells a failed status page load from an empty project (%s)", (error, shown, hidden) => {
+    mockPages = { statusPages: [], loading: false, error };
+    render(<DeclareIncidentDialog open onOpenChange={jest.fn()} />);
+    fireEvent.click(screen.getByRole("switch", { name: /post to a status page/i }));
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument();
   });
 
   it("says why it cannot declare when the chosen status page has no components", async () => {

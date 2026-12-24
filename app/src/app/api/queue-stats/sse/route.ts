@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { getQueueStats } from "@/lib/queue-stats";
-import { AuthError, requireAuthContext } from "@/lib/auth-context";
+import { authErrorStatus, requireAuthContext } from "@/lib/auth-context";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
 
 // SSE Configuration
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     organizationId = projectContext.organizationId;
   } catch (error) {
     // 401 when unauthenticated, 403 when signed in but not permitted.
-    const forbidden = error instanceof AuthError && error.status === 403;
+    const forbidden = authErrorStatus(error) === 403;
     return new Response(forbidden ? 'Forbidden' : 'Unauthorized', { status: forbidden ? 403 : 401 });
   }
 

@@ -35,6 +35,7 @@ flowchart LR
 - Return `401` when identity is absent/invalid and `403` when an authenticated identity lacks permission.
 - Permission failures from `AuthError` return `403`, never a hard-coded `401`. Status page unsubscribe links are signed tokens only (the legacy `unsubscribe_token` column was dropped in 0056) and subscriber webhook secrets exist only encrypted (`webhook_secret_encrypted`).
 - An authenticator code is accepted once: `claimTotpCode` in `app/src/lib/auth/two-factor.ts` records the last accepted step on `two_factor.last_totp_step`. Any new check of an authenticator code must go through it, and a used code gets the same answer and attempt count as a wrong one.
+- End a person's sessions with `sessionsHeldBy(userId)` (`app/src/lib/security/user-sessions.ts`), never by `session.userId` alone: a session that is impersonating carries the other user's id.
 - Session cookies retain secure, HTTP-only, same-site, domain, expiration, revocation, and proxy-aware behavior.
 - OAuth redirect URLs must exactly match provider configuration. GitHub applications require access to user email; Google requires configured consent and callback URLs.
 
@@ -45,7 +46,7 @@ flowchart LR
 - Organization resources scope to the authenticated organization. Project resources additionally verify project ownership/membership.
 - By-id monitor and run pages and APIs serve only the caller's active project (a CLI token's own project) and answer `404` for another project's resource, so an id in another project or organization is indistinguishable from a missing one. `requireProjectContext()` throws `ProjectAccessDeniedError` (`code: PROJECT_ACCESS_DENIED`) for a project the caller may not use; `authErrorStatus()` maps that code to `403`.
 - Project admins/editors require the applicable project membership relationship. Organization-wide privileges apply only through central RBAC rules.
-- Invitations validate organization/project, role eligibility, normalized email, expiry, reuse/acceptance state, and inviter authority. Acceptance re-checks under a share lock that the inviter is still `org_owner` or `org_admin`, and refuses a `super_admin` with the generic `INVITE_ALREADY_USED` error; removing, demoting or leaving cancels the inviter's pending invitations (`cancel-pending-invites.ts`). The invite route must not reveal whether an address belongs to a platform administrator.
+- Invitations validate organization/project, role eligibility, normalized email, expiry, reuse/acceptance state, and inviter authority. Acceptance re-checks under a share lock that the inviter is still `org_owner` or `org_admin`, and refuses a `super_admin` with the generic `INVITE_ALREADY_USED` error; removing, demoting or leaving cancels the inviter's pending invitations (`cancel-pending-invites.ts`). It assigns the invited projects that are still active, locked `FOR SHARE` against a deletion in progress; a project of another organization refuses the whole invitation. The invite route must not reveal whether an address belongs to a platform administrator.
 - `org_owner` is never assigned by invitation or member update. It moves only through `transferOwnership` (`app/src/lib/services/transfer-ownership.ts`), which makes the previous owner an `org_admin` in the same transaction, so a transfer never leaves the organization without an owner or with two; keep role changes, leaving and account deletion serialized with it. In the API, `memberId` is the user ID.
 - Super-admin routes require explicit global-admin authorization and must not reuse ordinary tenant authorization as a shortcut.
 - Security, membership, secret, administration, and billing mutations produce redacted audit events.
@@ -65,7 +66,7 @@ flowchart LR
 - Never enqueue decrypted variables or persist them in capacity/job payloads.
 - File variables use the supported upload path and size/type controls. They are not serialized into CLI config.
 - Playwright and k6 variable/file semantics differ. In k6, `readFile()` is unsupported; use `open(getFile('KEY'))` during init.
-- Redact resolved secret values from stdout, stderr, execution logs, notifications, traces, and error objects.
+- Redact resolved secret values from stdout, stderr, execution logs, notifications, traces, and error objects. Run console text goes through `redactConsoleText` (stored) or `createSecretStream` (live) in `worker/src/common/utils/secret-stream.ts`: both use the same masker, so they cannot differ. It looks past at most 128 characters of escape codes in a row, which bounds what live output holds back. Report files go through `scrubSecretsFromReportDir`, which also finds secrets with escape codes inside them.
 
 ## Input, browser, and network security
 

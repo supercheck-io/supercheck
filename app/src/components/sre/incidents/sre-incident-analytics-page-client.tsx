@@ -1,45 +1,37 @@
 "use client";
 
 import { SreIncidentAnalytics } from "@/components/sre/incidents/sre-incident-analytics";
+import { PageErrorState } from "@/components/shared/page-error-state";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useSreIncidentAnalytics } from "@/hooks/use-sre";
 
 export function SreIncidentAnalyticsPageClient() {
   const query = useSreIncidentAnalytics();
 
-  if (!query.data) {
-    if (query.isPending) {
-      return (
-        <SupercheckLoading
-          className="min-h-72"
-          message="Loading incident trends..."
-        />
-      );
-    }
+  if (query.data?.success) {
+    return <SreIncidentAnalytics analytics={query.data.analytics} />;
+  }
 
+  if (query.isPending) {
     return (
-      <Unavailable
-        message={
-          query.error instanceof Error
-            ? query.error.message
-            : "Failed to load incident trends"
-        }
+      <SupercheckLoading
+        className="min-h-72"
+        message="Loading incident trends..."
       />
     );
   }
 
-  return query.data.success ? (
-    <SreIncidentAnalytics analytics={query.data.analytics} />
-  ) : (
-    <Unavailable message={query.data.error} />
-  );
-}
-
-function Unavailable({ message }: { message: string }) {
   return (
-    <div className="py-12 text-center">
-      <h1 className="text-lg font-semibold">Trends unavailable</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{message}</p>
-    </div>
+    <PageErrorState
+      noun="trend report"
+      message={
+        query.data?.error ??
+        (query.error instanceof Error ? query.error.message : "Failed to load incident trends")
+      }
+      backHref="/incidents"
+      backLabel="Back to incidents"
+      onRetry={() => void query.refetch()}
+      retrying={query.isFetching}
+    />
   );
 }

@@ -26,6 +26,14 @@ describe('slug utilities', () => {
     expect(extractUuidFromFilename(`e2e.${id}.spec.ts`)).toBe(id)
   })
 
+  it('an empty title line is part of the header and does not hide the annotations below it', () => {
+    const script = "// @title\n// @priority high\n\nimport { test } from '@playwright/test'\n"
+    expect(readScriptMetadata(script, 'title')).toBe('')
+    expect(readScriptMetadata(script, 'priority')).toBe('high')
+    expect(stripTitleMetadata(script)).toBe("import { test } from '@playwright/test'\n")
+    expect(setScriptMetadata(script, 'title', 'Login')).toBe(script.replace('// @title', '// @title Login'))
+  })
+
   it('stripTitleMetadata should remove injected title lines', () => {
     const script = `// @title Homepage Check\n\nconsole.log('hi')\n`
     expect(stripTitleMetadata(script)).toBe(`console.log('hi')\n`)

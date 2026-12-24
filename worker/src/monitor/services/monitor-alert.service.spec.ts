@@ -172,6 +172,36 @@ describe('MonitorAlertService', () => {
       expect(query.params).not.toContain('pending');
     });
 
+    it('ends a recovery held by a maintenance window at the check that found it, not at the one that sends it', async () => {
+      const { service, notificationService } = createService();
+      const outageSeconds = jest
+        .spyOn(service as never, 'outageSeconds')
+        .mockResolvedValue(120 as never);
+      await service.sendNotification(
+        'monitor-1',
+        'recovery',
+        'Recovered',
+        {
+          observedAt: '2026-06-28T02:00:00.000Z',
+          recoveredAt: '2026-06-28T00:02:00.000Z',
+        },
+        { outageKey: 'o-1', ordinal: 0 },
+      );
+      expect(outageSeconds).toHaveBeenCalledWith(
+        'monitor-1',
+        { outageKey: 'o-1', ordinal: 0 },
+        new Date('2026-06-28T00:02:00.000Z'),
+      );
+      const payload =
+        notificationService.sendNotificationToMultipleProviders.mock
+          .calls[0][1];
+      expect(payload.metadata).toMatchObject({
+        outageSeconds: 120,
+        observedAt: '2026-06-28T02:00:00.000Z',
+      });
+      expect(payload.metadata).not.toHaveProperty('recoveredAt');
+    });
+
     it('is unknown without an outage key, without a failure row, or when the lookup fails', async () => {
       const ctx = createService();
       await expect(

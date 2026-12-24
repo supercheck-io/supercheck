@@ -121,6 +121,8 @@ describe("notification provider validation", () => {
     const pasted = { botToken: " 123456:ABC-def\n", chatId: " -1001 " };
     expect(() => validateProviderConfig("telegram", pasted)).not.toThrow();
     expect(normalizeProviderConfig("telegram", pasted)).toEqual({ botToken: "123456:ABC-def", chatId: "-1001" });
+    // The API and the CLI can send the chat ID as a number.
+    expect(normalizeProviderConfig("telegram", { ...pasted, chatId: -1001234567890 })).toMatchObject({ chatId: "-1001234567890" });
   });
 
   it("rejects a Telegram token that no alert could be sent with, but only when it is saved", () => {

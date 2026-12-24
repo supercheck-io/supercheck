@@ -1,14 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { compile } from "tailwindcss";
 
 type Rgb = [number, number, number];
 
 const css = readFileSync(join(__dirname, "globals.css"), "utf8");
-const light = css.slice(css.indexOf(":root"), css.indexOf(".dark {"));
+const block = (selector: string) => css.slice(css.indexOf(`\n${selector} {`), css.indexOf("}", css.indexOf(`\n${selector} {`)));
+const themes = { light: block(":root"), dark: block(".dark") };
+type Theme = keyof typeof themes;
 
-/** The sRGB value (0 to 1, gamma encoded) of an oklch token of the light theme. */
-function token(name: string): Rgb {
-  const match = light.match(new RegExp(`--${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`));
+/** The sRGB value (0 to 1, gamma encoded) of an oklch token of a theme. */
+function token(name: string, theme: Theme = "light"): Rgb {
+  const alias = themes[theme].match(new RegExp(`--${name}: var\\(--([\\w-]+)\\)`));
+  if (alias) return token(alias[1], theme);
+  const match = themes[theme].match(new RegExp(`--${name}: oklch\\(([\\d.]+) ([\\d.]+) ([\\d.]+)\\)`));
   if (!match) throw new Error(`--${name} is not an oklch token`);
   const [L, C, h] = match.slice(1).map(Number);
   const a = C * Math.cos((h * Math.PI) / 180);
@@ -44,5 +49,43 @@ describe("status colours in light mode", () => {
     const card = token("card");
     const tint = text.map((x, i) => x * 0.1 + card[i] * 0.9) as Rgb;
     expect(contrast(text, tint)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("text-destructive", () => {
+  /** The token a Tailwind class resolves to, compiled with the real theme. */
+  async function tokenOf(className: string) {
+    const { build } = await compile(css.replace(/@import .*;/, "@tailwind utilities;").replace(/@plugin .*;/, ""));
+    const rule = build([className]).split(`.${className} {`)[1];
+    return rule.slice(0, rule.indexOf("}")).match(/var\(--([\w-]+)\)/)![1];
+  }
+
+  const over = (tint: Rgb, share: number, surface: Rgb) => tint.map((x, i) => x * share + surface[i] * (1 - share)) as Rgb;
+
+  it.each([
+    ["text-destructive", "light"],
+    ["text-destructive", "dark"],
+    ["text-destructive-foreground", "light"],
+    ["text-destructive-foreground", "dark"],
+  ] as const)("%s reads at 4.5:1 on every surface in %s mode", async (className, theme) => {
+    const text = token(await tokenOf(className), theme);
+    for (const surface of ["background", "card", "popover", "accent", "muted"]) {
+      expect([surface, contrast(text, token(surface, theme)) >= 4.5]).toEqual([surface, true]);
+    }
+    // A focused delete item in a menu sits on a red tint (ui/dropdown-menu.tsx).
+    const focused = over(token("destructive", theme), theme === "dark" ? 0.4 : 0.1, token("popover", theme));
+    expect(contrast(text, focused)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(["light", "dark"] as const)("marks an invalid field with a border of 3:1 in %s mode", async (theme) => {
+    const border = token(await tokenOf("border-destructive"), theme);
+    for (const surface of ["background", "card"]) expect(contrast(border, token(surface, theme))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps the button fill, which carries white text", async () => {
+    expect(await tokenOf("bg-destructive")).toBe("destructive");
+    for (const theme of ["light", "dark"] as const) {
+      expect(contrast([1, 1, 1], token("destructive", theme))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

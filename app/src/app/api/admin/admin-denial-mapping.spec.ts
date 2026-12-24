@@ -22,7 +22,7 @@ jest.mock("@/lib/deletion/organization", () => ({
 
 import { GET as playgroundGet } from "./playground-cleanup/route";
 import { POST as schedulerInit } from "./scheduler/init/route";
-import { PUT as orgPut, DELETE as orgDelete } from "./organizations/[id]/route";
+import { DELETE as orgDelete } from "./organizations/[id]/route";
 import { DELETE as userDelete, POST as userPost } from "./users/[id]/route";
 
 const { requireAdmin } = jest.requireMock("@/lib/admin") as { requireAdmin: jest.Mock };
@@ -33,7 +33,6 @@ const req = (method: string) => new NextRequest(`http://localhost/api/admin/x/${
 const calls: Array<[string, () => Promise<Response>]> = [
   ["playground-cleanup GET", () => playgroundGet()],
   ["scheduler/init POST", () => schedulerInit(req("POST"))],
-  ["organizations/[id] PUT", () => orgPut(req("PUT"), ctx)],
   ["organizations/[id] DELETE", () => orgDelete(req("DELETE"), ctx)],
   ["users/[id] DELETE", () => userDelete(req("DELETE"), ctx)],
   ["users/[id] POST", () => userPost(req("POST"), ctx)],
