@@ -17,7 +17,7 @@ const RATE_LIMITED = {
 
 export async function unsubscribeFromStatusPage(token: string) {
   try {
-    if (!(await withinUnsubscribeLimit())) return RATE_LIMITED;
+    if (!(await withinUnsubscribeLimit("status-unsubscribe"))) return RATE_LIMITED;
     const where = isUnsubscribeTokenShape(token) ? unsubscribeTokenCondition(token) : null;
     if (!where) {
       return {
@@ -83,7 +83,7 @@ export async function unsubscribeFromStatusPage(token: string) {
 
 export async function getSubscriberByToken(token: string) {
   try {
-    if (!(await withinUnsubscribeLimit())) {
+    if (!(await withinUnsubscribeLimit("status-unsubscribe"))) {
       return { success: false, subscriber: null, rateLimited: true, retryAfter: UNSUBSCRIBE_WINDOW_SECONDS };
     }
     const where = unsubscribeTokenCondition(token);

@@ -74,7 +74,7 @@ function buildSmtpConfig(): SMTPPool.Options | SmtpConfigError {
 /** Failures meaning the server is unreachable: the next recipient would only wait again. */
 const CONNECTION_ERROR_CODES = new Set([
   "ECONNECTION", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ESOCKET",
-  "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH",
+  "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH", "ETLS",
 ]);
 
 const isServerFailure = (error: unknown) => CONNECTION_ERROR_CODES.has((error as { code?: string } | undefined)?.code ?? "");

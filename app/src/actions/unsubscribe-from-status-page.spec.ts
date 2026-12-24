@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import { db } from "@/utils/db";
 import { apiKeyRateLimiter } from "@/lib/api-key-rate-limiter";
 import { signUnsubscribeToken } from "@/lib/subscriber-tokens";
+import { unsubscribeFromNudges } from "./unsubscribe-from-nudges";
 import { getSubscriberByToken, unsubscribeFromStatusPage } from "./unsubscribe-from-status-page";
 
 const limiter = apiKeyRateLimiter.checkAndIncrement as jest.Mock;
@@ -60,6 +61,12 @@ describe("unsubscribe rate limit", () => {
     await unsubscribeFromStatusPage(token);
 
     expect(limiter.mock.calls[0][0]).not.toBe(limiter.mock.calls[1][0]);
+  });
+
+  it("does not share its bucket with the setup email opt-out", async () => {
+    limiter.mockResolvedValue({ allowed: true });
+    await unsubscribeFromNudges("not-a-token");
+    expect(limiter.mock.calls[0][0]).toMatch(/^email-opt-out:[a-f0-9]{64}$/);
   });
 
   it("skips the per-IP cap when the client IP can't be resolved, so no shared bucket exists", async () => {

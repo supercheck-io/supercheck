@@ -159,35 +159,37 @@ export async function sendSetupNudges(options: { now?: Date; database?: Database
       .orderBy(asc(executionEntitlements.trialStartedAt))
       .limit(BATCH_SIZE);
     for (const { userId, organizationId } of due) {
+      let serverFailed = false;
       try {
         const claimed = await claim(database, kind, userId, organizationId, now, start);
         if (!claimed) continue;
         // A render or signing error happens before anything is sent, so it is safe to try again.
         const result = await deliver(kind, claimed).catch(() => ({ success: false, skipped: false, notDelivered: true, serverFailed: false }));
+        serverFailed = result.serverFailed === true;
         const record = (values: PgUpdateSetSource<typeof lifecycleEmails>) =>
           database.update(lifecycleEmails).set(values).where(eq(lifecycleEmails.id, claimed.id));
         if (result.skipped) {
           await record({ status: "skipped", reason: "undeliverable address" });
           counts[kind].skipped += 1;
         } else if (result.success) {
-          await record({ status: "sent", sentAt: now });
+          await record({ status: "sent", sentAt: options.now ?? new Date() });
           counts[kind].sent += 1;
         } else if (result.notDelivered) {
           // An outage is not this address's fault, so it does not use up one of its attempts.
-          await record({ status: "failed", reason: "not delivered", ...(result.serverFailed ? { attempts: sql`${lifecycleEmails.attempts} - 1` } : {}) });
+          await record({ status: "failed", reason: "not delivered", ...(serverFailed ? { attempts: sql`${lifecycleEmails.attempts} - 1` } : {}) });
           counts[kind].failed += 1;
         } else {
           // It may have gone out: stays claimed, so it is never sent again.
           await record({ reason: "outcome unknown" });
           counts[kind].unknown += 1;
         }
-        if (result.serverFailed) {
-          // The next one would only fail too, or be lost to an unknown outcome.
-          console.error(`[SETUP_NUDGES] The mail server failed; stopped until the next run ${JSON.stringify(counts)}`);
-          return counts;
-        }
       } catch (error) {
         console.error(`[SETUP_NUDGES] ${kind} for organization ${organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
+      }
+      if (serverFailed) {
+        // The next one would only fail too, or be lost to an unknown outcome.
+        console.error(`[SETUP_NUDGES] The mail server failed; stopped until the next run ${JSON.stringify(counts)}`);
+        return counts;
       }
     }
   }

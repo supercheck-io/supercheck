@@ -8,7 +8,7 @@ import { UNSUBSCRIBE_WINDOW_SECONDS, withinUnsubscribeLimit } from "@/lib/unsubs
 /** Turns off setup reminders and tips. An authentic link answers the same whether or not the account still exists. */
 export async function unsubscribeFromNudges(token: string) {
   try {
-    if (!(await withinUnsubscribeLimit())) return { success: false, rateLimited: true, retryAfter: UNSUBSCRIBE_WINDOW_SECONDS };
+    if (!(await withinUnsubscribeLimit("email-opt-out"))) return { success: false, rateLimited: true, retryAfter: UNSUBSCRIBE_WINDOW_SECONDS };
     const userId = verifyEmailOptOutToken(token);
     if (!userId) return { success: false };
     // INSERT ... SELECT: a deleted account is a no-op, not a foreign key error.

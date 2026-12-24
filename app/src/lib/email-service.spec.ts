@@ -215,6 +215,11 @@ describe("EmailService", () => {
     await expect(service.sendEmail({ to: "user@test.com", subject: "s", text: "t", html: "h" })).resolves.toMatchObject({ success: false, notDelivered });
   });
 
+  it("treats a failed TLS upgrade as the server failing, not the address", async () => {
+    mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error("failed"), { code: "ETLS" })) });
+    await expect(service.sendEmail({ to: "user@test.com", subject: "s", text: "t", html: "h" })).resolves.toMatchObject({ notDelivered: true, serverFailed: true });
+  });
+
   it("lets one email override the reply address", async () => {
     process.env.SMTP_REPLY_TO = "replies@test.com";
     const sendMail = jest.fn().mockResolvedValue({});

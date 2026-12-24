@@ -9,10 +9,10 @@ const UNSUBSCRIBE_MAX_PER_IP = 120;
 const UNSUBSCRIBE_LIMIT_DEADLINE_MS = 2000;
 
 /**
- * Per-IP cap on the public unsubscribe endpoints. Fails open on any limiter failure or a slow Redis:
+ * Per-IP cap on the public unsubscribe endpoints, counted separately for each `bucket`. Fails open on any limiter failure or a slow Redis:
  * a recipient must always be able to unsubscribe.
  */
-export async function withinUnsubscribeLimit(): Promise<boolean> {
+export async function withinUnsubscribeLimit(bucket: "status-unsubscribe" | "email-opt-out"): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const ip = getClientIP(await headers());
@@ -24,7 +24,7 @@ export async function withinUnsubscribeLimit(): Promise<boolean> {
       timer = setTimeout(() => resolve(null), UNSUBSCRIBE_LIMIT_DEADLINE_MS);
     });
     const limit = await Promise.race([
-      apiKeyRateLimiter.checkAndIncrement(`status-unsubscribe:${client}`, {
+      apiKeyRateLimiter.checkAndIncrement(`${bucket}:${client}`, {
         enabled: true,
         timeWindow: UNSUBSCRIBE_WINDOW_SECONDS,
         maxRequests: UNSUBSCRIBE_MAX_PER_IP,

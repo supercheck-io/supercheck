@@ -246,6 +246,16 @@ it.each([
   expect(await rows(second)).toMatchObject([{ status: "sent" }]);
 });
 
+it("stops on a failing mail server even when the outcome cannot be saved", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  const first = await trial(3.5 * DAY);
+  await trial(3 * DAY);
+  mockSend.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true });
+  const update = () => { throw new Error("database lost"); };
+  await sendSetupNudges({ now: NOW, database: Object.create(mockDatabase, { update: { value: update } }) });
+  expect(recipients()).toEqual([first.email]);
+});
+
 it("leaves alone someone who already uses Supercheck in another organization", async () => {
   const mine = await trial(3 * DAY);
   const team = await trial(20 * DAY);
@@ -305,6 +315,7 @@ it.each([
   ["self-hosted", { SELF_HOSTED: "true" }],
   ["unset", { LIFECYCLE_NUDGES_START_AT: "" }],
   ["not an ISO date-time with a zone", { LIFECYCLE_NUDGES_START_AT: "5" }],
+  ["a date that does not exist", { LIFECYCLE_NUDGES_START_AT: "2026-02-30T00:00:00Z" }],
 ])("touches nothing when %s", async (_label, values) => {
   Object.assign(process.env, values);
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
