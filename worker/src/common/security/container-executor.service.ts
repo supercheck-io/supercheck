@@ -3025,10 +3025,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     if (stderrText) {
       throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
     }
+    // Shown to the user as the reason, so without the pod's name.
     if (result !== 'Success')
-      throw new Error(
-        `artifact extraction from pod ${podName} ended with ${result}`,
-      );
+      throw new Error('The report files could not be copied from the runner');
 
     return Buffer.concat(chunks);
   }
