@@ -61,6 +61,9 @@
     "domutils": "4.1.2",
     "parse5": "8.1.1",
     "plist": "6.0.2",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-worklets": "0.13.3",
     "test-exclude@^7.0.0": {
       "glob": "15.0.10",
       "minimatch": "11.0.22"
