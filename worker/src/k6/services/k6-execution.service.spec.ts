@@ -569,9 +569,7 @@ describe('K6ExecutionService', () => {
     });
     it('publishes a bounded amount for a script that never stops printing', async () => {
       const publish = jest.fn().mockResolvedValue(1);
-      const getClient = jest
-        .spyOn(mockRedisService, 'getClient')
-        .mockReturnValue({ publish } as never);
+      Object.assign(mockRedisService.getClient() as object, { publish });
       mockContainerExecutorService.executeInContainer.mockImplementationOnce(
         async (
           _script: unknown,
@@ -593,7 +591,6 @@ describe('K6ExecutionService', () => {
         60000,
       );
       expect(publish).toHaveBeenCalledTimes(10);
-      getClient.mockRestore();
     });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();
