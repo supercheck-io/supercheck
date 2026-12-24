@@ -67,6 +67,8 @@ const UNFILTERED_OK: Record<string, string> = {
     'decides on the loaded row (monitor.deletingAt) before executing; status writes are by monitor id',
   'monitor/processors/monitor-dynamic-worker.service.ts':
     'reads saved results by monitor id for a cycle the control path already vetted',
+  'monitor/superseded-result.ts':
+    'marks saved results by monitor id for a check or cycle its callers already vetted',
   'monitor-control/incident-signal-outbox.service.ts':
     'inserts signals of a cycle the control path already vetted; the relay in the app skips monitors being deleted',
   'monitor-control/monitor-cycle.service.ts':
