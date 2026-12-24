@@ -684,6 +684,7 @@ describe("updates", () => {
   it.each([
     ["a one-off on a later date", 3 * 24 * 60, { recurrence: "once" as const }],
     ["a one-off that starts before the running occurrence ends", 30, { recurrence: "once" as const }],
+    ["a one-off that was over before the running occurrence began", -3 * 24 * 60, { recurrence: "once" as const }],
     ["a later time today", 30, {}],
   ])("refuses to change a running series to %s, so ending it resumes alerts", async (_name, offset, extra) => {
     const series = await createMaintenanceWindow(actor, { ...oneOff(-2), recurrence: "daily" }, "api");
@@ -707,10 +708,16 @@ describe("updates", () => {
     expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
   });
 
-  it("completes a running series that was told not to repeat", async () => {
-    const series = await createMaintenanceWindow(actor, { ...oneOff(-2), recurrence: "daily" }, "api");
+  it.each([
+    ["alone", 0],
+    ["with the start of the running occurrence", 1],
+  ])("completes a running series that was told not to repeat, sent %s", async (_name, days) => {
+    const start = oneOff(-2);
+    const first = oneOff(-2 - days * 24 * 60);
+    const series = await createMaintenanceWindow(actor, { ...first, recurrence: "daily" }, "api");
     if (!series.ok) throw new Error(series.error);
-    expect(await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once" })).toMatchObject({ ok: true, window: { state: "active" } });
+    expect(await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once", ...(days ? { startsOn: start.startsOn, localStartTime: start.localStartTime } : {}) }))
+      .toMatchObject({ ok: true, window: { state: "active" } });
     expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { state: "completed" } });
   });
 

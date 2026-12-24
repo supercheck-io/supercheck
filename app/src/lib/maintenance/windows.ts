@@ -610,7 +610,12 @@ export async function updateMaintenanceWindow(
   // starts again before this one ends, ending the window would leave its alerts muted.
   if (state === "active" && scheduleEdit) {
     const later = nextOccurrence(merged, row.occurrenceStartsAt!, row.occurrenceStartsAt);
-    if (later && (merged.recurrence === "once" || later.startsAt.getTime() < row.occurrenceEndsAt!.getTime() + ADVANCE_GRACE_MS)) {
+    const stored = scheduleOf(row);
+    const startMoved = merged.startsOn !== stored.startsOn || merged.localStartTime !== stored.localStartTime || merged.timezone !== stored.timezone;
+    // A one-off dated before the running occurrence would be lost too; without a new start, "once" only stops the repeats.
+    const oneOffMoved = merged.recurrence === "once" && startMoved
+      && occurrenceAtOrAfter(merged, new Date(0))?.startsAt.getTime() !== row.occurrenceStartsAt!.getTime();
+    if (oneOffMoved || (later && (merged.recurrence === "once" || later.startsAt.getTime() < row.occurrenceEndsAt!.getTime() + ADVANCE_GRACE_MS))) {
       return { ok: false, code: "invalid", error: MOVED_WHILE_RUNNING, fieldErrors: { startsOn: MOVED_WHILE_RUNNING } };
     }
   }
