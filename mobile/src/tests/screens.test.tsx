@@ -215,6 +215,17 @@ describe("Monitor", () => {
   });
 });
 
+// The app sets up its alerts once, so this comes before the other tests that do it.
+it("asks for alerts through Apple's own question, with nothing else to choose", async () => {
+  serve(ALL, {});
+  await show(<AllowAlertsScreen />);
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
+  // A tap on the alert itself opens the app, so a button for that would only repeat it.
+  expect(mockCategory).toHaveBeenCalledWith("incident", [expect.objectContaining({ identifier: "acknowledge" })], { previewPlaceholder: "An incident needs a look" });
+});
+
 describe("Settings", () => {
   it("changes the quiet hours in half hours", async () => {
     serve(ALL, {});
@@ -227,22 +238,20 @@ describe("Settings", () => {
     expect([stepTime(1410, 1), stepTime(0, -1), stepTime(615, 1), stepTime(615, -1)]).toEqual([0, 1410, 630, 600]);
   });
 
+  it("connects a phone that is not connected yet before it asks for a test alert", async () => {
+    serve(ALL, {});
+    (answers["/api/mobile/me"] as { device: { pushEnabled: boolean } }).device.pushEnabled = false;
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /Send a test alert/ }));
+    await waitFor(() => expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["PATCH /api/mobile/device", "POST /api/mobile/device/test"]));
+  });
+
   it("explains what holds alerts back", async () => {
     serve(ALL, {});
     await show(<SettingsScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Alerts late or missing?" }));
     expect(await screen.findByText("Focus and Do Not Disturb")).toBeTruthy();
   });
-});
-
-it("asks for alerts through Apple's own question, with nothing else to choose", async () => {
-  serve(ALL, {});
-  await show(<AllowAlertsScreen />);
-  expect(screen.getAllByRole("button")).toHaveLength(1);
-  await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
-  await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/"));
-  // A tap on the alert itself opens the app, so a button for that would only repeat it.
-  expect(mockCategory).toHaveBeenCalledWith("incident", [expect.objectContaining({ identifier: "acknowledge" })], { previewPlaceholder: "An incident needs a look" });
 });
 
 it("keeps the answer of the sign-in page away from the screens", () => {

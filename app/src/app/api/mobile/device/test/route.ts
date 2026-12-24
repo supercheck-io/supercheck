@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const current = await requireMobileDevice();
     if (current instanceof NextResponse) return current;
     const { pushToken } = current.device;
-    if (!pushToken) return NextResponse.json({ error: "Allow notifications on this phone first", code: "NO_PUSH_TOKEN" }, { status: 409 });
+    if (!pushToken) return NextResponse.json({ error: "This phone could not connect for alerts. Check your network and try again.", code: "NO_PUSH_TOKEN" }, { status: 409 });
     const limit = await checkAdminRateLimit(current.user.id, "mobile_test_alert", 5, 5 * 60 * 1000);
     if (!limit.allowed) return NextResponse.json({ error: "Too many test alerts. Wait a few minutes." }, { status: 429 });
 

@@ -37,7 +37,10 @@ export default function SettingsScreen() {
   const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
 
   const test = useMutation({
-    mutationFn: () => api("/api/mobile/device/test", { method: "POST" }),
+    mutationFn: async () => {
+      if (!device?.pushEnabled) await registerDevice();
+      return api("/api/mobile/device/test", { method: "POST" });
+    },
     onSuccess: () => toast.done("Test alert sent"),
     onError: toast.failed,
   });
