@@ -11,7 +11,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 ### Added
 
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
-- **Delete your account.** Under **Account** you can now delete your own account. You see first which organizations would go with it.
+- **Delete your account.** On Supercheck Cloud, under **Account**, you can now delete your own account. You see first which organizations would go with it.
 - **Check a monitor from the API.** `POST /api/monitors/{id}/check` runs a check at once, outside the schedule.
 - **Link a status page post to an incident.** `POST /api/status-pages/{id}/incidents` accepts `sreIncidentId`, so the post shows on the incident your team is working on.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.

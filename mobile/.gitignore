@@ -13,5 +13,7 @@ dist/
 *.key
 *.mobileprovision
 google-services.json
+*service-account*.json
+*firebase-adminsdk*.json
 GoogleService-Info.plist
 .env*

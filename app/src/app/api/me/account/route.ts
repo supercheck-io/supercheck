@@ -7,6 +7,7 @@ import { isFreshSession, reauthRequiredResponse } from "@/lib/deletion/reauth";
 import { deleteUserAccount, soleOwnedOrganization } from "@/lib/deletion/user-account";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 import { safeErrorFields } from "@/lib/log-safe-error";
+import { isMobileAppEnabled } from "@/lib/mobile/enabled";
 import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { isSuperAdmin } from "@/lib/rbac/super-admin";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
@@ -15,8 +16,9 @@ import { getCachedAuthSession } from "@/lib/session-cache";
 
 const deleteSchema = z.object({ confirmDeleteOrganizationIds: z.array(z.uuid()).max(100).default([]) }).strict();
 
-/** The signed-in person, or the response that says why this account cannot be deleted here. */
+/** The signed-in person, or the response that says why this account cannot be deleted here. Only on Supercheck Cloud, like the app that needs it. */
 async function requireOwnAccount() {
+  if (!isMobileAppEnabled()) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const current = await getCachedAuthSession();
   if (!current?.user) return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   if (await isImpersonatedSession()) return NextResponse.json({ error: "Stop impersonating before deleting an account" }, { status: 403 });

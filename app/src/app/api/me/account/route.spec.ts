@@ -35,6 +35,14 @@ it("shows what goes with the account and what stops it", async () => {
   expect((await (await GET()).json()).blocked).toContain("only owner of Team");
 });
 
+it("is not there on a self-hosted server", async () => {
+  const environment = jest.replaceProperty(process, "env", { ...process.env, SELF_HOSTED: "true" });
+  expect((await GET()).status).toBe(404);
+  expect((await remove()).status).toBe(404);
+  expect(mockDelete).not.toHaveBeenCalled();
+  environment.restore();
+});
+
 it("deletes only the signed-in person, with the organizations they confirmed", async () => {
   expect((await remove({ confirmDeleteOrganizationIds: [ORG] })).status).toBe(200);
   expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ userId: "me", actorUserId: "me", confirmedOrganizationIds: [ORG] }));

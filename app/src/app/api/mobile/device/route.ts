@@ -9,7 +9,7 @@ export async function PATCH(request: Request) {
   try {
     const current = await requireMobileDevice();
     if (current instanceof NextResponse) return current;
-    const read = await readJsonBody(request, 32 * 1024, { rejectNul: true, optional: true });
+    const read = await readJsonBody(request, 32 * 1024, { optional: true });
     if (read instanceof NextResponse) return read;
     const update = deviceUpdateSchema.safeParse(read.body);
     if (!update.success) return NextResponse.json({ error: update.error.issues[0]?.message ?? "Invalid settings" }, { status: 400 });

@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   if (!(await allowDeviceAuthRequest([{ scope: "mobile-token-ip", subject: ip, max: ip === "unknown" ? 600 : 30 }]))) {
     return deviceJson({ error: "rate_limited" }, 429, { "Retry-After": "60" });
   }
-  const read = await readJsonBody(request, 4096, { rejectNul: true });
+  const read = await readJsonBody(request, 4096);
   if (!("body" in read)) return read;
   const { code, code_verifier: codeVerifier } = read.body;
   const device = deviceInfoSchema.safeParse(read.body.device);

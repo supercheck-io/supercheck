@@ -41,13 +41,13 @@ npm run bundle   # what CI builds: the JavaScript for both systems
 
 ## Build for the stores
 
-Builds and store uploads are made by the maintainers with [EAS](https://docs.expo.dev/build/introduction/). These settings are read at build time:
+Builds and store uploads are made by the maintainers with [EAS](https://docs.expo.dev/build/introduction/). `eas build --profile preview` makes a build to install on registered phones, `production` one for the stores. Each profile reads its settings from the EAS environment with the same name:
 
 | Variable | Purpose |
 | --- | --- |
 | `EAS_PROJECT_ID` | The EAS project. Needed for push alerts |
 | `CRITICAL_ALERTS` | `1` once Apple has granted the Critical Alerts entitlement. Without the grant such a build cannot be signed |
-| `GOOGLE_SERVICES_JSON` | Path to the Firebase file, needed for push alerts on Android |
+| `GOOGLE_SERVICES_JSON` | The Firebase file, as a file variable. Needed for push alerts on Android |
 | `EXPO_PUBLIC_SERVER_URL` | A development or staging server instead of Supercheck Cloud |
 
 Signing keys and the Firebase file never belong in this repository.

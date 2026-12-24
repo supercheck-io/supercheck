@@ -23,7 +23,7 @@ export type AlertDevice = Pick<
 
 /** One line of text that is safe to leave the server: secrets masked, control characters and line breaks removed. */
 export function alertLine(value: string | null | undefined, max: number): string {
-  const text = (safeText(value ?? "", max * 2) ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
+  const text = (safeText((value ?? "").replaceAll("\u0000", ""), max * 2) ?? "").replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim();
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
