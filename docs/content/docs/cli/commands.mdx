@@ -75,7 +75,7 @@ Work on any command, before or after the subcommand.
 - List commands print a JSON array. Add `--envelope` for pagination metadata.
 - Local test and job runs emit bounded NDJSON `local.result` records.
 - Fatal errors go to stderr as JSON with `error`, `exitCode`, and API `status` and `details` when available.
-- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Monitor target URLs stay visible. Use `--show-secrets` only where the output is handled securely.
+- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Use `--show-secrets` only where the output is handled securely.
 - Creating a trigger key needs `--show-secrets` to show its one-time value. Without it the command fails before sending the request.
 
 </Accordion>
@@ -760,7 +760,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
-- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
+- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `warnings` lists what you must fix by hand, such as a monitor whose credentials were redacted. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">

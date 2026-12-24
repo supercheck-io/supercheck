@@ -124,6 +124,8 @@ interface PullSummary {
   skipped: number
   /** Remote resources left out of the config because this CLI's schema does not accept them. */
   skippedResources: SkippedResource[]
+  /** What the text output warns about: values the pulled config is missing or cannot deploy. */
+  warnings: string[]
   files: string[]
   backups: string[]
   errors: string[]
@@ -189,6 +191,12 @@ function writeIfChanged(filePath: string, content: string, summary?: PullSummary
 
 function decodeScript(script: string | undefined): string | null {
   return decodeStoredTestScript(script)
+}
+
+/** `--json` silences logger warnings, so they are collected for the JSON result too. */
+function warnInto(warnings: string[], message: string): void {
+  logger.warn(message)
+  warnings.push(message)
 }
 
 /**
@@ -418,6 +426,7 @@ export function pullTests(tests: RemoteTest[], cwd: string, summary: PullSummary
  */
 export function buildMonitorDefinitions(
   monitors: RemoteMonitor[],
+  warnings: string[] = [],
 ): Record<string, unknown>[] {
   return monitors.map((m) => {
     const def: Record<string, unknown> = {
@@ -430,7 +439,7 @@ export function buildMonitorDefinitions(
     if (m.target) def.target = m.target
     // Read-only tokens receive targets with credentials replaced by REDACTED
     if (m.target && /\/\/REDACTED@|[?&][^=&]*=REDACTED(?:&|#|$)/.test(m.target)) {
-      logger.warn(`Monitor "${m.name}" target has redacted credentials (insufficient permission); do not deploy this value`)
+      warnInto(warnings, `Monitor "${m.name}" target has redacted credentials (insufficient permission); do not deploy this value`)
     }
     if (m.frequencyMinutes !== undefined) def.frequencyMinutes = m.frequencyMinutes
     if (m.enabled !== undefined) def.enabled = m.enabled
@@ -454,7 +463,7 @@ export function buildMonitorDefinitions(
       // Keys the server stored but no check reads would fail `validate`; leave them out and say so.
       const unknown = Object.keys(config).filter((key) => !MONITOR_CONFIG_KEYS.has(key))
       if (unknown.length > 0) {
-        logger.warn(`Monitor "${m.name}" config has unknown keys that were left out: ${unknown.join(', ')}`)
+        warnInto(warnings, `Monitor "${m.name}" config has unknown keys that were left out: ${unknown.join(', ')}`)
         for (const key of unknown) delete config[key]
       }
 
@@ -486,7 +495,7 @@ export function buildMonitorDefinitions(
     }
 
     const masked = redact(def)
-    if (JSON.stringify(masked) !== JSON.stringify(def)) logger.warn(`Monitor "${m.name}" credentials were redacted; restore them securely before deploying.`)
+    if (JSON.stringify(masked) !== JSON.stringify(def)) warnInto(warnings, `Monitor "${m.name}" credentials were redacted; restore them securely before deploying.`)
     return masked
   })
 }
@@ -499,6 +508,7 @@ export function buildMonitorDefinitions(
 export function buildJobDefinitions(
   jobs: RemoteJob[],
   testMap: Map<string, string>,
+  warnings: string[] = [],
 ): Record<string, unknown>[] {
   return jobs.map((j) => {
     const def: Record<string, unknown> = {
@@ -515,7 +525,7 @@ export function buildJobDefinitions(
     if (j.cronSchedule) {
       def.cronSchedule = j.cronSchedule
       const warning = jobCronWarning(j.name, j.cronSchedule)
-      if (warning) logger.warn(warning)
+      if (warning) warnInto(warnings, warning)
     }
     // Note: `status` is intentionally omitted — it's runtime state, not config
 
@@ -579,7 +589,7 @@ function skipFileVariables(variables: RemoteVariable[], summary: Pick<PullSummar
  * Build variable definitions from remote data.
  * Secret values are never written to config.
  */
-export function buildVariableDefinitions(variables: RemoteVariable[]): Record<string, unknown>[] {
+export function buildVariableDefinitions(variables: RemoteVariable[], warnings: string[] = []): Record<string, unknown>[] {
   // File-type variables are managed via the dashboard (multipart upload).
   // They cannot be round-tripped via config, so exclude them.
   const configVariables = variables.filter((v) => v.type !== 'file')
@@ -599,7 +609,7 @@ export function buildVariableDefinitions(variables: RemoteVariable[]): Record<st
       const envVarName = v.key.toUpperCase()
       if (isSafeEnvReferenceName(envVarName)) def.value = new EnvRef(envVarName)
       else {
-        logger.warn(`Secret variable "${v.key}" cannot be linked to an environment variable automatically; set its value with \`supercheck var set\`.`)
+        warnInto(warnings, `Secret variable "${v.key}" cannot be linked to an environment variable automatically; set its value with \`supercheck var set\`.`)
         def.value = ''
       }
     } else {
@@ -1069,9 +1079,10 @@ export const pullCommand = new Command('pull')
     if (options.dryRun) {
       // Same classification as a real pull, so the preview lists only what would be written.
       const previewSkips: Pick<PullSummary, 'skipped' | 'skippedResources'> = { skipped: 0, skippedResources: [] }
+      const previewWarnings: string[] = []
       const previewTestMap = new Map<string, string>(managedPaths)
-      dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, previewSkips)
-      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap), jobs, previewSkips)
+      dropUnsupported('monitor', buildMonitorDefinitions(monitors, previewWarnings), monitors, previewSkips)
+      dropUnsupported('job', buildJobDefinitions(jobs, previewTestMap, previewWarnings), jobs, previewSkips)
       dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, previewSkips)
       dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, previewSkips)
       dropUnsupported('requirement', buildRequirementDefinitions(requirements, previewTestMap), requirements.map((r) => ({ id: r.id, name: r.title })), previewSkips)
@@ -1127,7 +1138,7 @@ export const pullCommand = new Command('pull')
       }
 
       logger.newline()
-      if (getOutputFormat() === 'json') logger.output(JSON.stringify({ ...preview, skippedResources: previewSkips.skippedResources }))
+      if (getOutputFormat() === 'json') logger.output(JSON.stringify({ ...preview, skippedResources: previewSkips.skippedResources, warnings: previewWarnings }))
       logger.info(pc.yellow('Dry run — no files written.'))
       logger.newline()
       return
@@ -1153,6 +1164,7 @@ export const pullCommand = new Command('pull')
       requirements: 0,
       skipped: 0,
       skippedResources: [],
+      warnings: [],
       files: [],
       backups: [],
       errors: [],
@@ -1256,14 +1268,14 @@ export const pullCommand = new Command('pull')
         testMap.set(t.id, filePath)
       }
 
-      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors), monitors, summary)
-      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap), jobs, summary)
-      const variableDefs = buildVariableDefinitions(variables)
+      const monitorDefs = dropUnsupported('monitor', buildMonitorDefinitions(monitors, summary.warnings), monitors, summary)
+      const jobDefs = dropUnsupported('job', buildJobDefinitions(jobs, testMap, summary.warnings), jobs, summary)
+      const variableDefs = buildVariableDefinitions(variables, summary.warnings)
       const tagDefs = buildTagDefinitions(tags)
       const notificationProviderDefs = dropUnsupported('notificationProvider', buildNotificationProviderDefinitions(notificationProviders), notificationProviders, summary)
       const omittedTemplates = notificationTemplateOmissions(notificationProviders)
       if (omittedTemplates.length > 0) {
-        logger.warn(`Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
+        warnInto(summary.warnings, `Left the body template of ${omittedTemplates.join(', ')} out of the config because it holds a credential. Deploy keeps the saved one. To create such a PagerDuty provider elsewhere set PAGERDUTY_ROUTING_KEY for that deploy; to replace a key run notification update <id> --type pagerduty.`)
       }
       const statusPageDefs = dropUnsupported('statusPage', buildStatusPageDefinitions(statusPages), statusPages, summary)
       const requirementDefs = dropUnsupported('requirement', buildRequirementDefinitions(requirements, testMap), requirements.map((r) => ({ id: r.id, name: r.title })), summary)
