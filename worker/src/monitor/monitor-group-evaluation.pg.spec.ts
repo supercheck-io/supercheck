@@ -116,7 +116,8 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       secondsAgo: [number, number],
       tookSeconds: [number, number] | null = [0, 0],
       requestMs = 100,
-      beforeJudging: () => unknown = () => undefined,
+      /** Replaces the details of eu, then us. */
+      details: object[] = [],
     ) {
       const times = secondsAgo.map((s) => new Date(Date.now() - s * 1000));
       for (const [i, location] of ['eu', 'us'].entries()) {
@@ -129,12 +130,12 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
           status,
           isUp: status === 'up',
           executionGroupId: group,
-          details: (tookSeconds
-            ? { startedAtMs: times[i].getTime() - tookSeconds[i] * 1000 }
-            : {}) as never,
+          details: (details[i] ??
+            (tookSeconds
+              ? { startedAtMs: times[i].getTime() - tookSeconds[i] * 1000 }
+              : {})) as never,
         });
       }
-      await beforeJudging();
       return evaluator.prepareGroupEvaluation(
         monitorId,
         group,
@@ -188,29 +189,38 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       },
     );
 
-    it.each(['the late group', 'the last evaluated group'])(
+    it.each([
+      ['the late group', [], [{}]],
+      ['the last evaluated group', [{}], []],
+    ] as Array<[string, object[], object[]]>)(
       'judges a late group when only one region of %s has a start time',
-      async (name) => {
-        const partial = name === 'the late group' ? 'late' : 'last';
-        const strip = (group: string) =>
-          db
-            .update(schema.monitorResults)
-            .set({ details: {} })
-            .where(
-              and(
-                eq(schema.monitorResults.executionGroupId, group),
-                eq(schema.monitorResults.location, 'eu'),
-              ),
-            );
-        expect(await cycle('last', 'up', [120, 119])).not.toBeNull();
-        if (partial === 'last') await strip('last');
-        const late = await cycle('late', 'down', [180, 180], [0, 0], 100, () =>
-          partial === 'late' ? strip('late') : undefined,
-        );
-        expect(late).not.toBeNull();
+      async (_name, last, late) => {
+        expect(
+          await cycle('last', 'up', [120, 119], [0, 0], 100, last),
+        ).not.toBeNull();
+        expect(
+          await cycle('late', 'down', [180, 180], [0, 0], 100, late),
+        ).not.toBeNull();
         expect(await status()).toBe('down');
       },
     );
+
+    it('orders a group by its real checks when another region failed for good', async () => {
+      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+      const failed = { workerFailure: true };
+      expect(
+        await cycle('older', 'down', [60, 180], [0, 0], 100, [failed]),
+      ).toBeNull();
+      expect(await status()).toBe('up');
+      // Nothing ran in this one, so its place is unknown.
+      expect(
+        await cycle('failed', 'down', [180, 180], [0, 0], 100, [
+          failed,
+          failed,
+        ]),
+      ).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
 
     it('does not drop the next cycle after one with a slow region', async () => {
       // The previous cycle's eu answered after this cycle had started.
