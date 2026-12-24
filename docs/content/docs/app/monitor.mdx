@@ -185,6 +185,8 @@ Checks that a TCP or UDP port accepts connections within the timeout, for exampl
 
 Silence does not prove a UDP service works: many never reply, and a firewall that drops packets looks open. Use TCP or an application-level check for proof.
 
+On Supercheck Cloud, monitors cannot connect to ports 2379, 2380, 6443, 9100, 9345, 10250 and 10255. Creating a port, HTTP, website or MCP monitor on one of them returns an error.
+
 ## Synthetic monitor
 
 Runs a Playwright browser test on a schedule to validate journeys such as login, signup and checkout.

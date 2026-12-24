@@ -29,6 +29,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
 - **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
+- **Stricter API and MCP input.** Fields and arguments that Supercheck does not know are now refused with a clear error instead of being ignored. This covers MCP tool arguments, new maintenance windows and incidents, and heartbeat settings. Unknown filter values for requirements, and status page languages that are not available, are refused too.
+- **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
+- **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
 
 ### Fixed
 
@@ -146,6 +149,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Expired connector credentials.** Testing or searching a connector whose credential has expired now says so.
 - **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes connectors no longer offer saved queries, which could never run.
 - **AI SRE over MCP and the API.** Errors now give the real reason, such as an expired token or a missing plan, and a brief is still written from the evidence when the daily AI limit is reached, as in the app.
+- **Results during a short outage.** A test, job or synthetic run that finished keeps its result when Supercheck cannot reach its own infrastructure for a moment. A k6 run whose report cannot be saved keeps its result and metrics, without the report links.
+- **Emoji and special characters.** Text that is cut in the middle of an emoji no longer makes a request fail or loses a run's details.
+- **Telegram chat IDs.** A Telegram channel whose chat ID was saved as a number, for example through the API, now sends messages.
+- **Synthetic monitor targets.** Changing the test of a synthetic monitor through the API or CLI now also updates its target.
+- **Test titles.** The API refuses a test title that contains only spaces, as the app does.
+- **Evidence briefs without evidence.** A brief for an incident with no evidence no longer shows a confidence score.
 
 ### Security
 
