@@ -2220,6 +2220,7 @@ export class ExecutionService implements OnModuleDestroy {
     const redactedStdout = redactConsoleText(
       containerResult.stdout,
       runtimeSecrets,
+      containerResult.stdoutTruncated,
     );
     const redactedStderr = redactConsoleText(
       containerResult.stderr,

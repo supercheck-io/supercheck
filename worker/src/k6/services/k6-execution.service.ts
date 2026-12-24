@@ -1194,7 +1194,11 @@ export class K6ExecutionService {
         stopReason && containerResult.exitCode === 0
           ? 1
           : containerResult.exitCode;
-      const stdout = redactConsoleText(containerResult.stdout, runtimeSecrets);
+      const stdout = redactConsoleText(
+        containerResult.stdout,
+        runtimeSecrets,
+        containerResult.stdoutTruncated,
+      );
       const stderr = redactConsoleText(containerResult.stderr, runtimeSecrets);
       if (workloadTimer) clearTimeout(workloadTimer);
       const redactedError =

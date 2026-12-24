@@ -75,16 +75,11 @@ function readAnsi(raw: string, gap: number, last: boolean, limit: number) {
 /** The forms to look for in console output: in the text as printed, and in the text without its escapes. */
 function consoleForms(secrets: Record<string, string>) {
   const raw = secretRedactionVariants(secrets, 1);
-  const cache = new Map<string, number[]>();
   return {
     raw,
     withAnsi: raw.filter((form) => form.includes('\u001b')),
     plain: [...new Set(raw.map(stripAnsi))].filter(Boolean),
-    bordersOf: (form: string) => {
-      let borders = cache.get(form);
-      if (!borders) cache.set(form, (borders = secretBorders(form)));
-      return borders;
-    },
+    bordersOf: bordersCache(),
   };
 }
 type ConsoleForms = ReturnType<typeof consoleForms>;
@@ -236,24 +231,26 @@ export function consoleRedactor(
   limit = MAX_ANSI,
 ): (text: string | null | undefined) => string {
   const forms = consoleForms(secrets);
-  return (text) => {
-    if (!text) return '';
-    const mask = consoleMasker(forms, limit);
-    const note = OUTPUT_TRUNCATED_NOTE.trimEnd();
-    const cut = text.trimEnd().endsWith(note) ? text.lastIndexOf(note) : -1;
-    if (cut === -1) return mask(text, true);
-    // The start of a secret that the limit cut off is dropped. A cut inside a character leaves U+FFFD.
-    return (
-      mask(text.slice(0, cut).replace(/\ufffd$/, ''), false) + text.slice(cut)
-    );
-  };
+  return (text) => (text ? consoleMasker(forms, limit)(text, true) : '');
 }
 
-/** Complete console output or an error message, masked like the live stream. */
-export const redactConsoleText = (
+/**
+ * Complete console output or an error message, masked like the live stream. `truncated` output was cut at the size
+ * limit: the start of a secret that the limit cut off is dropped, and a note is added.
+ */
+export function redactConsoleText(
   text: string | null | undefined,
   secrets: Record<string, string>,
-): string => consoleRedactor(secrets)(text);
+  truncated = false,
+): string {
+  if (!truncated) return consoleRedactor(secrets)(text);
+  // A cut inside a character leaves U+FFFD.
+  const complete = (text ?? '').replace(/\ufffd$/, '');
+  return (
+    consoleMasker(consoleForms(secrets))(complete, false) +
+    OUTPUT_TRUNCATED_NOTE
+  );
+}
 
 const EMPTY_SECRETS_B64 = Buffer.from('{}').toString('base64');
 
@@ -420,6 +417,22 @@ function writeZip(entries: ZipEntry[]): Buffer {
   return Buffer.concat([...parts, directory, end]);
 }
 
+/** Replaces every variant at once: one after the other would break up a secret that overlaps another. */
+function scrubText(text: string, variants: string[]): string {
+  if (!variants.some((variant) => text.includes(variant))) return text;
+  const masked = new Uint8Array(text.length);
+  markSecrets(masked, text, variants, bordersCache());
+  let out = '';
+  for (let at = 0; at < text.length;) {
+    const secret = masked[at] === 1;
+    const next = masked.indexOf(secret ? 0 : 1, at);
+    const stop = next === -1 ? text.length : next;
+    out += secret ? '[SECRET]' : text.slice(at, stop);
+    at = stop;
+  }
+  return out;
+}
+
 const MARKER = '<template id="playwrightReportBase64">';
 
 /**
@@ -428,8 +441,7 @@ const MARKER = '<template id="playwrightReportBase64">';
  * An index.html without the marker (a k6 dashboard) only gets the plain replace.
  */
 export function scrubReportHtml(html: string, variants: string[]): string {
-  const plain = (text: string) =>
-    variants.reduce((out, v) => out.split(v).join('[SECRET]'), text);
+  const plain = (text: string) => scrubText(text, variants);
   const match = EMBEDDED_REPORT.exec(html);
   if (!match) {
     // Fail closed if Playwright changes this markup: an unmatched report would be uploaded unscrubbed.
@@ -492,7 +504,7 @@ export async function scrubSecretsFromReportDir(
         const original = await fs.readFile(full, 'utf8');
         let text = original;
         if (entry.name === 'index.html') text = scrubReportHtml(text, variants);
-        else for (const v of variants) text = text.split(v).join('[SECRET]');
+        else text = scrubText(text, variants);
         if (text !== original) await fs.writeFile(full, text, 'utf8');
       }
     }
@@ -554,4 +566,14 @@ function secretBorders(secret: string): number[] {
     borders.push(matched);
   }
   return borders;
+}
+
+/** secretBorders, worked out once per secret and only for one that occurs. */
+function bordersCache() {
+  const cache = new Map<string, number[]>();
+  return (secret: string) => {
+    let borders = cache.get(secret);
+    if (!borders) cache.set(secret, (borders = secretBorders(secret)));
+    return borders;
+  };
 }

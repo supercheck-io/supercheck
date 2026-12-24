@@ -89,6 +89,18 @@ describe('scrubSecretsFromReportDir', () => {
     );
   });
 
+  it('scrubs secrets that overlap', async () => {
+    const overlapping = { A: 'first-shared', B: 'shared-end', C: 'x/first' };
+    const text = 'GET /x/first-shared-end ok';
+    for (const file of ['index.html', 'report.json'])
+      await fsp.writeFile(path.join(dir, file), text);
+    await scrubSecretsFromReportDir(dir, overlapping);
+    for (const file of ['index.html', 'report.json'])
+      expect(await fsp.readFile(path.join(dir, file), 'utf8')).toBe(
+        'GET /[SECRET] ok',
+      );
+  });
+
   it('scrubs secrets inside the zip Playwright embeds in index.html', async () => {
     const zip = FIXTURE_ZIP;
     const page = (b64: string) =>
@@ -457,9 +469,12 @@ describe('live console output', () => {
     ['dG9rZW4', '1234567', 'the start of an encoded one'],
     ['tok\u001b[31men', '1234567', 'the start of one with a colour code'],
   ])('drops %j where the size limit cut the output: %s%s', (start) => {
-    const cut = `line one\n${start}${OUTPUT_TRUNCATED_NOTE}`;
-    expect(redactConsoleText(cut, { T: 'token-1234567' })).toBe(
+    const secrets = { T: 'token-1234567' };
+    expect(redactConsoleText(`line one\n${start}`, secrets, true)).toBe(
       `line one\n${OUTPUT_TRUNCATED_NOTE}`,
     );
+    // A script that prints the note itself keeps its output.
+    const printed = `line one\n${start}${OUTPUT_TRUNCATED_NOTE}`;
+    expect(redactConsoleText(printed, secrets)).toBe(printed);
   });
 });

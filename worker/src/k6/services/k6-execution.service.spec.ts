@@ -1046,8 +1046,9 @@ describe('K6ExecutionService', () => {
       const note = secretStream.OUTPUT_TRUNCATED_NOTE;
       mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
         exitCode: 0,
-        stdout: `line one\np@ss/${note}`,
-        stderr: `cEBzcy93${note}`,
+        stdout: 'line one\ncEBzcy93',
+        stdoutTruncated: true,
+        stderr: '',
         error: null,
         timedOut: false,
       });
@@ -1064,13 +1065,12 @@ describe('K6ExecutionService', () => {
         },
       );
       expect(result.stdout).toBe(`line one\n${note}`);
-      expect(result.stderr).toBe(note);
       const log = jest
         .mocked(jest.requireMock<typeof import('fs/promises')>('fs/promises'))
         .writeFile.mock.calls.findLast(
           ([file]) => file === '/tmp/k6-test/console.log',
         )?.[1];
-      expect(log).toBe(`line one\n${note}\n\n[stderr]\n${note}`.trimEnd());
+      expect(log).toBe(`line one\n${note}`);
     });
 
     it('should redact literal secrets containing regex chars and overlapping values', () => {

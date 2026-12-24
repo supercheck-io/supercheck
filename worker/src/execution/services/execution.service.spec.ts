@@ -482,7 +482,8 @@ describe('single Playwright execution outcome', () => {
           await options.onStdoutChunk('%2Fword\n');
           return {
             success: false,
-            stdout: 'GET /?t=p%40ss%2Fword\n',
+            stdout: 'GET /?t=p%40ss%2Fword\np%40ss',
+            stdoutTruncated: true,
             stderr: 'Basic cEBzcy93b3Jk',
             error: 'p@ss\u001b[31m/word',
             duration: 1,
@@ -500,7 +501,8 @@ describe('single Playwright execution outcome', () => {
       },
     });
     expect(result).toMatchObject({
-      stdout: 'GET /?t=[SECRET]\n',
+      // The start of a secret at the cut is dropped.
+      stdout: 'GET /?t=[SECRET]\n\n[Supercheck output truncated at 10 MiB]\n',
       stderr: 'Basic [SECRET]',
       error: '[SECRET]\u001b[0m',
     });
