@@ -455,7 +455,6 @@ export class K6ExecutionService {
       const k6OutputDir = this.K6_OUTPUT_DIR;
       const scriptFileName = 'test.js';
       const summaryFileName = 'summary.json';
-      const jsonOutputFileName = 'metrics.json';
       const reportDirName = 'report';
       const htmlReportFileName = 'index.html';
       const htmlExportFileName = 'report.html';
@@ -483,8 +482,6 @@ export class K6ExecutionService {
         'avg,min,med,max,p(90),p(95),p(99)',
         '--out',
         'web-dashboard',
-        '--out',
-        `json=${k6OutputDir}/${jsonOutputFileName}`, // JSON output for detailed network metrics
         `/tmp/${scriptFileName}`,
       ];
 
@@ -787,7 +784,7 @@ export class K6ExecutionService {
         }
       }
 
-      // HTML report and metrics.json are already in the extracted directory
+      // HTML report is already in the extracted directory
 
       // 7. Upload extracted reports to S3
       // Use k6_job bucket for scheduled jobs, k6_test bucket for playground runs

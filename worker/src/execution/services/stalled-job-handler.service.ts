@@ -329,6 +329,18 @@ export class StalledJobHandlerService implements OnModuleInit, OnModuleDestroy {
               `[${run.id}] Run exceeded the stale threshold but still has ` +
                 `${bullMqActive ? 'BullMQ' : 'Kubernetes'} activity; leaving it running.`,
             );
+            // The user stopped it, and the worker that would have ended its Job is gone. The next sweep closes the run.
+            if (
+              kubernetesActive &&
+              run.errorDetails === RUN_CANCELLATION_MARKER
+            )
+              await this.containerExecutorService
+                .stopExecution(run.id)
+                .catch((error: Error) =>
+                  this.logger.error(
+                    `[${run.id}] Failed to stop the cancelled execution: ${error.message}`,
+                  ),
+                );
             continue;
           }
           stalledRuns.push({

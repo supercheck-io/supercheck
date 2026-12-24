@@ -145,6 +145,7 @@ interface PlaywrightExecutionResult {
   timedOut?: boolean;
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
+  runnerFault?: 'cluster' | 'output';
   started?: boolean;
   error: string | null;
   stdout: string;
@@ -767,6 +768,9 @@ export class ExecutionService implements OnModuleDestroy {
           stderr: execResult.stderr,
           executionTimeMs: execResult.executionTimeMs,
           billableMs,
+          ...(execResult.runnerFault
+            ? { runnerFault: execResult.runnerFault }
+            : {}),
         };
         this.logger.error(
           `[run-output] [Playwright Test] ${testId} failed: ${specificError} (${execResult.executionTimeMs ?? 0}ms)`,
@@ -1519,6 +1523,7 @@ export class ExecutionService implements OnModuleDestroy {
           execResult.error &&
           (execResult.error.includes('code 137') ||
             execResult.error.includes('timed out') ||
+            execResult.runnerFault ||
             execResult.interrupted)
         ) {
           extractedError = execResult.error;
@@ -1563,6 +1568,7 @@ export class ExecutionService implements OnModuleDestroy {
         timedOut,
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
+        runnerFault: execResult.runnerFault,
         started: execResult.started,
         error: extractedError, // Use the extracted error message
         stdout: execResult.stdout,
@@ -2153,6 +2159,7 @@ export class ExecutionService implements OnModuleDestroy {
     timedOut?: boolean;
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
+    runnerFault?: 'cluster' | 'output';
     started?: boolean;
     stdout: string;
     stderr: string;
@@ -2263,6 +2270,7 @@ export class ExecutionService implements OnModuleDestroy {
       timedOut: containerResult.timedOut,
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
+      runnerFault: containerResult.runnerFault,
       started: containerResult.started,
       stdout: redactedStdout,
       stderr: redactedStderr,

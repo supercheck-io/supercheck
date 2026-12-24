@@ -425,6 +425,8 @@ describe('K6ExecutionService', () => {
         });
       });
       const call = executeK6Binary.mock.calls[0];
+      // Unbounded output nobody reads: on a long run it alone exceeds the artifact limit.
+      expect(JSON.stringify(call)).not.toContain('metrics.json');
       const [timeoutMs, hardDeadlineMs, expiresAtMs] = [
         call[6],
         call[9],

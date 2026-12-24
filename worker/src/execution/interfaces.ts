@@ -20,6 +20,7 @@ export interface TestResult {
   executionTimeMs?: number; // Actual test execution time in milliseconds (for synthetic monitors)
   billableMs?: number; // Container run time evidenced by Kubernetes; 0 when no container started
   agent?: AgentTestSummary[]; // Agent test numbers parsed from the report (single tests)
+  runnerFault?: 'cluster' | 'output'; // See ContainerExecutionResult: the failure is no verdict on the test
 }
 
 // Represents a test script to be executed as part of a job

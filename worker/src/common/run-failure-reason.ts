@@ -12,6 +12,7 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'The job was deleted while this run was in progress.', // K6_JOB_DELETED_RESULT
   'Execution timed out - marked as stalled by automatic recovery', // stalled-job-handler.service.ts
   'Execution capacity was full and the run could not be confirmed as not started, so it was not retried', // EXECUTION_QUOTA_UNCONFIRMED_ERROR
+  'The files this run produced are larger than 100 MB, so its report could not be saved', // EXECUTION_OUTPUT_TOO_LARGE_ERROR
   'k6 execution timed out before completion.', // k6/processors/k6-execution.processor.ts
   'Interrupted by worker restart', // WORKER_INTERRUPTED_ERROR
   'Execution capacity stayed full for 30 minutes; the run was not started', // common/capacity-deferral.ts
