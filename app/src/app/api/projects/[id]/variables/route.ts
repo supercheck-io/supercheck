@@ -290,7 +290,8 @@ async function handleFileVariableCreate(
     );
   }
 
-  const formData = await request.formData();
+  const formData = await request.formData().catch(() => null);
+  if (!formData) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
   const key = formData.get("key") as string;
   const description = (formData.get("description") as string) || undefined;
   const file = formData.get("file") as File | null;

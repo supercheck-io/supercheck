@@ -289,6 +289,7 @@ export async function PUT(
           )
         )
         .returning();
+        if (!row) return null; // Deleted since it was read above.
 
         await logAuditEvent({
         userId,
@@ -307,6 +308,7 @@ export async function PUT(
       }, tx, { strict: true });
         return row;
       });
+      if (!updatedVariable) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
 
       // Return the variable without encrypted data
       const responseVariable = {
@@ -498,7 +500,8 @@ async function handleFileVariableUpdate(
     );
   }
 
-  const formData = await request.formData();
+  const formData = await request.formData().catch(() => null);
+  if (!formData) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
   const key = formData.get("key") as string | null;
   const description = formData.get("description") as string | null;
   const file = formData.get("file") as File | null;
@@ -607,6 +610,7 @@ async function handleFileVariableUpdate(
   delete updateData._oldStoragePath;
 
   let updatedVariable;
+  let updateError: unknown;
   try {
     [updatedVariable] = await db
       .update(projectVariables)
@@ -619,7 +623,10 @@ async function handleFileVariableUpdate(
       )
       .returning();
   } catch (dbError) {
-    // If we uploaded a new file but DB update failed, clean up the new S3 file
+    updateError = dbError;
+  }
+  if (!updatedVariable) {
+    // The update failed, or the variable was deleted since it was read: remove the file uploaded above.
     if (updateData.storagePath && typeof updateData.storagePath === 'string') {
       try {
         const s3 = getS3Client();
@@ -633,7 +640,8 @@ async function handleFileVariableUpdate(
         console.error("Failed to clean up S3 file after DB update failure:", cleanupError);
       }
     }
-    throw dbError;
+    if (updateError) throw updateError;
+    return NextResponse.json({ error: "Variable not found" }, { status: 404 });
   }
 
   await logAuditEvent({

@@ -1075,6 +1075,7 @@ export async function updateComponent(
           )
         )
         .returning();
+      if (!row) return null; // Deleted since it was read above.
       if (linkedMonitorIds !== undefined) {
         // Without explicit weights, a retained monitor keeps its weight instead of resetting to 1.
         const keptWeights = validatedData.monitorWeights === undefined
@@ -1102,6 +1103,7 @@ export async function updateComponent(
       }
       return row;
     });
+    if (!updated) return fail("not_found", "Component not found or access denied");
     let component = updated;
 
     if (linkedMonitorIds !== undefined) {

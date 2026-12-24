@@ -1,5 +1,5 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: { select: jest.fn() } }));
+jest.mock("@/utils/db", () => ({ db: { select: jest.fn(), transaction: jest.fn() } }));
 jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(async () => ({ userId: "user", organizationId: "org", isCliAuth: true, project: { id: "p1" } })), isAuthError: jest.fn(() => false) }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn(() => true) }));
 import { NextRequest } from "next/server";
@@ -17,4 +17,14 @@ it.each([
   const response = await PUT(new NextRequest(`http://localhost/api/variables/${id}`, { method: "PUT", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
   expect(response.status).toBe(400);
   await expect(response.json()).resolves.toEqual({ error });
+});
+
+it("PUT answers 404 when the variable is deleted while it is being saved", async () => {
+  const select = { from: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), limit: jest.fn().mockResolvedValue([{ id, projectId: "p1", key: "BASE_URL", type: "variable", isSecret: false }]) };
+  jest.mocked(db.select).mockReturnValue(select as never);
+  const tx = { update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) };
+  jest.mocked(db.transaction).mockImplementation(async (run) => run(tx as never));
+  const response = await PUT(new NextRequest(`http://localhost/api/variables/${id}`, { method: "PUT", body: JSON.stringify({ value: "https://example.com" }) }), { params: Promise.resolve({ id }) });
+  expect(response.status).toBe(404);
+  await expect(response.json()).resolves.toEqual({ error: "Variable not found" });
 });

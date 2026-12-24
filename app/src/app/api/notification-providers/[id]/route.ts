@@ -283,6 +283,8 @@ export async function PUT(
           )
         )
         .returning();
+      // Deleted since it was read above.
+      if (!updatedProvider) return NextResponse.json({ error: "Notification provider not found" }, { status: 404 });
 
       const decryptedConfig = decryptNotificationProviderConfig(
         updatedProvider.config,
@@ -331,6 +333,7 @@ export async function PUT(
           )
         )
         .returning();
+      if (!updatedProvider) return NextResponse.json({ error: "Notification provider not found" }, { status: 404 });
 
       let decryptedConfig: PlainNotificationProviderConfig | null = null;
       try {

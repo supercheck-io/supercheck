@@ -263,6 +263,8 @@ export async function PUT(
       )
       .returning()
       .catch(rethrowNameConflict("test", body.title ?? existingTest.title));
+    // Deleted since it was read above.
+    if (!updatedTest) return NextResponse.json({ error: "Test not found" }, { status: 404 });
 
     await logAuditEvent({
       userId: context.userId,
