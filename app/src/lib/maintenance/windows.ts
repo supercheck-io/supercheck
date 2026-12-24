@@ -177,14 +177,17 @@ export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrenc
 const NOTHING_PICKED = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" } as const;
 const UNKNOWN_TARGET = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" } as const;
 
+/** Why IDs do not fit the scope, if so. Dropping them would leave a window that covers more, or less, than was asked for. */
+export function scopeTargetsError(scope: WindowRow["scope"], targets: { serviceIds: string[]; monitorIds: string[] }): string | null {
+  if ((scope === "services" || targets.serviceIds.length === 0) && (scope === "monitors" || targets.monitorIds.length === 0)) return null;
+  return scope === "project"
+    ? 'A window with scope "project" covers every monitor. To limit it, set scope to "services" or "monitors".'
+    : `A window with scope "${scope}" takes only ${scope === "services" ? "service" : "monitor"} IDs.`;
+}
+
 async function resolveTargets(actor: StatusPageIncidentActor, scope: WindowRow["scope"], targets: z.output<typeof targetsSchema>) {
-  // Dropping them would leave a window that covers more, or less, than the caller asked for.
-  if ((scope !== "services" && targets.serviceIds.length > 0) || (scope !== "monitors" && targets.monitorIds.length > 0)) {
-    const error = scope === "project"
-      ? 'A window with scope "project" covers every monitor. To limit it, set scope to "services" or "monitors".'
-      : `A window with scope "${scope}" takes only ${scope === "services" ? "service" : "monitor"} IDs.`;
-    return { ok: false, code: "invalid", error, fieldErrors: { targets: error } } as const;
-  }
+  const error = scopeTargetsError(scope, targets);
+  if (error) return { ok: false, code: "invalid", error, fieldErrors: { targets: error } } as const;
   if (scope === "project") return [];
   const ids = scope === "services" ? { serviceIds: targets.serviceIds, monitorIds: [] } : { serviceIds: [], monitorIds: targets.monitorIds };
   if (ids.serviceIds.length + ids.monitorIds.length === 0) return NOTHING_PICKED;

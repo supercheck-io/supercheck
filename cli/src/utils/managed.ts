@@ -207,7 +207,9 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
         }
         const config = item.definition.config
         if (item.type === 'monitor' && item.definition.type === 'synthetic_test' && config && typeof config === 'object' && 'testId' in config && typeof config.testId === 'string') {
-          return { ...item, definition: { ...item.definition, config: { ...config, testId: lookup('test', config.testId) ?? config.testId } } }
+          const testId = lookup('test', config.testId) ?? config.testId
+          // `pull` writes the target too, but it only repeats the test: the server derives it from testId.
+          return { ...item, definition: { ...item.definition, ...('target' in item.definition ? { target: testId } : {}), config: { ...config, testId } } }
         }
         return item
       })

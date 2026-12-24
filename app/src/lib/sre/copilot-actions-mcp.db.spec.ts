@@ -99,6 +99,14 @@ it("refuses an impossible time before it reaches the card", async () => {
   })).rejects.toMatchObject({ code: "invalid" });
 });
 
+it("refuses IDs that do not fit the scope before they reach the card", async () => {
+  const window = { title: "x", timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30, monitorIds: [crypto.randomUUID()] };
+  await expect(proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { ...window, scope: "project" }))
+    .rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("covers every monitor") });
+  await expect(proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { ...window, scope: "monitors", serviceIds: [crypto.randomUUID()] }))
+    .rejects.toMatchObject({ code: "invalid", message: expect.stringContaining("takes only monitor IDs") });
+});
+
 it("refuses a start that has passed before it reaches the card, but not the current minute", async () => {
   const at = (minutesAgo: number) => {
     const start = new Date(Date.now() - minutesAgo * 60_000).toISOString();

@@ -9,7 +9,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { PROPOSE_TOOL_PREFIX, REPLACED_ACTION_OUTCOME } from "@/lib/sre/chat-action-ids";
 import { isAssignableUser } from "@/lib/sre/incident-lifecycle";
 import { occurrenceAtOrAfter } from "@/lib/maintenance/occurrence";
-import { PAST_START, startsInPast, windowState } from "@/lib/maintenance/windows";
+import { PAST_START, scopeTargetsError, startsInPast, windowState } from "@/lib/maintenance/windows";
 import { isSreMessageSuperseded } from "@/sre/lib/session-store";
 import { db } from "@/utils/db";
 
@@ -197,10 +197,12 @@ async function buildPreview(context: CopilotActionContext, tool: CopilotActionTo
       } catch {
         throw new CopilotActionError("invalid", "That time zone is not valid; use an IANA name such as Europe/Berlin.");
       }
-      // The same rule the action applies, so a card that can only fail is never shown.
+      // The same rules the action applies, so a card that can only fail is never shown.
       const now = new Date();
       const start = { recurrence: "once" as const, timezone: args.timezone as string, startsOn: args.startsOn as string, localStartTime: args.localStartTime as string, durationMinutes: args.durationMinutes as number };
       if (startsInPast("once", occurrenceAtOrAfter(start, now), now)) throw new CopilotActionError("invalid", PAST_START);
+      const scopeError = scopeTargetsError(args.scope as "project" | "services" | "monitors", { serviceIds: args.serviceIds as string[], monitorIds: args.monitorIds as string[] });
+      if (scopeError) throw new CopilotActionError("invalid", scopeError);
       const targets =
         args.scope === "monitors"
           ? await namesOf(monitors, args.monitorIds as string[], context)

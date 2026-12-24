@@ -214,6 +214,14 @@ describe('synthetic monitor test reference', () => {
     expect(reconcile(local, remote)[0].action).toBe('update')
   })
 
+  it('lets the test decide the target, so a pulled config that links another test settles after one deploy', () => {
+    const state = managedState(new ApiClient({ baseUrl: 'https://example.com' }), { organization: { id: 'org' }, project: { id: 'project' } }, join(dir, 'supercheck.config.ts'))
+    const [local] = state.resolveTests([{ id: MONITOR_ID, type: 'monitor', name: 'Flow', definition: { name: 'Flow', type: 'synthetic_test', target: TEST_ID, config: { testId: TEST_ID_2 } } }])
+    const plan = (target: string, testId: string) => reconcile([local], [{ id: MONITOR_ID, type: 'monitor', name: 'Flow', raw: { name: 'Flow', type: 'synthetic_test', target, config: { testId } } }])[0].action
+    expect(plan(TEST_ID, TEST_ID)).toBe('update')
+    expect(plan(TEST_ID_2, TEST_ID_2)).toBe('no-change')
+  })
+
   it('reads the documented region defaults as no change, and a selection the server has off as one', () => {
     const config = { locationConfig: { enabled: true, strategy: 'majority', threshold: 50, locations: ['eu-central', 'us-east'] } }
     const plan = (raw: Record<string, unknown>) => reconcile(
