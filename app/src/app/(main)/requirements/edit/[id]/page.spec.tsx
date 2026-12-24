@@ -44,11 +44,16 @@ describe("when the requirement cannot be shown", () => {
   };
 
   it("offers to try again after a failed load instead of saying it does not exist", async () => {
-    (getRequirement as jest.Mock).mockRejectedValueOnce(new Error("connect ECONNREFUSED")).mockResolvedValue(requirement("Login", "2026-01-02T00:00:00.000Z"));
+    (getRequirement as jest.Mock).mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
     await open();
     expect(await screen.findByText("Could not load this requirement")).toBeInTheDocument();
     expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
+    let answer!: () => void;
+    (getRequirement as jest.Mock).mockReturnValue(new Promise((resolve) => { answer = () => resolve(requirement("Login", "2026-01-02T00:00:00.000Z")); }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    // Still a failed load while it tries again, not a missing requirement.
+    expect(screen.getByText("Could not load this requirement")).toBeInTheDocument();
+    await act(async () => answer());
     expect(await screen.findByText("Login 2026-01-02T00:00:00.000Z")).toBeInTheDocument();
   });
 

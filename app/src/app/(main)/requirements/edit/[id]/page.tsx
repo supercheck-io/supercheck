@@ -51,7 +51,7 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
                 <PageBreadcrumbs items={breadcrumbs} />
                 <PageErrorState
                     noun="requirement"
-                    message={isError ? null : "Requirement not found or access denied"}
+                    message={requirement === null ? "Requirement not found or access denied" : null}
                     backHref={REQUIREMENTS_PATH}
                     backLabel="Back to requirements"
                     onRetry={() => void refetch()}
