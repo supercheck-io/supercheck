@@ -503,6 +503,9 @@ describe("sendTrialReminders", () => {
     subscriptionPlan: null,
     subscriptionStatus: "none",
     subscriptionEndsAt: null,
+    monitorCount: 1,
+    statusPageCount: 0,
+    isEmpty: false,
     ...overrides,
   });
 
@@ -540,6 +543,9 @@ describe("sendTrialReminders", () => {
       organizationName: "Acme",
       daysRemaining: 5,
       browserMinutes: 1000,
+      monitorCount: 1,
+      statusPageCount: 0,
+      isEmpty: false,
       recipients: ["owner@example.com"],
     });
     expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
@@ -613,6 +619,35 @@ describe("sendTrialReminders", () => {
       ["browserFull", 1000],
     ]);
     expect(sets).toEqual([{ browserHalfNotifiedAt: NOW }, { browserFullNotifiedAt: NOW }]);
+  });
+
+  it("still emails the others when one account's reminder throws", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { database, sets } = build({ welcome: [entry({ organizationId: "bad" }), entry()], ended: [entry()] });
+    const deliver = jest.fn().mockRejectedValueOnce(new Error("render failed for owner@example.com")).mockResolvedValue(true);
+    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome: 1, ended: 1 });
+    expect(sets).toHaveLength(2);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("owner@example.com");
+    log.mockRestore();
+  });
+
+  it("still emails the others when one account's owners cannot be read", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { database, sets } = build({ welcome: [entry({ organizationId: "bad" }), entry()], ended: [entry()] });
+    const select = (database as unknown as { select: jest.Mock }).select;
+    const read = select.getMockImplementation()!;
+    let failed = false;
+    select.mockImplementation((fields: Record<string, unknown>) => {
+      if (!failed && "role" in fields) {
+        failed = true;
+        throw new Error("db down");
+      }
+      return read(fields);
+    });
+    const deliver = jest.fn().mockResolvedValue(true);
+    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome: 1, ended: 1 });
+    expect(sets).toHaveLength(2);
+    log.mockRestore();
   });
 
   it("keeps a reminder due when it could not be delivered, so the next run retries it", async () => {

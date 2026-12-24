@@ -1,11 +1,13 @@
-import { liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
   executionEntitlements,
+  jobs,
   member,
   monitors,
   organization,
   statusPages,
+  tests,
   trialSuspensions,
   user,
 } from "@/db/schema";
@@ -497,10 +499,16 @@ export interface TrialReminderDelivery {
   daysRemaining: number;
   /** Browser minutes the trial includes; named in the browser usage emails. */
   browserMinutes: number;
+  /** Monitors the end of the trial will pause (ending) or did pause (ended). */
+  monitorCount: number;
+  /** Status pages it will archive or did archive. */
+  statusPageCount: number;
+  /** No monitor, status page, test or job. */
+  isEmpty: boolean;
   recipients: string[];
 }
 
-/** Sends one reminder; resolves true only if it reached at least one recipient. */
+/** Sends one reminder; resolves false only if it should be tried again. */
 export type DeliverTrialReminder = (
   delivery: TrialReminderDelivery,
 ) => Promise<boolean>;
@@ -548,6 +556,11 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       lte(started, new Date(now.getTime() - 3 * DAY_MS)),
       gt(started, new Date(now.getTime() - 6 * DAY_MS)),
       isNull(executionEntitlements.day3TipNotifiedAt),
+      // It teaches synthetic monitors: only for an account that has started and has none yet. Held rows stay
+      // unmarked, so someone who sets up on day 5 still gets it.
+      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()})
+        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()})`,
     );
   }
   if (kind === "ending") {
@@ -586,6 +599,25 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
 const MIN_BROWSER_RUN_MS = 5_000;
 
 const MARK_SENT_ATTEMPTS = 3;
+
+/** What the trial end will do (matching suspendOrganizationResources) or, once ended, what it recorded. */
+function resourceCounts(kind: TrialNotificationKind) {
+  const org = executionEntitlements.organizationId;
+  const suspended = (type: "monitor" | "status_page") =>
+    sql`${trialSuspensions.organizationId} = ${org} AND ${trialSuspensions.resourceType} = ${type}`;
+  return {
+    monitorCount: kind === "ended"
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${monitors} ON ${monitors.id} = ${trialSuspensions.resourceId} WHERE ${suspended("monitor")} AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`
+      : sql<number>`(SELECT count(*)::int FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${monitors.status} <> 'paused' AND ${liveMonitor()})`,
+    statusPageCount: kind === "ended"
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")} AND ${notInDeletedProject(statusPages.projectId)})`
+      : sql<number>`(SELECT count(*)::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published')`,
+    isEmpty: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${liveMonitor()})
+      AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org})
+      AND NOT EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${org})
+      AND NOT EXISTS (SELECT 1 FROM ${jobs} WHERE ${jobs.organizationId} = ${org} AND ${liveJob()}))`,
+  };
+}
 
 /**
  * Records a reminder that was already delivered. Marking before the send would lose a warning when
@@ -630,13 +662,17 @@ export async function sendTrialReminders(options: {
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
         subscriptionEndsAt: organization.subscriptionEndsAt,
+        ...resourceCounts(kind),
       })
       .from(executionEntitlements)
       .innerJoin(
         organization,
         eq(organization.id, executionEntitlements.organizationId),
       )
-      .where(reminderCondition(kind, now))
+      // Not marked as sent: the deletion can still be cancelled.
+      .where(and(reminderCondition(kind, now), notInPendingOrganization(executionEntitlements.organizationId)))
+      // Soonest to close first. Ended has no window, so newest first keeps addresses that always fail at the back.
+      .orderBy(kind === "ended" ? desc(executionEntitlements.expiresAt) : asc(executionEntitlements.expiresAt))
       .limit(REMINDER_BATCH_SIZE);
 
     const markSent = (organizationId: string) =>
@@ -651,45 +687,54 @@ export async function sendTrialReminders(options: {
         );
 
     for (const entry of due) {
-      // A subscriber does not need trial reminders; record it so it is not reconsidered.
-      if (hasPaidAccess(entry, now)) {
-        await markSent(entry.organizationId);
-        continue;
-      }
-      const owners = await database
-        .select({ email: user.email, role: member.role })
-        .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
-        .where(
-          and(
-            eq(member.organizationId, entry.organizationId),
-            inArray(member.role, ["org_owner", "org_admin"]),
-            eq(user.emailVerified, true),
+      try {
+        // A subscriber does not need trial reminders; record it so it is not reconsidered.
+        if (hasPaidAccess(entry, now)) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const owners = await database
+          .select({ email: user.email, role: member.role })
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId))
+          .where(
+            and(
+              eq(member.organizationId, entry.organizationId),
+              inArray(member.role, ["org_owner", "org_admin"]),
+              eq(user.emailVerified, true),
+              or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
+            ),
+          );
+        // Owners first; when none has a verified address, the admins hear about the trial instead.
+        const owned = owners.filter((owner) => owner.role === "org_owner");
+        const recipients = [
+          ...new Set((owned.length ? owned : owners).map((owner) => owner.email)),
+        ];
+        if (recipients.length === 0) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const delivered = await options.deliver({
+          kind,
+          organizationId: entry.organizationId,
+          organizationName: entry.name,
+          daysRemaining: Math.max(
+            0,
+            Math.ceil((entry.expiresAt.getTime() - now.getTime()) / DAY_MS),
           ),
-        );
-      // Owners first; when none has a verified address, the admins hear about the trial instead.
-      const owned = owners.filter((owner) => owner.role === "org_owner");
-      const recipients = [
-        ...new Set((owned.length ? owned : owners).map((owner) => owner.email)),
-      ];
-      if (recipients.length === 0) {
-        await markSent(entry.organizationId);
-        continue;
+          browserMinutes: Math.floor(entry.playwrightBudgetMs / 60_000),
+          monitorCount: entry.monitorCount,
+          statusPageCount: entry.statusPageCount,
+          isEmpty: entry.isEmpty,
+          recipients,
+        });
+        if (!delivered) continue;
+        await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
+        result[kind] += 1;
+      } catch (error) {
+        // One account's failure must not hold up everyone else's emails.
+        console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
       }
-      const delivered = await options.deliver({
-        kind,
-        organizationId: entry.organizationId,
-        organizationName: entry.name,
-        daysRemaining: Math.max(
-          0,
-          Math.ceil((entry.expiresAt.getTime() - now.getTime()) / DAY_MS),
-        ),
-        browserMinutes: Math.floor(entry.playwrightBudgetMs / 60_000),
-        recipients,
-      });
-      if (!delivered) continue;
-      await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
-      result[kind] += 1;
     }
   }
 

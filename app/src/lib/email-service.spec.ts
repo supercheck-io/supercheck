@@ -67,7 +67,7 @@ describe("EmailService", () => {
     const mockSendMail = jest
       .fn()
       .mockResolvedValueOnce({ messageId: "msg-1" })
-      .mockRejectedValueOnce(new Error("Recipient rejected"))
+      .mockRejectedValueOnce(Object.assign(new Error("Recipient rejected"), { code: "EENVELOPE", responseCode: 550 }))
       .mockResolvedValueOnce({ messageId: "msg-3" });
 
     mockedCreateTransport.mockReturnValue({
@@ -159,6 +159,23 @@ describe("EmailService", () => {
 
     expect(mockedCreateTransport).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["read ECONNRESET", { code: "ESOCKET" }, true],
+    ["Connection closed unexpectedly", { code: "ECONNECTION" }, true],
+    ["Timeout", { code: "ETIMEDOUT" }, true],
+    ["connect ETIMEDOUT 192.0.2.1:587", { code: "ESOCKET" }, undefined],
+    ["connect EHOSTUNREACH 192.0.2.1:587", { code: "ESOCKET" }, undefined],
+    ["Reached maximum number of retries after connection was closed", { code: "ECONNECTION" }, undefined],
+    ["Message failed: 451 try later", { code: "EMESSAGE", responseCode: 451 }, undefined],
+    ["Message size larger than allowed 1000", { code: "EMESSAGE" }, undefined],
+    ["Invalid login", { code: "EAUTH" }, undefined],
+  ])("says whether a failed send may have gone out (%s)", async (message, fields, maybeDelivered) => {
+    mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error(message), fields)) });
+    const result = await service.sendEmailToMultiple({ recipients: ["a@test.com"], subject: "S", text: "T", html: "H" });
+    expect(result.failedAddresses).toEqual(["a@test.com"]);
+    expect(result.maybeDelivered).toBe(maybeDelivered);
   });
 
   it("fails the remaining recipients fast after a connection-level error", async () => {

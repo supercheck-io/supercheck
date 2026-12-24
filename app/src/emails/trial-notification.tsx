@@ -15,6 +15,11 @@ interface TrialNotificationEmailProps {
   daysRemaining: number;
   /** Browser-minute allowance, named in the usage emails. */
   browserMinutes?: number;
+  /** Ending and ended only: what the trial end will pause and archive, or did. */
+  monitorCount?: number;
+  statusPageCount?: number;
+  /** No monitor, status page, test or job. */
+  isEmpty?: boolean;
   subscribeUrl: string;
   /** Where the button goes when it is not the plan page (welcome and tip emails). */
   ctaUrl?: string;
@@ -22,9 +27,25 @@ interface TrialNotificationEmailProps {
   manageBillingUrl?: string;
 }
 
+interface Account {
+  monitorCount: number;
+  statusPageCount: number;
+  isEmpty: boolean;
+}
+const NO_ACCOUNT: Account = { monitorCount: 0, statusPageCount: 0, isEmpty: false };
+
+/** "your monitor", "your 3 status pages"; empty when there is none. */
+const yours = (count: number, noun: string) => (count === 0 ? "" : count === 1 ? `your ${noun}` : `your ${count} ${noun}s`);
+
+/** "Your 3 monitors are paused and your status page is archived." from the parts that apply. */
+function sentence(monitorPart: string, pagePart: string) {
+  const text = [monitorPart, pagePart].filter(Boolean).join(" and ");
+  return text && `${text[0].toUpperCase()}${text.slice(1)}.`;
+}
+
 const COPY: Record<
   TrialNotificationKind,
-  (days: number, minutes: number) => {
+  (days: number, minutes: number, account: Account) => {
     title: string;
     heading: string;
     body: string;
@@ -43,21 +64,55 @@ const COPY: Record<
     body: "If you have a Playwright test, save it in Supercheck and create a synthetic monitor from it. It runs on a schedule and alerts you when a login, signup or checkout breaks.",
     cta: "See how synthetic monitors work",
   }),
-  ending: (days) => {
+  ending: (days, _minutes, { monitorCount, statusPageCount, isEmpty }) => {
     const left = `${days} ${days === 1 ? "day" : "days"}`;
+    const base = { title: `Your trial ends in ${left}`, heading: `Your free trial ends in ${left}` };
+    if (isEmpty) {
+      return {
+        ...base,
+        body: "You have no monitor set up, so nothing will be paused when the trial ends. There is still time to try it with your own website.",
+        cta: "Start monitoring",
+      };
+    }
+    const monitorsText = yours(monitorCount, "monitor");
+    const pagesText = yours(statusPageCount, "status page");
+    const change = sentence(
+      monitorsText && `${monitorsText} will be paused`,
+      pagesText && `${pagesText} will be archived`,
+    );
+    if (!change) {
+      return {
+        ...base,
+        body: "No monitor or status page is active right now, so nothing will be paused. Test and job runs stop when the trial ends. Choose a plan to keep running them. Nothing is deleted.",
+        cta: "See plans",
+      };
+    }
     return {
-      title: `Your trial ends in ${left}`,
-      heading: `Your free trial ends in ${left}`,
-      body: "Subscribe to keep your monitors running and your status pages online. If the trial ends first, your monitors are paused and your status pages are archived. Nothing is deleted, and subscribing restores them.",
+      ...base,
+      body: `Subscribe to keep your setup running. If the trial ends first, ${change[0].toLowerCase()}${change.slice(1)} Nothing is deleted, and subscribing restores your setup.`,
       cta: "Keep everything running",
     };
   },
-  ended: () => ({
-    title: "Your trial has ended",
-    heading: "Your free trial has ended",
-    body: `Your monitors are paused and your status pages are archived. Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${catalog.trial.retention.dataRetentionDays} days. Choose a plan and your monitors and status pages are restored automatically.`,
-    cta: "Restore my setup",
-  }),
+  ended: (_days, _minutes, { monitorCount, statusPageCount, isEmpty }) => {
+    const base = { title: "Your trial has ended", heading: "Your free trial has ended" };
+    if (isEmpty) {
+      return {
+        ...base,
+        body: "Your account is still here, but creating monitors now needs a plan. If you ran out of time, reply and tell us what you wanted to check.",
+        cta: "See plans",
+      };
+    }
+    const monitorsText = yours(monitorCount, "monitor");
+    const pagesText = yours(statusPageCount, "status page");
+    const change = sentence(
+      monitorsText && `${monitorsText} ${monitorCount === 1 ? "is" : "are"} paused`,
+      pagesText && `${pagesText} ${statusPageCount === 1 ? "is" : "are"} archived`,
+    );
+    const kept = `Nothing was deleted: your tests, monitors and status pages are kept, and check details from the last ${catalog.trial.retention.dataRetentionDays} days.`;
+    return change
+      ? { ...base, body: `${change} ${kept} Choose a plan and they are restored automatically.`, cta: "Restore my setup" }
+      : { ...base, body: `Test and job runs have stopped. ${kept} Choose a plan to run them again.`, cta: "See plans" };
+  },
   browserHalf: (_days, minutes) => ({
     title: "Half of your trial browser minutes are used",
     heading: "You have used 50% of your trial browser minutes",
@@ -78,7 +133,7 @@ export function trialNotificationSubject(
   daysRemaining: number,
   browserMinutes = 0,
 ): string {
-  const { title } = COPY[kind](daysRemaining, browserMinutes);
+  const { title } = COPY[kind](daysRemaining, browserMinutes, NO_ACCOUNT);
   return `[Supercheck] ${title}: ${organizationName}`;
 }
 
@@ -87,11 +142,14 @@ export const TrialNotificationEmail = ({
   kind = "welcome",
   daysRemaining = 30,
   browserMinutes = 1000,
+  monitorCount = 1,
+  statusPageCount = 0,
+  isEmpty = false,
   subscribeUrl = "https://app.supercheck.io/subscribe",
   ctaUrl,
   manageBillingUrl,
 }: TrialNotificationEmailProps) => {
-  const copy = COPY[kind](daysRemaining, browserMinutes);
+  const copy = COPY[kind](daysRemaining, browserMinutes, { monitorCount, statusPageCount, isEmpty });
   return (
     <BaseLayout
       preview={copy.heading}
