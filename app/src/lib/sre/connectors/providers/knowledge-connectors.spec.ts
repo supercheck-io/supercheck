@@ -465,6 +465,28 @@ describe("Notion connector", () => {
   });
 });
 
+describe("results the provider left out", () => {
+  const list = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+  it.each([
+    ["jira", (n: number) => ({ issues: list(n, (i) => ({ key: `OPS-${i + 1}`, fields: { summary: "x" } })) })],
+    ["confluence", (n: number) => ({ results: list(n, (i) => ({ title: `Page ${i}`, content: { id: `p${i}`, type: "page" } })) })],
+    ["notion", (n: number) => ({ results: list(n, (i) => ({ id: `n${i}`, properties: {} })) })],
+  ] as const)("%s: says so only when there are more", async (type, body) => {
+    const run = async (count: number) => {
+      const fetchMock = jest.fn().mockResolvedValue(ok(body(count)));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const connector = createDirectConnector({ ...base, type, endpointUrl: "https://acme.atlassian.net", credential: { apiKey: "token", email: "a@acme.test" } });
+      const evidence = await connector.search(params);
+      return { rows: evidence.length, truncated: connector.lastSearchTruncated, request: JSON.stringify(fetchMock.mock.calls[0]) };
+    };
+    const cut = await run(6);
+    expect(cut).toMatchObject({ rows: 5, truncated: true });
+    // One more than is kept, or the provider's own cut goes unseen.
+    expect(cut.request).toMatch(/maxResults=6|limit=6|page_size\\":6/);
+    expect(await run(5)).toMatchObject({ rows: 5, truncated: false });
+  });
+});
+
 describe("knowledge evidence sanitisation", () => {
   it("redacts secrets and emails in page text while keeping the fence", () => {
     const connector = createDirectConnector({

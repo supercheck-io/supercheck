@@ -3,6 +3,7 @@ const mockFindConnector = jest.fn();
 const mockSet = jest.fn();
 const mockWhere = jest.fn();
 let mockUpdated: Array<{ id: string }> = [{ id: "c1" }];
+let mockExpiresAt: Date | null = null;
 
 jest.mock("server-only", () => ({}));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -34,7 +35,7 @@ jest.mock("@/utils/db", () => {
     db: {
       query: {
         externalConnectors: { findFirst: (...a: unknown[]) => mockFindConnector(...a) },
-        externalConnectorCredentials: { findFirst: jest.fn(async () => ({ encryptedCredential: "enc" })) },
+        externalConnectorCredentials: { findFirst: jest.fn(async () => ({ encryptedCredential: "enc", expiresAt: mockExpiresAt })) },
       },
       transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
@@ -83,6 +84,32 @@ describe("validateSreConnector failure text", () => {
     const persisted = mockSet.mock.calls.find(([v]) => v.lastValidationStatus)?.[0];
     expect(persisted.lastValidationError).toContain("[REDACTED]");
     expect(persisted.lastValidationError).not.toContain("sk-secret-token-value");
+  });
+});
+
+describe("validateSreConnector with an expired credential", () => {
+  it.each([null, "018f0000-0000-7000-8000-0000000000a1"])("reports it without contacting the source (agent %s)", async (privateAgentId) => {
+    mockSet.mockClear();
+    const { createDirectConnector } = jest.requireMock("@/lib/sre/connectors");
+    createDirectConnector.mockClear();
+    mockExpiresAt = new Date(Date.now() - 1000);
+    mockFindConnector.mockResolvedValue({
+      id: "018f0000-0000-7000-8000-000000000004",
+      type: "sentry",
+      status: "valid",
+      privateAgentId,
+      config: { endpointUrl: "https://sentry.io" },
+      outputLimits: {},
+    });
+    await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
+    mockExpiresAt = null;
+    expect(createDirectConnector).not.toHaveBeenCalled();
+    expect(mockSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lastValidationStatus: "invalid_credentials",
+        lastValidationError: "The connector's credential has expired. Replace it to continue.",
+      }),
+    );
   });
 });
 

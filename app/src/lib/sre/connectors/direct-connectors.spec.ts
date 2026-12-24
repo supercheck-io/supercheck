@@ -373,6 +373,29 @@ describe("direct connectors", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it("asks Sentry only for issues seen in the time window", async () => {
+    const query = async (startMinutesAgo: number, endMinutesAgo: number) => {
+      const fetchMock = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const now = Date.now();
+      await createDirectConnector({ ...baseDefinition, type: "sentry", endpointUrl: "https://sentry.io/api/0/projects/acme/checkout", credential: { secret: "s" } }).search({
+        ...params,
+        query: "is:unresolved",
+        timeWindow: { start: new Date(now - startMinutesAgo * 60_000 + 5_000), end: new Date(now - endMinutesAgo * 60_000) },
+      });
+      return new URL(fetchMock.mock.calls[0][0]).searchParams.get("query");
+    };
+    expect(await query(60, 0)).toBe("is:unresolved lastSeen:-60m");
+    // An issue that began after the window is not part of it.
+    expect(await query(600, 300)).toBe("is:unresolved lastSeen:-600m firstSeen:+300m");
+  });
+
+  it("keeps a Datadog event whose date is out of range", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ events: [{ id: 1, title: "Deploy", date_happened: 1e15 }] }) }) as unknown as typeof fetch;
+    const [event] = await createDirectConnector({ ...baseDefinition, type: "datadog", credential: { apiKey: "k", applicationKey: "a" } }).search(params);
+    expect(event.metadata.timestamp).toEqual(params.timeWindow.end);
+  });
+
   it("normalizes Sentry issues into event evidence", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

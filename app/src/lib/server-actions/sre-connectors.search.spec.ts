@@ -98,6 +98,15 @@ describe("searchSreConnectorEvidence", () => {
     log.mockRestore();
   });
 
+  it("does not use a credential that has expired", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSearch.mockClear();
+    mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {}, expiresAt: new Date(Date.now() - 1000) });
+    expect(await search()).toEqual({ success: false, error: "The query failed: The connector's credential has expired. Replace it to continue." });
+    expect(mockSearch).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
   it("says when the endpoint host does not resolve", async () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     mockAssertEndpoint.mockRejectedValueOnce(new HostResolutionError("Could not resolve host prom.example"));

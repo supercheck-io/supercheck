@@ -31,6 +31,8 @@ describe("diagnostic query adapters", () => {
     expect(isDiagnosticQueryTypeCompatible("prometheus", "promql")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("loki", "logql")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("tempo", "traceql")).toBe(true);
+    // A saved query cannot name the namespace every Kubernetes search needs, so it could never run.
+    expect(isDiagnosticQueryTypeCompatible("kubernetes", "http_get")).toBe(false);
     expect(isDiagnosticQueryTypeCompatible("aws_cloudwatch", "http_get")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("elasticsearch", "http_get")).toBe(true);
   });
