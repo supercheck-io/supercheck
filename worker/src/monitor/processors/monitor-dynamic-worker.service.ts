@@ -985,8 +985,6 @@ export class MonitorDynamicWorkerService
             errorMessage: `Worker execution failed after ${job.attemptsMade} attempt(s): ${error.message.startsWith('Failed query:') ? 'the result could not be saved' : error.message}`,
             // Outside the one-real-row-per-region index, so a late real result from a stalled worker still lands.
             workerFailure: true,
-            // Last attempt's start: checkedAt is only when the job was given up.
-            ...(job.processedOn ? { startedAtMs: job.processedOn } : {}),
           },
         };
 

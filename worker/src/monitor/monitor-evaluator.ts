@@ -1092,7 +1092,8 @@ export class MonitorEvaluator {
       if (!row) throw new Error('Persisted aggregation group is missing');
       // A group that started before the last evaluated one arrived late and must not overwrite the newer
       // status. Compared by each group's earliest check start (checkedAt is when it finished), since a slow
-      // cycle can finish after a later one began. A group with no recorded start (an older worker) is judged.
+      // cycle can finish after a later one began. Unless every check of both groups recorded its start, the
+      // order is unknown and the group is judged. A worker failure has no check, so its group's other regions count.
       // Only regions both groups have count: a group missing its prompt region would look later than it was.
       // With none in common (the monitor moved to another location) the groups are compared as a whole.
       const lastGroupId = await this.lastEvaluatedGroupId(
@@ -1107,6 +1108,11 @@ export class MonitorEvaluator {
           .select({
             current: startedAt(executionGroupId).as('current_start'),
             last: startedAt(lastGroupId).as('last_start'),
+            known:
+              sql<boolean>`bool_and(${schema.monitorResults.details}->>'startedAtMs' is not null
+                or ${schema.monitorResults.details}->>'workerFailure' is not distinct from 'true')`.as(
+                'known',
+              ),
           })
           .from(schema.monitorResults)
           .where(
@@ -1122,7 +1128,7 @@ export class MonitorEvaluator {
           .as('starts');
         const [order] = await tx
           .select({
-            older: sql<boolean>`coalesce(
+            older: sql<boolean>`bool_and(${starts.known}) and coalesce(
               min(${starts.current}) filter (where ${starts.last} is not null) < min(${starts.last}) filter (where ${starts.current} is not null),
               min(${starts.current}) < min(${starts.last}))`,
           })

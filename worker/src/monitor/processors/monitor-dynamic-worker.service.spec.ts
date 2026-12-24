@@ -1323,10 +1323,8 @@ describe('MonitorDynamicWorkerService lifecycle', () => {
         monitorId: 'monitor-1',
         isUp: false,
         // Marked so the unique index leaves room for a late real result.
-        details: expect.objectContaining({
-          workerFailure: true,
-          startedAtMs: 1_700_000_000_000,
-        }),
+        // No start time either: the last attempt's would let this group outrank a newer one.
+        details: { workerFailure: true, errorMessage: expect.any(String) },
       }),
       {
         executionGroupId: 'cycle-1',

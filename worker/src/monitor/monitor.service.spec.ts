@@ -731,11 +731,51 @@ describe('MonitorService', () => {
           .spyOn(service, 'executeMonitor')
           .mockResolvedValueOnce(down as never)
           .mockRejectedValueOnce(skipped);
+        const save = jest
+          .spyOn(service as never, 'saveMonitorResultToDb')
+          .mockResolvedValue(true as never);
         const run = service.executeMonitorWithLocations(mockJobData);
         if (kept) await expect(run).resolves.toEqual([down]);
         else await expect(run).rejects.toBe(skipped);
+        // No verdict without the failing location, but the check that ran stays in the history.
+        expect(save.mock.calls).toEqual(kept ? [] : [[down]]);
       },
     );
+
+    it('sees an outage of the skipped location recorded while the others were still running', async () => {
+      mockLocationService.getEffectiveLocations.mockReturnValue([
+        'eu-central',
+        'us-east',
+      ]);
+      const monitor = {
+        id: mockJobData.monitorId,
+        status: 'up',
+        config: null,
+      };
+      mockDbService.db.query.monitors.findFirst.mockImplementation(
+        async () => ({
+          ...monitor,
+        }),
+      );
+      mockDbService.db.query.monitorResults.findFirst.mockResolvedValueOnce({
+        isUp: false,
+      });
+      jest
+        .spyOn(service as never, 'saveMonitorResultToDb')
+        .mockResolvedValue(true as never);
+      const skipped = new CheckInterruptedError('over the worker limit');
+      jest
+        .spyOn(service, 'executeMonitor')
+        .mockRejectedValueOnce(skipped)
+        .mockImplementationOnce(async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+          monitor.status = 'down';
+          return { location: 'us-east', isUp: true } as MonitorExecutionResult;
+        });
+      await expect(
+        service.executeMonitorWithLocations(mockJobData),
+      ).rejects.toBe(skipped);
+    });
 
     it('keeps lightweight checks concurrent', async () => {
       mockLocationService.getEffectiveLocations.mockReturnValue([
