@@ -1,6 +1,6 @@
-import { sql } from "drizzle-orm";
+import { and, eq, gte, inArray, notExists, sql } from "drizzle-orm";
 
-import { sreIncidents, sreIncidentTimelineEvents } from "@/db/schema";
+import { sreIncidents, sreIncidentTimelineEvents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { db } from "@/utils/db";
@@ -63,10 +63,13 @@ export async function recordTriageSkipped(
 }
 
 /**
- * The same trace when the project's automatic investigation was refused and nothing will try again. Other reasons
- * (switched off, already investigated, not open) need no notice.
+ * The same trace when automatic AI was refused and nothing will try again. Other reasons (switched off, already
+ * investigated, not open) need no notice.
  */
-export async function recordAutoInvestigationRefused(incidentId: string, reason: string | undefined): Promise<void> {
+export async function recordAutoInvestigationRefused(
+  incidentId: string,
+  { reason, message }: { reason?: string; message?: string },
+): Promise<void> {
   switch (reason) {
     case "daily_limit":
     case "daily_limit_unavailable":
@@ -75,9 +78,46 @@ export async function recordAutoInvestigationRefused(incidentId: string, reason:
       await recordTriageSkipped(incidentId, reason);
       break;
     case "billing":
+      await recordTriageSkipped(incidentId, "triage_billing", { message });
+      break;
     case "subscription_required":
-      await recordTriageSkipped(incidentId, "triage_billing", {
-        message: sreBillingErrorMessage(reason === "subscription_required" ? reason : ""),
-      });
+      await recordTriageSkipped(incidentId, "triage_billing", { message: sreBillingErrorMessage(reason) });
   }
+}
+
+/** Why AI did not start in the current open period, or null when it did, the incident is resolved or nothing is recorded. */
+export async function getTriageSkippedReason(incident: {
+  id: string;
+  status: string;
+  createdAt: Date;
+  reopenedAt: Date | null;
+}): Promise<string | null> {
+  if (incident.status === "resolved") return null;
+  const openedAt = incident.reopenedAt ?? incident.createdAt;
+  const [skipped] = await db
+    .select({ comment: sql<string | null>`${sreIncidentTimelineEvents.eventData}->>'comment'` })
+    .from(sreIncidentTimelineEvents)
+    .where(
+      and(
+        eq(sreIncidentTimelineEvents.incidentId, incident.id),
+        eq(sreIncidentTimelineEvents.eventType, "state_change"),
+        sql`${sreIncidentTimelineEvents.eventData}->>'state' = 'triage_skipped'`,
+        gte(sreIncidentTimelineEvents.createdAt, openedAt),
+        // A run that is still going or failed also means that AI did start.
+        notExists(
+          db
+            .select({ id: sreInvestigationRuns.id })
+            .from(sreInvestigationRuns)
+            .where(
+              and(
+                eq(sreInvestigationRuns.incidentId, incident.id),
+                inArray(sreInvestigationRuns.agentType, ["triage", "investigation"]),
+                gte(sreInvestigationRuns.createdAt, openedAt),
+              ),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+  return skipped?.comment ?? null;
 }

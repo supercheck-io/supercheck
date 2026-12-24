@@ -27,7 +27,7 @@ jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn(a
 jest.mock("@/lib/sre/incident-watchers", () => ({ watchIncident: jest.fn(async () => undefined), isWatchingIncident: jest.fn(async () => false) }));
 jest.mock("@/sre/lib/session-store", () => ({ listSreConversations: jest.fn().mockResolvedValue([]) }));
 jest.mock("@/sre/lib/auto-investigate", () => ({ maybeAutoInvestigateOnOpen: jest.fn(async () => ({ handled: false })) }));
-jest.mock("@/sre/lib/triage-skipped", () => ({ recordAutoInvestigationRefused: jest.fn(async () => undefined) }));
+jest.mock("@/sre/lib/triage-skipped", () => ({ recordAutoInvestigationRefused: jest.fn(async () => undefined), getTriageSkippedReason: jest.fn(async () => null) }));
 jest.mock("@/sre/lib/triage-automation", () => ({ maybeRunAutomaticSreTriage: jest.fn(async () => ({ attempted: false, reason: "disabled" })) }));
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreInvestigationAgentEnabled: jest.fn(() => true), isSreAlertCorrelationEnabled: jest.fn(() => false) }));
 
@@ -97,15 +97,15 @@ describe("getSreIncidentDetails investigation summary", () => {
   });
 
   it.each([
-    ["triggered", "Daily AI usage limit reached."],
-    ["resolved", null],
-  ])("returns why AI was skipped for a %s incident", async (status, expected) => {
+    [null, "Daily AI usage limit reached."],
+    ["Triage: pool exhausted", null],
+  ])("returns why AI was skipped unless it analysed the incident (summary: %s)", async (summary, expected) => {
+    jest.requireMock("@/sre/lib/triage-skipped").getTriageSkippedReason.mockResolvedValueOnce("Daily AI usage limit reached.");
     (db.select as jest.Mock)
-      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001", status, createdAt: new Date(), reopenedAt: null }]))
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001", status: "triggered" }]))
       .mockReturnValueOnce(selectRows([]))
       .mockReturnValueOnce(selectRows([]))
-      .mockReturnValueOnce(selectRows([]))
-      .mockReturnValueOnce(selectRows(status === "resolved" ? [] : [{ comment: "Daily AI usage limit reached." }]))
+      .mockReturnValueOnce(selectRows(summary ? [{ rootCauseHypothesis: null, agentStateSnapshot: { summary } }] : []))
       .mockReturnValue(selectRows([]));
     const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     expect(result.success && result.detail.aiSkippedReason).toBe(expected);
@@ -467,7 +467,7 @@ describe("createSreIncidentFromAlert severity", () => {
     // A new incident is offered to the project's automatic investigation (a no-op unless the project opted in).
     expect(jest.requireMock("@/sre/lib/auto-investigate").maybeAutoInvestigateOnOpen).toHaveBeenCalled();
     // Refused, and no triage ran either: the incident says why.
-    expect(jest.requireMock("@/sre/lib/triage-skipped").recordAutoInvestigationRefused).toHaveBeenCalledWith("new-id", "daily_limit");
+    expect(jest.requireMock("@/sre/lib/triage-skipped").recordAutoInvestigationRefused).toHaveBeenCalledWith("new-id", { handled: false, reason: "daily_limit" });
   });
 });
 
@@ -561,6 +561,22 @@ describe("createSreIncidentFromAlert join/reopen rules", () => {
     expect(result).toMatchObject({ success: true, triage: { attempted: false, reason: "auto_investigation" } });
     expect(auto).toHaveBeenCalled();
     expect(triage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["triage refused by billing", "subscription_required", { attempted: true, success: false, status: 402, error: "Trial used." }, { reason: "billing", message: "Trial used." }],
+    ["triage refused by the run limit", "disabled", { attempted: true, success: false, status: 409, reason: "org_concurrency_limit", error: "Busy" }, { reason: "org_concurrency_limit" }],
+    ["no AI provider for triage", "disabled", { attempted: false, reason: "ai_not_configured" }, { reason: "ai_not_configured" }],
+    ["triage that ran", "daily_limit", { attempted: true, success: true }, null],
+  ])("leaves the reason on the incident: %s", async (_name, reason, triage, recorded) => {
+    arrange();
+    jest.requireMock("@/sre/lib/auto-investigate").maybeAutoInvestigateOnOpen.mockResolvedValueOnce({ handled: false, reason });
+    jest.requireMock("@/sre/lib/triage-automation").maybeRunAutomaticSreTriage.mockResolvedValueOnce(triage);
+    const record = jest.requireMock("@/sre/lib/triage-skipped").recordAutoInvestigationRefused as jest.Mock;
+    record.mockClear();
+    await createSreIncidentFromAlert({ alertHistoryId: "00000000-0000-4000-8000-000000000009" });
+    if (recorded) expect(record).toHaveBeenCalledWith(expect.any(String), expect.objectContaining(recorded));
+    else expect(record).not.toHaveBeenCalled();
   });
 
   it("joins the source's open incident instead of creating a duplicate", async () => {

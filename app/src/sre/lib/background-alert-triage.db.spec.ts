@@ -23,7 +23,7 @@ jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthEr
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 
 import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
-import { recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
+import { getTriageSkippedReason, recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
@@ -1137,19 +1137,45 @@ it.each([
   ["daily_limit_unavailable", /could not be checked/],
   ["org_concurrency_limit", /Too many AI runs/],
   ["ai_not_configured", /No AI provider/],
-  ["billing", /./],
-  ["subscription_required", /./],
+  ["billing", /spending cap/],
+  ["subscription_required", /subscription is required/],
   ["disabled", null],
   ["already_investigated", null],
   [undefined, null],
 ])("records a refused automatic investigation: %s", async (reason, comment) => {
   await alert("monitor_failure", minutes(0));
   const [row] = await incidents();
-  await recordAutoInvestigationRefused(row.id, reason);
+  await recordAutoInvestigationRefused(row.id, { reason, message: reason === "billing" ? "Your organization has reached its spending cap." : undefined });
   const events = (await mockDatabase.select().from(schema.sreIncidentTimelineEvents))
     .map((event) => event.eventData as { state?: string; comment?: string })
     .filter((data) => data.state === "triage_skipped");
   expect(events).toEqual(comment ? [expect.objectContaining({ comment: expect.stringMatching(comment) })] : []);
+});
+
+it("gives the skip reason only for the current open period and only while no AI run started in it", async () => {
+  await alert("monitor_failure", minutes(0));
+  const { sreIncidents, sreInvestigationRuns } = schema;
+  const reason = async () => getTriageSkippedReason((await mockDatabase.select().from(sreIncidents))[0]);
+  expect(await reason()).toBeNull();
+  const [{ id }] = await incidents();
+  await recordTriageSkipped(id, "daily_limit");
+  expect(await reason()).toMatch(/Daily AI usage limit/);
+
+  const [run] = await mockDatabase
+    .insert(sreInvestigationRuns)
+    .values({ organizationId: orgId, projectId, incidentId: id, agentType: "triage", status: "running", modelId: "test" })
+    .returning();
+  expect(await reason()).toBeNull();
+  await mockDatabase.update(sreInvestigationRuns).set({ status: "failed" }).where(eq(sreInvestigationRuns.id, run.id));
+  expect(await reason()).toBeNull();
+
+  // An evidence brief is not the automatic analysis.
+  await mockDatabase.update(sreInvestigationRuns).set({ agentType: "sre_ai" }).where(eq(sreInvestigationRuns.id, run.id));
+  expect(await reason()).toMatch(/Daily AI usage limit/);
+  await mockDatabase.update(sreIncidents).set({ status: "resolved" });
+  expect(await reason()).toBeNull();
+  await mockDatabase.update(sreIncidents).set({ status: "triggered", reopenedAt: new Date(Date.now() + 1000) });
+  expect(await reason()).toBeNull();
 });
 
 it("does not count an alert again when its deferred job is replayed after a newer alert", async () => {

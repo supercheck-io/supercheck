@@ -93,7 +93,7 @@ describe("createManualIncident", () => {
     jest.mocked(maybeAutoInvestigateOnOpen).mockResolvedValueOnce({ handled: false, reason: "org_concurrency_limit" });
     await createManualIncident(actor(), { title: "t" }, "api");
     await new Promise((resolve) => setTimeout(resolve));
-    expect(recordAutoInvestigationRefused).toHaveBeenLastCalledWith(id(9), "org_concurrency_limit");
+    expect(recordAutoInvestigationRefused).toHaveBeenLastCalledWith(id(9), { handled: false, reason: "org_concurrency_limit" });
   });
 
   it("leaves the incident unassigned when the declarer was downgraded before the locks", async () => {

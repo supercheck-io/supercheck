@@ -1022,7 +1022,7 @@ export async function startAutomaticIncidentTriage(incident: {
   // Incidents open regardless; AI triage is the optional part on top.
   if (!isSreAutomaticTriageEnabled()) {
     // Nothing else will try: say why when the project's opt-in was refused for a reason that needs a person.
-    await recordAutoInvestigationRefused(incident.incidentId, auto.reason);
+    await recordAutoInvestigationRefused(incident.incidentId, auto);
     return { skipped: true, reason: "ai_disabled" };
   }
   try {

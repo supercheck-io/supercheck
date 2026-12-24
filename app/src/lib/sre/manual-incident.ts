@@ -219,7 +219,7 @@ export async function createManualIncident(
   }).catch(() => undefined);
   // Project opt-in only; runs in the background and never blocks creating the incident.
   void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
-    .then((auto) => recordAutoInvestigationRefused(incident.id, auto.reason))
+    .then((auto) => recordAutoInvestigationRefused(incident.id, auto))
     .catch(() => undefined);
 
   let statusPageIncidentId: string | undefined;
