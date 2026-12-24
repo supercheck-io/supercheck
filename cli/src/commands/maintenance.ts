@@ -47,7 +47,7 @@ function rejectNow(value: string): undefined {
 }
 
 function parseStart(value: string, timezone?: string) {
-  // "now" is the current minute in the window's zone; the server accepts a window that is already running.
+  // "now" is the current minute in the window's zone; the server accepts a start up to 5 minutes ago.
   if (value.trim().toLowerCase() === 'now') {
     let stamp: string
     try { stamp = new Date().toLocaleString('sv-SE', { timeZone: timezone }) } catch { throw new CLIError(`Unknown --timezone "${timezone}".`, ExitCode.ConfigError) }
