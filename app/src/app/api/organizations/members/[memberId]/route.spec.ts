@@ -53,7 +53,7 @@ it("cancels a demoted member's pending invitations in the same transaction", asy
   lock.mockResolvedValue([{ role: "org_admin" }]);
   returning.mockResolvedValue([{ id: "m1" }]);
   tx.delete.mockReturnValue({ where: jest.fn() });
-  tx.insert.mockReturnValue({ values: jest.fn() });
+  tx.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: jest.fn() }) });
   await post();
   expect(tx.update).toHaveBeenCalledWith(invitation);
 });
@@ -70,7 +70,7 @@ describe("incidents on an org role change", () => {
     returning.mockResolvedValue([{ id: "m1" }]);
     tx.select.mockImplementation(() => ({ from: () => ({ where: () => Object.assign(Promise.resolve(rows), { for: lock }) }) }));
     tx.delete.mockReturnValue({ where: jest.fn() });
-    tx.insert.mockReturnValue({ values: jest.fn() });
+    tx.insert.mockReturnValue({ values: () => ({ onConflictDoUpdate: jest.fn() }) });
   });
 
   it("unassigns open incidents in projects where the new role cannot be assigned, after locking membership", async () => {

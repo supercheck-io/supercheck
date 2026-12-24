@@ -25,6 +25,21 @@ const updateOrgNameSchema = z.object({
   name: z.string().trim().min(2).max(50),
 });
 
+const emptyToNull = (value: unknown) => (typeof value === 'string' && !value.trim() ? null : value);
+
+/** Optional fields: left out stays unchanged, null or an empty string clears it. */
+const updateOrgOptionalSchema = z.object({
+  slug: z.preprocess(emptyToNull, z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).nullable()).optional(),
+  logo: z.preprocess(emptyToNull, z.url({ protocol: /^https$/ }).max(2048).nullable()).optional(),
+  metadata: z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 10_000).nullable().optional(),
+});
+
+const OPTIONAL_FIELD_ERRORS: Record<string, string> = {
+  slug: 'Slug can use lowercase letters, numbers and single hyphens, up to 100 characters',
+  logo: 'Logo must be an https URL of up to 2,048 characters',
+  metadata: 'Metadata must be an object of up to 10,000 characters',
+};
+
 /**
  * GET /api/organizations/[id]
  * Get organization details
@@ -164,29 +179,18 @@ export async function PUT(
       );
     }
 
-    const updateData: {
-      name: string;
-      slug?: string | null;
-      logo?: string | null;
-      metadata?: unknown;
-    } = {
-      name: nameValidation.data.name,
-    };
-
-    if (Object.prototype.hasOwnProperty.call(body, 'slug')) {
-      const rawSlug = body.slug;
-      updateData.slug = typeof rawSlug === 'string' && rawSlug.trim() ? rawSlug : null;
+    const optional = updateOrgOptionalSchema.safeParse({
+      ...('slug' in body && { slug: body.slug }),
+      ...('logo' in body && { logo: body.logo }),
+      ...('metadata' in body && { metadata: body.metadata }),
+    });
+    if (!optional.success) {
+      const field = String(optional.error.issues[0]?.path[0]);
+      return NextResponse.json({ error: OPTIONAL_FIELD_ERRORS[field] ?? 'Invalid organization update' }, { status: 400 });
     }
 
-    if (Object.prototype.hasOwnProperty.call(body, 'logo')) {
-      const rawLogo = body.logo;
-      updateData.logo = typeof rawLogo === 'string' && rawLogo.trim() ? rawLogo : null;
-    }
+    const updateData = { name: nameValidation.data.name, ...optional.data };
 
-    if (Object.prototype.hasOwnProperty.call(body, 'metadata')) {
-      updateData.metadata = body.metadata ?? null;
-    }
-    
     // Update organization
     let updatedOrg: typeof organization.$inferSelect | undefined;
     try {
