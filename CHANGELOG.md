@@ -16,6 +16,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Changed
 
+- **Ask Copilot on incidents.** **Ask Copilot** is now a button at the top of an incident instead of an entry in the **...** menu.
 - **SSL Check needs `https://`.** The API, CLI and config-as-code now refuse to turn **SSL Check** on for an `http://` target, where it never ran. Monitors already saved that way can still be edited. If someone else changes the target or **SSL Check** while you save, you are asked to reload and try again.
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.

@@ -24,7 +24,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -212,26 +211,28 @@ export function SreIncidentDetailView({
               </Button>
             )}
             {/* Always offered: every project role may ask Copilot (read-only chat). */}
-            <DropdownMenu>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/copilot?incident=${incident.id}`}>
+                <Sparkles className="h-4 w-4 text-ai" aria-hidden="true" />
+                Ask Copilot
+              </Link>
+            </Button>
+            {permissions.canUpdate && (
+              <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" className="h-8 w-8" aria-label="More actions">
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {permissions.canUpdate && (
-                    <DropdownMenuItem onSelect={() => setEditOpen(true)}>Edit incident</DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem onSelect={() => setEditOpen(true)}>Edit incident</DropdownMenuItem>
                   {canAddCommander && (
                     <DropdownMenuItem onSelect={() => setShowCommander(true)}>Add commander</DropdownMenuItem>
                   )}
                   {needsAck && <DropdownMenuItem onSelect={() => setResolveOpen(true)}>Resolve incident</DropdownMenuItem>}
-                  {permissions.canUpdate && <DropdownMenuSeparator />}
-                  <DropdownMenuItem asChild>
-                    <Link href={`/copilot?incident=${incident.id}`}>Ask Copilot</Link>
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
           </div>
         </div>
       </header>
