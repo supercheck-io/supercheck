@@ -123,10 +123,13 @@ export function IncidentAiSummaryCard({
   inconclusiveHint,
 }: IncidentAiSummaryCardProps) {
   const running = investigationStatus === "running";
-  const failed = investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out";
   const structured = investigation?.structured ?? null;
   // The card shows one paragraph; the full report is on the Investigation tab.
   const headline = reportHeadline(getInvestigationConclusion(investigation, rootCauseSummary));
+  // With a skip reason, the unfinished run is from before the incident was reopened.
+  const failed =
+    !(skippedReason && !headline) &&
+    (investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out");
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
   // The run's own score first: the incident row can lag behind a run that just completed.
   const confidence = confidenceLabel(structured ? String(structured.confidence) : rootCauseSummary ? confidenceScore : null);

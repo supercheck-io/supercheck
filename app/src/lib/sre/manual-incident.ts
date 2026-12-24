@@ -77,6 +77,8 @@ export type ManualIncidentResult =
   | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
   | SubscriptionRequiredResult;
 
+const AUTO_START_WAIT_MS = 3_000;
+
 /**
  * Declares an incident by hand. The one path for the UI, the API (and through it the CLI) and MCP:
  * same numbering, timeline, audit event, notifications, re-notify and auto-investigate as before,
@@ -217,8 +219,8 @@ export async function createManualIncident(
     actorUserId: userId,
     assigneeUserId,
   }).catch(() => undefined);
-  // Project opt-in only; runs in the background and never blocks creating the incident.
-  void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
+  // Project opt-in only; the AI work itself runs in the background.
+  const autoStart = maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
     .then((auto) => recordAutoInvestigationRefused(incident.id, auto))
     .catch(() => undefined);
 
@@ -256,6 +258,11 @@ export async function createManualIncident(
         .catch((error: unknown) => logger.error({ error, incidentId: incident.id }, "Could not record the failed status page post"));
     }
   }
+
+  // The incident page opens next and shows whether AI started, but a slow check must not hold up declaring.
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([autoStart, new Promise((resolve) => (timer = setTimeout(resolve, AUTO_START_WAIT_MS)))]);
+  clearTimeout(timer);
 
   revalidatePath("/incidents");
   revalidatePath(`/incidents/${incident.id}`);

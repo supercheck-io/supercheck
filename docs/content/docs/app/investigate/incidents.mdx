@@ -42,7 +42,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
 | **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
-If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until something is analysed.
+If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until an AI run starts or the incident is resolved.
 
 ![Declare an incident](/screenshots/create-incident-dialog.webp)
 

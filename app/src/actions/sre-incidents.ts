@@ -1017,7 +1017,9 @@ export async function getSreIncidentDetails(
         ? triageRun.agentStateSnapshot.summary
         : (triageRun?.rootCauseHypothesis ?? null);
 
-    const aiSkippedReason = latestInvestigation || triageSummary ? null : await getTriageSkippedReason(incident);
+    // A failed investigation may be from before the incident was reopened; getTriageSkippedReason looks only at runs since.
+    const analysed = triageSummary || latestInvestigation?.status === "running" || latestInvestigation?.status === "completed";
+    const aiSkippedReason = analysed ? null : await getTriageSkippedReason(incident);
 
     const myFeedback = latestInvestigation
       ? await listMyFeedbackForRun({ userId, organizationId, projectId: project.id }, latestInvestigation.id)

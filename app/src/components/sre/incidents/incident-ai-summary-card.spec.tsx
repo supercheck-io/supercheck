@@ -296,6 +296,10 @@ describe("IncidentAiSummaryCard compact layout", () => {
     expect(screen.getByRole("button", { name: "Run investigation" })).toBeInTheDocument();
     rerender(<IncidentAiSummaryCard rootCauseSummary="Pool exhausted" {...props} />);
     expect(screen.queryByText(/did not start automatically/)).toBeNull();
+    // The reason is only given when no run started since the incident was reopened, so the failed run is an older one.
+    rerender(<IncidentAiSummaryCard rootCauseSummary={null} {...props} investigationStatus="failed" />);
+    expect(screen.getByText(/did not start automatically/)).toBeInTheDocument();
+    expect(screen.queryByText(/did not finish/)).toBeNull();
   });
 
   it("puts the run controls in the empty state", () => {

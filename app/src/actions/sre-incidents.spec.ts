@@ -111,6 +111,22 @@ describe("getSreIncidentDetails investigation summary", () => {
     expect(result.success && result.detail.aiSkippedReason).toBe(expected);
   });
 
+  it.each([
+    ["failed", "Daily AI usage limit reached."],
+    ["completed", null],
+  ])("still returns why AI was skipped when the last investigation, from before a reopen, %s", async (status, expected) => {
+    const skipped = jest.requireMock("@/sre/lib/triage-skipped").getTriageSkippedReason;
+    skipped.mockResolvedValue("Daily AI usage limit reached.");
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001", status: "triggered" }]))
+      .mockReturnValueOnce(selectRows([]))
+      .mockReturnValueOnce(selectRows([{ id: "run-1", status, agentStateSnapshot: {}, hypotheses: [], steps: [], createdAt: new Date() }]))
+      .mockReturnValue(selectRows([]));
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
+    skipped.mockResolvedValue(null);
+    expect(result.success && result.detail.aiSkippedReason).toBe(expected);
+  });
+
   it("releases a stale running investigation (scoped) before reading the latest run", async () => {
     (db.select as jest.Mock).mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }])).mockReturnValue(selectRows([]));
     await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
