@@ -291,6 +291,7 @@ export function SreIncidentDetailView({
                 investigation={investigation}
                 onOpenInvestigation={() => changeTab("investigation")}
                 runControls={runControls}
+                skippedReason={detail.aiSkippedReason}
                 source={summarySource}
                 resolved={!open}
                 // Only an open incident with a completed, inconclusive run gets the hint here; failed runs keep details on the Investigation tab.

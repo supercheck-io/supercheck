@@ -15,6 +15,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { recordAutoInvestigationRefused } from "@/sre/lib/triage-skipped";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-manual-incident" }) as {
@@ -75,6 +76,8 @@ export type ManualIncidentResult =
   | { ok: false; code: "forbidden" | "not_found"; error: string }
   | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
   | SubscriptionRequiredResult;
+
+const AUTO_START_WAIT_MS = 3_000;
 
 /**
  * Declares an incident by hand. The one path for the UI, the API (and through it the CLI) and MCP:
@@ -216,8 +219,10 @@ export async function createManualIncident(
     actorUserId: userId,
     assigneeUserId,
   }).catch(() => undefined);
-  // Project opt-in only; runs in the background and never blocks creating the incident.
-  void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId }).catch(() => undefined);
+  // Project opt-in only; the AI work itself runs in the background.
+  const autoStart = maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
+    .then((auto) => recordAutoInvestigationRefused(incident.id, auto))
+    .catch(() => undefined);
 
   let statusPageIncidentId: string | undefined;
   let warning: "status_page_failed" | undefined;
@@ -253,6 +258,11 @@ export async function createManualIncident(
         .catch((error: unknown) => logger.error({ error, incidentId: incident.id }, "Could not record the failed status page post"));
     }
   }
+
+  // The incident page opens next and shows whether AI started, but a slow check must not hold up declaring.
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([autoStart, new Promise((resolve) => (timer = setTimeout(resolve, AUTO_START_WAIT_MS)))]);
+  clearTimeout(timer);
 
   revalidatePath("/incidents");
   revalidatePath(`/incidents/${incident.id}`);

@@ -28,6 +28,8 @@ type IncidentAiSummaryCardProps = {
   onOpenInvestigation?: () => void;
   /** Run controls shown when nothing has been analysed yet, so the first run starts from the card. */
   runControls?: React.ReactNode;
+  /** Why no AI run started by itself, shown while nothing has been analysed yet. */
+  skippedReason?: string | null;
   /** What produced the text: only an investigation carries a confidence rating. */
   source?: "investigation" | "brief" | "triage";
   /** A resolved incident has no next step to take; the checks stay on the Investigation tab. */
@@ -115,15 +117,19 @@ export function IncidentAiSummaryCard({
   feedback,
   onOpenInvestigation,
   runControls,
+  skippedReason = null,
   source = "investigation",
   resolved = false,
   inconclusiveHint,
 }: IncidentAiSummaryCardProps) {
   const running = investigationStatus === "running";
-  const failed = investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out";
   const structured = investigation?.structured ?? null;
   // The card shows one paragraph; the full report is on the Investigation tab.
   const headline = reportHeadline(getInvestigationConclusion(investigation, rootCauseSummary));
+  // With a skip reason, the unfinished run is from before the incident was reopened.
+  const failed =
+    !(skippedReason && !headline) &&
+    (investigationStatus === "failed" || investigationStatus === "aborted" || investigationStatus === "timed_out");
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
   // The run's own score first: the incident row can lag behind a run that just completed.
   const confidence = confidenceLabel(structured ? String(structured.confidence) : rootCauseSummary ? confidenceScore : null);
@@ -196,7 +202,9 @@ export function IncidentAiSummaryCard({
         ) : (
           !running && !failed && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">No AI analysis yet.</p>
+              <p className="min-w-0 text-sm text-muted-foreground">
+                {skippedReason ? `AI did not start automatically. ${skippedReason}` : "No AI analysis yet."}
+              </p>
               {runControls}
             </div>
           )
