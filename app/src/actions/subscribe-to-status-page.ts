@@ -76,6 +76,31 @@ function safeErrorLabel(error: unknown): string {
 
 const VERIFICATION_RESEND_COOLDOWN_MS = 5 * 60 * 1000; // matches the owner-side resend limit
 
+/** Why a subscription was refused. The public dialog translates these, so keep them stable; `message` is English. */
+export type SubscribeRefusalCode =
+  | "rate_limited"
+  | "not_available"
+  | "nothing_selected"
+  | "selection_gone"
+  | "limit_reached"
+  | "already_subscribed"
+  | "invalid_address"
+  | "not_delivered"
+  | "failed";
+
+const refused = (code: SubscribeRefusalCode, message: string) => ({ success: false as const, code, message });
+
+/**
+ * The one reply to an email subscription, whatever the address was before: a different text or field would tell
+ * anyone who is subscribed. A confirmed subscriber's choice is never changed here, since anyone can type the address.
+ */
+const EMAIL_REPLY = {
+  success: true as const,
+  message:
+    "If this address is not confirmed yet, open the link we sent to it. If it is already subscribed, nothing changed: to receive different updates, use the unsubscribe link in any update email, then subscribe again.",
+  requiresVerification: true,
+};
+
 type SubscribeInput = z.input<typeof subscribeSchema>;
 type SubscribeValidatedInput = z.output<typeof subscribeSchema>;
 
@@ -217,12 +242,9 @@ async function insertVerifiedSubscriberWithinLimit(params: {
 function subscriberLimitFailure(
   result: { ok: false; busy?: true; check?: { error?: string } }
 ) {
-  return {
-    success: false as const,
-    message: result.busy
-      ? "Too many concurrent requests. Please retry shortly."
-      : result.check?.error || "Subscriber limit reached for this status page.",
-  };
+  return result.busy
+    ? refused("rate_limited", "Too many concurrent requests. Please retry shortly.")
+    : refused("limit_reached", result.check?.error || "Subscriber limit reached for this status page.");
 }
 
 async function syncComponentSubscriptions(params: {
@@ -408,15 +430,15 @@ function isIncidentInterestRequested(params: {
   );
 }
 
-export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ success: boolean; message: string; requiresVerification?: boolean; subscriberId?: string }> {
+export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ success: boolean; message: string; code?: SubscribeRefusalCode; requiresVerification?: boolean }> {
   try {
     // Validate input
     const validatedData = subscribeSchema.parse(data);
     if (!await allowStatusPageSubscription(getClientIP(await headers()), validatedData.statusPageId)) {
-      return { success: false, message: "Too many subscription requests. Please try again later." };
+      return refused("rate_limited", "Too many subscription requests. Please try again later.");
     }
 
-    if (validatedData.subscribeToAllComponents === false && !validatedData.selectedComponentIds?.length && !validatedData.selectedIncidentIds?.length) return { success: false, message: "Choose at least one component or incident." };
+    if (validatedData.subscribeToAllComponents === false && !validatedData.selectedComponentIds?.length && !validatedData.selectedIncidentIds?.length) return refused("nothing_selected", "Choose at least one component or incident.");
 
     // Check if status page exists and is published
     const statusPage = await db.query.statusPages.findFirst({
@@ -424,35 +446,26 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
     });
 
     if (!statusPage) {
-      return {
-        success: false,
-        message: "Status page not found",
-      };
+      return refused("not_available", "Status page not found");
     }
 
     if (statusPage.status !== "published") {
-      return {
-        success: false,
-        message: "This status page is not currently accepting subscriptions",
-      };
+      return refused("not_available", "This status page is not currently accepting subscriptions");
     }
 
     if (validatedData.selectedComponentIds?.length) {
       const selected = await db.select({ id: statusPageComponents.id }).from(statusPageComponents).where(and(eq(statusPageComponents.statusPageId, statusPage.id), eq(statusPageComponents.showcase, true), inArray(statusPageComponents.id, validatedData.selectedComponentIds)));
-      if (selected.length !== new Set(validatedData.selectedComponentIds).size) return { success: false, message: "A selected component is unavailable." };
+      if (selected.length !== new Set(validatedData.selectedComponentIds).size) return refused("selection_gone", "A selected component is unavailable.");
     }
     // An empty incident list means "every incident", so a vanished one must not widen the subscription.
     if (validatedData.selectedIncidentIds?.length) {
       const selected = await db.select({ id: incidents.id }).from(incidents).where(and(eq(incidents.statusPageId, statusPage.id), inArray(incidents.id, validatedData.selectedIncidentIds)));
-      if (selected.length !== new Set(validatedData.selectedIncidentIds).size) return { success: false, message: "This incident is no longer available." };
+      if (selected.length !== new Set(validatedData.selectedIncidentIds).size) return refused("selection_gone", "This incident is no longer available.");
     }
 
     // Respect page-level subscription toggle
     if (!statusPage.allowPageSubscribers) {
-      return {
-        success: false,
-        message: "Subscriptions are disabled for this status page",
-      };
+      return refused("not_available", "Subscriptions are disabled for this status page");
     }
 
     const incidentInterestRequested = isIncidentInterestRequested({
@@ -461,10 +474,7 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
     });
 
     if (!statusPage.allowIncidentSubscribers && incidentInterestRequested) {
-      return {
-        success: false,
-        message: "Incident subscriptions are disabled for this status page",
-      };
+      return refused("not_available", "Incident subscriptions are disabled for this status page");
     }
 
     const normalizedIncidentSelection = statusPage.allowIncidentSubscribers
@@ -486,24 +496,15 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
     const mode = subscriptionData.subscriptionMode || "email";
 
     if (mode === "email" && !statusPage.allowEmailSubscribers) {
-      return {
-        success: false,
-        message: "Email subscriptions are not enabled for this status page",
-      };
+      return refused("not_available", "Email subscriptions are not enabled for this status page");
     }
 
     if (mode === "webhook" && !statusPage.allowWebhookSubscribers) {
-      return {
-        success: false,
-        message: "Webhook subscriptions are not enabled for this status page",
-      };
+      return refused("not_available", "Webhook subscriptions are not enabled for this status page");
     }
 
     if (mode === "slack" && !statusPage.allowSlackSubscribers) {
-      return {
-        success: false,
-        message: "Slack subscriptions are not enabled for this status page",
-      };
+      return refused("not_available", "Slack subscriptions are not enabled for this status page");
     }
 
     // Handle email subscription
@@ -524,25 +525,16 @@ export async function subscribeToStatusPage(data: SubscribeInput): Promise<{ suc
       return await handleSlackSubscription(slackData, statusPage);
     }
 
-    return {
-      success: false,
-      message: "Invalid subscription mode",
-    };
+    return refused("failed", "Invalid subscription mode");
   } catch (error) {
     console.error("Error subscribing to status page:", safeErrorLabel(error));
-    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
+    if (isScopeGone(error)) return refused("selection_gone", SCOPE_GONE_MESSAGE);
 
     if (error instanceof z.ZodError) {
-      return {
-        success: false,
-        message: error.issues[0]?.message || "Invalid input",
-      };
+      return refused("invalid_address", error.issues[0]?.message || "Invalid input");
     }
 
-    return {
-      success: false,
-      message: "An unexpected error occurred",
-    };
+    return refused("failed", "An unexpected error occurred");
   }
 }
 
@@ -551,6 +543,15 @@ async function handleEmailSubscription(
   data: Record<string, unknown>,
   statusPage: Record<string, unknown>
 ) {
+  // Before the lookup: at the limit, a refusal only for new addresses would show who is already subscribed.
+  const limitCheck = await enforceSubscriberLimit({
+    statusPageId: statusPage.id as string,
+    organizationId: statusPage.organizationId as string | null,
+  });
+  if (!limitCheck.allowed) {
+    return refused("limit_reached", limitCheck.error || "Subscriber limit reached for this status page.");
+  }
+
   // Check if email is already subscribed (including unsubscribed with purgeAt)
   const existingSubscriber = await db.query.statusPageSubscribers.findFirst({
     where: (subscribers, { and, eq }) =>
@@ -563,20 +564,6 @@ async function handleEmailSubscription(
   if (existingSubscriber) {
     // FIX: Allow resubscription if user was previously unsubscribed (purgeAt is set)
     if (existingSubscriber.purgeAt) {
-      const limitCheck = await enforceSubscriberLimit({
-        statusPageId: statusPage.id as string,
-        organizationId: statusPage.organizationId as string | null,
-      });
-
-      if (!limitCheck.allowed) {
-        return {
-          success: false,
-          message:
-            limitCheck.error ||
-            "Subscriber limit reached for this status page.",
-        };
-      }
-
       // Reactivate unsubscribed user - clear purgeAt and issue new tokens
       const newVerificationToken = generateHexToken();
 
@@ -601,11 +588,7 @@ async function handleEmailSubscription(
         )
         .returning({ id: statusPageSubscribers.id });
       if (reactivated.length === 0) {
-        return {
-          success: true,
-          message: "A verification email was sent recently. Please check your inbox.",
-          requiresVerification: true,
-        };
+        return EMAIL_REPLY;
       }
 
       // Send verification email
@@ -637,30 +620,16 @@ async function handleEmailSubscription(
               isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
             ),
           );
-        return {
-          success: false,
-          message: "Failed to send verification email. Please try again later or contact support.",
-        };
+        return refused("not_delivered", "Failed to send verification email. Please try again later or contact support.");
       }
 
       await replaceScope(existingSubscriber.id, statusPage.id as string, data);
 
-      return {
-        success: true,
-        message: "Welcome back! Please check your email to verify your subscription.",
-        requiresVerification: true,
-      };
+      return EMAIL_REPLY;
     }
     
     if (existingSubscriber.verifiedAt) {
-      // Changing a verified subscriber's scope would let anyone who knows the address edit it,
-      // and a distinct reply would reveal who is subscribed, so the wording stays neutral.
-      return {
-        success: true,
-        message:
-          "Please check your email. If you are already subscribed, use the unsubscribe link in your notification emails.",
-        requiresVerification: true,
-      };
+      return EMAIL_REPLY;
     } else {
       // Anyone can submit this address, so cap resends (a new token invalidates the previous email).
       // The cooldown check and the token rotation are one UPDATE, so concurrent requests cannot each rotate and send.
@@ -683,11 +652,7 @@ async function handleEmailSubscription(
         )
         .returning({ id: statusPageSubscribers.id });
       if (claimed.length === 0) {
-        return {
-          success: true,
-          message: "A verification email was sent recently. Please check your inbox.",
-          requiresVerification: true,
-        };
+        return EMAIL_REPLY;
       }
 
       // Send verification email
@@ -717,35 +682,13 @@ async function handleEmailSubscription(
               isNull(statusPageSubscribers.verifiedAt), // never undo a subscriber who verified after a slow send
             ),
           );
-        return {
-          success: false,
-          message: "Failed to send verification email. Please try again later or contact support.",
-        };
+        return refused("not_delivered", "Failed to send verification email. Please try again later or contact support.");
       }
 
       await replaceScope(existingSubscriber.id, statusPage.id as string, data);
 
-      return {
-        success: true,
-        message:
-          "A new verification email has been sent. Please check your inbox.",
-        requiresVerification: true,
-      };
+      return EMAIL_REPLY;
     }
-  }
-
-  const limitCheck = await enforceSubscriberLimit({
-    statusPageId: statusPage.id as string,
-    organizationId: statusPage.organizationId as string | null,
-  });
-
-  if (!limitCheck.allowed) {
-    return {
-      success: false,
-      message:
-        limitCheck.error ||
-        "Subscriber limit reached for this status page.",
-    };
   }
 
   // Generate secure tokens
@@ -792,22 +735,13 @@ async function handleEmailSubscription(
           isNull(statusPageSubscribers.verifiedAt),
         ),
       );
-    return {
-      success: false,
-      message: "Failed to send verification email. Please try again later or contact support.",
-    };
+    return refused("not_delivered", "Failed to send verification email. Please try again later or contact support.");
   }
 
   // Revalidate the public page
   revalidatePath(`/status/${statusPage.id as string}`);
 
-  return {
-    success: true,
-    message:
-      "Subscription successful! Please check your email to verify your subscription.",
-    requiresVerification: true,
-    subscriberId: subscriber.id,
-  };
+  return EMAIL_REPLY;
 }
 
 // Handle webhook subscription
@@ -822,10 +756,7 @@ async function handleWebhookSubscription(
     // Same check as delivery-time (HTTPS, public host, no credentials); delivery also pins DNS.
     const ssrfCheck = validateWebhookUrlString(endpoint);
     if (!ssrfCheck.valid) {
-      return {
-        success: false,
-        message: ssrfCheck.error || "Invalid webhook URL",
-      };
+      return refused("invalid_address", ssrfCheck.error || "Invalid webhook URL");
     }
 
     // Check if webhook already exists
@@ -846,10 +777,7 @@ async function handleWebhookSubscription(
       !existingSubscriber.purgeAt &&
       !existingSubscriber.quarantinedAt
     ) {
-      return {
-        success: false,
-        message: "This webhook endpoint is already subscribed to updates",
-      };
+      return refused("already_subscribed", "This webhook endpoint is already subscribed to updates");
     }
 
     // Retry verification for an existing pending, quarantined or unsubscribed webhook.
@@ -882,7 +810,7 @@ async function handleWebhookSubscription(
         )
         .returning({ id: statusPageSubscribers.id });
       if (claimed.length === 0) {
-        return { success: false, message: "This endpoint was submitted recently. Please try again in a few minutes." };
+        return refused("rate_limited", "This endpoint was submitted recently. Please try again in a few minutes.");
       }
 
       // The stored secret goes only to the endpoint in the challenge; the caller never sees it. A new one is saved first.
@@ -909,7 +837,6 @@ async function handleWebhookSubscription(
           : neverVerified
             ? `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`
             : `The endpoint did not confirm the verification (${challenge.error}). Try again in a few minutes.`,
-        subscriberId: existingSubscriber.id,
       };
     }
 
@@ -952,15 +879,11 @@ async function handleWebhookSubscription(
       message: challenge.verified
         ? "Webhook subscription verified! Your endpoint will receive incident notifications."
         : `Webhook subscription saved, but endpoint verification failed: ${challenge.error}. Resend the challenge from Subscribers once the endpoint is ready.`,
-      subscriberId: subscriber.id,
     };
   } catch (error) {
     console.error("Error creating webhook subscription:", safeErrorLabel(error));
-    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
-    return {
-      success: false,
-      message: "Failed to create webhook subscription. Please try again later.",
-    };
+    if (isScopeGone(error)) return refused("selection_gone", SCOPE_GONE_MESSAGE);
+    return refused("failed", "Failed to create webhook subscription. Please try again later.");
   }
 }
 
@@ -976,16 +899,10 @@ async function handleSlackSubscription(
     try {
       const url = new URL(endpoint);
       if (url.protocol !== "https:" || url.hostname !== "hooks.slack.com") {
-        return {
-          success: false,
-          message: "Invalid Slack webhook URL. Must be an https://hooks.slack.com URL.",
-        };
+        return refused("invalid_address", "Invalid Slack webhook URL. Must be an https://hooks.slack.com URL.");
       }
     } catch {
-      return {
-        success: false,
-        message: "Invalid webhook URL format",
-      };
+      return refused("invalid_address", "Invalid webhook URL format");
     }
 
     // Check if Slack webhook already exists
@@ -1004,10 +921,7 @@ async function handleSlackSubscription(
       !existingSubscriber.purgeAt &&
       !existingSubscriber.quarantinedAt
     ) {
-      return {
-        success: false,
-        message: "This Slack webhook is already subscribed to updates",
-      };
+      return refused("already_subscribed", "This Slack webhook is already subscribed to updates");
     }
 
     // Reactivate an existing pending, quarantined or unsubscribed Slack subscription.
@@ -1019,10 +933,7 @@ async function handleSlackSubscription(
           organizationId: statusPage.organizationId as string | null,
         });
         if (!limitCheck.allowed) {
-          return {
-            success: false,
-            message: limitCheck.error || "Subscriber limit reached for this status page.",
-          };
+          return refused("limit_reached", limitCheck.error || "Subscriber limit reached for this status page.");
         }
       }
       // Anyone can submit this URL, so the cooldown check and the update are one atomic statement.
@@ -1047,7 +958,7 @@ async function handleSlackSubscription(
         ))
         .returning({ id: statusPageSubscribers.id });
       if (claimed.length === 0) {
-        return { success: false, message: "This Slack webhook was submitted recently. Please try again in a few minutes." };
+        return refused("rate_limited", "This Slack webhook was submitted recently. Please try again in a few minutes.");
       }
 
       const posted = await postSlackVerification(endpoint, publicStatusPageName(statusPage as PublicNameFields), token);
@@ -1073,7 +984,7 @@ async function handleSlackSubscription(
               isNull(statusPageSubscribers.verifiedAt),
             ),
           );
-        return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+        return refused("not_delivered", "Could not post to that Slack webhook. Check the URL and try again.");
       }
       // After the post, so a failed one leaves the row's existing subscription scope untouched.
       await replaceScope(existingSubscriber.id, statusPage.id as string, data);
@@ -1081,7 +992,6 @@ async function handleSlackSubscription(
         success: true,
         requiresVerification: true,
         message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
-        subscriberId: existingSubscriber.id,
       };
     }
 
@@ -1114,20 +1024,16 @@ async function handleSlackSubscription(
     if (!posted.success) {
       // Drop the unusable row so a corrected retry is not held by the resubmit cooldown.
       await db.delete(statusPageSubscribers).where(eq(statusPageSubscribers.id, subscriber.id));
-      return { success: false, message: "Could not post to that Slack webhook. Check the URL and try again." };
+      return refused("not_delivered", "Could not post to that Slack webhook. Check the URL and try again.");
     }
     return {
       success: true,
       requiresVerification: true,
       message: "Confirmation link posted to your Slack channel. Open it to start receiving notifications.",
-      subscriberId: subscriber.id,
     };
   } catch (error) {
     console.error("Error creating Slack subscription:", safeErrorLabel(error));
-    if (isScopeGone(error)) return { success: false, message: SCOPE_GONE_MESSAGE };
-    return {
-      success: false,
-      message: "Failed to create Slack subscription. Please try again later.",
-    };
+    if (isScopeGone(error)) return refused("selection_gone", SCOPE_GONE_MESSAGE);
+    return refused("failed", "Failed to create Slack subscription. Please try again later.");
   }
 }

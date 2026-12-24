@@ -28,7 +28,10 @@ import {
   CalendarDays,
   Copy,
 } from "lucide-react";
-import { subscribeToStatusPage } from "@/actions/subscribe-to-status-page";
+import {
+  subscribeToStatusPage,
+  type SubscribeRefusalCode,
+} from "@/actions/subscribe-to-status-page";
 import { toast } from "sonner";
 import { unstable_isUnrecognizedActionError } from "next/navigation";
 import { maskWebhookEndpoint } from "@/lib/webhook-utils";
@@ -38,6 +41,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import {
   getTranslations,
+  resolveStatusPageLanguage,
   type TranslationKeys,
 } from "@/lib/status-page-translations";
 
@@ -59,6 +63,16 @@ type SubscribeDialogProps = {
 
 type SubscriptionMode = "email" | "webhook" | "slack" | "rss" | "ical";
 type CopyTarget = "rss" | "ical";
+
+/** Refusals with a translated text of their own; the others get the advice for the chosen channel. */
+const REFUSAL_TEXT: Partial<Record<SubscribeRefusalCode, keyof TranslationKeys>> = {
+  rate_limited: "subscribeTooManyRequests",
+  not_available: "subscribeNotAvailable",
+  nothing_selected: "selectSubscriptionTarget",
+  selection_gone: "subscribeSelectionGone",
+  limit_reached: "subscribeLimitReached",
+  already_subscribed: "subscribeAlreadySubscribed",
+};
 
 const createEmailSchema = (t: TranslationKeys) =>
   z.object({
@@ -129,6 +143,7 @@ export function SubscribeDialog({
     useState(false);
 
   const t = getTranslations(language);
+  const pageLanguage = resolveStatusPageLanguage(language);
   // One incident, the chosen components (with their incidents), or the whole page.
   const scope = incident
     ? {
@@ -228,11 +243,14 @@ export function SubscribeDialog({
     unstable_isUnrecognizedActionError(error) ? t.toastPageOutdated : t.toastFailedToSubscribe;
 
   const getFailureDescription = (
-    message: string | undefined,
+    { code, message }: { code?: SubscribeRefusalCode; message?: string },
     fallbackDescription: string,
   ) => {
-    const normalizedMessage = message?.trim();
-    return normalizedMessage ? normalizedMessage : fallbackDescription;
+    const translated = code && REFUSAL_TEXT[code];
+    if (translated) return t[translated];
+    // The server's message is English: exact on an English page, unreadable on a translated one.
+    if (code && pageLanguage !== "en") return fallbackDescription;
+    return message?.trim() || fallbackDescription;
   };
 
   const handleEmailSubscribe = async (
@@ -254,17 +272,11 @@ export function SubscribeDialog({
 
       if (result.success) {
         setIsSuccess(true);
-        toast.success(t.toastSubscriptionSuccess, {
-          description: t.toastSubscriptionSuccessDescription,
-        });
-        setTimeout(() => {
-          setOpen(false);
-          resetForm();
-        }, 3000);
+        toast.success(t.toastSubscriptionSuccess);
       } else {
         toast.error(t.toastSubscriptionFailed, {
           description: getFailureDescription(
-            result.message,
+            result,
             t.toastSubscriptionFailedDescription,
           ),
         });
@@ -303,7 +315,7 @@ export function SubscribeDialog({
       } else {
         toast.error(t.toastWebhookFailed, {
           description: getFailureDescription(
-            result.message,
+            result,
             t.toastWebhookFailedDescription,
           ),
         });
@@ -344,7 +356,7 @@ export function SubscribeDialog({
       } else {
         toast.error(t.toastSlackFailed, {
           description: getFailureDescription(
-            result.message,
+            result,
             t.toastSlackFailedDescription,
           ),
         });
@@ -416,7 +428,7 @@ export function SubscribeDialog({
           <div className="py-8 text-center">
             <CheckCircle2 className="h-14 w-14 text-green-600 mx-auto mb-4" />
             <h3 className="text-lg font-semibold mb-2">
-              {t.subscriptionSuccess}
+              {mode === "email" ? t.toastSubscriptionSuccess : t.subscriptionSuccess}
             </h3>
             <p className="text-muted-foreground">
               {mode === "email"
@@ -436,6 +448,8 @@ export function SubscribeDialog({
         ) : (
           <div className="space-y-4">
             <Tabs
+              // Radix sets dir="ltr" itself unless told otherwise.
+              dir={pageLanguage === "ar" ? "rtl" : "ltr"}
               value={mode}
               onValueChange={(v) => setMode(v as SubscriptionMode)}
             >

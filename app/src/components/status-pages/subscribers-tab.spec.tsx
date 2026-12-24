@@ -250,3 +250,17 @@ describe("a row action that cannot reach the server", () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(text));
   });
 });
+
+it("lets the search field and the header shrink to a phone's width, while loading and after", async () => {
+  render(<SubscribersTab statusPageId="p1" canUpdate />);
+  const check = () => {
+    const search = screen.getByPlaceholderText("Search by email or webhook URL...");
+    expect(search).toHaveClass("w-full", "sm:w-[300px]");
+    expect(search).not.toHaveClass("w-[300px]");
+    expect(screen.getByRole("button", { name: "Export CSV" }).parentElement).toHaveClass("flex-wrap", "w-full");
+  };
+  check();
+  await screen.findByRole("menuitem", { name: "Delete" });
+  check();
+  expect(screen.getByText("Rows per page").parentElement!.parentElement).toHaveClass("flex-wrap");
+});

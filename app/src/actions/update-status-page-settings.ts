@@ -12,13 +12,14 @@ import { deleteStatusPageImagesQuietly, pruneStatusPageLogosQuietly } from "@/li
 import {
   statusPageSettingsFieldsSchema,
   updateStatusPageSettings as updateStatusPageSettingsService,
+  type ExpectedStatusPageSettings,
 } from "@/lib/status-pages/service";
 
 const updateSettingsSchema = statusPageSettingsFieldsSchema.extend({
   statusPageId: z.string().guid("Invalid status page ID"),
 });
 
-type UpdateSettingsInput = z.input<typeof updateSettingsSchema>;
+type UpdateSettingsInput = z.input<typeof updateSettingsSchema> & { expected?: ExpectedStatusPageSettings };
 
 export async function updateStatusPageSettings(data: UpdateSettingsInput, expectedProjectId?: string) {
   try {

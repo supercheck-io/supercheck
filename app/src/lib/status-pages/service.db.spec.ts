@@ -15,7 +15,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-import { updateComponent } from "./service";
+import { setStatusPagePublished, updateComponent, updateStatusPageSettings } from "./service";
 
 const execFileAsync = promisify(execFile);
 const name = `status_svc_${randomUUID().replaceAll("-", "")}`;
@@ -102,4 +102,65 @@ it("keeps a surviving monitor's weight when monitorIds change without new weight
     .from(schema.statusPageComponentMonitors)
     .where(eq(schema.statusPageComponentMonitors.componentId, component.id));
   expect(links.map((l) => [l.monitorId, l.weight])).toEqual([[b.id, 5]]);
+});
+
+describe("two people editing the settings", () => {
+  const setup = async () => {
+    const [organization] = await mockDatabase.insert(schema.organization).values({ name: "Test", createdAt: new Date() }).returning();
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: organization.id, name: "Project" }).returning();
+    const [user] = await mockDatabase.insert(schema.user).values({ name: "Test User", email: `${randomUUID()}@example.com` }).returning();
+    const [page] = await mockDatabase
+      .insert(schema.statusPages)
+      .values({ organizationId: organization.id, projectId: project.id, name: "Status", headline: "Old", subdomain: randomUUID().replaceAll("-", ""), status: "draft" })
+      .returning();
+    const ctx = { userId: user.id, organizationId: organization.id, projectId: project.id };
+    return {
+      ctx,
+      page,
+      save: (input: unknown) => updateStatusPageSettings(ctx, page.id, input),
+      stored: async () => (await mockDatabase.select().from(schema.statusPages).where(eq(schema.statusPages.id, page.id)))[0],
+    };
+  };
+  const stale = { ok: false, code: "stale", message: expect.stringMatching(/changed by someone else.*reload the page/i) };
+
+  it("refuses to overwrite a field that changed after it was loaded, and saves nothing", async () => {
+    const { save, stored } = await setup();
+    expect((await save({ headline: "A", expected: { headline: "Old" } })).ok).toBe(true);
+    expect(await save({ headline: "B", name: "Renamed", expected: { headline: "Old", name: "Status" } })).toEqual(stale);
+    expect(await stored()).toMatchObject({ headline: "A", name: "Status" });
+  });
+
+  it("lets only one of two simultaneous saves of a field through", async () => {
+    const { save } = await setup();
+    const results = await Promise.all(["A", "B", "C"].map((headline) => save({ headline, expected: { headline: "Old" } })));
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+  });
+
+  it("keeps both changes when they touch different fields", async () => {
+    const { save, stored } = await setup();
+    expect((await save({ headline: "A", expected: { headline: "Old" } })).ok).toBe(true);
+    expect((await save({ pageDescription: "B", expected: { pageDescription: null } })).ok).toBe(true);
+    expect(await stored()).toMatchObject({ headline: "A", pageDescription: "B" });
+  });
+
+  it("does not refuse an honest save", async () => {
+    const { ctx, page, save, stored } = await setup();
+    // Archiving and an upload move updatedAt, not the field being edited.
+    expect((await setStatusPagePublished(ctx, page.id, "archived")).ok).toBe(true);
+    await mockDatabase.update(schema.statusPages).set({ transactionalLogo: "logo.png", updatedAt: new Date() }).where(eq(schema.statusPages.id, page.id));
+    expect((await save({ headline: "New", allowRssFeed: false, expected: { headline: "Old", allowRssFeed: page.allowRssFeed } })).ok).toBe(true);
+    // The same save again, because the first answer was lost.
+    expect((await save({ headline: "New", allowRssFeed: false, expected: { headline: "Old", allowRssFeed: page.allowRssFeed } })).ok).toBe(true);
+    // Cleared, then filled again: an empty field is stored as null.
+    expect((await save({ headline: "", expected: { headline: "New" } })).ok).toBe(true);
+    expect((await save({ headline: "Again", expected: { headline: null } })).ok).toBe(true);
+    expect(await stored()).toMatchObject({ headline: "Again", allowRssFeed: false, status: "archived" });
+  });
+
+  it("overwrites as before for a client that does not send what it loaded", async () => {
+    const { save, stored } = await setup();
+    expect((await save({ headline: "A" })).ok).toBe(true);
+    expect((await save({ headline: "B" })).ok).toBe(true);
+    expect((await stored()).headline).toBe("B");
+  });
 });
