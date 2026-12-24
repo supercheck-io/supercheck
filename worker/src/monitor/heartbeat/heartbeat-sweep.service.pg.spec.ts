@@ -417,6 +417,36 @@ suite('heartbeat sweep (PostgreSQL)', () => {
       expect(await results(id)).toHaveLength(2);
     });
 
+    it.each([true, false])(
+      'sends the Down alert of a /fail that a ping followed at once (recovery alerts on: %s)',
+      async (alertOnRecovery) => {
+        const id = await seedHeartbeat({ pingAgoMin: 5 });
+        await client`UPDATE monitors SET alert_config = alert_config || ${JSON.stringify({ alertOnRecovery })}::jsonb WHERE id = ${id}`;
+        await ping(id, 'fail');
+        await ping(id);
+        channelsDown = true;
+        await newSweep().sweep();
+        expect((await monitorRow(id)).status).toBe('up');
+        channelsDown = false;
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+        await newSweep().sweep();
+
+        expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+          `monitor_failure:${customProvider}`,
+          ...(alertOnRecovery ? [`monitor_recovery:${customProvider}`] : []),
+        ]);
+        expect((await results(id)).map((row) => row.isUp)).toEqual([
+          false,
+          true,
+        ]);
+        const monitor = await monitorRow(id);
+        expect(monitor.status).toBe('up');
+        expect(monitor.heartbeatState).not.toHaveProperty('alertRetry');
+        expect(monitor.heartbeatState).not.toHaveProperty('leaseUntil');
+      },
+    );
+
     it('goes on with a ping that arrives before the next attempt', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 80 });
       channelsDown = true;

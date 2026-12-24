@@ -494,10 +494,11 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
         }
       }
       const state = monitor.heartbeatState ?? {};
+      let failureUndelivered = false;
       if (decision.priorFailAt) {
         // A retry after a partial evaluation stores the failure once but still updates status and alerts from it
         // (alert claims keep an alert that already went out from being sent again).
-        await this.monitorService.recordExternalResult(
+        const failure = await this.monitorService.recordExternalResult(
           monitor,
           {
             monitorId: monitor.id,
@@ -508,12 +509,13 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
             details: { heartbeat: { kind: 'fail' }, errorMessage: FAIL_REASON },
           },
           {
-            alreadyStored: await this.hasResultAt(
+            storedResultId: await this.resultIdAt(
               monitor.id,
               decision.priorFailAt,
             ),
           },
         );
+        failureUndelivered = failure.deliveryFailed;
       }
       if (decision.result) {
         const { kind, isUp, checkedAt, responseTimeMs, reason } =
@@ -542,11 +544,21 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
           state.alertRetry?.at === checkedAt.toISOString()
             ? state.alertRetry.attempts
             : 0;
-        const { deliveryFailed } =
-          await this.monitorService.recordExternalResult(monitor, result, {
-            alreadyStored: attempts > 0,
-          });
-        if (deliveryFailed) {
+        const outcome = await this.monitorService.recordExternalResult(
+          monitor,
+          result,
+          {
+            storedResultId:
+              attempts > 0
+                ? await this.resultIdAt(monitor.id, checkedAt)
+                : undefined,
+          },
+        );
+        // A recovery alert that went out has told about the overtaken /fail too: no Down alert after it.
+        if (
+          outcome.deliveryFailed ||
+          (failureUndelivered && !outcome.alertSent)
+        ) {
           if (attempts + 1 < MAX_ALERT_ATTEMPTS) {
             // Not finished: the lease runs out and the alert is tried again. Otherwise the next try would be the
             // next ping or miss, for a daily job a day later.
@@ -597,7 +609,10 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  private async hasResultAt(monitorId: string, checkedAt: Date) {
+  private async resultIdAt(
+    monitorId: string,
+    checkedAt: Date,
+  ): Promise<string | undefined> {
     const [row] = await this.dbService.db
       .select({ id: schema.monitorResults.id })
       .from(schema.monitorResults)
@@ -608,7 +623,7 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
         ),
       )
       .limit(1);
-    return Boolean(row);
+    return row?.id;
   }
 
   /** Extends this sweep's lease by 3 minutes if it still holds it; null when another worker owns the row now. */

@@ -19,6 +19,10 @@ import {
   ExecutionEntitlementError,
 } from '../execution/services/execution-admission.service';
 import { UsageTrackerService } from '../execution/services/usage-tracker.service';
+import {
+  isTransientDbError,
+  retryWhileDatabaseIsAway,
+} from '../execution/services/db-retry';
 import { RedisService } from '../execution/services/redis.service';
 import * as schema from '../db/schema'; // Assuming your schema is here and WILL contain monitorResults
 import type {
@@ -1017,18 +1021,19 @@ export class MonitorService {
    * Records a result observed outside a check (the heartbeat sweep) through the single-location path:
    * result row with its counters and outage key, monitor status, then threshold evaluation and alerts.
    * Holds no lock on the monitor row. Throws when the row cannot be saved, so the caller retries.
-   * Returns whether an alert was due that no channel accepted; the caller repeats it with `alreadyStored`.
+   * Returns whether an alert went out, or was due and no channel accepted it; the caller repeats it with
+   * `storedResultId`.
    */
   async recordExternalResult(
     monitor: { id: string },
     result: MonitorExecutionResult,
-    /** The row is already stored (a retry after a failed status write): only update status and alert from it. */
-    options: { alreadyStored?: boolean } = {},
-  ): Promise<{ deliveryFailed: boolean }> {
+    /** The row stored by an earlier try: only update status and alert from it, also when a newer row exists. */
+    options: { storedResultId?: string } = {},
+  ): Promise<{ alertSent: boolean; deliveryFailed: boolean }> {
     const current = await this.getMonitorById(monitor.id);
     // Paused or disabled after the caller read it: nothing is recorded.
     if (!current || current.status === 'paused' || !current.enabled)
-      return { deliveryFailed: false };
+      return { alertSent: false, deliveryFailed: false };
     // A heartbeat goes back to pending on resume or restore, and a new one may first report /fail. Its first
     // missed run or /fail is a real outage: a new failure sequence (counters and outage key not carried over from
     // before a pause), alerted as from up. A first ping (pending -> up) still does not alert.
@@ -1036,10 +1041,10 @@ export class MonitorService {
       current.type === 'heartbeat' &&
       current.status === 'pending' &&
       !result.isUp;
-    const resultId = options.alreadyStored
-      ? undefined
-      : await this.insertResultWithRetry(result, freshOutage);
-    if (!options.alreadyStored && !resultId) return { deliveryFailed: false };
+    const resultId =
+      options.storedResultId ??
+      (await this.insertResultWithRetry(result, freshOutage));
+    if (!resultId) return { alertSent: false, deliveryFailed: false };
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).
@@ -1059,7 +1064,7 @@ export class MonitorService {
         ? 'Monitor has recovered'
         : (result.details?.errorMessage ?? 'Monitor is down'),
       observedAt: result.checkedAt,
-      resultId: resultId ?? undefined,
+      resultId,
       metadata: {
         responseTime: result.responseTimeMs,
         locationResults: [
@@ -1071,7 +1076,10 @@ export class MonitorService {
         ],
       },
     });
-    return { deliveryFailed: outcome.deliveryFailed === true };
+    return {
+      alertSent: outcome.alertSent,
+      deliveryFailed: outcome.deliveryFailed === true,
+    };
   }
 
   private isMultiLocationEvaluation(
@@ -3242,22 +3250,26 @@ export class MonitorService {
     outcome: { lost?: boolean } = {},
   ): Promise<string | null> {
     const id = randomUUID();
+    const insert = async (): Promise<string | null> => {
+      if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
+        return id;
+      // Skipped: either this very row is already there (a retry after a lost response), or another worker
+      // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
+      const mine = await this.dbService.db.query.monitorResults.findFirst({
+        where: eq(schema.monitorResults.id, id),
+        columns: { id: true },
+      });
+      if (mine) return id;
+      this.logger.warn(
+        `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
+      );
+      outcome.lost = true;
+      return null;
+    };
     for (let attempt = 1; ; attempt++) {
       try {
-        if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
-          return id;
-        // Skipped: either this very row is already there (a retry after a lost response), or another worker
-        // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
-        const mine = await this.dbService.db.query.monitorResults.findFirst({
-          where: eq(schema.monitorResults.id, id),
-          columns: { id: true },
-        });
-        if (mine) return id;
-        this.logger.warn(
-          `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
-        );
-        outcome.lost = true;
-        return null;
+        // A finished check must not run again only because the database is briefly away.
+        return await retryWhileDatabaseIsAway(insert);
       } catch (error) {
         if (isForeignKeyViolation(error)) {
           this.logger.log(
@@ -3265,7 +3277,8 @@ export class MonitorService {
           );
           return null;
         }
-        if (attempt >= RESULT_SAVE_ATTEMPTS) throw error;
+        if (attempt >= RESULT_SAVE_ATTEMPTS || isTransientDbError(error))
+          throw error;
         await new Promise((resolve) =>
           setTimeout(resolve, RESULT_SAVE_BACKOFF_MS * 2 ** (attempt - 1)),
         );
@@ -3723,8 +3736,16 @@ export class MonitorService {
         testResult.executionTimeMs ?? Date.now() - startTime;
 
       // 5. Track Playwright usage for billing (synthetic monitors count as Playwright execution)
-      const monitor = await this.dbService.db.query.monitors.findFirst({
-        where: eq(schema.monitors.id, monitorId),
+      // The test has finished: a database that is away must not turn its verdict into an error.
+      const monitor = await retryWhileDatabaseIsAway(() =>
+        this.dbService.db.query.monitors.findFirst({
+          where: eq(schema.monitors.id, monitorId),
+        }),
+      ).catch((error: unknown) => {
+        this.logger.error(
+          `[${monitorId}] Usage of a synthetic check not recorded, monitor lookup failed: ${getErrorMessage(error)}`,
+        );
+        return undefined;
       });
 
       // Meter container run time evidenced by Kubernetes, not the wall-clock

@@ -3507,6 +3507,47 @@ describe('MonitorService', () => {
       expect(aggregate).not.toHaveBeenCalled();
       await expect(service['saveMonitorResultToDb'](row)).resolves.toBe(true);
     });
+    it('saves a result once the database is reachable again within a minute', async () => {
+      jest.useFakeTimers();
+      try {
+        const refused = Object.assign(new Error('Failed query'), {
+          cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+        });
+        const start = Date.now();
+        const save = jest
+          .spyOn(service as any, 'saveMonitorResultToDb')
+          .mockImplementation(() =>
+            Date.now() - start < 40_000
+              ? Promise.reject(refused)
+              : Promise.resolve(true),
+          );
+        const aggregate = jest
+          .spyOn(service, 'saveMonitorResults')
+          .mockResolvedValue(undefined);
+        const saved = service
+          .saveDistributedMonitorResult(
+            {
+              monitorId: mockMonitor.id,
+              location: 'eu',
+              checkedAt: new Date(),
+              status: 'up',
+              isUp: true,
+            },
+            {},
+          )
+          .then(
+            () => 'saved',
+            (error: Error) => error.message,
+          );
+        await jest.advanceTimersByTimeAsync(60_000);
+        await expect(saved).resolves.toBe('saved');
+        expect(aggregate).toHaveBeenCalledTimes(1);
+        // Every try names the same row, so a commit whose answer was lost is found again.
+        expect(new Set(save.mock.calls.map((call) => call[2])).size).toBe(1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
     it('saves a result whose output holds NUL characters, which Postgres cannot store', async () => {
       const save = jest
         .spyOn(service as any, 'saveMonitorResultToDb')
@@ -4711,6 +4752,64 @@ describe('MonitorService', () => {
         mockUsageTrackerService.trackPlaywrightExecution,
       ).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['is back within a minute', 1],
+      ['stays away', Infinity],
+    ])(
+      'keeps the result of a finished synthetic check when the database %s',
+      async (_case, failures) => {
+        jest.useFakeTimers();
+        try {
+          mockDbService.getTestById.mockResolvedValue({
+            id: 'test-1',
+            title: 'Health',
+            script: 'test("health", async () => {});',
+          });
+          let calls = 0;
+          mockDbService.db.query.monitors.findFirst.mockImplementation(() =>
+            ++calls <= failures
+              ? Promise.reject(
+                  Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }),
+                )
+              : Promise.resolve({ organizationId: 'org-1' }),
+          );
+          mockUsageTrackerService.completeRunWithUsage
+            .mockClear()
+            .mockResolvedValue(undefined);
+          mockUsageTrackerService.trackPlaywrightExecution.mockResolvedValue(
+            undefined,
+          );
+          mockExecutionService.runSingleTest.mockResolvedValue({
+            success: true,
+            executionTimeMs: 1500,
+            billableMs: 1500,
+            testId: 'test-1-execution-unique',
+            reportUrl: null,
+          });
+          const check = (
+            service as unknown as {
+              executeSyntheticTest: (
+                id: string,
+                config: { testId: string },
+              ) => Promise<unknown>;
+            }
+          ).executeSyntheticTest('monitor-1', { testId: 'test-1' });
+          await jest.advanceTimersByTimeAsync(70_000);
+          await expect(check).resolves.toMatchObject({
+            status: 'up',
+            isUp: true,
+            responseTimeMs: 1500,
+          });
+          expect(
+            mockUsageTrackerService.completeRunWithUsage,
+          ).toHaveBeenCalledTimes(failures === 1 ? 1 : 0);
+        } finally {
+          jest.useRealTimers();
+          mockDbService.db.query.monitors.findFirst.mockReset();
+        }
+      },
+    );
 
     it('returns an error without running the test when variable resolution fails', async () => {
       mockDbService.getTestById.mockResolvedValue({

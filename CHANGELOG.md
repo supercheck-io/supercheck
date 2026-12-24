@@ -72,7 +72,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Incomplete answers from a data source.** When Elasticsearch, Prometheus, Loki or Azure Monitor can only answer in part, the result is marked as incomplete. AI SRE could take it as proof that nothing was wrong. Update the Private Agent to get this fix.
 - **Private Agent restarts.** A search no longer hangs for up to 5 minutes when its Private Agent restarts or gets a new token, and an agent delivers a finished result again when Supercheck was restarting. An MCP tool call that may change something is never run a second time. One short connection problem no longer marks an agent as unhealthy, or keeps its connectors out of the rest of an investigation. Update the Private Agent to get this fix.
 - **Private Agent on networks with IPv4 and IPv6.** The agent now tries a data source's other addresses when the first one does not answer. Update the Private Agent to get this fix.
-- **Secrets in earlier evidence.** Evidence saved before Supercheck knew how to recognize a secret in it is now cleaned whenever it is shown or sent to the AI.
+- **Secrets in earlier evidence.** Evidence saved before Supercheck knew how to recognize a secret in it is now cleaned whenever it is shown or sent to the AI, including its saved query and link.
 - **Secrets in Kubernetes evidence.** Pod annotations, which can hold a copy of the pod's configuration, are no longer stored as evidence. Values of variables with a secret-looking name are also hidden when a source lists them as name and value.
 - **Connector credentials that cannot be read.** When a stored credential cannot be decrypted, for example after the encryption key changed, Supercheck now asks you to enter it again. A Private Agent also goes on with its other searches.
 - **PagerDuty connector.** A search for two statuses now returns the incidents in either of them. It used to return nothing.
@@ -81,7 +81,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Outage duration in recovery alerts.** When a service recovers during a maintenance window, the alert sent after the window now gives the time until the recovery, not until the end of the window.
 - **Queued runs after a restart.** A run that waits for free capacity now starts within seconds of an app restart. It could wait 5 more minutes for a slot that nobody used.
 - **Failed actions say so.** Subscriber actions, notification deliveries, project locations, document details and MCP tools now show an error when the server cannot be reached. They used to do nothing or keep loading.
-- **Heartbeat alerts while a channel is down.** When no channel accepts a heartbeat alert, it is now sent again every 3 minutes, up to 5 times. It used to wait for the next missed ping, which for a daily job came a day later.
+- **Heartbeat alerts while a channel is down.** When no channel accepts a heartbeat alert, it is now sent again every 3 minutes, up to 5 times. It used to wait for the next missed ping, which for a daily job came a day later. A reported failure that a successful ping follows at once is alerted too.
 - **Heartbeat settings in the wrong place.** The API now refuses `cron`, `timezone` and `graceMinutes` outside `config.heartbeat`. They were ignored, and the monitor expected pings at its default interval.
 - **Unsubscribe link in mail apps.** Mail apps that open the unsubscribe link in a browser now show the unsubscribe page instead of an empty one.
 - **Copilot actions someone else already did.** When you confirm a card for an incident that is already acknowledged or resolved, Copilot now says that nothing was changed, and that your resolution summary was not saved.
@@ -183,7 +183,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Expired connector credentials.** Testing or searching a connector whose credential has expired now says so.
 - **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes connectors no longer offer saved queries, which could never run.
 - **AI SRE over MCP and the API.** Errors now give the real reason, such as an expired token or a missing plan, and a brief is still written from the evidence when the daily AI limit is reached, as in the app.
-- **Results during a short outage.** A test, job or synthetic run that finished keeps its result and report when Supercheck cannot reach its own infrastructure for up to a minute. A k6 run whose report cannot be saved keeps its result and metrics, without the report links.
+- **Results during a short outage.** A test, job or monitor check that finished keeps its result when Supercheck cannot reach its own database for up to a minute. A synthetic check that passed is no longer shown as failed because of it. A k6 run whose report cannot be saved keeps its result and metrics, without the report links.
 - **Emoji and special characters.** Text that is cut in the middle of an emoji no longer makes a request fail or loses a run's details.
 - **Telegram chat IDs.** A Telegram channel whose chat ID was saved as a number, for example through the API, now sends messages.
 - **Synthetic monitor targets.** Changing the test of a synthetic monitor through the API or CLI now also updates its target.
@@ -208,6 +208,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Subscribe errors in the page's language.** When a subscription is refused, the status page says why in its own language. In Arabic, the **Subscribe** dialog runs from right to left.
 - **Status pages on a phone.** Components, status updates and subscribers no longer make the page scroll sideways.
 - **Sign-up after a lost connection.** The sign-up form shows an error and can be sent again. It used to hang.
+- **Sign-up and sign-in buttons.** The first click on **Create account** or **Sign in** after correcting a field now works. It used to be ignored.
 - **Removed members.** Someone who is removed from an organization while signed in is told that access is denied, instead of getting a server error.
 - **Renamed notification channels.** A channel renamed through the API or CLI keeps its new name when you open or save it in the app.
 - **App URL in project setup.** Setup no longer moves on with an address that is not valid.

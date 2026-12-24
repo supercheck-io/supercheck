@@ -4,7 +4,7 @@ import {
   withPendingJobAlert,
   type PendingJobAlert,
 } from './pending-job-alert';
-import { isTransientDbError } from './db-retry';
+import { isTransientDbError, retryWhileDatabaseIsAway } from './db-retry';
 import { canPersistRunCallback } from './run-callback';
 import { UnrecoverableError } from 'bullmq';
 import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -47,7 +47,6 @@ import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.serv
 export { DB_PROVIDER_TOKEN };
 export { isTransientDbError };
 
-const REPORT_WRITE_ATTEMPTS = 3;
 @Injectable()
 export class DbService implements OnModuleInit {
   private readonly logger = new Logger(DbService.name);
@@ -77,7 +76,7 @@ export class DbService implements OnModuleInit {
   }
 
   /**
-   * Stores or updates report metadata. Transient DB errors are retried; a final failure is logged, never thrown.
+   * Stores or updates report metadata. Waits while the database is briefly away; a final failure is logged, never thrown.
    */
   async storeReportMetadata(metadata: ReportMetadata): Promise<void> {
     const { entityId, entityType, status } = metadata;
@@ -86,26 +85,18 @@ export class DbService implements OnModuleInit {
     );
 
     // Callers never rethrow from here: a throw would send execution.service into its catch, which rewrites a passed report to 'failed'.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await this.writeReportMetadata(metadata);
-        return;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (attempt < REPORT_WRITE_ATTEMPTS && isTransientDbError(error)) {
-          this.logger.warn(
-            `Retrying report metadata write for ${entityType}/${entityId} (attempt ${attempt} failed): ${message}`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
-          continue;
-        }
-        this.logger.error(
-          `Error storing report metadata for ${entityType}/${entityId} after ${attempt} attempt(s): ${message}`,
-          error instanceof Error ? error.stack : undefined,
-        );
-        return;
-      }
-    }
+    await retryWhileDatabaseIsAway(
+      () => this.writeReportMetadata(metadata),
+      (error, attempt) =>
+        this.logger.warn(
+          `Retrying report metadata write for ${entityType}/${entityId} (attempt ${attempt} failed): ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    ).catch((error: unknown) =>
+      this.logger.error(
+        `Error storing report metadata for ${entityType}/${entityId}: ${error instanceof Error ? error.message : String(error)}`,
+        error instanceof Error ? error.stack : undefined,
+      ),
+    );
   }
 
   private async writeReportMetadata(metadata: ReportMetadata): Promise<void> {
