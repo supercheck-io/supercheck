@@ -363,38 +363,30 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       },
     );
 
+    it('is dropped by the starts it has: a missing one cannot make it newer', async () => {
+      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
+      expect(
+        await cycle('older', 'down', [60, 180], [0, 0], 100, [
+          { workerFailure: true },
+        ]),
+      ).toBeNull();
+      expect(await status()).toBe('up');
+    });
+
     it.each([
-      ['the late group', [], [{}]],
-      ['the last evaluated group', [{}], []],
-    ] as Array<[string, object[], object[]]>)(
-      'judges a late group when only one region of %s has a start time',
-      async (_name, last, late) => {
+      ['an old worker', {}],
+      ['a worker failure', { workerFailure: true }],
+    ])(
+      'judges a group when the last evaluated one has a region without a start, from %s',
+      async (_name, unknown) => {
+        // That region may have started first, so this group can be the newer one.
         expect(
-          await cycle('last', 'up', [120, 119], [0, 0], 100, last),
+          await cycle('last', 'up', [120, 119], [0, 0], 100, [unknown]),
         ).not.toBeNull();
-        expect(
-          await cycle('late', 'down', [180, 180], [0, 0], 100, late),
-        ).not.toBeNull();
+        expect(await cycle('next', 'down', [130, 130])).not.toBeNull();
         expect(await status()).toBe('down');
       },
     );
-
-    it('orders a group by its real checks when another region failed for good', async () => {
-      expect(await cycle('newer', 'up', [120, 119])).not.toBeNull();
-      const failed = { workerFailure: true };
-      expect(
-        await cycle('older', 'down', [60, 180], [0, 0], 100, [failed]),
-      ).toBeNull();
-      expect(await status()).toBe('up');
-      // Nothing ran in this one, so its place is unknown.
-      expect(
-        await cycle('failed', 'down', [180, 180], [0, 0], 100, [
-          failed,
-          failed,
-        ]),
-      ).not.toBeNull();
-      expect(await status()).toBe('down');
-    });
 
     it('does not drop the next cycle after one with a slow region', async () => {
       // The previous cycle's eu answered after this cycle had started.

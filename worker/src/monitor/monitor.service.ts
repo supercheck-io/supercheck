@@ -707,9 +707,10 @@ export class MonitorService {
       ),
     );
     if (!failing.includes(true)) return results;
-    // No verdict without the failing location, but the checks that did run stay in the history.
-    await Promise.all(
-      replaceNul(results).map((result) => this.saveMonitorResultToDb(result)),
+    // No verdict without the failing location, but the checks that did run go to the history. A save that keeps
+    // failing is logged there and must not re-run them.
+    await Promise.allSettled(
+      replaceNul(results).map((result) => this.insertResultWithRetry(result)),
     );
     throw interrupted;
   }
