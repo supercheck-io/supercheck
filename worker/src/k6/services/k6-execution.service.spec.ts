@@ -578,10 +578,13 @@ describe('K6ExecutionService', () => {
         ) => {
           for (let i = 0; i < 20; i++)
             await options.onStdoutChunk('x'.repeat(1024 * 1024));
+          await options.onStdoutChunk(
+            '\nrunning (00m02.0s), 1/6 VUs, 0 complete\n',
+          );
           return { exitCode: 0, stdout: '', stderr: '' };
         },
       );
-      await service['executeK6Binary'](
+      const result = await service['executeK6Binary'](
         ['run', 'test.js'],
         'export default function() {}',
         '/tmp/k6-test',
@@ -591,6 +594,8 @@ describe('K6ExecutionService', () => {
         60000,
       );
       expect(publish).toHaveBeenCalledTimes(10);
+      // Only the live view stops: the virtual users are still counted.
+      expect(result.billingVirtualUsers).toBe(6);
     });
     it('stops a run whose load outlasts its reserved time and never reports it as passed', async () => {
       jest.useFakeTimers();
