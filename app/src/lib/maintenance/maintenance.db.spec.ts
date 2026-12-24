@@ -671,7 +671,6 @@ describe("window lifecycle (M10, AC12)", () => {
     const once = await createMaintenanceWindow(actor, oneOff(-2), "api");
     if (!series.ok || !once.ok) throw new Error("create failed");
     await client`UPDATE maintenance_windows SET occurrence_starts_at = now() - interval '2 hours', occurrence_ends_at = now() - interval '1 hour'`;
-    await client`UPDATE maintenance_windows SET starts_on = '2026-01-01' WHERE id = ${once.window.id}`;
     expect(await advanceMaintenanceWindows()).toBe(2);
     const seriesNow = await getMaintenanceWindow(actor, series.window.id);
     const onceNow = await getMaintenanceWindow(actor, once.window.id);
@@ -682,22 +681,26 @@ describe("window lifecycle (M10, AC12)", () => {
 });
 
 describe("updates", () => {
-  it.each(["the occurrence runs out", "it is ended"])("keeps the new date of a running series changed to a one-off once %s", async (how) => {
+  it.each([
+    ["a one-off on a later date", 3 * 24 * 60, { recurrence: "once" as const }],
+    ["a one-off that starts before the running occurrence ends", 30, { recurrence: "once" as const }],
+    ["a later time today", 30, {}],
+  ])("refuses to change a running series to %s, so ending it resumes alerts", async (_name, offset, extra) => {
     const series = await createMaintenanceWindow(actor, { ...oneOff(-2), recurrence: "daily" }, "api");
     if (!series.ok) throw new Error(series.error);
-    const later = oneOff(3 * 24 * 60);
-    const edited = await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once", startsOn: later.startsOn, localStartTime: later.localStartTime });
-    // The running occurrence is not cut short.
-    expect(edited).toMatchObject({ ok: true, window: { state: "active", occurrenceStartsAt: series.window.occurrenceStartsAt } });
-    if (how === "it is ended") {
-      expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true });
-    } else {
-      await client`UPDATE maintenance_windows SET occurrence_ends_at = now() - interval '1 hour' WHERE id = ${series.window.id}`;
-      expect(await advanceMaintenanceWindows()).toBe(1);
-    }
-    const now = await getMaintenanceWindow(actor, series.window.id);
-    expect(now).toMatchObject({ ok: true, window: { state: "scheduled", recurrence: "once" } });
-    expect(now.ok && ymd(now.window.occurrenceStartsAt!)).toBe(later.startsOn);
+    const later = oneOff(offset);
+    const refused = "This window is in progress. End it before moving its start.";
+    expect(await updateMaintenanceWindow(actor, series.window.id, { startsOn: later.startsOn, localStartTime: later.localStartTime, ...extra }))
+      .toEqual({ ok: false, code: "invalid", error: refused, fieldErrors: { startsOn: refused } });
+    expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { recurrence: "daily", state: "scheduled" } });
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
+  });
+
+  it("completes a running series that was told not to repeat", async () => {
+    const series = await createMaintenanceWindow(actor, { ...oneOff(-2), recurrence: "daily" }, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect(await updateMaintenanceWindow(actor, series.window.id, { recurrence: "once" })).toMatchObject({ ok: true, window: { state: "active" } });
+    expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { state: "completed" } });
   });
 
   it("refuses schedule edits on an active one-off and keeps a status-page window one-off", async () => {

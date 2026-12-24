@@ -164,10 +164,11 @@ function audit(actor: StatusPageIncidentActor, action: string, windowId: string,
 
 /** A start this recent counts as "now": `--start now` and scripts send the current minute, which has already begun. */
 const START_NOW_GRACE_MS = 5 * MINUTE;
-const PAST_START = "The start must be in the future.";
+export const PAST_START = "The start must be in the future.";
+const MOVED_WHILE_RUNNING = "This window is in progress. End it before moving its start.";
 
 /** A one-off whose start has passed would mute alerts, and post to status pages, from a time nobody chose. */
-function startsInPast(recurrence: WindowSchedule["recurrence"], occurrence: Occurrence | null, now: Date) {
+export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrence: Occurrence | null, now: Date) {
   return recurrence === "once" && (!occurrence || occurrence.startsAt.getTime() < now.getTime() - START_NOW_GRACE_MS);
 }
 
@@ -496,8 +497,7 @@ const ADVANCE_GRACE_MS = 10 * MINUTE;
 
 /**
  * The occurrence at or after `from` that starts after `ran`, the start of an occurrence that already began. An
- * edited schedule (say, a longer duration) never brings back an occurrence that already ran or was ended. A one-off
- * has one only when it was a series until its last occurrence began, and was then given a later date.
+ * edited schedule (say, a longer duration) never brings back an occurrence that already ran or was ended.
  */
 function nextOccurrence(schedule: WindowSchedule, from: Date, ran: Date | null): Occurrence | null {
   let next = occurrenceAtOrAfter(schedule, from);
@@ -605,6 +605,14 @@ export async function updateMaintenanceWindow(
   const occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
     : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+  // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
+  // starts again before this one ends, ending the window would leave its alerts muted.
+  if (state === "active" && scheduleEdit) {
+    const later = nextOccurrence(merged, row.occurrenceStartsAt!, row.occurrenceStartsAt);
+    if (later && (merged.recurrence === "once" || later.startsAt.getTime() < row.occurrenceEndsAt!.getTime() + ADVANCE_GRACE_MS)) {
+      return { ok: false, code: "invalid", error: MOVED_WHILE_RUNNING, fieldErrors: { startsOn: MOVED_WHILE_RUNNING } };
+    }
+  }
   if (state !== "active" && startsInPast(merged.recurrence, occurrence, now)) return { ok: false, code: "invalid", error: PAST_START, fieldErrors: { startsOn: PAST_START } };
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
   // A title or notify-only edit cannot duplicate or overlap anything: it changes neither times nor coverage.
@@ -725,14 +733,14 @@ export async function updateMaintenanceWindow(
   return { ok: true, window: (await toViews([updated!]))[0]!, ...(overlapsWith.length ? { overlapsWith } : {}) };
 }
 
-/** Ends the active occurrence now: the window moves to its next occurrence, or completes without one. */
+/** Ends the active occurrence now: a one-off completes, a series moves to its next occurrence. */
 export async function endMaintenanceWindow(actor: StatusPageIncidentActor, id: string, source: WindowSource = "api"): Promise<WindowResult<{ window: MaintenanceWindowView }>> {
   const loaded = await loadForWrite(actor, id, "update", source);
   if ("error" in loaded) return loaded.error!;
   const { row } = loaded;
   const now = new Date();
   if (windowState(row, now) !== "active") return { ok: false, code: "conflict", error: "Only an active window can be ended" };
-  const next = nextOccurrence(scheduleOf(row), row.occurrenceEndsAt!, row.occurrenceStartsAt);
+  const next = row.recurrence === "once" ? null : nextOccurrence(scheduleOf(row), row.occurrenceEndsAt!, row.occurrenceStartsAt);
   const [updated] = await db.transaction(async (tx) => {
     const done = await tx.update(maintenanceWindows).set(
       next
@@ -767,10 +775,12 @@ export async function extendMaintenanceWindow(
   // Extending never shortens: ending early is "end", so a typo cannot resume alerts mid-maintenance.
   if (until <= row.occurrenceEndsAt!) return { ok: false, code: "invalid", error: "The new end must be after the current end" };
   if (until.getTime() - row.occurrenceStartsAt!.getTime() > 7 * 24 * 60 * MINUTE) return { ok: false, code: "invalid", error: "A window can last at most 7 days" };
-  const next = nextOccurrence(scheduleOf(row), row.occurrenceEndsAt!, row.occurrenceStartsAt);
-  // The advance tick picks up the next occurrence only ADVANCE_GRACE_MS after this one ends.
-  if (next && until.getTime() > next.startsAt.getTime() - ADVANCE_GRACE_MS) {
-    return { ok: false, code: "invalid", error: "Leave at least 10 minutes before the next occurrence starts" };
+  if (row.recurrence !== "once") {
+    const next = nextOccurrence(scheduleOf(row), row.occurrenceEndsAt!, row.occurrenceStartsAt);
+    // The advance tick picks up the next occurrence only ADVANCE_GRACE_MS after this one ends.
+    if (next && until.getTime() > next.startsAt.getTime() - ADVANCE_GRACE_MS) {
+      return { ok: false, code: "invalid", error: "Leave at least 10 minutes before the next occurrence starts" };
+    }
   }
   const windowTargets = await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
@@ -908,7 +918,7 @@ export async function advanceMaintenanceWindows(now = new Date()): Promise<numbe
   )).limit(500);
   let advanced = 0;
   for (const row of due) {
-    const next = nextOccurrence(scheduleOf(row), row.occurrenceEndsAt && row.occurrenceEndsAt > now ? row.occurrenceEndsAt : now, row.occurrenceStartsAt);
+    const next = row.recurrence === "once" ? null : nextOccurrence(scheduleOf(row), row.occurrenceEndsAt && row.occurrenceEndsAt > now ? row.occurrenceEndsAt : now, row.occurrenceStartsAt);
     const moved = await db.update(maintenanceWindows).set(
       next ? { occurrenceStartsAt: next.startsAt, occurrenceEndsAt: next.endsAt, updatedAt: nextVersion } : { completedAt: now, updatedAt: nextVersion },
     ).where(unchanged(row)).returning({ id: maintenanceWindows.id });
