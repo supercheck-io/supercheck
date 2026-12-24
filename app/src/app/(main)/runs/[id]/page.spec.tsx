@@ -29,6 +29,18 @@ it("renders not found when the run is in another project", async () => {
   await expect(RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
 });
 
+// During a short outage a link from an alert must not say that the run does not exist.
+it("reports a failed load as an error that can be tried again, not as a missing run", async () => {
+  mockGetRun.mockRejectedValue(new Error("Failed to fetch run"));
+  await expect(RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({}) })).rejects.toThrow("Failed to fetch run");
+});
+
+it("renders not found for a malformed id without asking the database", async () => {
+  mockGetRun.mockClear();
+  await expect(RunPage({ params: Promise.resolve({ id: "abc" }), searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
+  expect(mockGetRun).not.toHaveBeenCalled();
+});
+
 async function renderTree(from?: string) {
   mockGetRun.mockResolvedValue({ id: RUN_ID, jobId: "job-1", jobName: "Nightly" });
   const tree = await RunPage({ params: Promise.resolve({ id: RUN_ID }), searchParams: Promise.resolve({ from }) });
