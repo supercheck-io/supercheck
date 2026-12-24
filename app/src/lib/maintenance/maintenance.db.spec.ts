@@ -836,14 +836,16 @@ describe("overlaps and identical windows (SC-392)", () => {
       return { statusPageId: row!.id as string, componentIds: [component!.id as string] };
     };
     const [pageA, pageB] = [await page("A"), await page("B")];
-    const onA = await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api");
+    // One schedule for every call: a new one per call differs when the minute changes during the test.
+    const schedule = oneOff(120, 60);
+    const onA = await createMaintenanceWindow(admin, { ...schedule, statusPages: [pageA] }, "api");
     if (!onA.ok) throw new Error(onA.error);
     // Windows cannot gain a status page after creation, so posting the same maintenance elsewhere needs a second window.
-    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageB] }), "api"))
+    expect(await createMaintenanceWindow(admin, { ...schedule, statusPages: [pageB] }, "api"))
       .toMatchObject({ ok: true, overlapsWith: [{ id: onA.window.id, title: "Deploy" }] });
     const identical = { ok: false, code: "conflict", error: "An identical maintenance window already exists" };
-    expect(await createMaintenanceWindow(admin, oneOff(120, 60, { statusPages: [pageA] }), "api")).toEqual(identical);
-    expect(await createMaintenanceWindow(admin, oneOff(120, 60), "api")).toEqual(identical);
+    expect(await createMaintenanceWindow(admin, { ...schedule, statusPages: [pageA] }, "api")).toEqual(identical);
+    expect(await createMaintenanceWindow(admin, schedule, "api")).toEqual(identical);
 
     // An edit compares the pages the edited window is posted on.
     const plain = await createMaintenanceWindow(admin, oneOff(600, 60, { targets: { monitorIds: [monB] } }), "api");

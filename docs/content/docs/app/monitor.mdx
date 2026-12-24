@@ -207,6 +207,9 @@ Set the check interval (minimum 5 minutes), longer than the test's run time so r
 
 ![Create Synthetic Monitor](/screenshots/create-synthetic-monitor.webp)
 
+- The test must be in the same project as the monitor. Otherwise the check reports that the test was not found.
+- If Supercheck loses the runner during a check, that check is skipped and does not count as downtime. The third in a row for a location is normally recorded as an error, which does count as down.
+
 ## MCP monitor
 
 Checks a remote MCP server the way an AI client would: connect, log in, list tools and optionally call one.

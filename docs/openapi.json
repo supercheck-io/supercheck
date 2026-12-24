@@ -3935,7 +3935,7 @@
       "patch": {
         "operationId": "updateJob",
         "summary": "Update a job",
-        "description": "Update job configuration. Only provided fields are changed. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Update job configuration. Only provided fields are changed: alerts, schedule and description stay as they are when left out. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -3971,6 +3971,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Another job in this project already has this name, or the job changed while this update was being saved. Read the job again and retry."
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -4021,7 +4024,7 @@
       "put": {
         "operationId": "replaceJobConfiguration",
         "summary": "Update a job configuration",
-        "description": "Update job configuration. Only provided fields are changed. PUT is retained for CLI deploy and backward compatibility; interactive partial updates should prefer PATCH. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Update job configuration. Only provided fields are changed: alerts, schedule and description stay as they are when left out. PUT is retained for CLI deploy and backward compatibility; interactive partial updates should prefer PATCH. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -4057,6 +4060,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Another job in this project already has this name, or the job changed while this update was being saved. Read the job again and retry."
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -6686,6 +6692,9 @@
           },
           "413": {
             "description": "Request body or script too large"
+          },
+          "409": {
+            "description": "A test with this title already exists in this project."
           }
         }
       },
@@ -19750,11 +19759,12 @@
             "type": "string"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "description": "An empty string clears it."
           },
           "cronSchedule": {
             "type": "string",
-            "description": "Standard five-field cron expression (one-minute minimum interval). Six-field and invalid expressions are rejected with 400."
+            "description": "Standard five-field cron expression (one-minute minimum interval). Six-field and invalid expressions are rejected with 400. An empty string removes the schedule."
           },
           "tests": {
             "type": "array",
