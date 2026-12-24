@@ -40,3 +40,36 @@ describe('deployments list --limit', () => {
     expect(JSON.parse(run('201').stderr).error).toContain('--limit')
   })
 })
+
+describe('notification test without a saved channel', () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'notification', 'test', ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+    })
+  it('accepts --type and --payload without an id', () => {
+    const result = run('--type', 'webhook', '--payload', '{"url":"https://example.com"}')
+    expect(result.stderr).not.toContain('must be a valid UUID')
+    expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 2 }) // only the missing login stops it
+  })
+  it('still checks an id that is given', () => {
+    expect(JSON.parse(run('nope').stderr)).toMatchObject({ exitCode: 3, error: 'id must be a valid UUID.' })
+  })
+})
+
+describe('arguments refused before any request', () => {
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: 'sck_live_test', SUPERCHECK_URL: 'http://127.0.0.1:9', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+    })
+  it.each([
+    [['job', 'keys', 'delete', '019a0000-0000-7000-8000-0000000000a1', '019a0000-0000-7000-8000-0000000000a1'], 'Revoke trigger key 019a0000-0000-7000-8000-0000000000a1?'],
+    [['discover', '--root', '/nonexistent-folder'], '--root is not a folder'],
+    [['deployments', 'list', '--since', 'yesterday'], '--since: "yesterday" is not an ISO 8601 date-time'],
+    [['deployments', 'record', '--service', 'api', '--started-at', '2026-12-01'], '--started-at: "2026-12-01" is not an ISO 8601 date-time'],
+  ])('%j', (args, message) => {
+    const result = run(...args)
+    expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 3, error: expect.stringContaining(message) })
+  })
+})

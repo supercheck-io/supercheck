@@ -390,6 +390,16 @@ describe("SRE chat API", () => {
     expect(mockRunSreAgent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["  ", "Enter a question"],
+    ["a".repeat(4001), "The question must be at most 4000 characters"],
+  ])("says what is wrong with the question", async (message, error) => {
+    const response = await POST(new NextRequest("http://localhost/api/sre/chat", { method: "POST", body: JSON.stringify({ message }) }));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error });
+    expect(mockRunSreAgent).not.toHaveBeenCalled();
+  });
+
   it("rejects file attachments, which are no longer supported", async () => {
     const response = await POST(new NextRequest("http://localhost/api/sre/chat", {
       method: "POST",

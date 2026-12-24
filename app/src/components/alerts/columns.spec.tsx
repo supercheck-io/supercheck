@@ -117,3 +117,24 @@ describe("alert history Title column", () => {
     expect(screen.queryByTestId("alert-target-deleted")).toBeNull();
   });
 });
+
+describe("alert history Provider column", () => {
+  const providerColumn = columns.find((column) => column.id === "notificationProvider")! as {
+    accessorFn: (alert: AlertHistory, index: number) => string;
+    cell: (ctx: CellContext<AlertHistory, unknown>) => React.ReactNode;
+  };
+  const renderProvider = (alert: Partial<AlertHistory>) => {
+    const original = { id: "a1", ...alert } as AlertHistory;
+    render(<>{providerColumn.cell({ row: { original, getValue: () => providerColumn.accessorFn(original, 0) } } as unknown as CellContext<AlertHistory, unknown>)}</>);
+  };
+
+  it("names the paging service of a preset webhook channel, as the Channels tab does", () => {
+    renderProvider({ notificationProvider: "webhook", metadata: { provider: { type: "webhook", preset: "pagerduty" } } });
+    expect(screen.getByText("PagerDuty")).toBeInTheDocument();
+  });
+
+  it.each([{ type: "webhook" }, { type: "webhook", preset: "custom" }])("keeps Webhook for %j", (provider) => {
+    renderProvider({ notificationProvider: "webhook", metadata: { provider } });
+    expect(screen.getByText("Webhook")).toBeInTheDocument();
+  });
+});

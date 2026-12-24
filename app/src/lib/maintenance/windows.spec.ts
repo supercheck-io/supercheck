@@ -1,6 +1,6 @@
 jest.mock("@/utils/db", () => ({ db: {} }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-import { windowInputSchema, windowState } from "./windows";
+import { windowInputSchema, windowState, windowUpdateSchema } from "./windows";
 
 const at = (m: number) => new Date(Date.UTC(2026, 10, 20, 1, m));
 const row = (extra = {}) => ({ recurrence: "once", cancelledAt: null, completedAt: null, occurrenceStartsAt: at(0), occurrenceEndsAt: at(60), ...extra });
@@ -29,5 +29,19 @@ describe("window dates", () => {
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues[0].message).toBe("Use a date before 2101");
     expect(windowInputSchema.safeParse({ ...base, startsOn: "2100-12-31" }).success).toBe(true);
+  });
+});
+
+describe("window text limits", () => {
+  const base = { scope: "project", recurrence: "once", timezone: "UTC", localStartTime: "10:00", durationMinutes: 60, startsOn: "2027-01-01" };
+  it.each([
+    [{ title: "a".repeat(201) }, "Title must be at most 200 characters"],
+    [{ title: "t", description: "a".repeat(2001) }, "Description must be at most 2000 characters"],
+  ])("names the field that is too long", (fields, message) => {
+    expect(windowInputSchema.safeParse({ ...base, ...fields }).error?.issues[0].message).toBe(message);
+    expect(windowUpdateSchema.safeParse(fields).error?.issues[0].message).toBe(message);
+  });
+  it("names an empty title on an update", () => {
+    expect(windowUpdateSchema.safeParse({ title: " " }).error?.issues[0].message).toBe("Title is required");
   });
 });

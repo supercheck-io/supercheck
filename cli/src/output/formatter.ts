@@ -243,12 +243,16 @@ function formatValue(value: unknown, column?: OutputColumn, row?: Record<string,
 }
 
 const MAX_CELL_CHARS = 2000
-const DATE_KEY_PATTERN = /(At|Date|Time|Timestamp)$/i
+// Case-sensitive: "uptime" is a percentage, not a time.
+const DATE_KEY_PATTERN = /(At|Date|Time|Timestamp|^date|^time|^timestamp|_at)$/
+// A number under a date-like key is a date only as epoch milliseconds; smaller ones are durations, such as responseTime.
+const MIN_EPOCH_MS = Date.UTC(2001, 0, 1)
 
 function maybeFormatDate(value: string | number, key?: string): string | null {
   if (!key && typeof value !== 'string') return null
 
   if (key && !DATE_KEY_PATTERN.test(key) && typeof value !== 'string') return null
+  if (typeof value === 'number' && value < MIN_EPOCH_MS) return null
 
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return null

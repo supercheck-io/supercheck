@@ -111,6 +111,12 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **App on phones.** Dashboard and status page cards, the requirement form, the organization menu and wide dialogs such as Select Tests and Invite Member now fit a phone screen, and names are no longer cut to a letter or two.
 - **Readable status text and named controls.** Status badges and notes have more contrast in light mode, and copy buttons, selects and checkboxes that had no name now have one for screen readers.
 - **Keyboard focus.** Closing a confirmation, dialog or side panel now returns focus to the button that opened it.
+- **Runs in AI tools.** The MCP `list_runs` tool returns the second and later pages. It answered with an internal error before.
+- **Clearer error messages.** Variables, tokens, trigger keys, recordings, maintenance windows, status page updates, incident reminders and Copilot questions now name the field and the limit when a value is refused.
+- **Service owners.** The Services list and a service's page now show the person set as **Owner**. The list used to say **Unassigned** when only a person, not an owner team, was set.
+- **Invitations.** The invite dialog and the invitation email no longer say that project editors and project admins can view the organization's other projects. Those projects stay hidden from them, as before.
+- **Delivery history.** Alerts sent to PagerDuty, Jira Service Management, Splunk On-Call, Better Stack and incident.io now show that name in the **Provider** column instead of **Webhook**.
+- **Telegram test in project setup.** A test message no longer fails when the chat ID was pasted with a space around it.
 
 ### Security
 

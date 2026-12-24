@@ -49,7 +49,7 @@ Returned text (titles, error excerpts, summaries, findings) is **untrusted data*
 | `list_maintenance_windows` | monitors | `state` (`active`, `scheduled`, `past`), `monitorId`, `serviceId` | `id`, `title`, `state`, `scope`, `recurrence`, `timezone`, `occurrenceStartsAt`, `occurrenceEndsAt`, `targets` |
 | `get_maintenance_window` | monitors | `id` | `title`, `description`, `state`, `scope`, `recurrence`, `timezone`, `startsOn`, `endsOn`, `localStartTime`, `durationMinutes`, `weekdays`, `monthDay`, current occurrence, `targets`, `onStatusPage` |
 | `list_notification_channels` | notifications | `limit`, `cursor` | `id`, `name`, `type`, `preset` (webhooks only), `enabled`, `health`. Never configuration, URLs or credentials |
-| `get_incident_policy` | project | none | `channelIds`, `renotifyUnackedMinutes` (first reminder), `renotifyRepeatMinutes`, `renotifyMax`, `escalateAfterMinutes`, `escalateChannelId` or `escalateUserId`, `emailServiceOwnersOnSev12`, `autoInvestigateOnOpen`. IDs only. Change it in the app or with `supercheck incident policy set` |
+| `get_incident_policy` | project | none | `channelIds`, `renotifyUnackedMinutes` (first reminder), `renotifyRepeatMinutes`, `renotifyMax`, `escalateAfterMinutes`, `escalateChannelId` or `escalateUserId`, `emailServiceOwnersOnSev12`, `autoInvestigateOnOpen`, `autoInvestigateEnabledAt`. IDs only. Change it in the app or with `supercheck incident policy set` |
 | `list_investigations` | investigations | `limit`, `cursor`, `incidentId` | `id`, `incidentId`, `agentType`, `status`, start, end, `durationMs`, `confidenceScore` |
 | `get_investigation` | investigations | `id` | Root-cause hypothesis and recommendations. For an evidence brief run, `briefSummary` is the brief's text (`null` for other runs) |
 | `prepare_local_authoring` | project | none | CLI commands to create or edit tests, requirements and status pages (this server does not author tests) |
@@ -131,7 +131,8 @@ List tools take `limit` (1 to 50, default 20) and `cursor`, except `list_deploym
 
 | Code | Meaning |
 |---|---|
-| `forbidden` | Your role cannot view this kind of resource |
+| `forbidden` | Your role cannot view this kind of resource, or cannot do this action |
+| `scope_required` | The connection lacks the permission for this tool. `requiredScope` names it and `howToEnable` says how to grant it |
 | `not_found` | No such item in the connected project |
 | `internal_error` | The request failed; try again |
 | `rate_limited`, `daily_limit`, `unavailable`, `feature_disabled` | An `mcp:sre` start was refused by the same limits as the dashboard. `conflict` means a run of that kind (triage, investigation or brief) is already in progress for the incident (poll it with `list_investigations`), or the organization is at its limit of active AI runs (retry when one finishes) |

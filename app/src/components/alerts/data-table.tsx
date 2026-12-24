@@ -33,7 +33,8 @@ import { DataTableToolbar } from "./data-table-toolbar";
 import { DataTableSkeleton } from "@/components/ui/data-table-skeleton";
 import { cn } from "@/lib/utils";
 import { fillColumnClass, fillColumnStyle } from "@/components/ui/table-fill";
-import { notificationProviders } from "./data";
+import { alertProviderKey } from "./columns";
+import { getNotificationProviderConfig, notificationProviders } from "./data";
 import { AlertHistory } from "./schema";
 
 // Define a more specific meta type
@@ -60,7 +61,8 @@ function alertGlobalFilterFn(row: Row<AlertHistory>, _columnId: string, filterVa
       rowData.message,
       rowData.type,
       rowData.status,
-      rowData.notificationProvider // Add notificationProvider to searchable fields
+      rowData.notificationProvider, // Add notificationProvider to searchable fields
+      getNotificationProviderConfig(alertProviderKey(rowData)).label
     ];
     
     // Check basic field matching

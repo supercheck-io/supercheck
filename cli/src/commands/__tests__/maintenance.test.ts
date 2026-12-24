@@ -87,6 +87,25 @@ describe('maintenance CLI', () => {
     expect(mockWarn).toHaveBeenCalled()
   })
 
+  it.each([
+    [['--days', 'mon'], '--days needs --repeat weekly'],
+    [['--repeat', 'daily', '--days', 'mon'], '--days needs --repeat weekly'],
+    [['--repeat', 'weekly', '--days', 'mon', '--day', '3'], '--day needs --repeat monthly'],
+    [['--until', '2027-01-31'], '--until needs --repeat'],
+    [['--duration', '4m'], '--duration must be between 5 minutes and 7 days'],
+    [['--duration', '8d'], '--duration must be between 5 minutes and 7 days'],
+  ])('refuses %j instead of ignoring it', async (args, message) => {
+    await expect(run('create', '--title', 'W', '--project', '--start', '2027-01-01 02:00', '--duration', '1h', '--timezone', 'UTC', ...args)).rejects.toThrow(message)
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('refuses an update whose --repeat does not use --days, --day or --until, and a zero extension', async () => {
+    await expect(run('update', id(1), '--repeat', 'once', '--until', '2027-01-31')).rejects.toThrow('--until needs --repeat')
+    await expect(run('extend', id(1), '--by', '0m')).rejects.toThrow('--by must be at least 1 minute')
+    expect(mockPatch).not.toHaveBeenCalled()
+    expect(mockPost).not.toHaveBeenCalled()
+  })
+
   it('posts a repeating window to a status page', async () => {
     mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
     await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'daily', '--status-page', id(3), '--component', id(4), '--notify')
@@ -134,13 +153,13 @@ describe('maintenance CLI', () => {
   })
 
   it('lists by service and gets one window', async () => {
-    mockGet.mockResolvedValue({ data: { windows: [], window: { id: id(9) } } })
+    mockGet.mockResolvedValue({ data: { services: [], windows: [], window: { id: id(9) } } })
     await run('list', '--service', id(2))
     expect(mockGet).toHaveBeenCalledWith('/api/maintenance-windows', { serviceId: id(2) })
     await run('get', id(9))
     expect(mockGet).toHaveBeenLastCalledWith(`/api/maintenance-windows/${id(9)}`)
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9) })
-    await expect(run('list', '--service', 'x')).rejects.toThrow('service UUID')
+    await expect(run('list', '--service', 'x')).rejects.toThrow('No service named')
   })
 
   it('says the server is too old on a bare 404, and passes a JSON 404 through', async () => {
@@ -195,5 +214,36 @@ describe('maintenance CLI', () => {
     expect(mockPatch).toHaveBeenCalledTimes(5)
     await run('update', id(9), '--until', 'none')
     expect(mockPatch.mock.calls[5]![1]).toEqual({ endsOn: null })
+  })
+})
+
+describe('maintenance --service by name', () => {
+  beforeEach(() => {
+    jest.resetAllMocks()
+    for (const command of maintenanceCommand.commands) for (const option of command.options) command.setOptionValue(option.attributeName(), option.defaultValue)
+    mockGet.mockImplementation(async (path) => ({ data: path === '/api/sre/services' ? { services: [{ id: id(5), name: 'Checkout' }, { id: id(6), name: 'Pay' }] } : { windows: [] } }))
+    mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
+    mockPatch.mockResolvedValue({ data: { window: { id: id(9) } } })
+  })
+
+  it('resolves names on create, update and list', async () => {
+    await run('create', '--title', 'T', '--service', 'checkout', '--service', id(7), '--start', 'now', '--duration', '1h')
+    expect(mockPost.mock.calls[0]![1]).toMatchObject({ scope: 'services', targets: { serviceIds: [id(5), id(7)] } })
+    await run('update', id(9), '--service', 'Pay')
+    expect(mockPatch.mock.calls[0]![1]).toMatchObject({ scope: 'services', targets: { serviceIds: [id(6)] } })
+    await run('list', '--service', 'Pay')
+    expect(mockGet).toHaveBeenLastCalledWith('/api/maintenance-windows', { serviceId: id(6) })
+  })
+
+  it('fetches the service list once for several names', async () => {
+    await run('create', '--title', 'T', '--service', 'Checkout', '--service', 'Pay', '--start', 'now', '--duration', '1h')
+    expect(mockPost.mock.calls[0]![1]).toMatchObject({ targets: { serviceIds: [id(5), id(6)] } })
+    await run('update', id(9), '--service', 'Checkout', '--service', 'Pay')
+    expect(mockGet.mock.calls).toEqual([['/api/sre/services'], ['/api/sre/services']]) // one per command
+  })
+
+  it('refuses an unknown name before anything is written', async () => {
+    await expect(run('create', '--title', 'T', '--service', 'nope', '--start', 'now', '--duration', '1h')).rejects.toThrow('No service named "nope"')
+    expect(mockPost).not.toHaveBeenCalled()
   })
 })

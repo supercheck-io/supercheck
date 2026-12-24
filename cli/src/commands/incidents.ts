@@ -8,6 +8,7 @@ import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
 import { resolveIncidentId } from '../utils/incidents.js'
+import { serviceResolver } from '../utils/services.js'
 
 type IncidentEnvelope = { incidents: Record<string, unknown>[]; truncated?: boolean }
 
@@ -143,25 +144,6 @@ policyCommand.command('set')
 const collect = (value: string, previous: string[] = []) => [...previous, value]
 // Shape only: a well-formed id the project does not have should reach the server and come back as not found.
 const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-
-/** Resolves service UUIDs or names; the service list is fetched at most once per command. */
-function serviceResolver() {
-  let services: Promise<{ services: Array<{ id: string; name: string }>; truncated?: boolean }> | undefined
-  return async (value: string): Promise<string> => {
-    // A service may be named like a UUID; only a valid RFC 4122 id skips the name lookup.
-    if (z.string().guid().safeParse(value).success) return value
-    services ??= createAuthenticatedClient().get<{ services: Array<{ id: string; name: string }>; truncated?: boolean }>('/api/sre/services').then((r) => r.data)
-    const data = await services
-    // A cut list could hide a second service with the same name, so a name only resolves against the full list.
-    if (data.truncated) throw new CLIError(`This project has too many services to match "${value}" by name. Pass the service UUID (supercheck service list --json).`, ExitCode.ConfigError)
-    const matches = data.services.filter((service) => service.name.toLowerCase() === value.toLowerCase())
-    if (matches.length !== 1) {
-      const reason = matches.length ? `More than one service is named "${value}".` : `No service named "${value}".`
-      throw new CLIError(`${reason} Pass the service UUID (supercheck service list --json).`, ExitCode.ConfigError)
-    }
-    return matches[0]!.id
-  }
-}
 
 incidentCommand.command('create')
   .alias('declare')

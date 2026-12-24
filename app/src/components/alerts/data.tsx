@@ -12,6 +12,7 @@ import { MicrosoftTeamsLogo } from "@/components/logo/microsoft-teams-logo";
 import { TelegramLogo } from "@/components/logo/telegram-logo";
 import { SlackLogo } from "@/components/logo/slack-logo";
 import { DiscordLogo } from "@/components/logo/discord-logo";
+import { PAGING_SERVICE_NAMES } from "@/lib/notification-providers/constants";
 
 export const alertStatuses = [
   {
@@ -131,7 +132,7 @@ export const notificationProviders = [
 ];
 
 /** Short vendor names for the paging presets (picker, badges, incident timeline). */
-export { PAGING_SERVICE_NAMES } from "@/lib/notification-providers/constants";
+export { PAGING_SERVICE_NAMES };
 
 export const getNotificationProviderConfig = (type: string) => {
   // First try exact match
@@ -151,7 +152,7 @@ export const getNotificationProviderConfig = (type: string) => {
   // If still no match, create a fallback config for unknown providers
   return {
     type: type,
-    label: type.charAt(0).toUpperCase() + type.slice(1), // Capitalize first letter
+    label: PAGING_SERVICE_NAMES[type] ?? type.charAt(0).toUpperCase() + type.slice(1), // Vendor name, or capitalize the first letter
     icon: BotMessageSquare, // Default icon
     color: "text-muted-foreground", // Default color
   };
