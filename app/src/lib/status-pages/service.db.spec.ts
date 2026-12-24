@@ -104,6 +104,38 @@ it("keeps a surviving monitor's weight when monitorIds change without new weight
   expect(links.map((l) => [l.monitorId, l.weight])).toEqual([[b.id, 5]]);
 });
 
+it("keeps the status an open incident gave the component when its monitors change", async () => {
+  const [organization] = await mockDatabase.insert(schema.organization).values({ name: "Test", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: organization.id, name: "Project" }).returning();
+  const [user] = await mockDatabase.insert(schema.user).values({ name: "Test User", email: `${randomUUID()}@example.com` }).returning();
+  const [page] = await mockDatabase
+    .insert(schema.statusPages)
+    .values({ organizationId: organization.id, projectId: project.id, name: "Status", subdomain: randomUUID().replaceAll("-", ""), status: "published" })
+    .returning();
+  const [monitor] = await mockDatabase
+    .insert(schema.monitors)
+    .values({ organizationId: organization.id, projectId: project.id, name: "A", type: "http_request", target: "https://example.com", status: "up" })
+    .returning();
+  const [component] = await mockDatabase
+    .insert(schema.statusPageComponents)
+    .values({ statusPageId: page.id, name: "API", status: "partial_outage" })
+    .returning();
+  const [incident] = await mockDatabase
+    .insert(schema.incidents)
+    .values({ statusPageId: page.id, name: "Slow logins", status: "investigating", impact: "major" })
+    .returning();
+  await mockDatabase
+    .insert(schema.incidentComponents)
+    .values({ incidentId: incident.id, componentId: component.id, oldStatus: "operational", newStatus: "partial_outage" });
+  const ctx = { userId: user.id, organizationId: organization.id, projectId: project.id };
+  const save = () => updateComponent(ctx, page.id, component.id, { monitorIds: [monitor.id] });
+
+  expect(await save()).toMatchObject({ ok: true, data: { component: { status: "partial_outage" } } });
+
+  await mockDatabase.update(schema.incidents).set({ status: "resolved" }).where(eq(schema.incidents.id, incident.id));
+  expect(await save()).toMatchObject({ ok: true, data: { component: { status: "operational" } } });
+});
+
 describe("two people editing the settings", () => {
   const setup = async () => {
     const [organization] = await mockDatabase.insert(schema.organization).values({ name: "Test", createdAt: new Date() }).returning();

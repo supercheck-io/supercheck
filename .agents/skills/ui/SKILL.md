@@ -34,7 +34,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 - The title row is `PageHeader` (`components/shared/page-header.tsx`) with `icon` and `tone` set to the page's product area (`automate`, `monitor`, `respond`, `communicate`, `ai`; `slate` for settings and admin).
 - Keep `page.tsx` a Server Component and put interactive parts in a `"use client"` feature component.
 - Route-level loading uses `app/(main)/loading.tsx` (`components/shared/supercheck-loading.tsx`). Tables use `ui/data-table-skeleton.tsx` or `ui/table-skeleton.tsx`; generic placeholders use `ui/skeleton.tsx`.
-- Every list or panel needs explicit loading, empty, and error states. Reference empty state: `components/dashboard/dashboard-empty-state.tsx`. App-level errors: `app/error.tsx`, `not-found.tsx`.
+- Every list or panel needs explicit loading, empty, and error states. Reference empty state: `components/dashboard/dashboard-empty-state.tsx`. App-level errors: `app/error.tsx`, `not-found.tsx`. Its **Try Again** must call `retry`, which loads the server data again; `reset` only renders the same failure once more.
 
 ## Components and patterns
 

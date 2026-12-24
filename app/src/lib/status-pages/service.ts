@@ -14,10 +14,11 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { HEX_COLOR_REGEX, normalizeHexColor } from "@/lib/status-page-branding";
-import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { isDeletingError } from "@/lib/deletion/errors";
 import { db } from "@/utils/db";
 import {
+  incidentComponents,
   incidents,
   monitors,
   sreServices,
@@ -977,6 +978,23 @@ export async function createComponent(
   }
 }
 
+/** Whether an incident or maintenance other than the component's own automatic incident sets its status now. */
+async function heldByOpenIncident(componentId: string): Promise<boolean> {
+  const [held] = await db
+    .select({ id: incidents.id })
+    .from(incidentComponents)
+    .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
+    .where(
+      and(
+        eq(incidentComponents.componentId, componentId),
+        notInArray(incidents.status, ["resolved", "scheduled"]),
+        sql`${incidents.sourceComponentId} is distinct from ${componentId}`
+      )
+    )
+    .limit(1);
+  return held !== undefined;
+}
+
 export async function updateComponent(
   ctx: StatusPageServiceContext,
   statusPageId: string,
@@ -1090,8 +1108,8 @@ export async function updateComponent(
 
       if (linkedMonitorIds.length > 0) {
 
-        // Preserve explicit manual status updates; only aggregate when status not provided
-        if (validatedData.status === undefined) {
+        // An explicit status is kept, and so is the one from an open incident or running maintenance, as in reconciliation.
+        if (validatedData.status === undefined && !(await heldByOpenIncident(componentId))) {
           await statusAggregationService.updateComponentStatus(componentId);
           const refreshed = await db.query.statusPageComponents.findFirst({
             where: eq(statusPageComponents.id, componentId),

@@ -304,7 +304,11 @@ export function ComponentFormDialog({
           ...(changed("description") && {
             description: data.description || null,
           }),
-          ...(changed("status") && { status: data.status }),
+          // Without monitors nothing else sets the status, so the one shown here is saved with the last one's removal.
+          ...((changed("status") ||
+            (changed("monitorIds") && data.monitorIds.length === 0)) && {
+            status: data.status,
+          }),
           ...(changed("monitorIds", "monitorWeights") && {
             monitorIds: data.monitorIds,
             monitorWeights: data.monitorWeights,
