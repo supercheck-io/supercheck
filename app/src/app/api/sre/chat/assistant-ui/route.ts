@@ -42,7 +42,7 @@ import { SRE_CHART_PROMPT_LINES } from "@/sre/lib/chart-contract";
 import { SRE_ERROR_QUERY_RULE } from "@/lib/sre/connectors/agent-query-guidance";
 import { cancelPendingCopilotActions, COPILOT_ACTIONS_RULE, createSreCopilotActionTools, hasCopilotActions, recentCopilotActionOutcomes, restoreCancelledCopilotActions } from "@/lib/sre/copilot-actions";
 import { ACTION_ONLY_REPLY, actionIdsFromAttachments, extractActionIds, SRE_ACTIONS_ATTACHMENT } from "@/lib/sre/chat-action-ids";
-import { regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
+import { endedEarly, regenerationIsEmpty } from "@/lib/sre/copilot-regeneration";
 import { withOptionalArguments } from "@/sre/tools/optional-arguments";
 import { extractToolActivity, SRE_ACTIVITY_ATTACHMENT } from "@/lib/sre/chat-activity";
 import { extractCitations, SRE_CITATIONS_ATTACHMENT, type SreChatCitation } from "@/lib/sre/chat-citations";
@@ -256,6 +256,7 @@ function buildAssistantUiSystemPrompt(input: {
 }
 
 const REPLY_FAILED = "Copilot could not complete the read-only check. No failed connector result was treated as evidence.";
+const REPLY_FILTERED = "The AI provider filtered this answer. Rephrase the question and try again.";
 const AI_SERVICE_FAILED = "The AI service returned an error. Your question is saved. Try again in a few minutes.";
 
 const LENGTH_LIMIT_NOTICE = "\n\n_This answer reached its length limit. Ask Copilot to continue._";
@@ -713,6 +714,7 @@ export async function POST(request: NextRequest) {
         assistantMessageId,
         modelId,
         ...(part.finishReason === "length" ? { lengthLimited: true } : {}),
+        ...(endedEarly(part.finishReason) ? { interrupted: true } : {}),
       };
     },
     onError: (error) => {
@@ -725,7 +727,8 @@ export async function POST(request: NextRequest) {
       const supersede = regenerating && regenerateTargetId ? regenerateTargetId : null;
       // Stop, a reload or a closed tab ends the stream early: the SDK then reports an unknown outcome and no finish reason.
       const stopped = isAborted || outcome?.status === "aborted" || (outcome?.status === "unknown" && !finishReason);
-      const failed = outcome?.status === "failed" || finishReason === "error";
+      const failed = outcome?.status === "failed" || endedEarly(finishReason);
+      if (finishReason === "content-filter") failure = REPLY_FILTERED;
       const proposedActionIds = extractActionIds(responseMessage.parts);
       // A regeneration that produced nothing leaves the original reply in place, with its proposals. Its own have no card.
       if (supersede && regenerationIsEmpty({ text: partial, actionCount: proposedActionIds.length, ended: stopped || failed, finishReason })) {

@@ -8,7 +8,7 @@ import { createLogger } from "@/lib/logger/index";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { checkSreChatRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { buildSreTriageSystemPrompt } from "@/sre/agents/triage";
-import { runSreAgent } from "@/sre/lib/agent-runner";
+import { runSreAgent, SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
 import {
   createSreConversation,
   appendSreMessage,
@@ -489,12 +489,22 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       // The user stopped the chat: nothing failed, so no failure reply is stored (the question already is).
       if (signal.aborted) return;
-      chatLogger.error({ err: error }, "SRE agent error");
-      assistantText =
-        "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
-      send("agent.fallback", {
-        reason: "ai_unavailable",
-      });
+      const cutOff = error instanceof SreAgentIncompleteResponseError ? error : null;
+      if (cutOff?.finishReason === "length") {
+        // The model answered; only the end is missing, so show what it wrote, as the web chat does.
+        assistantText = cutOff.text
+          ? `${cutOff.text}\n\n_This answer reached its length limit. Ask a narrower question for the rest._`
+          : "This answer reached its length limit before any text. Ask a narrower question.";
+      } else if (cutOff?.finishReason === "content-filter") {
+        assistantText = "The AI provider filtered this answer. Rephrase the question and try again.";
+      } else {
+        chatLogger.error({ err: error }, "SRE agent error");
+        assistantText =
+          "Copilot is temporarily unavailable. The conversation was saved; gather native evidence or connector evidence and retry.";
+        send("agent.fallback", {
+          reason: "ai_unavailable",
+        });
+      }
     }
 
     const assistantMessage = await appendSreMessage({

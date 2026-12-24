@@ -61,6 +61,9 @@ jest.mock("@/sre/lib/session-store", () => ({
 }));
 
 jest.mock("@/sre/lib/agent-runner", () => ({
+  SreAgentIncompleteResponseError: class extends Error {
+    constructor(readonly finishReason: string, readonly usage: unknown, readonly text = "") { super(finishReason); }
+  },
   runSreAgent: jest.fn(),
 }));
 
@@ -465,6 +468,21 @@ describe("SRE chat API", () => {
       role: "assistant",
       content: expect.stringContaining("temporarily unavailable"),
     }));
+  });
+
+  it.each([
+    ["length", "The API slowed down because", /^The API slowed down because\n\n_This answer reached its length limit/],
+    ["length", "", /length limit before any text/],
+    ["content-filter", "Partial", /^The AI provider filtered this answer/],
+  ])("answers a reply cut off by %s (text: %p) instead of reporting an outage", async (finishReason, partial, expected) => {
+    const { SreAgentIncompleteResponseError } = jest.requireMock("@/sre/lib/agent-runner");
+    mockRunSreAgent.mockRejectedValueOnce(new SreAgentIncompleteResponseError(finishReason, undefined, partial));
+    const text = await responseText(await POST(new NextRequest("http://localhost/api/sre/chat", {
+      method: "POST",
+      body: JSON.stringify({ message: "check" }),
+    })));
+    expect(text).not.toContain("agent.fallback");
+    expect(mockAppendSreMessage).toHaveBeenLastCalledWith(expect.objectContaining({ role: "assistant", content: expect.stringMatching(expected) }));
   });
 
   it("streams sanitized agent step metadata without raw tool payloads", async () => {

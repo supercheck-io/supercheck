@@ -479,11 +479,13 @@ describe("executeSreIncidentInvestigation structured output", () => {
     expect((notifyIncidentEvent as jest.Mock).mock.calls[0][0].detail).toBeUndefined();
   });
 
-  it("does not surface unvalidated JSON as the report or overwrite the incident conclusion", async () => {
-    (runSreAgent as jest.Mock).mockResolvedValue(agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'));
-    const result = await executeSreIncidentInvestigation("run-1", incident, input);
-    expect(result).toMatchObject({ success: true, summary: expect.stringContaining("could not be validated") });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ hypotheses: null, confidenceScore: null }));
+  it("fails, without charging, a run whose JSON is not a valid report, and keeps the incident conclusion", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'), usage: { inputTokens: 900, outputTokens: 100, totalTokens: 1000 } });
+    const result = await completeSreIncidentInvestigation("run-1", incident, input);
+    expect(result).toMatchObject({ success: false, status: 502, error: expect.stringContaining("could not be read") });
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", totalTokens: 1000, agentStateSnapshot: expect.objectContaining({ errorCode: "invalid_output" }) }));
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
   });
 
