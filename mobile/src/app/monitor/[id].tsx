@@ -56,8 +56,9 @@ export default function MonitorScreen() {
     });
   };
 
+  // The key keeps React from turning Resume into Check now: the native layout would keep the width of a button that is alone.
   const footer = !monitor || !can.updateMonitors ? null : state === "paused" ? (
-    <Button primary label="Resume" icon={Play} busy={setPaused.isPending} onPress={() => void change(false)} share />
+    <Button key="resume" primary label="Resume" icon={Play} busy={setPaused.isPending} onPress={() => void change(false)} share />
   ) : (
     <>
       {heartbeat ? null : <Button primary label={check.busy ? "Checking" : "Check now"} icon={RefreshCw} busy={check.busy} onPress={check.start} share />}

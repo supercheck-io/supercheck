@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { useEffect, type ReactNode } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { useEffect, type ReactElement, type ReactNode } from "react";
 
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import IncidentScreen from "@/app/incident/[id]";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
 import AllowAlertsScreen from "@/app/allow-alerts";
+import MonitorScreen from "@/app/monitor/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
 import { stepTime } from "@/components/quiet-hours-sheet";
@@ -17,7 +18,7 @@ import type { Home, IncidentDetail, Permissions, Run } from "@/lib/types";
 
 const mockParams: { id: string } = { id: "i1" };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
-jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: () => null } }));
+jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
 const mockUseEffect = useEffect;
 const mockPermission = jest.fn();
@@ -56,6 +57,8 @@ const incident = (change: Partial<IncidentDetail["incident"]> = {}, status: "up"
 const fetchMock = globalThis.fetch as unknown as jest.Mock;
 let answers: Record<string, unknown>;
 let sent: { method: string; path: string; body: unknown }[];
+let mockResult: Record<string, unknown>;
+let mockHeaderRight: (() => ReactNode) | undefined;
 
 function serve(can: Permissions, rest: Record<string, unknown>) {
   answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), ...rest };
@@ -65,17 +68,22 @@ function show(children: ReactNode) {
   return render(<QueryClientProvider client={client}><ToastProvider>{children}</ToastProvider></QueryClientProvider>);
 }
 
+/** The menu button lives in the native header, which the tests do not draw. */
+const openMenu = async () => act(async () => (mockHeaderRight!() as ReactElement<{ onPress: () => void }>).props.onPress());
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockParams.id = "i1";
   sent = [];
+  mockResult = { success: true, runId: "r2" };
+  mockHeaderRight = undefined;
   startSession({ cookie: { name: "a", value: "b" }, deviceId: "d" });
   fetchMock.mockImplementation(async (url: string, options: { method: string; body?: string }) => {
     const path = url.replace("https://app.supercheck.io", "");
     if (options.method !== "GET") {
       sent.push({ method: options.method, path, body: options.body ? JSON.parse(options.body) : undefined });
-      return { ok: true, status: 200, text: async () => JSON.stringify({ success: true, runId: "r2" }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify(mockResult) };
     }
     const body = answers[path];
     return { ok: body !== undefined, status: body === undefined ? 404 : 200, text: async () => JSON.stringify(body ?? { error: "Not found" }) };
@@ -141,7 +149,30 @@ describe("Incident", () => {
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
     await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
-    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/resolve", body: { resolutionSummary: "Resolved from the mobile app" } }]));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/resolve", body: { resolutionSummary: "This incident is resolved." } }]));
+  });
+
+  it("says that customers read the summary, and when the status page was not updated", async () => {
+    const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
+    mockResult = { success: true, warning: "The resolution could not be posted to Shop status. Post it from the status page." };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    expect(await screen.findByText("Posts the text above on your status page")).toBeTruthy();
+    await fireEvent(screen.getByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
+    await waitFor(() => expect(sent[0]?.body).toEqual({ resolutionSummary: "This incident is resolved.", publishToStatusPages: true }));
+    expect(await screen.findByText(/could not be posted to Shop status/)).toBeTruthy();
+  });
+
+  it("does not promise an alert when there is nobody to hand over to", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ assigneeUserId: "me", assigneeName: "Maya" }), people: [{ id: "me", name: "Maya" }] } });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /Hand over/ }));
+    expect(await screen.findByText("Nobody else in this project can handle incidents.")).toBeTruthy();
+    expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
 
   it("offers nothing to someone who may only look", async () => {
@@ -161,6 +192,26 @@ describe("Incident", () => {
     await fireEvent.press(screen.getAllByRole("button", { name: "Post update" })[0]!);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ path: "/api/status-pages/page/incidents", body: { name: "Checkout fails", status: "investigating", impact: "critical", componentIds: ["c1"], notifySubscribers: false, sreIncidentId: "i1" } });
+  });
+});
+
+it("limits how far text grows, so words do not break in the middle at the largest text size", async () => {
+  serve(ALL, { "/api/mobile/incidents/i1": incident() });
+  await show(<IncidentScreen />);
+  expect((await screen.findByText("Checkout fails")).props.maxFontSizeMultiplier).toBe(1.7);
+  expect(screen.getByText("Acknowledge").props.maxFontSizeMultiplier).toBe(2);
+});
+
+describe("Monitor", () => {
+  it("gives the buttons after Resume their own layout, so Check now is not squeezed", async () => {
+    const monitor = { id: "i1", name: "Orders API", target: "https://example.com", type: "http_request", status: "paused", enabled: false, frequencyMinutes: 1, lastCheckAt: now, lastStatusChangeAt: now };
+    serve(ALL, { "/api/monitors/i1": monitor });
+    await show(<MonitorScreen />);
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    answers["/api/monitors/i1"] = { ...monitor, status: "up", enabled: true };
+    await fireEvent.press(resume);
+    // The same native view would keep the width it had while it was alone in the row.
+    expect(await screen.findByRole("button", { name: "Check now" })).not.toBe(resume);
   });
 });
 

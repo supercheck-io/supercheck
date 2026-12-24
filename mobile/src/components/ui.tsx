@@ -3,13 +3,13 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, useWi
 
 import { ChevronRight } from "@/components/icons";
 import type { Tone } from "@/lib/labels";
-import { TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
+import { MAX_SCALE, TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
 
 export type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
 export function Txt({ kind = "body", color = "text", style, ...props }: TextProps & { kind?: keyof typeof TEXT; color?: ColorName }) {
   const colors = useColors();
-  return <Text {...props} style={[TEXT[kind], { color: colors[color] }, style]} />;
+  return <Text maxFontSizeMultiplier={MAX_SCALE[kind]} {...props} style={[TEXT[kind], { color: colors[color] }, style]} />;
 }
 
 export function Heading({ children, first }: { children: ReactNode; first?: boolean }) {
@@ -97,7 +97,7 @@ type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon
 
 export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, share, style }: ButtonProps) {
   const colors = useColors();
-  const { fontScale } = useWindowDimensions();
+  const textScale = Math.min(useWindowDimensions().fontScale, MAX_SCALE.strong);
   const color = primary ? colors.onPrimary : danger ? colors.failureText : colors.text;
   return (
     <Pressable
@@ -106,7 +106,7 @@ export function Button({ label, onPress, primary, icon: IconComponent, busy, dis
       accessibilityState={{ busy, disabled: disabled || busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, share && { flexGrow: 1, flexShrink: 1, flexBasis: 120 * fontScale }, (pressed || disabled || busy) && styles.dim, style]}
+      style={({ pressed }) => [styles.button, { backgroundColor: primary ? colors.primary : colors.secondary }, share && { flexGrow: 1, flexShrink: 1, flexBasis: 120 * textScale }, (pressed || disabled || busy) && styles.dim, style]}
     >
       {busy ? <ActivityIndicator size="small" color={color} /> : IconComponent ? <IconComponent size={18} color={color} /> : null}
       <Txt kind="strong" numberOfLines={2} style={{ color, flexShrink: 1, textAlign: "center" }}>{label}</Txt>

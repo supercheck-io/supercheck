@@ -143,8 +143,8 @@ export const useAssign = (id: string) => useProjectMutation((assigneeUserId: str
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
 export const useResolve = (id: string) =>
   useProjectMutation(({ summary, publish }: { summary: string; publish: boolean }, projectId) =>
-    // The server wants a summary for the post-mortem; on a phone, writing one is optional.
-    api(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || "Resolved from the mobile app", ...(publish ? { publishToStatusPages: true } : {}) } }),
+    // The server wants a summary; on a phone, writing one is optional. Customers read it too when it goes to the status page.
+    api<{ warning?: string }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || "This incident is resolved.", ...(publish ? { publishToStatusPages: true } : {}) } }),
   );
 
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));

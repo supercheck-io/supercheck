@@ -210,7 +210,7 @@ function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: 
   const assign = useAssign(data.incident.id);
   const people = data.people.filter((person) => person.id !== data.incident.assigneeUserId).sort((a, b) => Number(b.id === userId) - Number(a.id === userId));
   return (
-    <Sheet title="Who handles it?" text="They are alerted now." onClose={onClose}>
+    <Sheet title="Who handles it?" text={people.length ? "They are alerted now." : undefined} onClose={onClose}>
       {people.length ? (
         <List>
           {people.map((person, index) => (
@@ -252,8 +252,9 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
     resolve.mutate(
       { summary, publish },
       {
-        onSuccess: () => {
-          toast.done("Incident resolved");
+        onSuccess: ({ warning }) => {
+          if (warning) toast.warn(`Resolved. ${warning}`);
+          else toast.done("Incident resolved");
           onClose();
         },
         onError: toast.failed,
@@ -268,7 +269,7 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
           <SwitchRow
             first
             title="Also tell customers it is resolved"
-            detail={data.statusPageIncidents.some((item) => item.deliverNotifications) ? "On your status page. Subscribers are emailed." : "On your status page"}
+            detail={data.statusPageIncidents.some((item) => item.deliverNotifications) ? "Posts the text above on your status page and emails subscribers" : "Posts the text above on your status page"}
             value={publish}
             onChange={setPublish}
           />

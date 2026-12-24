@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ToastView } from "@/components/toast";
 import { Txt } from "@/components/ui";
-import { TEXT, useColors } from "@/lib/theme";
+import { MAX_SCALE, TEXT, useColors } from "@/lib/theme";
 
 /** A question or a short form over the current screen. A tap outside or Back closes it. */
 export function Sheet({ title, text, onClose, children }: { title: string; text?: string; onClose: () => void; children: ReactNode }) {
@@ -34,6 +34,7 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
       <Txt kind="small" color="mutedText">{label}</Txt>
       <TextInput
         accessibilityLabel={label}
+        maxFontSizeMultiplier={MAX_SCALE.body}
         placeholderTextColor={colors.mutedText}
         selectionColor={colors.blue}
         {...props}

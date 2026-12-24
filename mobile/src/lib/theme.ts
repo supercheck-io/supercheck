@@ -38,3 +38,6 @@ export const TEXT = {
   small: { fontFamily: FONT.regular, fontSize: 14, lineHeight: 20 },
   badge: { fontFamily: FONT.medium, fontSize: 13, lineHeight: 18 },
 } satisfies Record<string, TextStyle>;
+
+/** How far each style grows with the phone's text size. Larger than this, long words break in the middle on a phone. Apple's own titles also grow less than its text. */
+export const MAX_SCALE: Record<keyof typeof TEXT, number> = { title: 1.7, page: 1.7, heading: 2, strong: 2, body: 2, small: 2, badge: 1.5 };

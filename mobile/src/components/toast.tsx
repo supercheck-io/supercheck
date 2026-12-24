@@ -49,6 +49,7 @@ export function useToast() {
   return useMemo(
     () => ({
       done: (text: string) => show({ text, failed: false }),
+      warn: (text: string) => show({ text, failed: true }),
       failed: (error: unknown) => show({ text: errorText(error), failed: true }),
     }),
     [show],
