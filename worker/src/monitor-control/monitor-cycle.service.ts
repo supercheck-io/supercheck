@@ -217,6 +217,8 @@ export class MonitorCycleService {
           this.logger.warn(
             `Cycle ${cycleId} closed without a verdict: ${decision.status} only because ${skipped.join(', ')} did not run`,
           );
+          if (await this.newerCycleJudged(tx, cycle))
+            await markSuperseded(tx, cycle.monitorId, cycleId);
           await this.finish(tx, cycleId, 'aborted', now);
           return 'aborted';
         }
@@ -287,22 +289,8 @@ export class MonitorCycleService {
         });
       }
 
-      // A newer cycle was already applied to this monitor: keep this one's history, leave the state
-      // alone. Ordered by the cycles' own scheduled time, not by result timestamps, so slow regions,
-      // clock skew and app-written status updates cannot mis-order it.
-      const [newer] = await tx
-        .select({ id: schema.monitorCycles.id })
-        .from(schema.monitorCycles)
-        .where(
-          and(
-            eq(schema.monitorCycles.monitorId, cycle.monitorId),
-            gt(schema.monitorCycles.scheduledFor, cycle.scheduledFor),
-            eq(schema.monitorCycles.status, 'closed'),
-            isNotNull(schema.monitorCycles.evaluation),
-          ),
-        )
-        .limit(1);
-      if (newer) {
+      // A newer cycle was already applied to this monitor: keep this one's history, leave the state alone.
+      if (await this.newerCycleJudged(tx, cycle)) {
         await markSuperseded(tx, cycle.monitorId, cycleId);
         await this.finish(tx, cycleId, 'closed', now, {
           closedBy: decision.closedBy,
@@ -594,6 +582,29 @@ export class MonitorCycleService {
           isNull(schema.monitorCycles.notifiedAt),
         ),
       );
+  }
+
+  /**
+   * Whether a later check already decided the monitor's status. Ordered by the cycles' own scheduled time, not by
+   * result timestamps, so slow regions, clock skew and app-written status updates cannot mis-order it.
+   */
+  private async newerCycleJudged(
+    tx: Parameters<Parameters<DbService['db']['transaction']>[0]>[0],
+    cycle: { monitorId: string; scheduledFor: Date },
+  ): Promise<boolean> {
+    const [newer] = await tx
+      .select({ id: schema.monitorCycles.id })
+      .from(schema.monitorCycles)
+      .where(
+        and(
+          eq(schema.monitorCycles.monitorId, cycle.monitorId),
+          gt(schema.monitorCycles.scheduledFor, cycle.scheduledFor),
+          eq(schema.monitorCycles.status, 'closed'),
+          isNotNull(schema.monitorCycles.evaluation),
+        ),
+      )
+      .limit(1);
+    return Boolean(newer);
   }
 
   private async finish(

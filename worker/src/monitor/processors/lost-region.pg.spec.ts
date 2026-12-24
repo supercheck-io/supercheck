@@ -18,6 +18,7 @@ import {
 import type { MonitorJobDataDto } from '../dto/monitor-job.dto';
 import { CheckInterruptedError, MonitorService } from '../monitor.service';
 import type { MonitorAlertService } from '../services/monitor-alert.service';
+import { markSuperseded, notSuperseded } from '../superseded-result';
 import { MonitorDynamicWorkerService } from './monitor-dynamic-worker.service';
 
 jest.setTimeout(120_000);
@@ -55,13 +56,14 @@ suite('A regional check that never ran (PostgreSQL)', () => {
     locations: string[];
     /** Without a location setting the check runs in the default locations. */
     configured?: boolean;
+    frequencyMinutes?: number;
   }) {
     ({ monitorId } = await seedMonitor(db, client));
     await db
       .update(schema.monitors)
       .set({
         status: options.status,
-        frequencyMinutes: 5,
+        frequencyMinutes: options.frequencyMinutes ?? 5,
         config:
           options.configured === false
             ? {}
@@ -172,6 +174,7 @@ suite('A regional check that never ran (PostgreSQL)', () => {
     steps: [location: string, result: 'up' | 'down' | 'skipped'][];
     error: Error;
     configured?: boolean;
+    frequencyMinutes?: number;
     /** Age of the skipped regions' last result. */
     minutesAgo?: number;
     atDeadline?: boolean;
@@ -373,6 +376,91 @@ suite('A regional check that never ran (PostgreSQL)', () => {
         failures.push((await state(`check-${index}`)).failures);
       }
       expect(failures).toEqual([1, 2, 3, 4]);
+    });
+
+    it('closes the check when the status stays the same', async () => {
+      await expect(
+        check({
+          strategy: 'all',
+          status: 'up',
+          before: { eu: true, us: false },
+          steps: [
+            ['us', 'skipped'],
+            ['eu', 'up'],
+          ],
+          error,
+        }),
+      ).resolves.toEqual({ cycle: 'closed', monitor: 'up' });
+    });
+
+    it('goes by the newest result of the skipped region that counted', async () => {
+      const now = Date.now();
+      await seed({ strategy: 'any', status: 'up', locations: ['eu', 'us'] });
+      const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000);
+      await report('oldest', 'us', false, minutesAgo(12));
+      await report('newest', 'us', true, minutesAgo(7));
+      await report('late', 'us', false, minutesAgo(6));
+      await markSuperseded(db, monitorId, 'late');
+      await openCycle('now', now - 5_000, 'any', ['eu', 'us']);
+      await skip('now', 'us', ['eu', 'us'], error);
+      await report('now', 'eu', false, new Date(now - 1_000));
+      await close('now', now);
+      expect(await state('now')).toMatchObject({
+        cycle: 'aborted',
+        monitor: 'up',
+      });
+    });
+
+    it.each([
+      ['still counts at the deadline', 5, 5, 'up'],
+      ['is too old at the deadline', 5, 12, 'down'],
+      ['counts for 15 minutes when checks run every minute', 1, 9, 'up'],
+    ] as const)(
+      'the last result of a skipped region %s',
+      async (_name, frequencyMinutes, minutesAgo, monitor) => {
+        await expect(
+          check({
+            strategy: 'any',
+            status: 'up',
+            before: { eu: true, us: true, silent: true },
+            steps: [
+              ['us', 'skipped'],
+              ['eu', 'down'],
+            ],
+            error,
+            frequencyMinutes,
+            minutesAgo,
+            atDeadline: true,
+          }),
+        ).resolves.toEqual({
+          cycle: monitor === 'up' ? 'aborted' : 'closed',
+          monitor,
+        });
+      },
+    );
+
+    it('does not let an older check without a verdict count after a newer one', async () => {
+      const now = Date.now();
+      const locations = ['eu', 'us'];
+      await seed({ strategy: 'any', status: 'up', locations });
+      await openCycle('older', now - 60_000, 'any', locations);
+      await openCycle('newer', now - 30_000, 'any', locations);
+      await skip('older', 'us', locations, error);
+      for (const location of locations)
+        await report('newer', location, true, new Date(now - 20_000));
+      await close('newer', now - 15_000);
+      await report('older', 'eu', false, new Date(now - 10_000));
+      await close('older', now);
+
+      expect(await state('older')).toMatchObject({
+        cycle: 'aborted',
+        monitor: 'up',
+      });
+      const counting = await db
+        .select({ group: schema.monitorResults.executionGroupId })
+        .from(schema.monitorResults)
+        .where(notSuperseded);
+      expect(counting).toEqual([{ group: 'newer' }, { group: 'newer' }]);
     });
   });
 });
