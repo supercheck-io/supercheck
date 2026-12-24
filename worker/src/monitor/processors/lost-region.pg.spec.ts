@@ -4,7 +4,7 @@
  */
 import postgres = require('postgres');
 import type { Job } from 'bullmq';
-import { eq } from 'drizzle-orm';
+import { eq, not } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import * as schema from '../../db/schema';
 import type { DbService } from '../../db/db.service';
@@ -461,6 +461,25 @@ suite('A regional check that never ran (PostgreSQL)', () => {
         .from(schema.monitorResults)
         .where(notSuperseded);
       expect(counting).toEqual([{ group: 'newer' }, { group: 'newer' }]);
+    });
+
+    it('keeps the results of a check without a verdict while no newer one was judged', async () => {
+      const now = Date.now();
+      const locations = ['eu', 'us'];
+      await seed({ strategy: 'any', status: 'up', locations });
+      await report('before', 'us', true, new Date(now - 120_000));
+      await openCycle('this', now - 60_000, 'any', locations);
+      await openCycle('still running', now - 30_000, 'any', locations);
+      await skip('this', 'us', locations, error);
+      await report('this', 'eu', false, new Date(now - 50_000));
+      await close('this', now);
+
+      expect((await state('this')).cycle).toBe('aborted');
+      const superseded = await db
+        .select()
+        .from(schema.monitorResults)
+        .where(not(notSuperseded));
+      expect(superseded).toEqual([]);
     });
   });
 });
