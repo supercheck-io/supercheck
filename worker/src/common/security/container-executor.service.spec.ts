@@ -1521,6 +1521,38 @@ describe('ContainerExecutorService', () => {
       ).resolves.toBe(true);
     });
 
+    it.each([
+      ['stops the live Jobs of a cancelled run', true, [['live']]],
+      ['leaves the Jobs of any other run alone', false, []],
+    ])('%s', async (_name, cancelled, deleted) => {
+      const listNamespacedJob = jest.fn().mockResolvedValue({
+        items: [
+          { metadata: { name: 'live' }, status: { active: 1 } },
+          { metadata: { name: 'done' }, status: { succeeded: 1 } },
+        ],
+      });
+      service['ensureKubernetesClients'] = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      service['batchApi'] = { listNamespacedJob } as unknown as NonNullable<
+        (typeof service)['batchApi']
+      >;
+      const deleteExecutionJob = jest.fn().mockResolvedValue(true);
+      service['deleteExecutionJob'] = deleteExecutionJob;
+      const isCancelled = jest
+        .spyOn(service['cancellationService'], 'isCancelled')
+        .mockResolvedValue(cancelled);
+      // Still active: the caller looks again, and closes the run once the Job is gone.
+      await expect(service.hasActiveExecution('run-7')).resolves.toBe(true);
+      expect(listNamespacedJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          labelSelector: 'supercheck.io/run-id=run-7',
+        }),
+      );
+      expect(isCancelled).toHaveBeenCalledWith('run-7');
+      expect(deleteExecutionJob.mock.calls).toEqual(deleted);
+    });
+
     it('fails loudly after a prolonged outage instead of delaying forever', async () => {
       failingApi();
       for (let i = 0; i < 29; i++) {
@@ -3664,6 +3696,22 @@ describe('ContainerExecutorService', () => {
       ).rejects.toThrow(CLUSTER_LOST_ERROR);
     });
 
+    it('does not take a failed artifact transfer without a message for an empty report', async () => {
+      service['execClient'] = {
+        exec: jest.fn(async (...args: unknown[]) => {
+          const socket = openSocket();
+          setImmediate(() => endExec(socket, args, 'Failure'));
+          return socket;
+        }),
+      } as unknown as NonNullable<(typeof service)['execClient']>;
+      const error = await service['capturePodTarStream'](
+        'pod',
+        '/tmp/run',
+      ).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(ExecutionOutputError);
+    });
+
     it('counts a stuck exec connection as the cluster being unavailable', async () => {
       jest.useFakeTimers();
       const stuck = service['waitForExecSocket'](
@@ -4154,27 +4202,6 @@ describe('ContainerExecutorService', () => {
       } as unknown as NonNullable<(typeof service)['execClient']>;
       const text = await service['execInPod']('pod', ['cat']);
       expect(text).toHaveLength(4096);
-    });
-
-    it('stops only the live Jobs of the run it is given', async () => {
-      const listNamespacedJob = jest.fn().mockResolvedValue({
-        items: [
-          { metadata: { name: 'live' }, status: { active: 1 } },
-          { metadata: { name: 'done' }, status: { succeeded: 1 } },
-        ],
-      });
-      service['batchApi'] = { listNamespacedJob } as unknown as NonNullable<
-        (typeof service)['batchApi']
-      >;
-      const deleteExecutionJob = jest.fn().mockResolvedValue(undefined);
-      service['deleteExecutionJob'] = deleteExecutionJob;
-      await service.stopExecution('run-7');
-      expect(listNamespacedJob).toHaveBeenCalledWith(
-        expect.objectContaining({
-          labelSelector: 'supercheck.io/run-id=run-7',
-        }),
-      );
-      expect(deleteExecutionJob.mock.calls).toEqual([['live']]);
     });
   });
 
