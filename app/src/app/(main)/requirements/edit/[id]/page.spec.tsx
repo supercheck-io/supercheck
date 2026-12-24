@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getRequirement } from "@/actions/requirements";
 
@@ -32,4 +32,30 @@ it("fills the form from this visit's fetch, not from an earlier visit's copy tha
   // A copy restored from localStorage would count as fetched on this visit.
   expect(client.getQueryCache().find({ queryKey: ["requirement", "r1"] })?.meta).toEqual({ persist: false });
   client.clear();
+});
+
+describe("when the requirement cannot be shown", () => {
+  const open = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const params = Promise.resolve({ id: "r1" });
+    await act(async () => {
+      render(<QueryClientProvider client={client}><Suspense><EditRequirementPage params={params} /></Suspense></QueryClientProvider>);
+    });
+  };
+
+  it("offers to try again after a failed load instead of saying it does not exist", async () => {
+    (getRequirement as jest.Mock).mockRejectedValueOnce(new Error("connect ECONNREFUSED")).mockResolvedValue(requirement("Login", "2026-01-02T00:00:00.000Z"));
+    await open();
+    expect(await screen.findByText("Could not load this requirement")).toBeInTheDocument();
+    expect(screen.queryByText(/ECONNREFUSED/)).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
+    expect(await screen.findByText("Login 2026-01-02T00:00:00.000Z")).toBeInTheDocument();
+  });
+
+  it("says so, with a way back, when it does not exist", async () => {
+    (getRequirement as jest.Mock).mockResolvedValue(null);
+    await open();
+    expect(await screen.findByText("This requirement could not be found")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to requirements" })).toHaveAttribute("href", "/requirements");
+  });
 });

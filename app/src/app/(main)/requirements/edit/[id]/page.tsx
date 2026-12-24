@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { PageBreadcrumbs } from "@/components/page-breadcrumbs";
 import { RequirementForm } from "@/components/requirements/requirement-form";
 import { getRequirement } from "@/actions/requirements";
+import { PageErrorState } from "@/components/shared/page-error-state";
 import { RequirementFormSkeleton } from "@/components/requirements/requirement-form-skeleton";
 import React from "react";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
@@ -17,7 +18,7 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
     const id = resolvedParams.id;
 
     // Fetch requirement
-    const { data: requirement, isFetchedAfterMount } = useQuery({
+    const { data: requirement, isFetchedAfterMount, isError, isFetching, refetch } = useQuery({
         queryKey: ["requirement", id],
         queryFn: () => getRequirement(id),
         enabled: !!id,
@@ -44,8 +45,20 @@ export default function EditRequirementPage({ params }: { params: Promise<{ id: 
         );
     }
 
-    if (!requirement) {
-        return <div>Requirement not found</div>;
+    if (isError || !requirement) {
+        return (
+            <div data-fit-fill className="flex flex-1 flex-col">
+                <PageBreadcrumbs items={breadcrumbs} />
+                <PageErrorState
+                    noun="requirement"
+                    message={isError ? null : "Requirement not found or access denied"}
+                    backHref={REQUIREMENTS_PATH}
+                    backLabel="Back to requirements"
+                    onRetry={() => void refetch()}
+                    retrying={isFetching}
+                />
+            </div>
+        );
     }
 
     return (

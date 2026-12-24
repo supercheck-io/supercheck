@@ -40,6 +40,7 @@ import {
 } from "@/lib/dashboard/requirements-stats";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { isUuid } from "@/lib/uuid";
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -900,8 +901,10 @@ export async function getRequirement(
       failedTestCount: r.failedTestCount ?? 0,
     };
   } catch (error) {
+    // A malformed id names no requirement. Anything else is a failed load, not a missing requirement.
+    if (!isUuid(id)) return null;
     console.error("Error getting requirement:", error);
-    return null;
+    throw new Error("Could not load the requirement");
   }
 }
 
