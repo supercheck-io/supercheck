@@ -1196,7 +1196,7 @@ export class DbService implements OnModuleInit {
           continue;
         }
 
-        // Latest terminal run from any of these jobs. A job run records per-test outcomes in
+        // Latest terminal run of these jobs that ran the test. A job run records per-test outcomes in
         // metadata.testStatuses; older runs and k6 runs fall back to the run status.
         const jobIds = jobsWithTest.map((j) => j.jobId);
         const latestRun = await this.db
@@ -1217,6 +1217,8 @@ export class DbService implements OnModuleInit {
               sql`${schema.runs.status} IN ('passed', 'failed', 'error')`,
               // A cancelled run is stored as 'error' with no test outcomes; it must not decide coverage.
               sql`${schema.runs.errorDetails} IS DISTINCT FROM ${RUN_CANCELLATION_MARKER}`,
+              // A run that recorded outcomes, but none for this test, did not run it (for example, it joined the job later).
+              sql`(COALESCE(${schema.runs.metadata}->'testStatuses', '{}'::jsonb) = '{}'::jsonb OR ${schema.runs.metadata}->'testStatuses'->>${testId}::text IS NOT NULL)`,
             ),
           )
           .orderBy(
