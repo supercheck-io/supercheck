@@ -293,13 +293,15 @@ sudo bash backup.sh
 
 This saves the database, storage, Private Agent state (when enabled), `.env` and certificates to `/var/backups/supercheck/<UTC time>/`, stopping the services that write data (and Traefik while certificates are copied) for about a minute. Copy backups off the server and keep them private: they contain your secrets.
 
-To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current `.env`, storage, Private Agent state and database:
+To restore, install the same release as the backup (on a new server, install it first), stop remote workers, then run this. It permanently replaces the current settings, storage, Private Agent state and database:
 
 ```bash
 sudo bash backup.sh --restore /var/backups/supercheck/<UTC time>
 ```
 
-The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
+The server keeps its own project name, addresses and ports (`COMPOSE_PROJECT_NAME`, `*_BIND_ADDR` and `*_HOST_PORT` in `.env`), and the restore lists the values it did not take from the backup. If you have [remote workers](/docs/app/deployment/multi-server#configure-the-main-server) and moved to a new server, set `*_BIND_ADDR` to its private address and update the address in each worker's `.env`.
+
+Nothing changes until every check passes, and you can run a failed restore again. The restore asks you to type `restore` unless you pass `--yes`. Redis is not part of the backup: on a new server, runs that were queued when the backup was taken do not resume.
 
 For daily backups (old backups are not deleted; prune them so the disk does not fill):
 

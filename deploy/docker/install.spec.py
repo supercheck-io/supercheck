@@ -1,6 +1,7 @@
 """Installer regressions using isolated files and stubbed host commands."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -891,6 +892,103 @@ exit 0
         restored = self.root / 'install/traefik-dns.env'
         self.assertEqual(restored.read_text(), 'x')
         self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
+
+    # Compose reads the project name from .env, so the stub does too.
+    RESTORE_DOCKER = r'''project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n1)"; project="${project:-supercheck}"
+echo "[$project] $*" >> "$TEST_ROOT/projects.log"
+case "$*" in
+  'compose config')
+    for file in $(sed -n 's/^COMPOSE_FILE=//p' .env | tr : ' '); do [[ -f "$file" ]] || { echo "stat $file: no such file" >&2; exit 1; }; done
+    printf 'name: %s\n    host_ip: %s\n' "$project" "$(sed -n 's/^DB_BIND_ADDR=//p' .env | tail -n1)"
+    sed -n 's/^DB_USER=/      POSTGRES_USER: /p' .env ;;
+  'compose ps -aq postgres') echo pg-id ;;
+  'inspect'*Config.Env*) sed -n 's/^DB_USER=/POSTGRES_USER=/p' .env ;;
+  'inspect'*) echo postgres:18.6 ;;
+  'exec pg-id psql -U scuser '*) exit 2 ;;
+  'volume ls'*) [[ "$*" == *"project=$project"*'volume=rustfs-data'* ]] && echo "${project}_rustfs-data" ;;
+  'run'*' 10.77.0.10::'*) echo 'cannot assign requested address' >&2; exit 125 ;;
+  'compose up'*postgres) [[ ! -e "$TEST_ROOT/postgres-fails" ]] || exit 1 ;;
+esac
+exit 0
+'''
+
+    def _restore_fixture(self, env, backup_env):
+        self._backup_fixture(self.RESTORE_DOCKER)
+        (self.root / 'install/.env').write_text(env)
+        backup = self.root / 'backup'
+        backup.mkdir()
+        for name in ('database.dump', 'rustfs-data.tar.gz'):
+            (backup / name).write_text('x')
+        (backup / 'manifest').write_text('release=1.4.0\nproject=old\n')
+        (backup / 'env').write_text(backup_env)
+        return backup
+
+    def test_restore_keeps_this_servers_project_addresses_and_ports(self):
+        backup = self._restore_fixture(
+            'BETTER_AUTH_SECRET=new\nCOMPOSE_PROJECT_NAME=fresh\nDB_BIND_ADDR=10.0.0.7\nAPP_HOST_PORT=1\n',
+            'BETTER_AUTH_SECRET=old\nCOMPOSE_PROJECT_NAME=old\nDB_BIND_ADDR=10.77.0.10\nREDIS_BIND_ADDR = 10.77.0.10\n'
+            'export RUSTFS_BIND_ADDR=10.77.0.10\nDB_HOST_PORT=15499\nAPP_HOST_PORT=2\nAPP_DOMAIN=app.example.com')
+        (self.root / 'postgres-fails').touch()
+        for attempt in ('fails part-way', 'repeated'):
+            with self.subTest(attempt=attempt):
+                result = self._run_backup('--restore', str(backup), '--yes')
+                self.assertEqual(result.returncode, 1 if attempt == 'fails part-way' else 0, result.stderr)
+                env = self.root / 'install/.env'
+                self.assertEqual(sorted(env.read_text().splitlines()), [
+                    'APP_DOMAIN=app.example.com', 'APP_HOST_PORT=1', 'BETTER_AUTH_SECRET=old',
+                    'COMPOSE_PROJECT_NAME=fresh', 'DB_BIND_ADDR=10.0.0.7'])
+                self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+                # The person restoring sees which settings were not taken from the backup.
+                self.assertIn('DB_BIND_ADDR', result.stdout)
+                self.assertIn('10.77.0.10', result.stdout)
+                (self.root / 'postgres-fails').unlink(missing_ok=True)
+        # Every step, before and after .env is replaced, runs in the project whose volumes were restored.
+        calls = (self.root / 'projects.log').read_text().splitlines()
+        self.assertTrue(all(call.startswith('[fresh] ') for call in calls), calls)
+        self.assertTrue(any('fresh_rustfs-data:/data' in call for call in calls))
+
+    def test_restore_pins_the_default_project_name(self):
+        backup = self._restore_fixture('BETTER_AUTH_SECRET=new\n', 'BETTER_AUTH_SECRET=old\nCOMPOSE_PROJECT_NAME=docker\n')
+        result = self._run_backup('--restore', str(backup), '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.root / 'projects.log').read_text().splitlines()
+        self.assertTrue(all(call.startswith('[supercheck] ') for call in calls), calls)
+
+    def _assert_restore_refused(self, env, backup_env, message):
+        backup = self._restore_fixture(env, backup_env)
+        result = self._run_backup('--restore', str(backup), '--yes')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertEqual((self.root / 'install/.env').read_text(), env)
+        log = (self.root / 'docker.log').read_text()
+        for change in ('compose stop', 'compose up', 'create', 'compose exec', 'find /data'):
+            self.assertNotIn(change, log)
+
+    def test_restore_changes_nothing_when_an_address_is_not_on_this_server(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_BIND_ADDR=10.77.0.10\n', 'BETTER_AUTH_SECRET=old\n', '10.77.0.10')
+
+    def test_restore_changes_nothing_when_a_compose_file_is_missing(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\n', 'COMPOSE_FILE=docker-compose.yml:my-override.yml\n', 'my-override.yml')
+
+    def test_restore_changes_nothing_when_the_database_user_does_not_exist(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_USER=postgres\n', 'BETTER_AUTH_SECRET=old\nDB_USER=scuser\n',
+                                     'createuser --superuser -U postgres scuser')
+
+    def test_restore_knows_every_setting_that_describes_the_server(self):
+        settings = re.search(r"^HOST_SETTINGS='(.+)'$", (DEPLOY / 'backup.sh').read_text(), re.M).group(1)
+        names = {'COMPOSE_PROJECT_NAME'}
+        for file in ('docker-compose.yml', 'docker-compose-secure.yml'):
+            names |= set(re.findall(r'\$\{(\w+_(?:BIND_ADDR|HOST_PORT)|KUBECONFIG_FILE)', (DEPLOY / file).read_text()))
+        self.assertEqual(len(names), 9)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(subprocess.run(['grep', '-qE', settings], input=f'{name}=x\n', text=True).returncode, 0)
+
+    def test_restore_creates_optional_volumes_only_after_every_check(self):
+        backup = self._restore_fixture('BETTER_AUTH_SECRET=new\nDB_BIND_ADDR=10.77.0.10\n', 'BETTER_AUTH_SECRET=old\n')
+        (backup / 'private-agent-state.tar.gz').write_text('x')
+        self.assertEqual(self._run_backup('--restore', str(backup), '--yes').returncode, 1)
+        self.assertNotIn('create private-agent', (self.root / 'docker.log').read_text())
 
     def test_prompts_need_only_a_readable_tty_not_a_tty_stdout(self):
         out = self.run_shell(r'''ASSUME_YES=false; IS_TTY=false
