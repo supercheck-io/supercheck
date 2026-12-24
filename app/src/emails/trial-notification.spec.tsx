@@ -76,7 +76,7 @@ describe("TrialNotificationEmail", () => {
 
   it("does not tell an account with nothing set up that anything will be paused", () => {
     const markup = account("ending", 0, 0, true);
-    expect(markup).toContain("You have not set up a monitor yet, so nothing will be paused when the trial ends.");
+    expect(markup).toContain("You have no monitor set up, so nothing will be paused when the trial ends.");
     expect(markup).toContain("Start monitoring");
     expect(markup).not.toContain("Nothing is deleted");
   });
@@ -91,7 +91,7 @@ describe("TrialNotificationEmail", () => {
 
   it("claims no pause for an account whose setup was already switched off", () => {
     expect(account("ending", 0, 0)).toContain("nothing will be paused");
-    expect(account("ending", 0, 0)).not.toContain("You have not set up");
+    expect(account("ending", 0, 0)).not.toContain("You have no monitor set up");
     expect(account("ended", 0, 0)).not.toMatch(/are paused|are archived|is paused|is archived/);
     expect(account("ended", 0, 0)).toContain("Nothing was deleted");
     // Accounts with only tests or jobs land here: their runs stop with the trial.

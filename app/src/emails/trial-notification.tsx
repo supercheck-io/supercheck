@@ -70,7 +70,7 @@ const COPY: Record<
     if (isEmpty) {
       return {
         ...base,
-        body: "You have not set up a monitor yet, so nothing will be paused when the trial ends. There is still time to try it with your own website.",
+        body: "You have no monitor set up, so nothing will be paused when the trial ends. There is still time to try it with your own website.",
         cta: "Start monitoring",
       };
     }
