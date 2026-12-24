@@ -108,7 +108,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **AI credits used up.** AI Create, AI Fix and the k6 comparison analysis now say that the AI credits are used up and what to do next, instead of only asking to wait.
 - **Expired session on a run page.** An open run page now goes to sign in when the session has expired, instead of staying on Running.
 - **Report attachments.** Text and HTML attachments stored in a Playwright report now open as plain text.
-- **Role changes keep access to deleted projects.** Restoring a project now also restores access for members whose role changed while it was deleted.
+- **Role changes keep access to deleted projects.** Members assigned to a deleted project keep that assignment when their role changes, so they have access again once the project is restored.
 - **Organization API.** `PUT /api/organizations/{id}` checks the slug, logo and metadata, and monitor and subscriber limit errors name the free trial as the current plan.
 - **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.

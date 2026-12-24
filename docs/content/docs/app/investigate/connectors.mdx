@@ -186,7 +186,7 @@ Log searches fetch more lines than they keep and group repeats, so one repeated 
 - **One evidence item per group:** the newest line, with its own link and citation. The summary starts with the count and first and last seen (UTC), such as `×90 · first 10:02:11 · last 10:14:55 UTC`.
 - **Order:** errors, then warnings, then others. Within a level, most repeated first, then lines seen once, then other repeats. The row limit applies after grouping.
 - **Secrets** are redacted from every kept line.
-- **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated. Other searches are marked when they reach the row limit, except in Jira, Confluence and Notion.
+- **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated. Other searches are marked when there may be more results than the row limit shows, except in Jira, Confluence and Notion.
 - **JSON lines** may differ in other fields such as the request path. The group then shows the oldest line and adds `other fields may differ`.
 - **Retry:** a response over the size limit is retried once at the row limit.
 - Private Agent searches are grouped too, without over-fetching: the agent returns only the row limit.
