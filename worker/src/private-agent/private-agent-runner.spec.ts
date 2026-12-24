@@ -266,10 +266,7 @@ describe('private agent connector execution', () => {
   });
 
   it.each([
-    [
-      'datadog',
-      { events: [{ id: 1, title: 'Deploy', date_happened: 1e15 }] },
-    ],
+    ['datadog', { events: [{ id: 1, title: 'Deploy', date_happened: 1e15 }] }],
     [
       'loki',
       {
@@ -306,25 +303,6 @@ describe('private agent connector execution', () => {
       );
     },
   );
-
-  it('runs a saved query longer than a typed one', async () => {
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValue({ ok: true, status: 200, json: async () => [] });
-    global.fetch = fetchMock;
-    const run = (length: number) =>
-      executePrivateAgentConnectorJob({
-        ...baseJob,
-        jobSpec: {
-          ...baseJob.jobSpec,
-          connectorType: 'sentry',
-          endpointUrl: 'https://sentry.example.com/api/0/projects/acme/api',
-          query: 'x'.repeat(length),
-        },
-      });
-    await expect(run(5000)).resolves.toMatchObject({ evidence: [] });
-    await expect(run(5001)).rejects.toThrow();
-  });
 
   it('keeps a quoted CloudWatch value with spaces in one piece', async () => {
     const fetchMock = jest
@@ -1927,6 +1905,28 @@ describe('unsupported connector types', () => {
     expect(
       unrunnableLeasedJob({ job: { id: 'not-a-uuid' }, leaseToken: 'x' }),
     ).toBeNull();
+  });
+
+  it('accepts a saved query longer than a typed one', async () => {
+    const leaseQuery = (length: number) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          job: {
+            ...baseJob,
+            id: jobId,
+            jobSpec: { ...baseJob.jobSpec, query: 'x'.repeat(length) },
+          },
+          leaseToken: 'lease-token',
+        }),
+      });
+      return leaseJob(config);
+    };
+    await expect(leaseQuery(5000)).resolves.toMatchObject({
+      job: { id: jobId },
+    });
+    await expect(leaseQuery(5001)).resolves.toBeNull();
   });
 
   it('keeps the agent loop running when the failure report itself fails', async () => {

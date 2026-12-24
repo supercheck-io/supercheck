@@ -107,7 +107,7 @@ describe("validateSreConnector with an expired credential", () => {
     expect(mockSet).toHaveBeenCalledWith(
       expect.objectContaining({
         lastValidationStatus: "invalid_credentials",
-        lastValidationError: "The connector's credential has expired. Replace it to continue.",
+        lastValidationError: "Connector credential expired. Rotate it and try again.",
       }),
     );
   });

@@ -9,7 +9,7 @@ import {
   isObservabilityProviderType,
 } from "./providers/provider-connectors";
 import { isValidKubernetesLabelSelector } from "./kubernetes-label-selector";
-import { elasticsearchAuthHeaders } from "./providers/provider-core";
+import { elasticsearchAuthHeaders, sentryWindowQuery } from "./providers/provider-core";
 import { ConfluenceConnector } from "./providers/confluence";
 import { JiraConnector } from "./providers/jira";
 import { NotionConnector } from "./providers/notion";
@@ -1374,7 +1374,7 @@ export class SentryConnector extends BaseDirectConnector {
       throw new Error("Sentry project API endpoint URL is required");
 
     const url = new URL(`${this.endpointUrl}/issues/`);
-    url.searchParams.set("query", params.query);
+    url.searchParams.set("query", sentryWindowQuery(params.query, params.timeWindow.start, params.timeWindow.end));
     const limit = Math.min(params.budget.maxRows, 50);
     url.searchParams.set("limit", String(limit + 1));
 
@@ -1562,9 +1562,7 @@ export class DatadogConnector extends BaseDirectConnector {
         rawContent: JSON.stringify(item),
         evidenceType: "event",
         metadata: {
-          timestamp: item.date_happened
-            ? new Date(item.date_happened * 1000)
-            : params.timeWindow.end,
+          timestamp: dateFromUnixSeconds(item.date_happened || undefined, params.timeWindow.end),
           severity: item.alert_type ?? undefined,
           tags: ["datadog", ...(item.tags ?? [])],
         },

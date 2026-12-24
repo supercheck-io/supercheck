@@ -308,6 +308,20 @@ export function bearerHeaders(
 // An API key ID and its secret, the two parts Elasticsearch joins with a colon.
 const ELASTICSEARCH_API_KEY = /^[\w-]{16,}:[\w-]{16,}$/;
 
+/** Sentry's issue search takes no start and end. These relative filters keep the issues seen during the window. */
+export function sentryWindowQuery(query: string, start: Date, end: Date) {
+  const minutesAgo = (date: Date) => (Date.now() - date.getTime()) / 60_000;
+  const since = Math.max(1, Math.ceil(minutesAgo(start)));
+  const until = Math.floor(minutesAgo(end));
+  return [
+    query.trim(),
+    `lastSeen:-${since}m`,
+    until >= 1 ? `firstSeen:+${until}m` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /**
  * Elasticsearch takes API keys as `ApiKey <base64 of id:key>` and access or service tokens as `Bearer <token>`.
  * The stored credential does not say reliably which one it is, so recognise a key by its shape.

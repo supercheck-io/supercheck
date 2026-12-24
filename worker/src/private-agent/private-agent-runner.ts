@@ -11,7 +11,10 @@ import {
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
-import { elasticsearchAuthHeaders } from './providers/provider-core';
+import {
+  elasticsearchAuthHeaders,
+  sentryWindowQuery,
+} from './providers/provider-core';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
 import {
   cloudWatchSummary,
@@ -66,7 +69,8 @@ const connectorJobSpecSchema = z.object({
   connectorType: z.enum(SUPPORTED_SRE_CONNECTOR_TYPES),
   endpointUrl: z.string().url().nullable(),
   serviceId: z.string().min(1),
-  query: z.string().min(1).max(500),
+  // Saved queries may be this long; a query typed in the app is capped at 500 there.
+  query: z.string().min(1).max(5000),
   timeWindow: z.object({
     start: z.string().datetime(),
     end: z.string().datetime(),
@@ -357,10 +361,8 @@ function isoTimestamp(value: unknown, fallback: string) {
 
 function dateFromUnixNs(value: string | number | undefined, fallback: string) {
   if (typeof value !== 'string' && typeof value !== 'number') return fallback;
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric)) return fallback;
-
-  return new Date(Math.floor(numeric / 1_000_000)).toISOString();
+  const date = new Date(Math.floor(Number(value) / 1_000_000));
+  return Number.isNaN(date.getTime()) ? fallback : date.toISOString();
 }
 
 function dateFromUnixSeconds(
@@ -610,6 +612,16 @@ type CloudWatchQueryShape = {
   freeText: string;
 };
 
+function tokenizeConnectorQuery(query: string) {
+  return query.match(/(?:[^\s"]+|"[^"]*")+/g) ?? [];
+}
+
+function unquoteConnectorQueryValue(value: string) {
+  return value.length >= 2 && value.startsWith('"') && value.endsWith('"')
+    ? value.slice(1, -1)
+    : value;
+}
+
 function parseCloudWatchQuery(query: string): CloudWatchQueryShape {
   const parsed: CloudWatchQueryShape = {
     statistic: 'Average',
@@ -619,7 +631,7 @@ function parseCloudWatchQuery(query: string): CloudWatchQueryShape {
   };
   const freeText: string[] = [];
 
-  for (const token of query.trim().split(/\s+/).filter(Boolean)) {
+  for (const token of tokenizeConnectorQuery(query)) {
     const separator = token.indexOf(':');
     if (separator === -1) {
       freeText.push(token);
@@ -627,7 +639,7 @@ function parseCloudWatchQuery(query: string): CloudWatchQueryShape {
     }
 
     const key = token.slice(0, separator).toLowerCase();
-    const value = token.slice(separator + 1).trim();
+    const value = unquoteConnectorQueryValue(token.slice(separator + 1).trim());
     if (!value) continue;
 
     if (key === 'namespace' || key === 'ns') parsed.namespace = value;
@@ -1112,7 +1124,14 @@ async function executeSentry(
   const endpoint = normalizedEndpoint(spec);
   const limit = rowLimit(spec, 50);
   const url = new URL(`${endpoint}/issues/`);
-  url.searchParams.set('query', spec.query);
+  url.searchParams.set(
+    'query',
+    sentryWindowQuery(
+      spec.query,
+      new Date(spec.timeWindow.start),
+      new Date(spec.timeWindow.end),
+    ),
+  );
   url.searchParams.set('limit', String(limit + 1));
   const payload = await fetchJson(
     url.toString(),
@@ -1249,9 +1268,10 @@ async function executeDatadog(
           credentialSecrets(job),
         ),
         evidenceType: 'event',
-        observedAt: item.date_happened
-          ? new Date(item.date_happened * 1000).toISOString()
-          : spec.timeWindow.end,
+        observedAt: dateFromUnixSeconds(
+          item.date_happened || undefined,
+          spec.timeWindow.end,
+        ),
         resultHash: hashPayload(item),
       };
     }),

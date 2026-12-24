@@ -327,6 +327,7 @@ export abstract class KnowledgeConnector implements Connector {
   outputLimits: ConnectorDefinition["outputLimits"];
   protected readonly endpointUrl: string | null;
   protected readonly credential: KnowledgeCredential | null;
+  lastSearchTruncated = false;
 
   constructor(options: KnowledgeConnectorOptions) {
     this.id = options.id;
@@ -383,6 +384,12 @@ export abstract class KnowledgeConnector implements Connector {
 
   protected resultLimit(params: ConnectorSearchParams) {
     return Math.max(1, Math.min(params.budget.maxRows, KNOWLEDGE_MAX_RESULTS));
+  }
+
+  /** Keeps `limit` items and records whether any were left out. Ask the provider for one more than `limit`. */
+  protected capped<T>(items: T[], limit: number): T[] {
+    this.lastSearchTruncated = items.length > limit;
+    return items.slice(0, limit);
   }
 
   protected token() {

@@ -1238,6 +1238,9 @@ export async function validateSreConnector(
     } else if (!credentialRow && connectorRequiresCredentials(row.type)) {
       status = "invalid_credentials";
       outputSummary = "Connector is missing credentials";
+    } else if (credentialExpired(credentialRow)) {
+      status = "invalid_credentials";
+      outputSummary = CREDENTIAL_EXPIRED;
     } else if (row.privateAgentId) {
       const agent = await db.query.privateAgents.findFirst({
         where: and(
@@ -1382,6 +1385,12 @@ export async function validateSreConnector(
 }
 
 class ConnectorChangedError extends Error {}
+
+const CREDENTIAL_EXPIRED = "Connector credential expired. Rotate it and try again.";
+
+function credentialExpired(row: { expiresAt: Date | null } | undefined) {
+  return Boolean(row?.expiresAt && row.expiresAt.getTime() <= Date.now());
+}
 
 export async function rotateSreConnectorCredential(
   input: z.infer<typeof rotateConnectorCredentialSchema>,
@@ -1839,6 +1848,7 @@ export async function searchSreConnectorEvidence(
         orderBy: desc(externalConnectorCredentials.updatedAt),
       },
     );
+    if (credentialExpired(credentialRow)) return { success: false, error: CREDENTIAL_EXPIRED };
     const credential = credentialRow
       ? decryptConnectorCredential(credentialRow.encryptedCredential, {
           organizationId,

@@ -105,7 +105,7 @@ export class JiraConnector extends KnowledgeConnector {
         : `${endpoint}/rest/api/2/search`,
     );
     url.searchParams.set("jql", this.buildJql(params));
-    url.searchParams.set("maxResults", String(limit));
+    url.searchParams.set("maxResults", String(limit + 1));
     url.searchParams.set("fields", FIELDS);
 
     const payload = (await knowledgeRequest({
@@ -118,13 +118,12 @@ export class JiraConnector extends KnowledgeConnector {
       ? (payload.issues as JiraIssue[])
       : [];
 
-    return issues
+    return this.capped(issues, limit)
       .filter(
         (issue) =>
           typeof issue.key === "string" &&
           /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(issue.key),
       )
-      .slice(0, limit)
       .map((issue) => {
         const fields = issue.fields ?? {};
         const key = issue.key as string;

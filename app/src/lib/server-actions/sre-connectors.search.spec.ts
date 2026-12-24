@@ -102,7 +102,7 @@ describe("searchSreConnectorEvidence", () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSearch.mockClear();
     mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {}, expiresAt: new Date(Date.now() - 1000) });
-    expect(await search()).toEqual({ success: false, error: "The query failed: The connector's credential has expired. Replace it to continue." });
+    expect(await search()).toEqual({ success: false, error: "Connector credential expired. Rotate it and try again." });
     expect(mockSearch).not.toHaveBeenCalled();
     log.mockRestore();
   });
