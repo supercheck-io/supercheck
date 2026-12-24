@@ -15,7 +15,7 @@ EXPO_PUBLIC_SERVER_URL=http://192.168.1.10:3000 npm run ios      # or: npm run a
 
 `npm run web` opens the screens in a browser for quick layout work. There are no alerts, Face ID or keychain there, and a browser cannot call a server on another origin unless you put both behind one address.
 
-Push alerts need a real phone and an EAS project.
+Push alerts need a real phone, and on Android also the Firebase file (see below).
 
 ## Checks
 
@@ -45,7 +45,6 @@ Builds and store uploads are made by the maintainers with [EAS](https://docs.exp
 
 | Variable | Purpose |
 | --- | --- |
-| `EAS_PROJECT_ID` | The EAS project. Needed for push alerts |
 | `CRITICAL_ALERTS` | `1` once Apple has granted the Critical Alerts entitlement. Without the grant such a build cannot be signed |
 | `GOOGLE_SERVICES_JSON` | The Firebase file, as a file variable. Needed for push alerts on Android |
 | `EXPO_PUBLIC_SERVER_URL` | A development or staging server instead of Supercheck Cloud |

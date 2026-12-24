@@ -74,7 +74,7 @@ const config: ExpoConfig = {
   experiments: { typedRoutes: true },
   extra: {
     criticalAlerts,
-    ...(process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {}),
+    eas: { projectId: "283c3e6c-e130-49c7-8291-8f7d6ff330d5" },
   },
 };
 
