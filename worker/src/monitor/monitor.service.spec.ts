@@ -99,6 +99,8 @@ jest.mock('net', () => {
       | 'refused-timeout'
       | 'enotfound',
     // Per-attempt outcomes for createConnection (ping), consumed in order before `behavior`.
+    /** The first argument of the last Socket.connect (the port check). */
+    lastConnect: undefined as unknown,
     attempts: [] as Array<{
       outcome: 'connect' | 'refused' | 'mixed' | 'timeout' | 'enotfound';
       delayMs?: number;
@@ -109,6 +111,7 @@ jest.mock('net', () => {
     destroy = jest.fn();
     // Accepts both connect(port, host, cb) and connect(options, cb).
     connect = jest.fn((...args: unknown[]) => {
+      state.lastConnect = args[0];
       const callback = args.find((a) => typeof a === 'function') as
         (() => void) | undefined;
       process.nextTick(() => {
@@ -1450,6 +1453,17 @@ describe('MonitorService', () => {
       });
     });
 
+    it('bounds each address attempt within the SSL check timeout', async () => {
+      const tls = jest.requireMock<{ connect: jest.Mock }>('tls');
+      tls.connect.mockClear();
+      await service['executeSslCheck']('https://example.com', {
+        timeoutSeconds: 3,
+      });
+      expect(tls.connect.mock.calls[0][0]).toMatchObject({
+        autoSelectFamilyAttemptTimeout: 1000,
+      });
+    });
+
     it('keeps credentials in the target URL out of the logs', async () => {
       const logged: unknown[] = [];
       for (const level of ['debug', 'log', 'warn', 'error'] as const)
@@ -2242,6 +2256,16 @@ describe('MonitorService', () => {
         expect(result).toMatchObject({ status: 'down', isUp: false });
       });
 
+      it('bounds each address attempt within the ping timeout', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.attempts.push({ outcome: 'connect' });
+        await runCheck({ ...pingJob, config: { timeoutSeconds: 3 } });
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject({
+          autoSelectFamilyAttemptTimeout: 1000,
+        });
+      });
+
       it('times only the attempt that answered', async () => {
         netState.attempts.push(
           { outcome: 'timeout', delayMs: 300 },
@@ -2263,6 +2287,18 @@ describe('MonitorService', () => {
           expect(result).toMatchObject({ status: 'timeout', isUp: false });
         },
       );
+
+      // 3 s check: 1 s per address, so a dead first address still leaves time for the next one.
+      it('bounds each address attempt of the connect and the liveness probe', async () => {
+        const net = jest.requireMock('net');
+        net.createConnection.mockClear();
+        netState.behavior = 'error';
+        netState.attempts.push({ outcome: 'connect' }, { outcome: 'connect' });
+        await runCheck(portJob({ expectClosed: true, timeoutSeconds: 3 }));
+        const bounded = { autoSelectFamilyAttemptTimeout: 1000 };
+        expect(net.__state.lastConnect).toMatchObject(bounded);
+        expect(net.createConnection.mock.calls[0][0]).toMatchObject(bounded);
+      });
 
       it('does not start a liveness probe unless expectClosed is set', async () => {
         const net = jest.requireMock('net');

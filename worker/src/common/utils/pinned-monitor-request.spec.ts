@@ -408,6 +408,29 @@ describe('pinned HTTP monitor requests', () => {
     ).resolves.toMatchObject({ status: 200 });
   });
 
+  it.each([
+    [30_000, 2000],
+    [3000, 1000],
+  ])(
+    'leaves a %s ms check time for the next address after a %s ms attempt',
+    async (timeout, attempt) => {
+      (mockLookup as jest.Mock).mockResolvedValueOnce([
+        { address: '203.0.114.10', family: 4 },
+      ]);
+      const execute = jest.fn().mockResolvedValueOnce(response());
+      await requestPinnedMonitorTarget(
+        { url: 'https://monitor.example/', timeout },
+        { allowInternalTargets: false, maxRedirects: 5 },
+        execute,
+      );
+      const config = execute.mock.calls[0][0] as AxiosRequestConfig;
+      for (const agent of [config.httpAgent, config.httpsAgent])
+        expect(agent).toMatchObject({
+          options: { autoSelectFamilyAttemptTimeout: attempt },
+        });
+    },
+  );
+
   it('retains the explicit internal-target opt-in', async () => {
     (mockLookup as jest.Mock).mockResolvedValueOnce([
       { address: '10.0.0.5', family: 4 },

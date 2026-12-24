@@ -1,6 +1,13 @@
 import type { LookupAddress } from 'node:dns';
 import type { LookupFunction } from 'node:net';
 
+// Importing this also raises Node's process-wide 250 ms per-address connect attempt for every pinned connection.
+import { CONNECT_ATTEMPT_MS } from '../../agent-test/clients';
+
+/** Per-address connect time within a check: a third of its timeout at most, so a dead first address leaves time for the next. */
+export const connectAttemptMs = (timeoutMs: number): number =>
+  Math.max(250, Math.min(CONNECT_ATTEMPT_MS, Math.floor(timeoutMs / 3)));
+
 /**
  * Return a DNS lookup function that always uses an address already approved by
  * the outbound-address policy. Node requests an array when `options.all` is

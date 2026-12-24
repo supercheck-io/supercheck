@@ -11,7 +11,7 @@ import {
 } from 'axios';
 
 import { MonitorRedirectError } from './network-error';
-import { createPinnedLookup } from './pinned-lookup';
+import { connectAttemptMs, createPinnedLookup } from './pinned-lookup';
 import {
   isMetadataOrLinkLocalAddress,
   isPrivateOrReservedAddress,
@@ -161,14 +161,15 @@ async function pinRequestConfig(
   // Every vetted address is offered so the agent can fail over (IPv4 first); none is ever re-resolved.
   const pinnedLookup = createPinnedLookup(vetted);
 
-  const httpAgent = new HttpAgent({
+  const connectOptions = {
     lookup: pinnedLookup,
     autoSelectFamily: true,
-  });
-  const httpsAgent = new HttpsAgent({
-    lookup: pinnedLookup,
-    autoSelectFamily: true,
-  });
+    ...(input.timeout
+      ? { autoSelectFamilyAttemptTimeout: connectAttemptMs(input.timeout) }
+      : {}),
+  };
+  const httpAgent = new HttpAgent(connectOptions);
+  const httpsAgent = new HttpsAgent(connectOptions);
 
   return {
     config: {

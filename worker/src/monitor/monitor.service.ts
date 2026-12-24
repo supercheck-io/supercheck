@@ -82,6 +82,7 @@ import {
   vettedLookup,
 } from '../common/utils/pinned-monitor-request';
 import { isIP, type LookupFunction } from 'node:net';
+import { connectAttemptMs } from '../common/utils/pinned-lookup';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import {
   AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
@@ -2258,6 +2259,7 @@ export class MonitorService {
               host: target,
               lookup,
               autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
               port: port,
               timeout: timeout,
             });
@@ -2367,6 +2369,7 @@ export class MonitorService {
             host: target,
             lookup,
             autoSelectFamily: true,
+            autoSelectFamilyAttemptTimeout: connectAttemptMs(budgetMs),
             port,
           });
           const timer = setTimeout(() => {
@@ -2475,7 +2478,13 @@ export class MonitorService {
           }, timeout);
 
           socket.connect(
-            { port, host: target, lookup, autoSelectFamily: true },
+            {
+              port,
+              host: target,
+              lookup,
+              autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
+            },
             () => {
               clearTimeout(timeoutHandle);
               socket.destroy();
@@ -2780,6 +2789,8 @@ export class MonitorService {
           {
             host: hostname,
             lookup, // Node's default autoSelectFamily falls back across the vetted addresses
+            // Spread: tls passes it to the socket, but @types/node omits it from ConnectionOptions.
+            ...{ autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout) },
             port: port,
             rejectUnauthorized: false, // Allow connection to inspect invalid/expired certificates
             // SNI is for names only (RFC 6066): a literal IP sends none.
