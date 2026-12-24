@@ -8,6 +8,7 @@ import { logger } from '../utils/logger.js'
 import { PING_URL_HIDDEN } from '../utils/redact.js'
 import {
   reconcile,
+  changeSummary,
   formatChangePlan, formatKeptRemote,
   type ResourceChange,
 } from '../utils/reconcile.js'
@@ -467,6 +468,23 @@ export async function verifyDeployedTests(
   return out
 }
 
+/**
+ * A stored secret cannot be read back, so a rotated value looks like no change. Its variable is sent again whenever
+ * the config has a value for it; an empty one (an unset environment variable) keeps the stored secret.
+ */
+const unchangedSecrets = (changes: ResourceChange[]): ResourceChange[] =>
+  changes.filter((c) => c.action === 'no-change' && c.type === 'variable' && c.id && c.local?.definition.isSecret === true && Boolean(c.local.definition.value))
+
+async function sendSecretValues(client: import('../api/client.js').ApiClient, secrets: ResourceChange[]): Promise<void> {
+  for (const secret of secrets) {
+    try {
+      await client.put(`${getApiEndpoint('variable')}/${encodeURIComponent(secret.id!)}`, { value: secret.local!.definition.value })
+    } catch (error) {
+      throw new CLIError(`variable/${secret.name}: the secret value was not saved: ${deployErrorMessage(error)}`, ExitCode.GeneralError)
+    }
+  }
+}
+
 export const deployCommand = new Command('deploy')
   .description('Push local config resources to the Supercheck project')
   .option('--config <path>', 'Path to config file')
@@ -516,12 +534,25 @@ export const deployCommand = new Command('deploy')
       }
 
       const actionable = changes.filter((c) => c.action !== 'no-change')
+      const secrets = unchangedSecrets(changes)
+      const secretNames = secrets.map((c) => c.name)
+      const secretsToSend = secrets.length > 0 ? { secretsToSend: secretNames } : {}
+      const secretsSent = secrets.length > 0 ? { secretsSent: secretNames } : {}
+      const secretsLabel = `the value of ${secrets.length} secret variable(s): ${secretNames.join(', ')}`
 
       if (actionable.length === 0) {
-        if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
-        emit({ status: 'no_change', changes: [] })
         if (getOutputFormat() !== 'json') formatKeptRemote(keptRemote)
+        // Sending a value is a write, so it needs consent; a script without --force keeps getting its successful no-op.
+        const send = secrets.length > 0 && !options.dryRun && (options.force === true || (process.stdin.isTTY && getOutputFormat() !== 'json'))
+        if (send) {
+          if (!options.force) await confirmPrompt(`No config changes. Send ${secretsLabel}?`, { default: false, context })
+          await sendSecretValues(client, secrets)
+        }
+        if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
+        emit({ status: 'no_change', changes: [], ...(send ? secretsSent : secretsToSend) })
         logger.success('No config changes to deploy. Remote resources absent from config are preserved.')
+        if (send) logger.success(`Sent ${secretsLabel}`)
+        else if (secrets.length > 0) logger.info(options.dryRun ? `Deploy would send ${secretsLabel}` : `Not sent without --force: ${secretsLabel}`)
         return
       }
 
@@ -534,7 +565,7 @@ export const deployCommand = new Command('deploy')
       if (deletions.length > 0) logger.warn(`${deletions.length} remote resource(s) will be deleted, including any created outside this config.`)
 
       if (options.dryRun) {
-        emit({ status: 'preview', changes: changes.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) })
+        emit({ status: 'preview', changes: changes.map(changeSummary), ...secretsToSend })
         logger.info(pc.yellow('Dry run — no changes applied.'))
         return
       }
@@ -574,13 +605,16 @@ export const deployCommand = new Command('deploy')
       }
 
       if (!options.force) {
-        await confirmPrompt('Apply these changes?', { default: false, context, changes: actionable.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) })
+        await confirmPrompt(secrets.length > 0 ? `Apply these changes and send ${secretsLabel}?` : 'Apply these changes?', { default: false, context, changes: actionable.map(changeSummary) })
       }
 
       // Apply changes
       for (const change of changes) if (change.action === 'no-change' && change.id) state.record(change.type, change.name, change.id)
       logger.info('Applying changes...')
       logger.newline()
+      // First: the tests and monitors below may use them.
+      await sendSecretValues(client, secrets)
+      if (secrets.length > 0) logger.info(pc.gray(`  Sent ${secretsLabel}`))
 
       let succeeded = 0
       let failed = 0
@@ -632,7 +666,7 @@ export const deployCommand = new Command('deploy')
         verification = await verifyDeployedTests(client, ordered, results, verifyTimeoutMs)
         for (const v of verification) logger.info(verificationLine(v))
       }
-      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...(verification ? { verification } : {}) })
+      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...secretsSent, ...(verification ? { verification } : {}) })
       const unverified = failedVerifications(verification)
       if (unverified.length > 0 && failed === 0) {
         throw new CLIError(verificationFailureMessage(unverified), ExitCode.GeneralError, { verification })

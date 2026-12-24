@@ -41,6 +41,9 @@ export interface ResourceChange {
   notes?: string[]
 }
 
+/** The part of a change that JSON output shows. */
+export const changeSummary = ({ action, type, id, name, details, notes }: ResourceChange) => ({ action, type, id, name, details, ...(notes ? { notes } : {}) })
+
 /**
  * Compare local config resources against remote API resources
  * using id-based reconciliation.
@@ -205,9 +208,11 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       continue
     }
 
-    // For secret variables, the remote API returns an empty/masked value for security.
-    // Skip comparing secret values to prevent phantom diffs and secret leakage in stdout.
-    if (key === 'value' && (local.isSecret || remote.isSecret)) continue
+    // The API never returns a secret's value, so it cannot be compared: say so instead of planning a change on every run.
+    if (key === 'value' && (local.isSecret || remote.isSecret)) {
+      if (localVal !== '') notes.push('the secret value cannot be compared; deploy sends the local one')
+      continue
+    }
 
     let remoteVal = remote[key]
     // Partially specified nested settings only compare the keys the config sets.

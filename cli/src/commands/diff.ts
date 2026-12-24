@@ -6,6 +6,7 @@ import { loadConfig } from '../config/loader.js'
 import { logger } from '../utils/logger.js'
 import {
   reconcile,
+  changeSummary,
   formatChangePlan,
 } from '../utils/reconcile.js'
 import { buildLocalResources, fetchRemoteResources } from '../utils/resources.js'
@@ -43,6 +44,6 @@ export const diffCommand = new Command('diff')
 
     const all = reconcile(localResources, remoteResources, { deleteMissing: options.delete === true })
     const changes = all.filter((change) => options.delete === true || change.action !== 'delete')
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) }))
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(changeSummary) }))
   else formatChangePlan(changes, options.delete === true ? [] : all.filter((change) => change.action === 'delete'))
   })
