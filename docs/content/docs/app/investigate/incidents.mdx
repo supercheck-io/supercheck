@@ -190,7 +190,7 @@ Drafts are generated in the dashboard only; the CLI reads and saves sections. Th
 
 When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It opens once the alert fires: after the failure threshold you set is reached, and once the check cycle has decided the monitor is down, which can take a short while when several regions run the check.
 
-**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs open incidents from their delivered alerts.
+**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs need a notification channel.
 
 API, CLI and config-as-code details:
 
