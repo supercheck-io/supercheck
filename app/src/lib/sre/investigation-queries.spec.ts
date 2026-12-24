@@ -22,6 +22,30 @@ const investigationItem: SreInvestigationHistoryReportSource = {
   completedAt: new Date("2026-06-24T12:00:12Z"),
 };
 
+const rows: unknown[][] = [];
+jest.mock("@/utils/db", () => ({
+  db: {
+    select: () => {
+      const result = rows.shift() ?? [];
+      const chain: Record<string, unknown> = { then: (done: (value: unknown[]) => unknown) => Promise.resolve(result).then(done) };
+      for (const step of ["from", "innerJoin", "leftJoin", "where", "orderBy", "limit"]) chain[step] = () => chain;
+      return chain;
+    },
+  },
+}));
+
+it("hides a secret in evidence that was saved before it was recognized", async () => {
+  const { getSreInvestigationReportExportForRun } = await import("./investigation-queries");
+  rows.push([investigationItem], [{
+    id: "ev", investigationRunId: investigationItem.id, title: "DB_PASSWORD=hunter2-title", summary: "env DB_PASSWORD=hunter2-summary",
+    sourceType: "kubernetes", evidenceType: "log", severity: null, citationResultHash: null,
+    observedAt: new Date("2026-06-24T11:59:00Z"), createdAt: new Date("2026-06-24T12:00:02Z"),
+  }]);
+  const report = await getSreInvestigationReportExportForRun({ organizationId: "o", projectId: "p", investigationRunId: investigationItem.id });
+  expect(JSON.stringify(report)).toContain("DB_PASSWORD");
+  expect(JSON.stringify(report)).not.toContain("hunter2");
+});
+
 describe("buildSreInvestigationReportExport", () => {
   it("builds a bounded sanitized report export without raw connector fields", () => {
     const report = buildSreInvestigationReportExport({

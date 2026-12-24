@@ -23,6 +23,7 @@ import {
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSreIncidentUpdateRateLimit, checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
@@ -198,7 +199,7 @@ export async function generateSrePostmortem(
       nextChecks: Array.isArray(structured?.nextChecks)
         ? structured.nextChecks.filter((check): check is string => typeof check === "string").slice(0, 5)
         : [],
-      evidence,
+      evidence: evidence.map(redactStoredEvidence),
       // Channel names stay out: this timeline goes into the model prompt, so notification rows keep counts only.
       timeline: postmortemTimeline(rows, {
         ...(await loadTimelineRefs(db, { organizationId: auth.organizationId, projectId: auth.projectId, rows })),

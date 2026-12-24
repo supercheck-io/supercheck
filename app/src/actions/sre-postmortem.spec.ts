@@ -207,6 +207,13 @@ describe("generateSrePostmortem root cause", () => {
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
   });
 
+  it("hides a secret in an evidence title that was saved before it was recognized", async () => {
+    queue.push([resolved], [], [], [{ count: 0 }], [{ id: "ev", title: "env DB_PASSWORD=hunter2" }], []);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0].evidence).toEqual([{ id: "ev", title: expect.stringContaining("DB_PASSWORD") }]);
+    expect(JSON.stringify(generate.mock.calls[0][0])).not.toContain("hunter2");
+  });
+
   it("does not credit an investigation from before a reopen with the root cause a later brief stored", async () => {
     const run = { hypotheses: null, snapshot: null, completedAt: new Date("2026-10-01T10:10:00Z") };
     queue.push([{ ...resolved, confidenceScore: null, reopenedAt: new Date("2026-10-01T10:30:00Z") }], [], [], [{ count: 0 }], [], [run]);
