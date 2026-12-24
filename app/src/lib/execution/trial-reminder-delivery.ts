@@ -51,6 +51,7 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
     // This one asks for a reply.
     ...(delivery.kind === "ended" && delivery.isEmpty ? { replyTo: SUPPORT_REPLY_TO } : {}),
   });
-  // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones.
-  return result.sentCount > 0 || result.failedAddresses.length === 0;
+  // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones. Neither is a
+  // send that may have gone out: a server that drops every connection late would get the same email each run.
+  return result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
 };

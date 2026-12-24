@@ -103,6 +103,11 @@ describe("deliverTrialReminder", () => {
     await expect(deliverTrialReminder(delivery)).resolves.toBe(false);
   });
 
+  it("does not send again when the message may already have gone out", async () => {
+    mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: ["owner@example.com"], errors: {}, skippedAddresses: [], maybeDelivered: true });
+    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+  });
+
   it("sends an empty account to setup before the end, and invites a reply after it", async () => {
     mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {}, skippedAddresses: [] });
     await deliverTrialReminder({ ...delivery, isEmpty: true });
