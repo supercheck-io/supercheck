@@ -28,6 +28,8 @@ export interface MultiRecipientResult {
   skippedAddresses: string[];
   /** A failed send may still have gone out, so sending it again could duplicate it. */
   maybeDelivered?: boolean;
+  /** The mail server itself failed, so the next email would fail too. */
+  serverFailed?: boolean;
 }
 
 type SmtpConfigError = { error: string };
@@ -74,7 +76,7 @@ function buildSmtpConfig(): SMTPPool.Options | SmtpConfigError {
 /** Failures meaning the server is unreachable: the next recipient would only wait again. */
 const CONNECTION_ERROR_CODES = new Set([
   "ECONNECTION", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ESOCKET",
-  "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH",
+  "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH", "ETLS",
 ]);
 
 /** True only when the message certainly did not go out; a connection lost mid-send may have delivered it. */
@@ -83,8 +85,9 @@ function wasNotDelivered(error: unknown): boolean {
   if (typeof responseCode === "number" && responseCode >= 400) return true;
   // EMESSAGE: refused by the server, or before sending for its size.
   if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "EMESSAGE", "ETLS"].includes(code ?? "")) return true;
-  // The last one is nodemailer's pool giving up on a message it never handed over.
-  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed/.test(message ?? "");
+  // A failed TLS handshake comes as ESOCKET with OpenSSL's text. "retries after" is nodemailer's pool giving up on a
+  // message it never handed over.
+  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed|certificate|SSL routines|before secure TLS connection/.test(message ?? "");
 }
 
 /**
@@ -235,6 +238,10 @@ export class EmailService {
       }
     }
 
-    return { sentCount, failedAddresses, errors, skippedAddresses, ...(maybeDelivered ? { maybeDelivered } : {}) };
+    return {
+      sentCount, failedAddresses, errors, skippedAddresses,
+      ...(maybeDelivered ? { maybeDelivered } : {}),
+      ...(connectionError ? { serverFailed: true } : {}),
+    };
   }
 }

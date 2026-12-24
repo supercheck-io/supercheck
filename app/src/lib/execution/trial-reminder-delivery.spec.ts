@@ -68,7 +68,7 @@ describe("deliverTrialReminder", () => {
       failedAddresses: [],
       errors: {},
     });
-    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+    await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: true });
     expect(mockRender).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationName: "Acme",
@@ -100,12 +100,17 @@ describe("deliverTrialReminder", () => {
       failedAddresses: ["owner@example.com"],
       errors: {},
     });
-    await expect(deliverTrialReminder(delivery)).resolves.toBe(false);
+    await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: false });
+  });
+
+  it("passes on that the mail server failed", async () => {
+    mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: ["owner@example.com"], errors: {}, skippedAddresses: [], serverFailed: true });
+    await expect(deliverTrialReminder(delivery)).resolves.toEqual({ done: false, serverFailed: true });
   });
 
   it("does not send again when the message may already have gone out", async () => {
     mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: ["owner@example.com"], errors: {}, skippedAddresses: [], maybeDelivered: true });
-    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+    await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: true });
   });
 
   it("sends an empty account to setup before the end, and invites a reply after it", async () => {
@@ -120,6 +125,6 @@ describe("deliverTrialReminder", () => {
 
   it("counts a reminder as handled when every address was skipped as undeliverable", async () => {
     mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: ["owner@example.com"] });
-    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+    await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: true });
   });
 });
