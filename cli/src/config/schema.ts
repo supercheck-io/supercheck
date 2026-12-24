@@ -244,7 +244,7 @@ export const requirementDefinitionSchema = z.object({
   externalId: z.string().max(255).optional(),
   /** "" clears it. http(s) only, like the server (app/src/lib/requirements/http-url-schema.ts). */
   externalUrl: z.string().url().refine((v) => /^https?:\/\//i.test(v), 'URL must start with http:// or https://').or(z.literal('')).optional(),
-  /** Linked tests, referenced the same way as a job's `tests` (file path, filename or UUID). */
+  /** Linked tests, referenced the same way as a job's `tests` (file path or UUID). */
   tests: z.array(z.string()).max(100).optional(),
 }).strict()
 
