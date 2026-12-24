@@ -673,7 +673,7 @@ Monitors keep running; alerts, incidents and reminders are muted and uptime excl
 |---|---|---|
 | `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <name or id>` |
 | `maintenance get <id>` | Show | — |
-| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service` (name or ID), `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD` (repeating windows), `--status-page` + `--component`, `--notify` |
+| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service` (name or ID), `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD\|none` (repeating windows), `--status-page` + `--component`, `--notify` |
 | `maintenance update <id>` | Change a window; only the flags you pass change | `--title`, `--description`, a scope flag, `--start`, `--duration`, `--timezone`, `--repeat once\|daily\|weekly\|monthly`, `--days`, `--day`, `--until YYYY-MM-DD\|none` |
 | `maintenance end <id>` | End now | — |
 | `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` or `--to <ISO 8601 date-time>`; no offset means local time |

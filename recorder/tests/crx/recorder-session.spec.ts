@@ -51,6 +51,12 @@ test('should keep recording after picking a locator', async ({ page, attachRecor
 
   await recorderPage.getByTitle('Pick locator', { exact: true }).click();
   await expect(page.locator('x-pw-glass').getByTitle('Pick locator', { exact: true })).toHaveClass(/toggled/);
+  // still recording: the test cannot be replayed, and a page that opens meanwhile is recorded
+  await expect(resumeButton(recorderPage)).toBeDisabled();
+  // replaces the goto before it, so the number of lines stays the same
+  await page.goto(`${baseURL}/input/textarea.html?picking`);
+  await expect.poll(() => getCode(recorderPage)).toContain('textarea.html?picking');
+  await expect(page.locator('x-pw-glass').getByTitle('Pick locator', { exact: true })).toHaveClass(/toggled/);
   await page.locator('textarea').click();
 
   await expect(recorderPage.getByTitle('Pick locator', { exact: true })).not.toHaveClass(/toggled/);
@@ -63,10 +69,15 @@ test('should keep recording after the locator shortcut', async ({ context, page,
   const tab = await tabPromise;
   await tab.goto(`${baseURL}/input/textarea.html`);
 
-  await extensionServiceWorker.evaluate(async () => {
-    const [tab] = await chrome.tabs.query({ url: '*://*/input/textarea.html' });
-    await attach(tab, 'inspecting');
-  });
+  // pressing it again while picking changes nothing
+  for (let i = 0; i < 2; i++) {
+    const badge = await extensionServiceWorker.evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ url: '*://*/input/textarea.html' });
+      await attach(tab, 'inspecting');
+      return await chrome.action.getBadgeText({ tabId: tab.id });
+    });
+    expect(badge).toBe('REC');
+  }
   const pickButton = recorderPage.getByTitle('Pick locator', { exact: true });
   await expect(pickButton).toHaveClass(/toggled/);
   // injected recorder poll period
@@ -95,6 +106,42 @@ test('test', async ({ page }) => {
   await page.waitForTimeout(1500);
   await recordAction(() => page.locator('button').click());
   expect(await getCode(recorderPage)).toContain(`page.getByTestId('buy').click()`);
+
+  // without the option the test looks for data-testid again
+  await page.setContent(`<button data-qa='buy' data-testid='sell'>Buy</button>`);
+  await recordAction(() => editCode(recorderPage, `import { test, expect } from '@playwright/test';
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/empty.html');
+});`));
+  await page.waitForTimeout(1500);
+  await recordAction(() => page.locator('button').click());
+  expect(await getCode(recorderPage)).toContain(`page.getByTestId('sell').click()`);
+});
+
+// no recordAction here: it opens the recorder before the option is set
+test('should go back to the test ID attribute from the options after clearing', async ({ page, attachRecorder, extensionServiceWorker, baseURL }) => {
+  await extensionServiceWorker.evaluate(() => chrome.storage.sync.set({ testIdAttributeName: 'data-qa' }));
+  // the background script reads the new setting
+  await page.waitForTimeout(1000);
+  const recorderPage = await attachRecorder(page);
+  await page.goto(`${baseURL}/empty.html`);
+  await expect.poll(() => getCode(recorderPage)).toContain('empty.html');
+  expect(await getCode(recorderPage)).toContain(`testIdAttribute: 'data-qa'`);
+  await page.setContent(`<button data-qa='buy' data-testid='sell'>Buy</button>`);
+  await editCode(recorderPage, `import { test, expect } from '@playwright/test';
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/empty.html');
+});`);
+  // the code is loaded and the page picks up the attribute
+  await page.waitForTimeout(1500);
+
+  await recorderPage.getByTitle('Clear', { exact: true }).click();
+  await expect.poll(() => getCode(recorderPage)).toContain(`testIdAttribute: 'data-qa'`);
+  await page.waitForTimeout(1500);
+  await page.locator('button').click();
+  await expect.poll(() => getCode(recorderPage)).toContain(`page.getByTestId('buy').click()`);
 });
 
 test('should keep edits when the next action is recorded', async ({ page, attachRecorder, recordAction, baseURL }) => {
