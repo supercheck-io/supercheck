@@ -165,6 +165,8 @@ async function startOnce(
       return { handled: false, reason: "billing", message: sreBillingErrorMessage(error instanceof SreInvestigationBillingError ? error.code : "") };
     }
     const started = await startSreIncidentInvestigation({ ...input, enableLiveConnectors: false, origin: "auto" });
+    // The start counts this run and unbilled ones against the spending cap, so it can refuse where the check above passed.
+    if (!started.success && started.status === 402) return { handled: false, reason: "billing", message: started.error };
     if (!started.success) return { handled: false, reason: started.status === 409 ? (started.reason ?? "already_running") : "not_started" };
     // Settles in the background, like the investigate API; billing is taken only on completion.
     void completeSreIncidentInvestigation(started.investigationRunId, started.incident, {

@@ -222,6 +222,12 @@ it("reports a triage refused by billing as billing, so the incident can say so",
   await expect(maybeAutoInvestigateOnOpen(input)).resolves.toEqual({ handled: false, reason: "billing", message: "limit" });
 });
 
+it("reports an investigation refused by the locked spending-cap check as billing too", async () => {
+  incidentRows = [{ severity: "sev1", status: "triggered" }];
+  start.mockResolvedValue({ success: false, status: 402, error: "cap" });
+  await expect(maybeAutoInvestigateOnOpen(input)).resolves.toEqual({ handled: false, reason: "billing", message: "cap" });
+});
+
 it("applies the daily token limit to triage as well", async () => {
   incidentRows = [{ severity: "sev4", status: "triggered" }];
   dailyLimit.mockResolvedValue({});
