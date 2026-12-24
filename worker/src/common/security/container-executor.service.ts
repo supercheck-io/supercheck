@@ -53,6 +53,10 @@ export const EXECUTION_QUOTA_UNCONFIRMED_ERROR =
 export const CLUSTER_UNAVAILABLE_ERROR =
   'The execution cluster could not be reached: the run did not start and waits to retry';
 
+/** What users see when Kubernetes fails after the Job was created; the raw text names internal addresses. */
+export const CLUSTER_LOST_ERROR =
+  'The execution cluster stopped answering while the test was running';
+
 /** The files a run left behind exceed MAX_ARTIFACT_ARCHIVE_BYTES. */
 export const EXECUTION_OUTPUT_TOO_LARGE_ERROR =
   'The files this run produced are larger than 100 MB, so its report could not be saved';
@@ -333,6 +337,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private static readonly MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
   private static readonly LOG_SNAPSHOT_HEADROOM_BYTES = 64 * 1024;
   private static readonly EXEC_SOCKET_TIMEOUT_MS = 30_000;
+  private static readonly EXEC_TEXT_MAX_BYTES = 4096;
   private static readonly DEFAULT_ARTIFACT_SOCKET_TIMEOUT_MS = 5 * 60_000;
   private static readonly PAYLOAD_CHUNK_BYTES = 700 * 1024;
 
@@ -1387,10 +1392,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         started: hasStartEvidence(startEvidence) || interrupted,
         cancelled: killed,
         ...(interrupted ? { interrupted: true } : {}),
-        // The guard refused to start it, or its container was not up before the deadline.
+        // The script never ran: the guard refused it, the runtime could not start it, or it was not up in time.
         ...(!killed &&
         !interrupted &&
-        (outcome.notStarted || (timedOut && !hasStartEvidence(startEvidence)))
+        exitCode !== 0 &&
+        !hasStartEvidence(startEvidence)
           ? { runnerFault: 'cluster' as const }
           : {}),
         error: timedOut
@@ -1464,17 +1470,27 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           billableMs: 0,
           timedOut,
           started: !unstarted,
-          ...(unstarted ? { capacityExhausted: true } : {}),
+          ...(unstarted
+            ? { capacityExhausted: true }
+            : { runnerFault: 'cluster' as const }),
           error: unstarted
             ? EXECUTION_QUOTA_ERROR
             : EXECUTION_QUOTA_UNCONFIRMED_ERROR,
         };
       }
+      const outputFault = error instanceof ExecutionOutputError;
+      let reason = message;
+      if (!deletedByShutdown && !outputFault && isClusterUnavailable(error)) {
+        this.logger.error(
+          `[cluster-unavailable] [${jobName}] Kubernetes API lost during the run: ${message.slice(0, 500)}`,
+        );
+        reason = CLUSTER_LOST_ERROR;
+      }
       return {
         success: false,
         exitCode: 1,
         stdout: logCollector.getOutput(),
-        stderr: deletedByShutdown ? '' : message,
+        stderr: deletedByShutdown ? '' : reason,
         duration: Date.now() - startTime,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
         timedOut,
@@ -1484,11 +1500,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           (deletedByShutdown && secretsReady),
         ...(deletedByShutdown
           ? { interrupted: true }
-          : {
-              runnerFault:
-                error instanceof ExecutionOutputError ? 'output' : 'cluster',
-            }),
-        error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : message,
+          : { runnerFault: outputFault ? 'output' : 'cluster' }),
+        error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : reason,
       };
     } finally {
       if (logAbort) {
@@ -2584,8 +2597,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     timedOut: boolean;
     /** The pod vanished or was evicted, so its exit code says nothing about the script. */
     podLost: boolean;
-    /** The egress guard refused to start the script. */
-    notStarted?: boolean;
     message?: string;
   }> {
     const startedAt = Date.now();
@@ -2633,7 +2644,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
         // only a successful read tells a finished script from a timed-out one.
         readFailingSince ??= Date.now();
-        if (Date.now() - readFailingSince >= POD_READ_OUTAGE_MS) throw podError;
+        if (Date.now() - readFailingSince >= POD_READ_OUTAGE_MS) {
+          // Not billed for the outage.
+          startEvidence.finishedAtMs ??= readFailingSince;
+          throw podError;
+        }
         finalPass = false;
         await this.sleep(ContainerExecutorService.OUTCOME_POLL_MEDIUM_MS);
         continue;
@@ -2652,7 +2667,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           exitCode: guardFailure.exitCode,
           timedOut: false,
           podLost: false,
-          notStarted: true,
           message:
             'Infrastructure error: execution network isolation not enforced; the run was not started',
         };
@@ -2801,22 +2815,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private async execInPod(podName: string, command: string[]): Promise<string> {
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    const stdout = new Writable({
-      write: (chunk, _encoding, callback) => {
-        stdoutChunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-        callback();
-      },
-    });
-    const stderr = new Writable({
-      write: (chunk, _encoding, callback) => {
-        stderrChunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-        callback();
-      },
-    });
+    const stdout = this.execTextSink(stdoutChunks);
+    const stderr = this.execTextSink(stderrChunks);
 
     const socket = await this.openExecSocket(podName, command, stdout, stderr);
 
@@ -2828,6 +2828,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     }
 
     return Buffer.concat(stdoutChunks).toString('utf8');
+  }
+
+  /** Keeps the start of an exec's text output; the pod that sends it is not trusted. */
+  private execTextSink(chunks: Buffer[]): Writable {
+    let room = ContainerExecutorService.EXEC_TEXT_MAX_BYTES;
+    return new Writable({
+      write: (chunk, _encoding, callback) => {
+        const kept = Buffer.from(chunk as Uint8Array).subarray(0, room);
+        room -= kept.length;
+        if (kept.length > 0) chunks.push(kept);
+        callback();
+      },
+    });
   }
 
   private async openExecSocket(
@@ -2900,14 +2913,22 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     await fs.mkdir(destPath, { recursive: true });
     // Load-bearing: tar.x writes entries as it reads, so a bad entry late in the archive would
     // leave earlier ones on disk. This full pass rejects the archive before anything is written.
-    await this.validateTarArchive(archive);
-    await tar.x({
-      input: archive,
-      cwd: destPath,
-      preservePaths: false,
-      strict: true,
-      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
-    });
+    try {
+      await this.validateTarArchive(archive);
+      await tar.x({
+        input: archive,
+        cwd: destPath,
+        preservePaths: false,
+        strict: true,
+        onEntry: (entry) => this.validateTarEntry(entry.path, entry),
+      });
+    } catch (error) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      // Anything else, such as a full disk, is this worker's fault.
+      if (!code || /^(TAR_|EEXIST|ENOTDIR|EISDIR|ENAMETOOLONG)/.test(code))
+        throw new ExecutionOutputError(message);
+      throw error;
+    }
   }
 
   private async capturePodTarStream(
@@ -2933,17 +2954,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         callback();
       },
     });
+    // The first messages give the reason; tar prints one for every file it cannot read.
     const stderrChunks: Buffer[] = [];
-    const stderr = new Writable({
-      write: (chunk, _encoding, callback) => {
-        // The first messages give the reason; tar prints one for every file it cannot read.
-        if (stderrChunks.length < 100)
-          stderrChunks.push(
-            Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-          );
-        callback();
-      },
-    });
+    const stderr = this.execTextSink(stderrChunks);
 
     const command = [
       '/bin/sh',
@@ -2965,7 +2978,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
-      throw new Error(`tar extraction failed: ${stderrText}`);
+      throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
     }
 
     return Buffer.concat(chunks);
@@ -3051,21 +3064,32 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     onCancelled: () => void,
   ): NodeJS.Timeout {
+    let cancelled = false;
+    let deleting = false;
     const interval = setInterval(() => {
       void (async () => {
         try {
-          const aborted = this.consumeAbort(runId);
-          const isCancelled =
-            aborted || (await this.cancellationService.isCancelled(runId));
-          if (!isCancelled) {
+          if (
+            !cancelled &&
+            !this.consumeAbort(runId) &&
+            !(await this.cancellationService.isCancelled(runId))
+          ) {
             return;
           }
+          if (deleting) return;
+          deleting = true;
 
-          this.logger.warn(
-            `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
-          );
-          onCancelled();
-          await this.deleteExecutionJob(jobName);
+          if (!cancelled) {
+            cancelled = true;
+            this.logger.warn(
+              `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
+            );
+            onCancelled();
+          }
+          // During an API outage the delete fails and the test runs on: try again on the next tick.
+          const deleted = await this.deleteExecutionJob(jobName);
+          deleting = false;
+          if (!deleted) return;
           clearInterval(interval);
           this.activeCancellationIntervals.delete(interval);
         } catch (error) {
@@ -3080,9 +3104,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return interval;
   }
 
-  private async deleteExecutionJob(jobName: string): Promise<void> {
+  /** False when the Job may still exist. */
+  private async deleteExecutionJob(jobName: string): Promise<boolean> {
     if (!jobName) {
-      return;
+      return true;
     }
 
     try {
@@ -3093,17 +3118,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         gracePeriodSeconds: 0,
         propagationPolicy: 'Background',
       });
+      return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (
-        !message.includes('404') &&
-        !message.includes('NotFound') &&
-        !message.includes('not found')
-      ) {
-        this.logger.warn(
-          `Failed to delete execution job ${jobName}: ${message}`,
-        );
-      }
+      if ((error as { code?: unknown })?.code === 404) return true;
+      this.logger.warn(
+        `Failed to delete execution job ${jobName}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
     }
   }
 

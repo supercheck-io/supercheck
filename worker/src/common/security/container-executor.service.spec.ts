@@ -1,6 +1,10 @@
 jest.mock('fs/promises');
 
 import * as fsPromises from 'fs/promises';
+import { mkdtempSync, rmSync } from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as tar from 'tar';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
@@ -14,6 +18,7 @@ import { EventEmitter } from 'events';
 import { PassThrough, Writable } from 'stream';
 import { registerIntakeStopper, trackInFlight } from '../shutdown-intake';
 import {
+  CLUSTER_LOST_ERROR,
   EXECUTION_QUOTA_ERROR,
   CLUSTER_UNAVAILABLE_ERROR,
   EXECUTION_OUTPUT_TOO_LARGE_ERROR,
@@ -3759,12 +3764,29 @@ describe('ContainerExecutorService', () => {
         ],
         [
           'the network isolation guard refused to start it',
-          outcome({ exitCode: 78, notStarted: true }),
+          outcome({ exitCode: 78 }),
           'cluster',
         ],
         [
           'the container never started in time',
           outcome({ exitCode: 124, timedOut: true }),
+          'cluster',
+        ],
+        [
+          'the runtime could not start the container',
+          outcome({ exitCode: 128, message: 'StartError' }),
+          'cluster',
+        ],
+        [
+          'the quota held the pod and its start cannot be ruled out',
+          {
+            waitForExecutionPod: jest
+              .fn()
+              .mockRejectedValue(
+                Object.assign(new Error('exceeded quota'), { code: 403 }),
+              ),
+            confirmNoExecutionPod: jest.fn().mockResolvedValue(false),
+          },
           'cluster',
         ],
         [
@@ -3789,22 +3811,139 @@ describe('ContainerExecutorService', () => {
         expect(result.success).toBe(false);
         expect(result.runnerFault).toBe(runnerFault);
       });
+
+      it('never shows the cluster address in the reason of a run that lost the API', async () => {
+        const raw =
+          'request to https://10.0.0.1:6443/api failed, reason: connect ECONNREFUSED 10.0.0.1:6443';
+        const result = await run({
+          waitForExecutionOutcome: jest.fn().mockRejectedValue(new Error(raw)),
+        });
+        expect(result).toMatchObject({
+          error: CLUSTER_LOST_ERROR,
+          stderr: CLUSTER_LOST_ERROR,
+        });
+      });
     });
 
-    it('marks an egress guard refusal as a run that did not start', async () => {
+    it('does not bill for the outage that ended a run', async () => {
+      jest.useFakeTimers();
+      const startedAt = Date.now();
+      const evidence = { startedAtMs: null, finishedAtMs: null };
+      service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
       usePodReads(
-        jest.fn().mockResolvedValue({
-          status: {
-            initContainerStatuses: [
-              {
-                name: 'egress-wait',
-                state: { terminated: { exitCode: 78 } },
-              },
-            ],
-          },
+        jest.fn(async () => {
+          if (Date.now() - startedAt < 15_000)
+            return podState({ running: { startedAt: new Date(startedAt) } });
+          throw new Error('ECONNREFUSED');
         }),
       );
-      await expect(readOutcome()).resolves.toMatchObject({ notStarted: true });
+      const failure = expect(
+        service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          600_000,
+          evidence,
+          jest.fn().mockResolvedValue(undefined),
+        ),
+      ).rejects.toThrow('ECONNREFUSED');
+      await jest.advanceTimersByTimeAsync(150_000);
+      await failure;
+      expect(computeBillableMs(evidence, 600_000)).toBeLessThan(20_000);
+      expect(computeBillableMs(evidence, 600_000)).toBeGreaterThan(14_000);
+    });
+
+    it('retries a cancellation whose delete failed during an outage, one delete at a time', async () => {
+      jest.useFakeTimers();
+      let running = 0;
+      let most = 0;
+      const deleteNamespacedJob = jest.fn(async () => {
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        running--;
+        if (deleteNamespacedJob.mock.calls.length < 3)
+          throw new Error('connect ECONNREFUSED');
+      });
+      service['batchApi'] = { deleteNamespacedJob } as unknown as NonNullable<
+        (typeof service)['batchApi']
+      >;
+      const onCancelled = jest.fn();
+      service.abortRun('run-9');
+      service['startKubernetesCancellationPoller'](
+        'run-9',
+        'job-9',
+        onCancelled,
+      );
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(deleteNamespacedJob).toHaveBeenCalledTimes(3);
+      expect(most).toBe(1);
+      expect(onCancelled).toHaveBeenCalledTimes(1);
+      expect(service['activeCancellationIntervals'].size).toBe(0);
+    });
+
+    it.each([
+      ['a file it cannot read', 'tar: ./x: Permission denied', undefined],
+      ['a file in place of a folder', '', ['a', 'a/b']],
+      ['garbage instead of an archive', '', null],
+    ])('blames the run for %s', async (_name, stderrText, entries) => {
+      // fs/promises is mocked in this file.
+      const root = mkdtempSync(path.join(os.tmpdir(), 'ce-output-'));
+      try {
+        let archive = Buffer.alloc(0);
+        if (entries)
+          archive = Buffer.concat([
+            ...entries.map((name) => {
+              const header = new tar.Header({
+                path: name,
+                type: 'File',
+                size: 0,
+                mode: 0o644,
+              });
+              const block = Buffer.alloc(512);
+              header.encode(block, 0);
+              return block;
+            }),
+            Buffer.alloc(1024),
+          ]);
+        else if (entries === null) archive = Buffer.alloc(2048, 'x');
+        service['execClient'] = {
+          exec: jest.fn(
+            async (_n, _p, _c, _cmd, stdout: Writable, stderr: Writable) => {
+              const socket = openSocket();
+              setImmediate(() => {
+                if (archive.length > 0) stdout.write(archive);
+                if (stderrText) stderr.write(Buffer.from(stderrText));
+                socket.close();
+              });
+              return socket;
+            },
+          ),
+        } as unknown as NonNullable<(typeof service)['execClient']>;
+        await expect(
+          service['extractPodArtifacts'](
+            'pod',
+            '/tmp/run/report',
+            root,
+            '/tmp/run',
+          ),
+        ).rejects.toBeInstanceOf(ExecutionOutputError);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    it('keeps only the start of what an exec in the pod prints', async () => {
+      service['execClient'] = {
+        exec: jest.fn(async (_n, _p, _c, _cmd, stdout: Writable) => {
+          const socket = openSocket();
+          setImmediate(() => {
+            for (let i = 0; i < 10; i++) stdout.write(Buffer.alloc(3000, '1'));
+            socket.close();
+          });
+          return socket;
+        }),
+      } as unknown as NonNullable<(typeof service)['execClient']>;
+      const text = await service['execInPod']('pod', ['cat']);
+      expect(text).toHaveLength(4096);
     });
 
     it('stops only the live Jobs of the run it is given', async () => {

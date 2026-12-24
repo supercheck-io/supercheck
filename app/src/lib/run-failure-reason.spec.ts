@@ -42,6 +42,7 @@ describe("publicRunFailureReason", () => {
       "Execution timed out - marked as stalled by automatic recovery",
       "Execution capacity was full and the run could not be confirmed as not started, so it was not retried",
       "The files this run produced are larger than 100 MB, so its report could not be saved",
+      "The execution cluster stopped answering while the test was running",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
     }
