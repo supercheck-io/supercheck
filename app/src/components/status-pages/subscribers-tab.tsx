@@ -11,6 +11,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -432,16 +433,14 @@ export function SubscribersTab({ statusPageId, canUpdate }: SubscribersTabProps)
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow>
-                  <TableCell colSpan={6} className="h-24 text-center">
-                    <div className="flex justify-center items-center space-x-2">
-                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                      <span className="text-muted-foreground">
-                        Loading data...
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableMessageRow colSpan={6}>
+                  <div className="flex justify-center items-center space-x-2">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    <span className="text-muted-foreground">
+                      Loading data...
+                    </span>
+                  </div>
+                </TableMessageRow>
               </TableBody>
             </Table>
           </div>

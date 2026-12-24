@@ -88,6 +88,7 @@ export function GuidanceModal({
               Manual Review Required
             </CardTitle>
             <Button
+              aria-label="Close"
               variant="ghost"
               size="sm"
               onClick={onClose}

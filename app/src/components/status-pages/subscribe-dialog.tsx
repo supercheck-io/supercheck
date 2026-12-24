@@ -535,7 +535,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {emailForm.formState.errors.email && (
-                      <p id="email-error" role="alert" className="text-xs text-red-500">
+                      <p id="email-error" role="alert" className="text-xs text-destructive">
                         {emailForm.formState.errors.email.message}
                       </p>
                     )}
@@ -590,7 +590,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {slackForm.formState.errors.slackWebhookUrl && (
-                      <p id="slack-webhook-url-error" role="alert" className="text-xs text-red-500">
+                      <p id="slack-webhook-url-error" role="alert" className="text-xs text-destructive">
                         {slackForm.formState.errors.slackWebhookUrl.message}
                       </p>
                     )}
@@ -665,7 +665,7 @@ export function SubscribeDialog({
                       disabled={isSubmitting}
                     />
                     {webhookForm.formState.errors.webhookUrl && (
-                      <p id="webhook-url-error" role="alert" className="text-xs text-red-500">
+                      <p id="webhook-url-error" role="alert" className="text-xs text-destructive">
                         {webhookForm.formState.errors.webhookUrl.message}
                       </p>
                     )}

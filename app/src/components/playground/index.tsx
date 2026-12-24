@@ -1570,6 +1570,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                           <Tooltip delayDuration={200}>
                             <TooltipTrigger asChild>
                               <Button
+                                aria-label="Cancel run"
                                 onClick={handleCancelClick}
                                 size="sm"
                                 variant="ghost"

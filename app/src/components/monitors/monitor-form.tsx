@@ -2259,6 +2259,7 @@ export function MonitorForm({
                               <FormItem>
                                 <FormControl>
                                   <Switch
+                                    aria-label="SSL Check"
                                     checked={field.value}
                                     disabled={!sslTargetIsHttps && !field.value}
                                     onCheckedChange={(checked) => {

@@ -301,14 +301,14 @@ export const columns: ColumnDef<SreConnectorListItem>[] = [
               </DropdownMenuItem>
               {connector.status !== "disabled" && (
                 <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
+                  variant="destructive"
                   onClick={() => onDisable?.(connector)}
                 >
                   Disable connector
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
+                variant="destructive"
                 onClick={() => onDelete?.(connector)}
               >
                 Delete connector

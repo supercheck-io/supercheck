@@ -428,7 +428,7 @@ export function SreAiConsole({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="pointer-events-auto bg-background shadow-sm"
+                className="pointer-events-auto bg-background shadow-sm dark:bg-background dark:hover:bg-accent"
                 onClick={loadEarlierMessages}
                 disabled={isLoadingEarlier}
               >

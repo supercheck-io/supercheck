@@ -408,7 +408,7 @@ const MemberActionsCell = ({
             Edit access
           </DropdownMenuItem>
           <DropdownMenuItem
-            className="text-destructive focus:text-destructive"
+            variant="destructive"
             onClick={handleRemoveClick}
           >
             <UserMinus className="mr-2 h-3.5 w-3.5" />
@@ -595,7 +595,7 @@ const InvitationActionsCell = ({
             Resend invitation
           </DropdownMenuItem>
           <DropdownMenuItem
-            className="text-destructive focus:text-destructive"
+            variant="destructive"
             onClick={() => setShowCancelDialog(true)}
           >
             <XCircle className="mr-2 h-3.5 w-3.5" />
