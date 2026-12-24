@@ -52,7 +52,7 @@ describe('suggest', () => {
 
 describe('supercheck completion', () => {
   const entry = fileURLToPath(new URL('../../bin/supercheck.ts', import.meta.url))
-  const run = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', entry, 'completion', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '', SUPERCHECK_CONFIG_DIR: '/nonexistent' } })
+  const run = (...args: string[]) => spawnSync(process.execPath, ['--import', 'tsx', entry, 'completion', ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '' } })
 
   it('completes the real commands without a login', () => {
     const { status, stdout } = run('suggest', '--', 'monitor', 'cre')
