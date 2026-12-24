@@ -765,7 +765,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
 
-Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy.
+Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
 
 </Accordion>
 <Accordion title="supercheck deploy: checks before the first change" id="supercheck-deploy-checks">

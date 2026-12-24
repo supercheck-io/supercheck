@@ -119,7 +119,7 @@ export default defineConfig({
 - **Checked before writing.** Test and monitor references, tags, server limits, and server support for each resource type are checked before the first write, so most mistakes stop the deploy before anything changes.
 - **Dependencies.** New tests are created before the jobs, synthetic monitors, requirements, and status pages that reference them.
 - **Renames.** Renaming an ID-less non-test resource creates a new one; carry its `id` or `pull` first to update in place.
-- **Secrets.** Secret variable values are never written to config. `deploy` sends the value of each secret variable that has one, so check your environment for old values. A secret variable with no value is not sent, so an unset environment variable cannot overwrite a stored secret.
+- **Secrets.** Secret variable values are never written to config. `deploy` sends one only when it creates the variable or changes its `isSecret`, so an old or unset environment variable cannot overwrite a stored secret. To rotate a secret, use `supercheck var set <key> --secret --value-stdin`.
 
 ## Pulling from the cloud
 

@@ -463,6 +463,19 @@ describe('CLI agent workflows through the real entrypoint', () => {
     expect(writes[0].body).not.toHaveProperty('value')
     expect(writes[0].body).toMatchObject({ description: 'new' })
   })
+  it('leaves a stored secret alone when the environment still has an old value, and names it', () => {
+    fixture()
+    const state = read(); state.resources['/api/variables'] = [{ id, key: 'API_KEY', value: '', isSecret: true }]
+    writeFileSync(resolve(cwd, 'fixture.json'), JSON.stringify(state))
+    config({ variables: [{ id, key: 'API_KEY', value: 'old-4f1c', isSecret: true }] })
+    for (const args of [['diff'], ['deploy', '--dry-run'], ['deploy', '--force']]) {
+      const result = run(...args)
+      expect(result.status).toBe(0)
+      expect(JSON.parse(result.stdout).secretsNotCompared).toEqual(['API_KEY'])
+      expect(result.stdout + result.stderr).not.toContain('old-4f1c')
+    }
+    expect(read().requests.filter((request) => request.method !== 'GET')).toEqual([])
+  })
   it('refuses to create a secret variable that has no value', () => {
     fixture()
     config({ variables: [{ key: 'NEW_SECRET', value: '', isSecret: true }] })

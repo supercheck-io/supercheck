@@ -378,15 +378,14 @@ Remote components missing from a declared `components` list are removed only wit
 |---|---|---|
 | `id` | `string` | Database UUID |
 | `key` | `string` | Variable name: 4-20 characters, an uppercase letter then uppercase letters, digits or underscores. Keys starting with `SUPERCHECK_`, and `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT`, are rejected |
-| `value` | `string` | Variable value (1-10000 characters). An empty value is allowed on a secret variable and keeps its stored value when deploying. |
+| `value` | `string` | Variable value (1-10000 characters). An empty value is allowed on a secret variable that is deployed already. |
 | `isSecret` | `boolean` | Whether the value is encrypted |
 | `description` | `string` | Optional description (max 300 characters) |
 
-**Secret values.** `pull` writes a reference such as `process.env.API_KEY ?? ''`, never the value. The CLI cannot read a stored secret back, so `diff` only notes that it cannot compare it, and `deploy` sends the local value whenever there is one.
+**Secret values.** `pull` writes a reference such as `process.env.API_KEY ?? ''`, never the value. `deploy` sends the value when it creates the variable or when you change `isSecret`. Otherwise it keeps the stored value, because the one in your environment can be older.
 
-- To rotate a secret, set its environment variable to the new value and deploy.
-- To keep the stored value, leave the environment variable unset. Check your `.env` file and CI secrets for old values.
-- Sending a value is not counted as a change: with nothing else to deploy, `--json` still reports `no_change` and names the variables in `secretsSent`. `--dry-run` names them in `secretsToSend`. Without `--force`, `deploy` asks first in a terminal and sends nothing in a script.
+- `diff` and `deploy` name the secret variables whose value they did not compare or send. With `--json` they are in `secretsNotCompared`.
+- To rotate a secret, run `printf '%s' "$API_KEY" | supercheck var set API_KEY --secret --value-stdin`.
 
 File variables are not part of the config. Create or replace one with `supercheck var upload <key> <file>`, and download it with `supercheck var download <key>`. `pull` skips file variables.
 
