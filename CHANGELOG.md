@@ -164,6 +164,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Organization members and projects.** When the member or project list cannot be loaded, the **Organization** page now says so and offers a retry. It used to show an empty list and treat an owner as a viewer.
 - **Screen readers and keyboard.** Buttons that show only an icon, such as the page buttons in **Select Tests**, now have a name for screen readers. The search field in **Select Tests** no longer loses focus while you type, and an empty result says so.
 - **Test page.** When a test cannot be loaded, the page now says so and offers a retry, instead of saying that the test does not exist.
+- **Choosing requirements from a document.** A click on the checkbox of a found requirement now selects or clears it. Only a click beside the checkbox worked.
 
 ### Security
 
