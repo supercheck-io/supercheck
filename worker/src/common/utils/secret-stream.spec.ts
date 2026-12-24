@@ -5,6 +5,7 @@ import * as path from 'path';
 import {
   createSecretStream,
   readZip,
+  OUTPUT_TRUNCATED_NOTE,
   redactConsoleText,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
@@ -319,6 +320,12 @@ describe('redactConsoleText', () => {
     expect(out).toMatch(/^(https:\/\/x\.test\/\?k=|Basic )\[SECRET\] end$/);
   });
 
+  it('masks unpadded base64 that has characters base64url replaces', () => {
+    expect(redactConsoleText('fn5+YWJjZA end', { T: '~~~abcd' })).toBe(
+      '[SECRET] end',
+    );
+  });
+
   it('does not mask ordinary words for the encoded form of a very short secret', () => {
     expect(redactConsoleText('RabbitMQ 1', { FLAG: '1' })).toBe(
       'RabbitMQ [SECRET]',
@@ -423,5 +430,30 @@ describe('live console output', () => {
     const started = performance.now();
     expect(await live({ T: secret }, pieces)).toBe('[SECRET]');
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('shows a finished line at once after a long partial match', async () => {
+    const shown: string[] = [];
+    const stream = createSecretStream(
+      { T: 'x'.repeat(8192) + 'b' },
+      async (text) => {
+        shown.push(text);
+      },
+    );
+    await stream.write('x'.repeat(5000));
+    expect(shown.join('')).toBe('');
+    await stream.write('no\n');
+    expect(shown.join('')).toBe('x'.repeat(5000) + 'no\n');
+  });
+
+  it.each([
+    ['token-', '1234567', 'the start of a secret'],
+    ['dG9rZW4', '1234567', 'the start of an encoded one'],
+    ['tok\u001b[31men', '1234567', 'the start of one with a colour code'],
+  ])('drops %j where the size limit cut the output: %s%s', (start) => {
+    const cut = `line one\n${start}${OUTPUT_TRUNCATED_NOTE}`;
+    expect(redactConsoleText(cut, { T: 'token-1234567' })).toBe(
+      `line one\n${OUTPUT_TRUNCATED_NOTE}`,
+    );
   });
 });

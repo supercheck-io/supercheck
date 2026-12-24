@@ -14,12 +14,12 @@ export const stripAnsi = (text: string) => text.replace(ANSI, '');
 const MAX_ANSI = 128;
 
 /** Where the escape at `start` ends, or -1 when the text stops inside it. */
-function ansiEnd(text: string, start: number): number {
+function ansiEnd(text: string, start: number, limit: number): number {
   if (start + 1 === text.length) return -1;
   if (text[start + 1] !== '[') return start + 1;
   let at = start + 2;
   const skip = (from: number, to: number) => {
-    while (at < text.length && at - start < MAX_ANSI) {
+    while (at < text.length && at - start < limit) {
       const code = text.charCodeAt(at);
       if (code < from || code > to) return;
       at++;
@@ -27,18 +27,18 @@ function ansiEnd(text: string, start: number): number {
   };
   skip(0x30, 0x3f);
   skip(0x20, 0x2f);
-  if (at - start >= MAX_ANSI) return start + 1;
+  if (at - start >= limit) return start + 1;
   if (at === text.length) return -1;
   const last = text.charCodeAt(at);
   return last >= 0x40 && last <= 0x7e ? at + 1 : start + 1;
 }
 
 /**
- * `raw` without escapes, and the place in `raw` of each character left. More than MAX_ANSI characters of escapes in a
+ * `raw` without escapes, and the place in `raw` of each character left. More than `limit` characters of escapes in a
  * row leave one ESC behind, which no secret matches. `gap` counts the escapes directly before `raw`. `end` is where an
  * escape starts that `raw` cuts off.
  */
-function readAnsi(raw: string, gap: number, last: boolean) {
+function readAnsi(raw: string, gap: number, last: boolean, limit: number) {
   const chars = new Uint16Array(raw.length);
   const places = new Uint32Array(raw.length);
   let length = 0;
@@ -47,14 +47,14 @@ function readAnsi(raw: string, gap: number, last: boolean) {
     const code = raw.charCodeAt(at);
     let next = at + 1;
     if (code === ESC) {
-      next = ansiEnd(raw, at);
+      next = ansiEnd(raw, at, limit);
       if (next === -1) {
         if (!last) break;
         next = at + 1;
       }
-      const looksPast = gap <= MAX_ANSI;
+      const looksPast = gap <= limit;
       gap += next - at;
-      if (looksPast && gap > MAX_ANSI) {
+      if (looksPast && gap > limit) {
         places[length] = at;
         chars[length++] = ESC;
       }
@@ -94,12 +94,10 @@ type ConsoleForms = ReturnType<typeof consoleForms>;
  * Occurrences that overlap or touch become one [SECRET]. Where the chunks are cut makes no difference, and only text
  * that may still grow into a secret is held back.
  */
-function consoleMasker({
-  raw: rawForms,
-  withAnsi,
-  plain,
-  bordersOf,
-}: ConsoleForms) {
+function consoleMasker(
+  { raw: rawForms, withAnsi, plain, bordersOf }: ConsoleForms,
+  limit = MAX_ANSI,
+) {
   // Where the end of `text` that starts a secret begins. A fixed tail as long as the longest secret would stall live
   // output.
   const openStart = (text: string, forms: string[]) => {
@@ -129,13 +127,14 @@ function consoleMasker({
 
   return (chunk: string, last: boolean): string => {
     raw += chunk;
-    // A long secret printed in small pieces is not compared from its start again for every piece.
-    if (!last && raw.length < readAt) return '';
+    // A long secret printed in small pieces is not compared from its start again for every piece. A finished line is
+    // always looked at, so it never waits.
+    if (!last && raw.length < readAt && !chunk.includes('\n')) return '';
     const masked = new Uint8Array(raw.length);
     let open = raw.length;
     const hasAnsi = raw.includes('\u001b');
     if (hasAnsi) {
-      const { text, places, end } = readAnsi(raw, gap, last);
+      const { text, places, end } = readAnsi(raw, gap, last, limit);
       markSecrets(masked, text, plain, bordersOf, places);
       markSecrets(masked, raw, rawForms, bordersOf);
       if (!last) {
@@ -181,7 +180,8 @@ function consoleMasker({
       let at = 0;
       let before = gap;
       while (at < keep) {
-        const next = raw.charCodeAt(at) === ESC ? ansiEnd(raw, at) : at + 1;
+        const next =
+          raw.charCodeAt(at) === ESC ? ansiEnd(raw, at, limit) : at + 1;
         if (next === -1 || next > keep) break;
         before = raw.charCodeAt(at) === ESC ? before + next - at : 0;
         at = next;
@@ -214,12 +214,30 @@ export function createSecretStream(
   };
 }
 
-/** Masks complete texts like the live stream. The forms of the secrets are worked out once, for use on many texts. */
+/** Ends stored output that was cut at the size limit. */
+export const OUTPUT_TRUNCATED_NOTE =
+  '\n[Supercheck output truncated at 10 MiB]\n';
+
+/**
+ * Masks complete texts like the live stream. The forms of the secrets are worked out once, for use on many texts.
+ * `limit` is how much escape text in a row to look past; live output needs one.
+ */
 export function consoleRedactor(
   secrets: Record<string, string>,
+  limit = MAX_ANSI,
 ): (text: string | null | undefined) => string {
   const forms = consoleForms(secrets);
-  return (text) => (text ? consoleMasker(forms)(text, true) : '');
+  return (text) => {
+    if (!text) return '';
+    const mask = consoleMasker(forms, limit);
+    const note = OUTPUT_TRUNCATED_NOTE.trimEnd();
+    const cut = text.trimEnd().endsWith(note) ? text.lastIndexOf(note) : -1;
+    if (cut === -1) return mask(text, true);
+    // The start of a secret that the limit cut off is dropped. A cut inside a character leaves U+FFFD.
+    return (
+      mask(text.slice(0, cut).replace(/\ufffd$/, ''), false) + text.slice(cut)
+    );
+  };
 }
 
 /** Complete console output or an error message, masked like the live stream. */
@@ -255,7 +273,7 @@ const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
 
 // The unpadded base64 of a shorter secret ("MQ" for "1") would mask unrelated text.
-const MIN_BASE64URL_SECRET_LENGTH = 3;
+const MIN_UNPADDED_SECRET_LENGTH = 3;
 
 /** Raw, base64, URL-encoded, JSON-escaped and HTML-entity-escaped forms of each secret of at least `minLength`. */
 export function secretRedactionVariants(
@@ -268,8 +286,10 @@ export function secretRedactionVariants(
     const url = encodeURIComponent(value);
     out.add(value);
     out.add(Buffer.from(value, 'utf8').toString('base64'));
-    if (value.length >= MIN_BASE64URL_SECRET_LENGTH)
+    if (value.length >= MIN_UNPADDED_SECRET_LENGTH) {
       out.add(Buffer.from(value, 'utf8').toString('base64url'));
+      out.add(Buffer.from(value, 'utf8').toString('base64').replace(/=+$/, ''));
+    }
     out.add(url);
     out.add(url.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()));
     out.add(url.replace(/%2F/g, '/')); // a URL path

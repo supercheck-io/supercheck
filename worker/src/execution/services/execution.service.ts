@@ -1922,12 +1922,13 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<string[]> {
     const redact = consoleRedactor(
       withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
+      Infinity,
     );
-    // Redacted before the first line is taken: half of a secret with several lines would no longer match. And both before
-    // and after the escapes go, because a broken one can take the first character of a secret with it.
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match. And
+    // before the escapes go: a broken one can take the first character of a secret with it.
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (redact(stripAnsi(redact(text)))
+        ? (stripAnsi(redact(text))
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')

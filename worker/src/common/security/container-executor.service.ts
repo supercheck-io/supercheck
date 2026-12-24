@@ -9,6 +9,7 @@
  *   long-lived worker control plane.
  */
 
+import { OUTPUT_TRUNCATED_NOTE } from '../utils/secret-stream';
 import { isSelfHostedEnvironment } from '../runtime-mode';
 import {
   Injectable,
@@ -2245,10 +2246,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     return {
       stream: streamWithControls,
-      getOutput: () =>
-        truncated
-          ? `${output}\n[Supercheck output truncated at 10 MiB]\n`
-          : output,
+      getOutput: () => (truncated ? output + OUTPUT_TRUNCATED_NOTE : output),
       suppressLiveForwarding: streamWithControls.suppressLiveForwarding,
       resumeLiveForwarding: streamWithControls.resumeLiveForwarding,
     };
@@ -2513,9 +2511,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     await finished(sink);
 
     const output = Buffer.concat(chunks, bytes).toString('utf8');
-    return truncated
-      ? `${output}\n[Supercheck output truncated at 10 MiB]`
-      : output;
+    return truncated ? output + OUTPUT_TRUNCATED_NOTE.trimEnd() : output;
   }
 
   private async waitForExecutionOutcome(
