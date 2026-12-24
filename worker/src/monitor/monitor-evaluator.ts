@@ -1059,6 +1059,8 @@ export class MonitorEvaluator {
       // A group that started before the last evaluated one arrived late and must not overwrite the newer
       // status. Compared by each group's earliest check start (checkedAt is when it finished), since
       // checkedAt and lastCheckAt can be a slow region's, and a slow cycle can finish after a later one began.
+      // shortcut: orders multi-location groups only, and one whose every region was retried after a network error or
+      // lost its worker looks later than it was; store each check's start time if either shows up.
       const lastGroupId = (
         monitor.config as {
           aggregatedAlertState?: { executionGroupId?: string };
