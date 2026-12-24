@@ -9,6 +9,7 @@ import {
   reconcile,
   changeSummary,
   formatChangePlan,
+  reportSecretsNotCompared,
 } from '../utils/reconcile.js'
 import { buildLocalResources, fetchRemoteResources } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
@@ -35,7 +36,7 @@ export const diffCommand = new Command('diff')
       'Comparing local and remote resources...',
       async () => {
         const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
-        const local = state.resolveTests(state.apply(builtLocal, remote))
+        const local = state.resolveTests(state.apply(builtLocal, remote, cwd))
         return { localResources: local, remoteResources: remote }
       },
       { successText: 'Resources compared' },
@@ -48,6 +49,7 @@ export const diffCommand = new Command('diff')
     const all = reconcile(localResources, remoteResources, { deleteMissing: options.delete === true })
     const changes = all.filter((change) => options.delete === true || change.action !== 'delete')
     await checkPlan(client, changes, remoteResources, state, { preview: true })
-    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(changeSummary) }))
-  else formatChangePlan(changes, options.delete === true ? [] : all.filter((change) => change.action === 'delete'))
+    if (getOutputFormat() !== 'json') formatChangePlan(changes, options.delete === true ? [] : all.filter((change) => change.action === 'delete'))
+    const secrets = reportSecretsNotCompared(changes)
+    if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'preview', context, hasChanges: changes.some((change) => change.action !== 'no-change'), summary: changes.reduce<Record<string, number>>((acc, change) => ({ ...acc, [change.action]: (acc[change.action] ?? 0) + 1 }), {}), changes: changes.map(changeSummary), ...secrets }))
   })

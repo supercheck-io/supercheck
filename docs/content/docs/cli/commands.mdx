@@ -226,10 +226,10 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
 | `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names and a published page without components | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules), monitors (target, interval, timeout, status codes, headers, SSL check, heartbeat schedule, alert thresholds and unknown config keys), jobs (5-field cron, test types, alert thresholds), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
@@ -765,18 +765,18 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
 
-Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy.
+Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
 
 </Accordion>
 <Accordion title="supercheck deploy: checks before the first change" id="supercheck-deploy-checks">
 
-`diff`, `deploy --dry-run` and `deploy` check every new or changed resource first. If something is wrong, nothing is written, all problems are listed and the command exits `3`:
+`diff`, `deploy --dry-run` and `deploy` check every new or changed resource first. If one of these checks fails, nothing is written, all problems are listed and the command exits `3`:
 
 - the settings that `validate` checks, plus monitor locations and requirement tag names
 - references: job, requirement and synthetic monitor tests, status page monitors, and the notification providers in `alertConfig`
 - a resource with the same name that your config does not own
 
-A new secret variable or notification provider also needs its value, for example from an environment variable. A preview shows a note when it is missing; only a real deploy stops. For a provider that exists already, leave a secret field out to keep the stored value. The server can still refuse a deploy for reasons the CLI cannot check, such as plan limits.
+A new secret variable or notification provider also needs its value, for example from an environment variable. A preview shows a note when it is missing; only a real deploy stops. For a provider that exists already, leave a secret field out to keep the stored value. The server can still refuse a change for a reason the CLI does not check, such as a plan limit. The changes made before it stay.
 
 </Accordion>
 <Accordion title="supercheck deploy: renames and --verify" id="supercheck-deploy">

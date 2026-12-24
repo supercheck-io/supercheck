@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { hostname, tmpdir } from 'node:os'
 import { ApiClient } from '../../api/client.js'
 import { managedState, deploymentLock, rejectAmbiguousCreates, verifyContext, describeTarget } from '../managed.js'
@@ -88,6 +88,18 @@ describe('a renamed test file', () => {
   ])('is not guessed when %s', (_name, local, tests, index) => {
     const state = managedState(client, context, owned())
     expect(state.apply(local, tests)[index].id).toBeUndefined()
+  })
+  it.each(['playwright/login.pw.ts', '_supercheck_/playwright/login.pw.ts'])('is not guessed when another config that shares the state file still has %s', (old) => {
+    const path = owned()
+    mkdirSync(join(dir, dirname(old)), { recursive: true })
+    writeFileSync(join(dir, old), '// @title Login')
+    const local = [file('web/login.pw.ts', 'Login')], tests = [remote(a, 'Login')]
+    const state = managedState(client, context, path)
+    expect(state.apply(local, tests, dir)[0].id).toBeUndefined()
+    expect(() => rejectAmbiguousCreates(state.apply(local, tests, dir), tests)).toThrow('UNMANAGED_RESOURCE')
+    expect(state.resolve('test', 'playwright/login.pw.ts')).toBe(a)
+    rmSync(join(dir, old))
+    expect(state.apply(local, tests, dir)[0].id).toBe(a)
   })
   it('is not guessed when the state file owns two such tests', () => {
     const path = owned()

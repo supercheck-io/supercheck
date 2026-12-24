@@ -176,6 +176,8 @@ describe('pull --json warnings', () => {
     resources = {
       '/api/monitors': [{ id: KNOWN_ID, name: 'Shop', type: 'http_request', target: 'https://shop.example.com/?token=abc123', frequencyMinutes: 5 }],
       '/api/jobs': [{ id: UNKNOWN_ID, name: 'Every second', cronSchedule: '* * * * * *', tests: [] }],
+      '/api/variables': [{ id: KNOWN_ID, key: 'AWS_SECRET_ACCESS_KEY', type: 'secret', isSecret: true }],
+      '/api/notification-providers': [{ id: KNOWN_ID, name: 'Pager', type: 'webhook', config: { name: 'Pager', url: 'https://events.pagerduty.com/v2/enqueue', bodyTemplate: '{"routing_key":"abc123abc123abc123abc123abc123ab"}' } }],
     }
     formatter.setOutputFormat('json')
     await pullCommand.parseAsync(['node', 'pull', '--config-only', ...flags])
@@ -183,6 +185,8 @@ describe('pull --json warnings', () => {
     expect(result.warnings).toEqual([
       expect.stringContaining('Monitor "Shop" credentials were redacted'),
       expect.stringContaining('Every second'),
+      expect.stringContaining('Secret variable "AWS_SECRET_ACCESS_KEY" cannot be linked'),
+      expect.stringContaining('Left the body template of Pager out of the config'),
     ])
     expect(JSON.stringify(result)).not.toContain('abc123')
   })

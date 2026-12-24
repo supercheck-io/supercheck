@@ -1,6 +1,7 @@
 /**
  * Shared utilities for test filename generation and script metadata handling.
  */
+import { posix } from 'node:path'
 
 /**
  * Convert a string to a URL/filesystem-friendly slug.
@@ -67,6 +68,9 @@ export function extractUuidFromFilename(filename: string): string | undefined {
   const match = UUID_EXTRACT_REGEX.exec(stem)
   return match ? match[1] : undefined
 }
+
+/** One spelling for the path of a test file: `./_supercheck_/a.pw.ts`, `_supercheck_\a.pw.ts` and `a.pw.ts` are the same test. */
+export const normalizeTestRef = (ref: string): string => posix.normalize(ref.replace(/\\/g, '/')).replace(/^_supercheck_\//, '')
 
 /** Local-only annotations injected by `supercheck pull`; stripped before diff and deploy. */
 const METADATA_KEYS = 'title|priority|tags|type'

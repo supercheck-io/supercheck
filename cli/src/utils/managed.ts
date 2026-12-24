@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, linkSync } from 'node:fs'
-import { dirname, resolve, posix } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { constants as osConstants, hostname } from 'node:os'
 import { z } from 'zod'
@@ -7,7 +7,7 @@ import type { ApiClient } from '../api/client.js'
 import type { SupercheckConfig } from '../config/schema.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import { CLIError, ExitCode } from './errors.js'
-import { extractUuidFromFilename } from './slug.js'
+import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 
 const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().guid())) }).strict()
 export type ProjectContext = {
@@ -89,8 +89,20 @@ export function deploymentLock(configPath?: string | null): () => void {
   process.on('SIGTERM', onSignal)
   return release
 }
+const statePath = (configPath?: string | null) => resolve(dirname(configPath ?? resolve('supercheck.config.ts')), 'supercheck.state.json')
+const key = (type: string, name: string) => `${type}:${type === 'test' ? normalizeTestRef(name) : name}`
+
+/** Tells offline which resources are deployed already: those with an `id`, and those the state file has for any project. */
+export function deployedResources(configPath?: string | null): (item: Pick<LocalResource, 'id' | 'type' | 'name'>) => boolean {
+  let known = new Set<string>()
+  try {
+    known = new Set(Object.values(stateSchema.parse(JSON.parse(readFileSync(statePath(configPath), 'utf8'))).targets).flatMap((ids) => Object.keys(ids)))
+  } catch { /* no usable state file, which only a deploy needs */ }
+  return (item) => item.id !== undefined || known.has(key(item.type, item.name))
+}
+
 export function managedState(client: ApiClient, context: ProjectContext, configPath?: string | null) {
-  const path = resolve(dirname(configPath ?? resolve('supercheck.config.ts')), 'supercheck.state.json')
+  const path = statePath(configPath)
   let state: z.infer<typeof stateSchema>
   try { state = existsSync(path) ? stateSchema.parse(JSON.parse(readFileSync(path, 'utf8'))) : { version: 1, targets: {} } } catch {
     throw new CLIError(`Invalid managed state file: ${path}. Restore it before deploying; do not discard resource ownership.`, ExitCode.ConfigError)
@@ -99,8 +111,6 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   const ids = state.targets[target] ?? {}
   const aliases: Record<string, string> = {}
   const retiredAliases = new Set<string>()
-  const normalizeRef = (type: string, name: string) => type === 'test' ? posix.normalize(name.replace(/\\/g, '/')).replace(/^_supercheck_\//, '') : name
-  const key = (type: string, name: string) => `${type}:${normalizeRef(type, name)}`
   const lookup = (type: string, ref: string): string | undefined => {
     const id = z.string().guid().safeParse(ref).success ? ref : extractUuidFromFilename(ref)
     if (!id) return aliases[key(type, ref)] ?? (retiredAliases.has(key(type, ref)) ? undefined : ids[key(type, ref)])
@@ -115,8 +125,11 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   }
   return {
     path, target,
-    /** Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep its test. */
-    apply(local: LocalResource[], remote: RemoteResource[] = []): LocalResource[] {
+    /**
+     * Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep
+     * its test; `cwd` is the folder the test files were discovered in.
+     */
+    apply(local: LocalResource[], remote: RemoteResource[] = [], cwd = process.cwd()): LocalResource[] {
       // An explicit ID carries ownership through a rename; its old name must not adopt a new definition.
       for (const item of local) if (item.id) {
         const id = lookup(item.type, item.id)
@@ -126,10 +139,11 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       }
       const resolved = local.map((item) => ({ ...item, id: item.id ? lookup(item.type, item.id) : lookup(item.type, item.name) }))
       // A test's path is its identity, so a renamed file looks new. When its title matches the one test this file owns
-      // whose path is gone, it is that test. Anything less certain stays a new resource.
-      const localKeys = new Set(local.map((item) => key(item.type, item.name)))
+      // whose path is gone, it is that test. Anything less certain stays a new resource. A path that this config does not
+      // list can belong to another config with the same state file, so only the disk tells that it is gone.
+      const onDisk = (alias: string) => ['', '_supercheck_'].some((folder) => existsSync(resolve(cwd, folder, alias.slice('test:'.length))))
       const claimed = new Set(resolved.filter((item) => item.type === 'test').map((item) => item.id))
-      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !localKeys.has(alias))
+      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !onDisk(alias))
         .map(([alias, ownedId]) => ({ alias, id: lookup('test', ownedId) })).filter(({ id }) => !claimed.has(id))
       for (const item of resolved) {
         const title = item.definition.title
@@ -167,10 +181,15 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
       return id
     },
     resolveTests(local: LocalResource[]): LocalResource[] {
+      // The server stores the provider IDs of a monitor in lower case, and refuses upper case for a job.
+      const provider = (type: string, ref: unknown) => {
+        const id = lookup('notificationProvider', String(ref)) ?? ref
+        return type === 'monitor' && z.string().guid().safeParse(id).success ? String(id).toLowerCase() : id
+      }
       return local.map((resource) => {
         const definition = { ...resource.definition }
         if (definition.alertConfig && typeof definition.alertConfig === 'object' && 'notificationProviders' in definition.alertConfig && Array.isArray(definition.alertConfig.notificationProviders)) {
-          definition.alertConfig = { ...definition.alertConfig, notificationProviders: definition.alertConfig.notificationProviders.map((ref) => lookup('notificationProvider', String(ref)) ?? ref) }
+          definition.alertConfig = { ...definition.alertConfig, notificationProviders: definition.alertConfig.notificationProviders.map((ref) => provider(resource.type, ref)) }
         }
         const item = { ...resource, definition }
         if (item.type === 'requirement' && Array.isArray(item.definition.tests)) {

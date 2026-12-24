@@ -12,13 +12,14 @@ import { extractUuidFromFilename } from '../utils/slug.js'
 import { isUuid } from '../utils/paths.js'
 import { withSpinner } from '../utils/spinner.js'
 import { failOnProblems, linksOf, offlineProblems } from '../utils/definition-problems.js'
+import { deployedResources } from '../utils/managed.js'
 
 export const validateCommand = new Command('validate')
   .description('Validate local test scripts and the monitors, jobs and other resources in the config (monitors are checked offline)')
   .option('--config <path>', 'Path to config file')
   .action(async (options: { config?: string }) => {
     const cwd = process.cwd()
-    const { config, warnings: configWarnings = [] } = await loadConfig({ cwd, configPath: options.config })
+    const { config, configPath, warnings: configWarnings = [] } = await loadConfig({ cwd, configPath: options.config })
     const warnings: string[] = [...configWarnings]
 
     const localResources = buildLocalResources(config, cwd)
@@ -30,8 +31,9 @@ export const validateCommand = new Command('validate')
     const localProviders = new Set(localResources.filter((r) => r.type === 'notificationProvider').map((r) => r.name))
     const warn = (warning: string) => { warnings.push(warning); logger.warn(warning) }
     const problems: string[] = []
+    const isDeployed = deployedResources(configPath)
     for (const resource of localResources) {
-      const found = offlineProblems(resource)
+      const found = offlineProblems(resource, isDeployed(resource))
       problems.push(...found.problems)
       found.warnings.forEach(warn)
       if (resource.type === 'statusPage') validateStatusPageDefinition(resource.definition, resource.name)

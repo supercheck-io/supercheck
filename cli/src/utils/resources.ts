@@ -141,7 +141,8 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
       }
 
       // Parse metadata from script content (e.g. // @title My Test Title or * @title My Test Title)
-      const titleAnnotation = readScriptMetadata(script, 'title') || script.match(/@title[ \t]+(\S.*)$/m)?.[1].trim()
+      // An empty title in the header counts as no title, so the search ends there.
+      const titleAnnotation = readScriptMetadata(script, 'title') ?? script.match(/@title[ \t]+(\S.*)$/m)?.[1].trim()
       const stem = file.filename.replace(/\.(pw|k6)\.ts$/, '')
       const title = titleAnnotation || (testId ? stem.replace(new RegExp(`(?:^|\\.)${testId}$`, 'i'), '') || 'Test' : stem)
 

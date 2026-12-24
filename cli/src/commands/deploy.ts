@@ -1,7 +1,6 @@
 import { managedState, verifyContext, describeTarget, deploymentLock, rejectAmbiguousCreates } from '../utils/managed.js'
 import { getOutputFormat } from '../output/formatter.js'
 import { Command } from 'commander'
-import { posix } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { loadConfig } from '../config/loader.js'
 import { logger } from '../utils/logger.js'
@@ -10,6 +9,7 @@ import {
   reconcile,
   changeSummary,
   formatChangePlan, formatKeptRemote,
+  keepsStoredSecret, reportSecretsNotCompared,
   type RemoteResource,
   type ResourceChange,
 } from '../utils/reconcile.js'
@@ -23,6 +23,7 @@ import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { normalizeTestTypeForApi, rejectGlobTestRefs, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
 import { encodeStoredTestScript } from '../utils/script.js'
+import { normalizeTestRef } from '../utils/slug.js'
 import pc from '../utils/colors.js'
 import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
@@ -98,8 +99,6 @@ export function prepareBodyForApi(type: string, body: Record<string, unknown>, a
 
   return payload
 }
-
-const normalizeTestRef = (ref: string) => posix.normalize(ref.replace(/\\/g, '/')).replace(/^_supercheck_\//, '')
 
 /**
  * Check every reference a create/update will resolve before the first write, so a typo cannot leave a half-applied
@@ -402,9 +401,9 @@ async function applyChange(
       if (change.type === 'job' && change.action === 'create' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {
         rawBody.alertConfig = { ...rawBody.alertConfig, alertOnFailure: (rawBody.alertConfig as Record<string, unknown>).alertOnFailure ?? true }
       }
-      // An unset environment variable evaluates to '' in a pulled config. Never send that as a secret's value: on update
-      // it would overwrite the stored secret with an empty one, and on create it would store nothing useful.
-      if (change.type === 'variable' && rawBody.isSecret === true && (rawBody.value === undefined || rawBody.value === '')) {
+      // Never overwrite a stored secret: the config's value may be older. An unset environment variable evaluates to ''
+      // in a pulled config; without a value a plain variable that becomes a secret keeps its own.
+      if (change.type === 'variable' && (keepsStoredSecret(change) || (rawBody.isSecret === true && !String(rawBody.value ?? '').trim()))) {
         if (change.action === 'create') throw new CLIError(`Secret variable "${change.name}" has no value. Set its environment variable before deploying.`, ExitCode.ConfigError)
         delete rawBody.value
       }
@@ -504,23 +503,6 @@ export async function verifyDeployedTests(
   return out
 }
 
-/**
- * A stored secret cannot be read back, so a rotated value looks like no change. Its variable is sent again whenever
- * the config has a value for it; an empty one (an unset environment variable) keeps the stored secret.
- */
-const unchangedSecrets = (changes: ResourceChange[]): ResourceChange[] =>
-  changes.filter((c) => c.action === 'no-change' && c.type === 'variable' && c.id && c.local?.definition.isSecret === true && Boolean(c.local.definition.value))
-
-async function sendSecretValues(client: import('../api/client.js').ApiClient, secrets: ResourceChange[]): Promise<void> {
-  for (const secret of secrets) {
-    try {
-      await client.put(`${getApiEndpoint('variable')}/${encodeURIComponent(secret.id!)}`, { value: secret.local!.definition.value })
-    } catch (error) {
-      throw new CLIError(`variable/${secret.name}: the secret value was not saved: ${deployErrorMessage(error)}`, ExitCode.GeneralError)
-    }
-  }
-}
-
 export const deployCommand = new Command('deploy')
   .description('Push local config resources to the Supercheck project')
   .option('--config <path>', 'Path to config file')
@@ -554,7 +536,7 @@ export const deployCommand = new Command('deploy')
           // Before resolveTests: it would pull the UUID out of a glob and bind it to one test.
           rejectGlobTestRefs(built)
           const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
-          const local = state.resolveTests(state.apply(built, remote))
+          const local = state.resolveTests(state.apply(built, remote, cwd))
           return { localResources: local, remoteResources: remote }
         },
         { successText: 'Resources compared' },
@@ -570,35 +552,23 @@ export const deployCommand = new Command('deploy')
       }
 
       const actionable = changes.filter((c) => c.action !== 'no-change')
-      const secrets = unchangedSecrets(changes)
-      const secretNames = secrets.map((c) => c.name)
-      const secretsToSend = secrets.length > 0 ? { secretsToSend: secretNames } : {}
-      const secretsSent = secrets.length > 0 ? { secretsSent: secretNames } : {}
-      const secretsLabel = `the value of ${secrets.length} secret variable(s): ${secretNames.join(', ')}`
 
       if (actionable.length === 0) {
         if (getOutputFormat() !== 'json') formatKeptRemote(keptRemote)
-        // Sending a value is a write, so it needs consent; a script without --force keeps getting its successful no-op.
-        const send = secrets.length > 0 && !options.dryRun && (options.force === true || (process.stdin.isTTY && getOutputFormat() !== 'json'))
-        if (send) {
-          if (!options.force) await confirmPrompt(`No config changes. Send ${secretsLabel}?`, { default: false, context })
-          await sendSecretValues(client, secrets)
-        }
         if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
-        emit({ status: 'no_change', changes: [], ...(send ? secretsSent : secretsToSend) })
+        emit({ status: 'no_change', changes: [], ...reportSecretsNotCompared(changes) })
         logger.success('No config changes to deploy. Remote resources absent from config are preserved.')
-        if (send) logger.success(`Sent ${secretsLabel}`)
-        else if (secrets.length > 0) logger.info(options.dryRun ? `Deploy would send ${secretsLabel}` : `Not sent without --force: ${secretsLabel}`)
         return
       }
 
       await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true })
       if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
+      const secrets = reportSecretsNotCompared(changes)
       const deletions = actionable.filter((change) => change.action === 'delete')
       if (deletions.length > 0) logger.warn(`${deletions.length} remote resource(s) will be deleted, including any created outside this config.`)
 
       if (options.dryRun) {
-        emit({ status: 'preview', changes: changes.map(changeSummary), ...secretsToSend })
+        emit({ status: 'preview', changes: changes.map(changeSummary), ...secrets })
         logger.info(pc.yellow('Dry run — no changes applied.'))
         return
       }
@@ -638,16 +608,13 @@ export const deployCommand = new Command('deploy')
       }
 
       if (!options.force) {
-        await confirmPrompt(secrets.length > 0 ? `Apply these changes and send ${secretsLabel}?` : 'Apply these changes?', { default: false, context, changes: actionable.map(changeSummary) })
+        await confirmPrompt('Apply these changes?', { default: false, context, changes: actionable.map(changeSummary) })
       }
 
       // Apply changes
       for (const change of changes) if (change.action === 'no-change' && change.id) state.record(change.type, change.name, change.id)
       logger.info('Applying changes...')
       logger.newline()
-      // First: the tests and monitors below may use them.
-      await sendSecretValues(client, secrets)
-      if (secrets.length > 0) logger.info(pc.gray(`  Sent ${secretsLabel}`))
 
       let succeeded = 0
       let failed = 0
@@ -699,7 +666,7 @@ export const deployCommand = new Command('deploy')
         verification = await verifyDeployedTests(client, ordered, results, verifyTimeoutMs)
         for (const v of verification) logger.info(verificationLine(v))
       }
-      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...secretsSent, ...(verification ? { verification } : {}) })
+      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...secrets, ...(verification ? { verification } : {}) })
       const unverified = failedVerifications(verification)
       if (unverified.length > 0 && failed === 0) {
         throw new CLIError(verificationFailureMessage(unverified), ExitCode.GeneralError, { verification })

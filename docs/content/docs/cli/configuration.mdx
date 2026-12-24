@@ -243,7 +243,7 @@ Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value 
 | `target` | `string` | URL or host to monitor. Omit for `heartbeat` |
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
-| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds`, `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
+| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds` (at most 300), `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `port` and `protocol` (`tcp` or `udp`) for port checks, both required; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor (max 10). Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 
@@ -378,15 +378,14 @@ Remote components missing from a declared `components` list are removed only wit
 |---|---|---|
 | `id` | `string` | Database UUID |
 | `key` | `string` | Variable name: 4-20 characters, an uppercase letter then uppercase letters, digits or underscores. Keys starting with `SUPERCHECK_`, and `PATH`, `HOME`, `USER`, `NODE_ENV` and `PORT`, are rejected |
-| `value` | `string` | Variable value (1-10000 characters). An empty value is allowed on a secret variable and keeps its stored value when deploying. |
+| `value` | `string` | Variable value (1-10000 characters). An empty value is allowed on a secret variable that is deployed already. |
 | `isSecret` | `boolean` | Whether the value is encrypted |
 | `description` | `string` | Optional description (max 300 characters) |
 
-**Secret values.** `pull` writes a reference such as `process.env.API_KEY ?? ''`, never the value. The CLI cannot read a stored secret back, so `diff` only notes that it cannot compare it, and `deploy` sends the local value whenever there is one.
+**Secret values.** `pull` writes a reference such as `process.env.API_KEY ?? ''`, never the value. `deploy` sends the value when it creates the variable or when you change `isSecret`. Otherwise it keeps the stored value, because the one in your environment can be older.
 
-- To rotate a secret, set its environment variable to the new value and deploy.
-- To keep the stored value, leave the environment variable unset. Check your `.env` file and CI secrets for old values.
-- Sending a value is not counted as a change: with nothing else to deploy, `--json` still reports `no_change` and names the variables in `secretsSent`. `--dry-run` names them in `secretsToSend`. Without `--force`, `deploy` asks first in a terminal and sends nothing in a script.
+- `diff` and `deploy` name the secret variables whose value they did not compare or send. With `--json` they are in `secretsNotCompared`.
+- To rotate a secret, run `printf '%s' "$API_KEY" | supercheck var set API_KEY --secret --value-stdin`.
 
 File variables are not part of the config. Create or replace one with `supercheck var upload <key> <file>`, and download it with `supercheck var download <key>`. `pull` skips file variables.
 
@@ -426,7 +425,7 @@ Deploys record server-assigned IDs and names of managed resources in `supercheck
 Names never establish ownership. If a same-name remote resource has no ID in the config or state file, `diff` and `deploy` stop: pull it or supply its ID.
 
 - Renaming an ID-less non-test resource creates a separate one, and the old one remains unless you use `--delete`.
-- A renamed or moved test file keeps its test when the title is unchanged and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.
+- A renamed or moved test file keeps its test when the title is unchanged, the old file is gone and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.
 - Deploy does not rename local test files.
 
 </Accordion>

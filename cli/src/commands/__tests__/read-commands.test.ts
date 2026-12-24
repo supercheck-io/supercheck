@@ -1062,6 +1062,8 @@ describe('read-only and operational commands', () => {
       mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
       mockBuildLocalResources.mockReturnValueOnce([
         { id, type: 'monitor', name: 'Site', definition: { type: 'website', target: 'http://example.com', config: { enableSslCheck: true } } },
+        { id, type: 'monitor', name: 'Slow', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 60, config: { timeoutSeconds: 900 } } },
+        { id, type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 443 } } },
         { id, type: 'notificationProvider', name: 'Mail', definition: { type: 'email', config: { emails: 'ops@localhost' } } },
         { id, type: 'notificationProvider', name: 'Slack', definition: { type: 'slack', config: {} } },
         { id, type: 'job', name: 'Load', definition: { jobType: 'k6', tests: [`a.${id}.k6.ts`, `b.${id}.k6.ts`] } },
@@ -1071,9 +1073,45 @@ describe('read-only and operational commands', () => {
       await validateCommand.parseAsync(['node', 'validate'])
       expect(mockWarn.mock.calls.map(([text]) => text)).toEqual([
         'monitor/Site: config.enableSslCheck needs an https:// target',
+        'monitor/Slow: config.timeoutSeconds (900s) must be at most 300 seconds',
+        'monitor/Port: config.protocol must be tcp or udp',
         'notificationProvider/Mail: config.emails must be valid email addresses',
+        `job/Load: test "b.${id}.k6.ts" is listed twice`,
         'job/Load: a k6 job runs exactly one test',
       ])
+    })
+
+    it('does not ask for what a deployed monitor may leave out', async () => {
+      const definitions = [{ type: 'http_request', frequencyMinutes: 10 }, { type: 'port_check', target: 'example.com' }]
+      const run = (id?: string) => {
+        mockWarn.mockClear()
+        mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/tmp/supercheck.config.ts' })
+        mockBuildLocalResources.mockReturnValueOnce(definitions.map((definition, index) => ({ id, type: 'monitor', name: `M${index}`, definition })))
+        return validateCommand.parseAsync(['node', 'validate'])
+      }
+      await run('019a0000-0000-7000-8000-000000000009')
+      expect(mockWarn).not.toHaveBeenCalled()
+      await expect(run()).rejects.toMatchObject({ details: { problems: ['monitor/M0: target is required', expect.stringContaining('monitor/M1: config.port'), expect.stringContaining('monitor/M1: config.protocol')] } })
+    })
+
+    it('treats a resource in the state file as deployed, and any other as new', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'supercheck-validate-'))
+      const state = (content: string) => { writeFileSync(join(dir, 'supercheck.state.json'), content) }
+      const run = () => {
+        mockWarn.mockClear()
+        mockLoadConfig.mockResolvedValueOnce({ config, configPath: join(dir, 'supercheck.config.ts') })
+        mockBuildLocalResources.mockReturnValueOnce([{ type: 'job', name: 'Nightly', definition: { cronSchedule: '0 0 2 * * *' } }])
+        return validateCommand.parseAsync(['node', 'validate'])
+      }
+      try {
+        state(JSON.stringify({ version: 1, targets: { 'https://a|org|staging': {}, 'https://a|org|prod': { 'job:Nightly': '019a0000-0000-7000-8000-000000000009' } } }))
+        await run()
+        expect(mockWarn).toHaveBeenCalledWith(expect.stringContaining('Job "Nightly": cronSchedule "0 0 2 * * *" is not a 5-field'))
+        for (const other of [JSON.stringify({ version: 1, targets: { 'https://a|org|prod': { 'job:Other': '019a0000-0000-7000-8000-000000000009' } } }), 'not json']) {
+          state(other)
+          await expect(run()).rejects.toMatchObject({ exitCode: ExitCode.ConfigError })
+        }
+      } finally { rmSync(dir, { recursive: true, force: true }) }
     })
 
     it('warns when a deployed job has a cron that is not 5 fields', async () => {
@@ -1095,7 +1133,7 @@ describe('read-only and operational commands', () => {
         { type: 'monitor', name: 'Good', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5, config: { method: 'GET', timeoutSeconds: 30, expectedStatusCodes: '200-299' } } },
         { type: 'monitor', name: 'Bad URL', definition: { type: 'website', target: 'ftp://example.com' } },
         { type: 'monitor', name: 'Slow', definition: { type: 'ping_host', target: 'example.com', frequencyMinutes: 1, config: { timeoutSeconds: 120, locationConfig: { strategy: 'most' } } } },
-        { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000 } } },
+        { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000, protocol: 'tcp' } } },
         { type: 'monitor', name: 'Status', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '300-200' } } },
         { type: 'monitor', name: 'Named', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '' }, alertConfig: { notificationProviders: ['Slack'] } } },
       ])

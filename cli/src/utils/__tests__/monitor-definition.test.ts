@@ -70,6 +70,19 @@ describe('monitorDefinitionProblems follows the API', () => {
     expect(problems.join()).not.toContain('s3cret')
   })
 
+  it('limits a timeout to 300 seconds, and lets a longer stored one stay or shrink', () => {
+    const at = (timeoutSeconds: number) => definition({ frequencyMinutes: 60, config: { timeoutSeconds } })
+    expect(monitorDefinitionProblems(at(300))).toEqual([])
+    expect(monitorDefinitionProblems(at(301))).toEqual(['config.timeoutSeconds (301s) must be at most 300 seconds'])
+    expect(monitorDefinitionProblems(at(900), at(900))).toEqual([])
+    expect(monitorDefinitionProblems(at(600), at(900))).toEqual([])
+    expect(monitorDefinitionProblems(at(901), at(900))).toEqual(['config.timeoutSeconds (901s) must be at most 300 seconds'])
+  })
+
+  it.each(['tcp', 'udp'])('accepts a %s port check', (protocol) => {
+    expect(monitorDefinitionProblems({ type: 'port_check', target: 'example.com', config: { port: 443, protocol } })).toEqual([])
+  })
+
   it('accepts a stored timeout above the interval, but not a longer one', () => {
     const at = (timeoutSeconds: number) => definition({ frequencyMinutes: 1, config: { timeoutSeconds } })
     expect(monitorDefinitionProblems(at(90), at(90))).toEqual([])

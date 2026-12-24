@@ -208,11 +208,9 @@ function diffFields(local: Record<string, unknown>, remote: Record<string, unkno
       continue
     }
 
-    // The API never returns a secret's value, so it cannot be compared: say so instead of planning a change on every run.
-    if (key === 'value' && (local.isSecret || remote.isSecret)) {
-      if (localVal !== '') notes.push('the secret value cannot be compared; deploy sends the local one')
-      continue
-    }
+    // For secret variables, the remote API returns an empty/masked value for security.
+    // Skip comparing secret values to prevent phantom diffs and secret leakage in stdout.
+    if (key === 'value' && (local.isSecret || remote.isSecret)) continue
 
     let remoteVal = remote[key]
     // Partially specified nested settings only compare the keys the config sets.
@@ -310,6 +308,18 @@ function stripMaskedConfigFields(
   }
 
   return [localConfig, remoteConfig]
+}
+
+/** A deployed variable that is and stays a secret. The API never returns its value, so the config's one may be older and is never sent. */
+export const keepsStoredSecret = ({ type, local, remote }: Pick<ResourceChange, 'type' | 'local' | 'remote'>): boolean =>
+  type === 'variable' && remote?.raw.isSecret === true && local?.definition.isSecret === true
+
+/** Says which stored secrets have a value in the config that was not compared or sent, and returns their names for `--json`. */
+export function reportSecretsNotCompared(changes: ResourceChange[]): { secretsNotCompared?: string[] } {
+  const names = changes.filter((change) => keepsStoredSecret(change) && String(change.local?.definition.value ?? '').trim()).map((change) => change.name)
+  if (names.length === 0) return {}
+  logger.info(`Secret values not compared or sent: ${names.join(', ')}. To change one, run \`supercheck var set <key> --secret --value-stdin\`.`)
+  return { secretsNotCompared: names }
 }
 
 const MAX_KEPT_SHOWN = 10
