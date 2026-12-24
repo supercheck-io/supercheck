@@ -55,6 +55,7 @@ describe('a config the API would refuse', () => {
     ['monitor interval', monitor({ frequencyMinutes: 5000 }), 'frequencyMinutes must be'],
     ['job cron macro', job({ cronSchedule: '@daily' }), '"@daily" is not a 5-field cron expression'],
     ['job cron with seconds', job({ cronSchedule: '0 0 0 * * *' }), 'is not a 5-field cron expression'],
+    ['job cron for a day that does not exist', job({ cronSchedule: '0 0 31 2,4 *' }), 'never runs, because none of its months has such a day'],
     ['k6 job with a browser test', job({ jobType: 'k6' }), "is a playwright test, but the job's jobType is k6"],
     ['SSL check without https', monitor({ type: 'website', target: 'http://example.com', config: { enableSslCheck: true } }), 'config.enableSslCheck needs an https:// target'],
     ['heartbeat cron', monitor({ type: 'heartbeat', target: undefined, config: { heartbeat: { cron: 'bad' } } }), 'config.heartbeat.cron must be'],
