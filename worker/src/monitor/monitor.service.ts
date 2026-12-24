@@ -1038,14 +1038,27 @@ export class MonitorService {
     // A heartbeat goes back to pending on resume or restore, and a new one may first report /fail. Its first
     // missed run or /fail is a real outage: a new failure sequence (counters and outage key not carried over from
     // before a pause), alerted as from up. A first ping (pending -> up) still does not alert.
-    const freshOutage =
-      current.type === 'heartbeat' &&
-      current.status === 'pending' &&
-      !result.isUp;
+    const resumed =
+      current.type === 'heartbeat' && current.status === 'pending';
+    const freshOutage = resumed && !result.isUp;
     const resultId =
       options.storedResultId ??
       (await this.insertResultWithRetry(result, freshOutage));
     if (!resultId) return { alertSent: false, deliveryFailed: false };
+    // No alert went out for the outage before the pause (only then its length is stored): later pings must not
+    // announce that it is over.
+    if (resumed && result.isUp)
+      await this.dbService.db
+        .update(schema.monitorResults)
+        .set({
+          details: sql`${schema.monitorResults.details} || '{"recoverySequence": false}'::jsonb`,
+        })
+        .where(
+          and(
+            eq(schema.monitorResults.id, resultId),
+            sql`${schema.monitorResults.details} ? 'priorFailureCount'`,
+          ),
+        );
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).

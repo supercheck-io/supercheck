@@ -511,6 +511,16 @@ suite('heartbeat sweep (PostgreSQL)', () => {
       ]);
     });
 
+    // Both as the app does it.
+    const moveDeadline = (id: string) =>
+      client`UPDATE monitors SET heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
+    const pauseAndResume = async (id: string) => {
+      await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
+      await leaseRunsOut(id);
+      await client`UPDATE monitors SET status = 'pending' WHERE id = ${id}`;
+      await moveDeadline(id);
+    };
+
     it.each([
       ['overtaken by a ping', true, 'up'],
       ['that is the newest ping', false, 'pending'],
@@ -524,16 +534,48 @@ suite('heartbeat sweep (PostgreSQL)', () => {
         await newSweep().sweep();
         channelsDown = false;
         const stored = (await results(id)).length;
-        await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
-        await leaseRunsOut(id);
-        // Resume, as the app does it.
-        await client`UPDATE monitors SET status = 'pending', heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
+        await pauseAndResume(id);
         await newSweep().sweep();
         expect(sent).toEqual([]);
         expect((await monitorRow(id)).status).toBe(status);
         expect(await results(id)).toHaveLength(stored);
+        // Nobody heard of that failure, so nobody hears that it is over.
+        for (let i = 0; i < 2; i++) {
+          await ping(id);
+          await newSweep().sweep();
+        }
+        expect((await monitorRow(id)).status).toBe('up');
+        expect(sent).toEqual([]);
       },
     );
+
+    it('still says that an outage announced before a pause is over', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      await newSweep().sweep();
+      await pauseAndResume(id);
+      for (let i = 0; i < 2; i++) {
+        await ping(id);
+        await newSweep().sweep();
+      }
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
+    });
+
+    it('goes on with a /fail when only the deadline was moved', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      // Cancelling the deletion of an organization keeps the status of its monitors.
+      await moveDeadline(id);
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(sent).toContain(`monitor_failure:${customProvider}`);
+    });
 
     it('goes on with a ping that arrives before the next attempt', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 80 });

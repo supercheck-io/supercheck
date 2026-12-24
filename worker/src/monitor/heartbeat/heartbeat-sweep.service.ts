@@ -146,8 +146,11 @@ export function decideHeartbeat(
       newPing: true,
       ...(state.failSeq !== undefined ? { evaluatedFailSeq: failSeq } : {}),
     };
-    // A /fail from before the monitor was paused and resumed no longer counts.
-    const anchorAt = toMs(state.anchorAt) ?? Number.NEGATIVE_INFINITY;
+    // A /fail from before the monitor was paused and resumed no longer counts. Cancelling an organization's deletion
+    // moves the anchor too, but keeps the status.
+    const anchorAt =
+      (monitor.status === 'pending' ? toMs(state.anchorAt) : null) ??
+      Number.NEGATIVE_INFINITY;
     if (state.lastPingKind === 'fail') {
       if (lastPingAt < anchorAt) return { finish };
       return {
