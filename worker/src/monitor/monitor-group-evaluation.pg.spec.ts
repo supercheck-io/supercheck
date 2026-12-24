@@ -8,6 +8,8 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
 import type { DbService } from '../db/db.service';
+import { MonitorService } from './monitor.service';
+import type { MonitorExecutionResult } from './types/monitor-result.type';
 import {
   GROUP_NOTIFICATION_BUSY,
   GROUP_NOTIFICATION_LEASE_MS,
@@ -222,6 +224,106 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
       // The next check decides as usual.
       expect(await check('next', 'down', 5, 1)).not.toBeNull();
       expect(await status()).toBe('down');
+    });
+
+    describe('a dropped check of a monitor with one location', () => {
+      // Stored through the real save, so the alert counters are the ones production writes.
+      async function check(
+        group: string,
+        state: 'up' | 'down',
+        secondsAgo: number,
+        tookSeconds = 1,
+        location = 'eu',
+      ) {
+        const service = Object.assign(Object.create(MonitorService.prototype), {
+          dbService: { db },
+          logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
+        }) as {
+          saveMonitorResultToDb(
+            result: MonitorExecutionResult,
+            rethrow: boolean,
+          ): Promise<boolean>;
+        };
+        const checkedAt = new Date(Date.now() - secondsAgo * 1000);
+        await service.saveMonitorResultToDb(
+          {
+            monitorId,
+            location,
+            checkedAt,
+            responseTimeMs: tookSeconds * 1000,
+            status: state,
+            isUp: state === 'up',
+            details: { executionGroupId: group },
+          },
+          true,
+        );
+        const evaluated = await evaluator.prepareGroupEvaluation(
+          monitorId,
+          group,
+          state,
+          checkedAt,
+          1,
+        );
+        const [row] = await db
+          .select()
+          .from(schema.monitorResults)
+          .where(eq(schema.monitorResults.executionGroupId, group));
+        return { evaluated: evaluated !== null, row };
+      }
+      const oneLocation = (config: object = {}) =>
+        db
+          .update(schema.monitors)
+          .set({ config: config as never })
+          .where(eq(schema.monitors.id, monitorId));
+
+      it('does not count toward a recovery', async () => {
+        await oneLocation();
+        expect((await check('newer', 'down', 109)).evaluated).toBe(true);
+        expect((await check('late', 'up', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'up', 5);
+        // The first real pass: this count is what tells the incident to recover.
+        expect(row.consecutiveSuccessCount).toBe(1);
+        expect(row.details?.recoverySequence).toBe(true);
+      });
+
+      it('does not start an outage that never was', async () => {
+        await oneLocation();
+        expect((await check('newer', 'up', 109)).evaluated).toBe(true);
+        expect((await check('late', 'down', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'up', 5);
+        expect(row.consecutiveSuccessCount).toBe(2);
+        expect(row.details?.recoverySequence).toBe(false);
+      });
+
+      it('does not end the outage that is going on', async () => {
+        await oneLocation();
+        const newer = await check('newer', 'down', 109);
+        expect((await check('late', 'up', 60, 59)).evaluated).toBe(false);
+        const { row } = await check('next', 'down', 5);
+        expect(row.consecutiveFailureCount).toBe(2);
+        expect(row.details?.outageKey).toBe(newer.row.details?.outageKey);
+      });
+
+      it('is recognised after the monitor had several locations', async () => {
+        // The state of the last cycle with several locations stays behind in the config.
+        await oneLocation({
+          aggregatedAlertState: { executionGroupId: 'long-ago' },
+        });
+        expect((await check('newer', 'up', 109)).evaluated).toBe(true);
+        expect((await check('late', 'down', 60, 59)).evaluated).toBe(false);
+        expect(await status()).toBe('up');
+      });
+
+      it('is recognised after the monitor moved to another location', async () => {
+        await oneLocation();
+        expect((await check('new-place', 'up', 109, 1, 'us')).evaluated).toBe(
+          true,
+        );
+        expect((await check('old-place', 'down', 60, 59, 'eu')).evaluated).toBe(
+          false,
+        );
+        expect(await status()).toBe('up');
+      });
     });
 
     it('does not drop the next cycle after one with a slow region', async () => {

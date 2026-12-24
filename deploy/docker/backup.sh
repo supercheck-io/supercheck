@@ -161,7 +161,11 @@ stage_env() {
   # The database keeps the user it was created with, so a different DB_USER needs that user first.
   user="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$POSTGRES_ID" | sed -n 's/^POSTGRES_USER=//p')"
   new_user="$(sed -n 's/^ *POSTGRES_USER: *//p' <<<"$config" | tr -d "\"'")"
-  if [[ "$user" != "$new_user" ]] && ! docker exec "$POSTGRES_ID" psql -U "$new_user" -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
+  [[ "$user" != "$new_user" ]] || return 0
+  [[ -n "$(dc ps --status running -q postgres)" ]] || \
+    die "PostgreSQL is not running, so the database user of this backup cannot be checked. Nothing was changed." \
+      "Start it, then re-run: sudo docker compose up -d --wait postgres"
+  if ! docker exec "$POSTGRES_ID" psql -U "$new_user" -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
     die "The backup uses the database user '$new_user', which does not exist here. Nothing was changed." \
       "Create it, then re-run: sudo docker compose exec postgres createuser --superuser -U $user $new_user"
   fi

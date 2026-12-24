@@ -4,7 +4,7 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
-import { isMultiLocationMonitor, sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { isMultiLocationMonitor, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
@@ -437,7 +437,7 @@ export async function openUnsignalledFailures(
               and (${aggregated}->>'consecutiveFailureCount')::numeric > 0
             else false end
           else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
-            where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
+            where r.monitor_id = ${monitors.id} and ${notSuperseded("r")} order by r.checked_at desc limit 1), 0) >= 1 end`,
         // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
         // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
         // outage's incident inside the recovery reconcile's window, since the control plane sends at most three failures per outage.

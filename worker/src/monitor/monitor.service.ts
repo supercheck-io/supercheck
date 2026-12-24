@@ -108,6 +108,7 @@ import {
   type GroupReceipt,
   GROUP_NOTIFICATION_BUSY,
 } from './monitor-evaluator';
+import { markSuperseded, notSuperseded } from './superseded-result';
 import {
   frozenFailureCounters,
   nextOutageKey,
@@ -1462,6 +1463,8 @@ export class MonitorService {
         .select({
           status: schema.monitorCycles.status,
           monitorId: schema.monitorCycles.monitorId,
+          expectedLocations: schema.monitorCycles.expectedLocations,
+          observedLocations: schema.monitorCycles.observedLocations,
         })
         .from(schema.monitorCycles)
         .where(eq(schema.monitorCycles.id, cycleId))
@@ -1473,7 +1476,21 @@ export class MonitorService {
         );
         return false;
       }
-      if (cycle.status !== 'open') return true;
+      if (cycle.status !== 'open') {
+        // The cycle was judged without this result. With several locations the counters live on the monitor instead.
+        if (
+          cycle.status === 'closed' &&
+          cycle.expectedLocations.length === 1 &&
+          !cycle.observedLocations?.includes(location)
+        )
+          await markSuperseded(
+            this.dbService.db,
+            monitorId,
+            cycleId,
+            sql`${schema.monitorResults.details}->>'synthetic' is distinct from 'true'`,
+          );
+        return true;
+      }
       await this.dbService.db
         .insert(schema.monitorCycleArrivals)
         .values({ cycleId, location })
@@ -3257,6 +3274,7 @@ export class MonitorService {
             where: and(
               eq(schema.monitorResults.monitorId, resultData.monitorId),
               eq(schema.monitorResults.location, resultData.location),
+              notSuperseded,
             ),
             orderBy: [desc(schema.monitorResults.checkedAt)],
           });

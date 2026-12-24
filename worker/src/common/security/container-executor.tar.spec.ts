@@ -49,6 +49,91 @@ describe('ContainerExecutorService artifact archives', () => {
   });
   afterEach(() => rmSync(work, { recursive: true, force: true }));
 
+  describe('when the connection to the pod fails', () => {
+    // One exec per call: each step writes what arrived, then the connection closes with or without an exit status.
+    const extractOver = async (
+      steps: Array<{ data?: Buffer; end: string }>,
+    ) => {
+      const calls: number[] = [];
+      const socketService = Object.assign(
+        Object.create(ContainerExecutorService.prototype),
+        {
+          logger: { debug: () => undefined },
+          artifactSocketTimeoutMs: 5000,
+          sleep: async () => undefined,
+          execClient: {
+            exec: async (...args: unknown[]) => {
+              const step = steps[Math.min(calls.length, steps.length - 1)];
+              calls.push(1);
+              if (step.end === '503')
+                throw new Error('Unexpected server response: 503');
+              if (step.end === '403')
+                throw new Error('Unexpected server response: 403');
+              const stdout = args[4] as { write: (data: Buffer) => void };
+              if (step.data) stdout.write(step.data);
+              if (step.end === 'finished')
+                (args[8] as ((status: unknown) => void) | undefined)?.({
+                  status: 'Success',
+                });
+              return {
+                readyState: 3,
+                on: () => undefined,
+                close: () => undefined,
+              };
+            },
+          },
+        },
+      ) as typeof service;
+      const dest = path.join(work, 'dest');
+      const done = socketService
+        .extractPodArtifacts('pod', '/workspace/out', dest, '/workspace')
+        .then(
+          () => null,
+          (error: { message: string }) => error.message,
+        );
+      return {
+        error: await done,
+        calls: calls.length,
+        saved: existsSync(path.join(dest, 'report', 'index.html')),
+      };
+    };
+    const whole = () => archiveOf(path.join(work, 'src'), 'report');
+
+    it.each([
+      ['is refused with a server error', () => ({ end: '503' })],
+      ['ends before the first byte', () => ({ end: 'cut' })],
+      [
+        'ends in the middle',
+        () => ({ data: whole().subarray(0, 700), end: 'cut' }),
+      ],
+    ])('downloads again when it %s', async (_, first) => {
+      expect(
+        await extractOver([first(), { data: whole(), end: 'finished' }]),
+      ).toEqual({ error: null, calls: 2, saved: true });
+    });
+
+    it('does not repeat a refusal that will not change', async () => {
+      expect(await extractOver([{ end: '403' }])).toMatchObject({
+        error: 'Unexpected server response: 403',
+        calls: 1,
+      });
+    });
+
+    it('fails the download when the connection never lasts', async () => {
+      const result = await extractOver([{ end: 'cut' }]);
+      expect(result.error).toContain('before its artifacts were complete');
+      expect(result.calls).toBe(8);
+    });
+
+    it('takes a finished empty answer as no artifacts', async () => {
+      expect(await extractOver([{ end: 'finished' }])).toEqual({
+        error: null,
+        calls: 1,
+        saved: false,
+      });
+    });
+  });
+
   it('extracts regular files and directories', async () => {
     const dest = path.join(work, 'dest');
     await extract(archiveOf(path.join(work, 'src'), 'report'), dest);

@@ -16,6 +16,7 @@ import type { MonitorExecutionResult } from '../monitor/types/monitor-result.typ
 import { BillingHoldService } from './billing-hold.service';
 import { decideMonitorCycle } from './cycle-policy';
 import { nextOutageKey, nextSequenceCounters } from './sequence-counters';
+import { markSuperseded, notSuperseded } from '../monitor/superseded-result';
 
 /** Bounded redelivery: repair backs off by one minute per failed attempt. */
 export const MAX_NOTIFY_ATTEMPTS = 5;
@@ -226,6 +227,7 @@ export class MonitorCycleService {
             and(
               eq(schema.monitorResults.monitorId, cycle.monitorId),
               eq(schema.monitorResults.location, location),
+              notSuperseded,
             ),
           )
           .orderBy(desc(schema.monitorResults.checkedAt))
@@ -279,6 +281,7 @@ export class MonitorCycleService {
         )
         .limit(1);
       if (newer) {
+        await markSuperseded(tx, cycle.monitorId, cycleId);
         await this.finish(tx, cycleId, 'closed', now, {
           closedBy: decision.closedBy,
           resultStatus: decision.status,

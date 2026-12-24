@@ -83,7 +83,8 @@ describe("project-locations actions", () => {
     };
     (mockDb.select as jest.Mock).mockReturnValue(mockSelectChain);
 
-    const deleteWhere = jest.fn().mockResolvedValue(undefined);
+    const stored = [{ locationId: "loc-1" }];
+    const deleteWhere = jest.fn(() => ({ returning: async () => stored }));
     const deleteChain = {
       where: deleteWhere,
     };
@@ -121,5 +122,11 @@ describe("project-locations actions", () => {
       { projectId: targetProjectId, locationId: "loc-2" },
     ]);
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "project_locations_updated", resourceId: targetProjectId, metadata: { locationCodes: ["us-east", "eu-central"] } }));
+
+    // Saving the same choice again changes nothing, so it is not logged.
+    jest.mocked(logAuditEvent).mockClear();
+    stored.push({ locationId: "loc-2" });
+    expect(await setProjectLocationRestrictions(targetProjectId, ["loc-2", "loc-1"])).toEqual({ success: true });
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });

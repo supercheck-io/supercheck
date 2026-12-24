@@ -1522,7 +1522,11 @@ describe('ContainerExecutorService', () => {
         close: jest.fn(),
       });
       (configuredService as any).execClient = {
-        exec: jest.fn().mockResolvedValue(socket),
+        // The last argument receives the command's exit status.
+        exec: jest.fn((...args: unknown[]) => {
+          (args.at(-1) as () => void)();
+          return Promise.resolve(socket);
+        }),
       };
       const waitForExecSocket = jest.spyOn(
         configuredService as any,
@@ -3197,6 +3201,36 @@ describe('ContainerExecutorService', () => {
         // The shared per-run key is not used to carry the abort, so a replacement attempt is not cancelled by it.
         expect(cancellation.clearCancellationSignal).not.toHaveBeenCalled();
       });
+
+      it.each([
+        ['an abort', false],
+        ['a cancel request', true],
+      ])(
+        'keeps deleting after %s while the cluster is away',
+        async (_, asked) => {
+          jest.useFakeTimers();
+          const { executor } = build(asked);
+          delete (executor as any).deleteExecutionJob;
+          (executor as any).ensureKubernetesClients = jest.fn();
+          const remove = jest
+            .fn()
+            .mockRejectedValueOnce(new Error('connect ECONNREFUSED'))
+            .mockRejectedValueOnce(new Error('HTTP-Code: 503'))
+            .mockResolvedValue({});
+          (executor as any).batchApi = { deleteNamespacedJob: remove };
+          const onCancelled = jest.fn();
+          if (!asked) executor.abortRun('run-1');
+          const timer = (executor as any).startKubernetesCancellationPoller(
+            'run-1',
+            'job-1',
+            onCancelled,
+          );
+          await jest.advanceTimersByTimeAsync(10_000);
+          clearInterval(timer);
+          expect(remove).toHaveBeenCalledTimes(3);
+          expect(onCancelled).toHaveBeenCalledTimes(1);
+        },
+      );
 
       it('is consumed once, so a later attempt of the same run is not stopped by it', async () => {
         jest.useFakeTimers();

@@ -290,15 +290,18 @@ export async function PUT(
       .where(eq(tags.id, tagId))
       .returning();
 
-    await logAuditEvent({
-      userId: context.userId,
-      organizationId,
-      action: 'tag_updated',
-      resource: 'tag',
-      resourceId: tagId,
-      metadata: { tagName: updatedTag.name, previousTagName: existingTag[0].name, projectId: project.id, projectName: project.name },
-      success: true,
-    });
+    const { name: previousTagName, color: previousColor } = existingTag[0];
+    if (updatedTag.name !== previousTagName || updatedTag.color !== previousColor) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId,
+        action: 'tag_updated',
+        resource: 'tag',
+        resourceId: tagId,
+        metadata: { tagName: updatedTag.name, previousTagName, color: updatedTag.color, previousColor, projectId: project.id, projectName: project.name },
+        success: true,
+      });
+    }
     return NextResponse.json(updatedTag);
   } catch (error) {
     if (isAuthError(error)) {

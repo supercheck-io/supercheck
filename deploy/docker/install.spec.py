@@ -902,6 +902,7 @@ case "$*" in
     printf 'name: %s\n    host_ip: %s\n' "$project" "$(sed -n 's/^DB_BIND_ADDR=//p' .env | tail -n1)"
     sed -n 's/^DB_USER=/      POSTGRES_USER: /p' .env ;;
   'compose ps -aq postgres') echo pg-id ;;
+  'compose ps --status running -q postgres') [[ -e "$TEST_ROOT/postgres-stopped" ]] || echo pg-id ;;
   'inspect'*Config.Env*) sed -n 's/^DB_USER=/POSTGRES_USER=/p' .env ;;
   'inspect'*) echo postgres:18.6 ;;
   'exec pg-id psql -U scuser '*) exit 2 ;;
@@ -973,6 +974,12 @@ exit 0
     def test_restore_changes_nothing_when_the_database_user_does_not_exist(self):
         self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_USER=postgres\n', 'BETTER_AUTH_SECRET=old\nDB_USER=scuser\n',
                                      'createuser --superuser -U postgres scuser')
+
+    def test_restore_does_not_call_the_database_user_missing_when_postgres_is_stopped(self):
+        # As after a restore that failed part-way.
+        (self.root / 'postgres-stopped').touch()
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_USER=postgres\n', 'BETTER_AUTH_SECRET=old\nDB_USER=scuser\n',
+                                     'sudo docker compose up -d --wait postgres')
 
     def test_restore_knows_every_setting_that_describes_the_server(self):
         settings = re.search(r"^HOST_SETTINGS='(.+)'$", (DEPLOY / 'backup.sh').read_text(), re.M).group(1)

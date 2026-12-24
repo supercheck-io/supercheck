@@ -535,6 +535,8 @@ describe("settings that would be ignored or could never work", () => {
       details: "config.heartbeat.schedule is not supported. Use graceMinutes, cron, timezone",
     });
     expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config })).toEqual({ success: true });
+    // The edit form and the CLI send the whole stored config back.
+    expect(validateMonitorConfiguration({ type: "heartbeat", target: "", config, storedConfig: config, incomingConfig: config })).toEqual({ success: true });
   });
 
   describe("ports Supercheck Cloud cannot reach", () => {

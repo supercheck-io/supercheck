@@ -84,6 +84,13 @@ describe("tag rename", () => {
     mockSelectQueue.push([{ id: TAG, name: "legacy tag", color: "#000000" }], [{ id: TAG, name: "legacy tag" }]);
     expect((await put({ name: "legacy tag", color: "#FFFFFF" })).status).toBe(200);
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ name: "legacy tag", color: "#FFFFFF" }));
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ color: "#FFFFFF", previousColor: "#000000" }) }));
+
+    // Saving the same values again changes nothing, so it is not logged.
+    jest.mocked(logAuditEvent).mockClear();
+    mockSelectQueue.splice(0, Infinity, [{ id: TAG, name: "legacy tag", color: "#FFFFFF" }]);
+    expect((await put({ name: "legacy tag", color: "#FFFFFF" })).status).toBe(200);
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 
   it.each(["red", "#FFF", "#GGGGGG", "#3B82F6; x"])("rejects color %p", async (color) => {

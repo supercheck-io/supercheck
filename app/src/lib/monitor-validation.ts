@@ -436,8 +436,10 @@ export function validateMonitorConfiguration({
         );
       }
       // A misplaced schedule would be ignored and the monitor would expect a ping at its default interval.
+      // A key saved before this rule is sent back by every edit and must not block it.
       const sent = isRecord(incomingConfig) && isRecord(incomingConfig.heartbeat) ? incomingConfig.heartbeat : {};
-      const unknownKey = Object.keys(sent).find((key) => !HEARTBEAT_KEYS.includes(key));
+      const stored = isRecord(storedConfig) && isRecord(storedConfig.heartbeat) ? storedConfig.heartbeat : {};
+      const unknownKey = Object.keys(sent).find((key) => !HEARTBEAT_KEYS.includes(key) && !(key in stored));
       if (unknownKey) {
         return invalid("Invalid monitor configuration", `config.heartbeat.${unknownKey} is not supported. Use ${HEARTBEAT_KEYS.join(", ")}`);
       }

@@ -119,8 +119,8 @@ export type CreateStatusPageIncidentResult =
   | { success: true; message: string; incident: typeof incidents.$inferSelect }
   | IncidentFailure;
 
-/** Posts per status page that may notify its subscribers, across every member and token. */
 const NEWER_AUTOMATIC_OPEN = "A newer automatic incident is already open for this component. Update that one instead.";
+/** Posts per status page that may notify its subscribers, across every member and token. */
 const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
 
 const notifyKey = (statusPageId: string) => `status-page-notify:${statusPageId.toLowerCase()}`;
@@ -548,6 +548,7 @@ export async function updateStatusPageIncident(
     }
 
     // Runs under the incident's lock, so a concurrent change of its notice settings cannot slip past, and a conflict costs nothing.
+    let tookAllowance = false;
     const takeAllowance = async (current: LockedIncident) => {
       // Turning the later start and end notices on counts too, as it does on a maintenance window.
       const turnsNoticesOn = validatedData.maintenanceNotifications === true &&
@@ -560,13 +561,18 @@ export async function updateStatusPageIncident(
       const advice = schedulesNotices && !validatedData.deliverNotifications ? "This post's start and end notices are on, so try again later." : undefined;
       const limited = await notifyLimitFailure(validatedData.statusPageId, advice);
       if (limited) throw new NotifyLimitError(limited);
+      tookAllowance = true;
     };
 
     // A caller that sent no explicit choice restores components only when this update first resolves the incident.
     const toWrite = options?.restoreWhenOpen && existingIncident.status !== "resolved" ? { ...validatedData, restoreComponentStatus: true } : validatedData;
     const result = await db.transaction((tx) =>
       writeStatusPageIncidentUpdate(tx, existingIncident, toWrite, userId, options?.expectedStatus, options?.skipNotifyLimit ? undefined : takeAllowance),
-    );
+    ).catch(async (error) => {
+      // Nothing was posted, so nobody was notified.
+      if (tookAllowance) await refundNotifyAllowance(validatedData.statusPageId);
+      throw error;
+    });
     if (!result) {
       return { success: false, message: "The public incident changed since it was read; refresh and try again" };
     }

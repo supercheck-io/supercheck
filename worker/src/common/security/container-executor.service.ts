@@ -75,10 +75,22 @@ export function isClusterUnavailable(error: unknown): boolean {
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
 }
 
+/** The connection to a pod ended before its command did, so what arrived may be incomplete. */
+class ExecCutError extends Error {}
+
 /** The API server is restarting, changing leader or shedding load: the same call can succeed a moment later. */
 function isTransientClusterError(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
   return (
-    isClusterUnavailable(error) || (error as { code?: unknown })?.code === 429
+    error instanceof ExecCutError ||
+    isClusterUnavailable(error) ||
+    code === 429 ||
+    // A refused exec carries its HTTP status only in the message.
+    (typeof message === 'string' &&
+      /Unexpected server response: (429|5\d\d)/.test(message))
   );
 }
 
@@ -2955,6 +2967,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       '-c',
       `if [ -e ${this.escapeShellArg(sourcePath)} ]; then tar cf - -C ${this.escapeShellArg(sourcePath)} .; fi`,
     ];
+    let finished = false;
     const socket = (await this.execClient!.exec(
       this.executionNamespace,
       podName,
@@ -2964,6 +2977,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       stderr,
       null,
       false,
+      () => {
+        finished = true;
+      },
     )) as unknown as ExecSocket;
 
     await this.waitForExecSocket(
@@ -2971,6 +2987,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       `artifact extraction from pod ${podName}`,
       this.artifactSocketTimeoutMs,
     );
+    // Kubernetes reports the command's exit last; without it the archive may be cut short, or look empty.
+    if (!finished)
+      throw new ExecCutError(
+        `Connection to pod ${podName} closed before its artifacts were complete`,
+      );
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -3056,21 +3077,30 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     onCancelled: () => void,
   ): NodeJS.Timeout {
+    let cancelled = false;
+    let deleting = false;
     const interval = setInterval(() => {
       void (async () => {
+        if (deleting) return;
         try {
-          const aborted = this.consumeAbort(runId);
-          const isCancelled =
-            aborted || (await this.cancellationService.isCancelled(runId));
-          if (!isCancelled) {
-            return;
-          }
+          if (!cancelled) {
+            const aborted = this.consumeAbort(runId);
+            cancelled =
+              aborted || (await this.cancellationService.isCancelled(runId));
+            if (!cancelled || deleting) {
+              return;
+            }
 
-          this.logger.warn(
-            `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
-          );
-          onCancelled();
-          await this.deleteExecutionJob(jobName);
+            this.logger.warn(
+              `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
+            );
+            onCancelled();
+          }
+          deleting = true;
+          // The cluster can be away for a moment: keep trying, or the cancelled run goes on.
+          const deleted = await this.deleteExecutionJob(jobName);
+          deleting = false;
+          if (!deleted) return;
           clearInterval(interval);
           this.activeCancellationIntervals.delete(interval);
         } catch (error) {
@@ -3085,9 +3115,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return interval;
   }
 
-  private async deleteExecutionJob(jobName: string): Promise<void> {
+  /** False when the Job may still exist because the delete failed. */
+  private async deleteExecutionJob(jobName: string): Promise<boolean> {
     if (!jobName) {
-      return;
+      return true;
     }
 
     try {
@@ -3098,17 +3129,17 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         gracePeriodSeconds: 0,
         propagationPolicy: 'Background',
       });
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (
-        !message.includes('404') &&
-        !message.includes('NotFound') &&
-        !message.includes('not found')
-      ) {
-        this.logger.warn(
-          `Failed to delete execution job ${jobName}: ${message}`,
-        );
-      }
+        message.includes('404') ||
+        message.includes('NotFound') ||
+        message.includes('not found')
+      )
+        return true;
+      this.logger.warn(`Failed to delete execution job ${jobName}: ${message}`);
+      return false;
     }
   }
 

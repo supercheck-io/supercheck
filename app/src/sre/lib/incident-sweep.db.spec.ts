@@ -277,6 +277,25 @@ describe("recovery reconcile", () => {
     expect(await statusOf(offId, streakId, metId, oneId)).toEqual({ [offId]: "triggered", [streakId]: "triggered", [metId]: "resolved", [oneId]: "resolved" });
   });
 
+  it("does not read the pass count of a late check that a newer one had already replaced", async () => {
+    // Three real passes, then the leftover of an older failing check; and the reverse.
+    const met = await tenant();
+    await setMonitor(met, "up", 10, { recoveryThreshold: 3 });
+    const metId = await incident(met, { alertMinutesAgo: 30 });
+    const early = await tenant();
+    await setMonitor(early, "up", 10, { recoveryThreshold: 3 });
+    const earlyId = await incident(early, { alertMinutesAgo: 30 });
+    const superseded = { superseded: true } as never;
+    await mockDatabase.insert(schema.monitorResults).values([
+      { monitorId: met.monitorId, checkedAt: minutesAgo(5), status: "up", isUp: true, consecutiveSuccessCount: 3 },
+      { monitorId: met.monitorId, checkedAt: minutesAgo(4), status: "down", isUp: false, consecutiveFailureCount: 1, details: superseded },
+      { monitorId: early.monitorId, checkedAt: minutesAgo(5), status: "up", isUp: true, consecutiveSuccessCount: 1 },
+      { monitorId: early.monitorId, checkedAt: minutesAgo(4), status: "up", isUp: true, consecutiveSuccessCount: 3, details: superseded },
+    ]);
+    expect(await reconcileRecoveries()).toBe(1);
+    expect(await statusOf(metId, earlyId)).toEqual({ [metId]: "resolved", [earlyId]: "triggered" });
+  });
+
   it("finds a joined check whose recovery signal was lost after the check that opened the incident recovered", async () => {
     const t = await tenant();
     // Auto-resolve is off on the joined check only: the check that opened the incident decides.
@@ -386,6 +405,16 @@ describe("unsignalled monitor failures", () => {
   it("opens the incident for a monitor that alerts to channels, with incidents on by default", async () => {
     const t = await tenant();
     await failing(t, { alertConfig: { enabled: true, alertOnFailure: true, failureThreshold: 3, notificationProviders: [randomUUID()] }, failures: 3 });
+    expect(await sweepAndProcess()).toBe(1);
+    expect(await monitorIncidents(t)).toHaveLength(1);
+  });
+
+  it("opens the incident although a late check that a newer one had already replaced is the latest row", async () => {
+    const t = await tenant();
+    await failing(t, { failures: 3 });
+    await mockDatabase.insert(schema.monitorResults).values({
+      monitorId: t.monitorId, checkedAt: new Date(Date.now() - 45_000), status: "up", isUp: true, consecutiveSuccessCount: 1, details: { superseded: true } as never,
+    });
     expect(await sweepAndProcess()).toBe(1);
     expect(await monitorIncidents(t)).toHaveLength(1);
   });

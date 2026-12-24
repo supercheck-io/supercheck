@@ -34,7 +34,8 @@ jest.mock("@/lib/rbac/middleware", () => ({
 jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: jest.fn() }));
 jest.mock("@/lib/webhook-delivery.service", () => ({ sendWebhookVerificationChallenge: jest.fn() }));
 const checkAndIncrement = jest.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({ allowed: true }));
-jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...args: unknown[]) => checkAndIncrement(...args) } }));
+const refund = jest.fn(async (..._args: unknown[]) => undefined);
+jest.mock("@/lib/api-key-rate-limiter", () => ({ apiKeyRateLimiter: { checkAndIncrement: (...args: unknown[]) => checkAndIncrement(...args), refund: (...args: unknown[]) => refund(...args) } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: jest.fn() }));
@@ -1387,6 +1388,10 @@ it("refuses to reopen an automatic incident while a newer one is open for its co
   await mockDatabase.insert(schema.incidents).values({ ...automatic, name: "Second outage", status: "investigating" });
   const result = await updateIncidentStatus({ incidentId: old.id, statusPageId: pageId, status: "monitoring", body: "Again", deliverNotifications: false, restoreComponentStatus: false });
   expect(result).toMatchObject({ success: false, message: "A newer automatic incident is already open for this component. Update that one instead." });
+  // Subscribers got nothing, so a refused post must not use up the page's allowance.
+  expect(refund).not.toHaveBeenCalled();
+  expect((await updateIncidentStatus({ incidentId: old.id, statusPageId: pageId, status: "monitoring", body: "Again", deliverNotifications: true, restoreComponentStatus: false })).success).toBe(false);
+  expect(refund).toHaveBeenCalledTimes(1);
   expect(httpStatusForIncidentFailure(result as never)).toBe(409);
 });
 

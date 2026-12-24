@@ -3695,6 +3695,7 @@ describe('MonitorService', () => {
       const tx = {
         select: (fields?: Record<string, unknown>) => ({
           from: (table: unknown) => ({
+            limit: () => limited([]),
             where: () => ({
               // The order check's subquery; ordering is covered in monitor-group-evaluation.pg.spec.ts.
               groupBy: () => ({ as: () => ({}) }),
@@ -5284,11 +5285,13 @@ describe('MonitorService', () => {
           from: jest.fn().mockReturnThis(),
           where: jest.fn().mockReturnThis(),
           orderBy: jest.fn().mockResolvedValue([]),
-          limit: jest
-            .fn()
-            .mockResolvedValue(
-              rows.map((row) => ({ monitorId: mockMonitor.id, ...row })),
-            ),
+          limit: jest.fn().mockResolvedValue(
+            rows.map((row) => ({
+              monitorId: mockMonitor.id,
+              expectedLocations: group.expectedLocations,
+              ...row,
+            })),
+          ),
         });
       }
 

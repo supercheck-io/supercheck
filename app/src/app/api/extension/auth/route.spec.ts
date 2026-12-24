@@ -139,7 +139,10 @@ describe("Extension auth route", () => {
 
 
   it("allows a recorder to revoke only the key it holds without a session", async () => {
-    const returning = jest.fn(async () => [{ id: 'extension-key', userId: 'user-1' }]);
+    const returning = jest.fn(async () => [
+      { id: 'extension-key', userId: 'user-1', metadata: { organizationId: 'org-1' } },
+      { id: 'older-key', userId: 'user-1', metadata: null },
+    ]);
     const revokeWhere = jest.fn((_condition: SQL) => ({ returning }));
     jest.mocked(db.update).mockReturnValue({ set: () => ({ where: revokeWhere }) } as never);
     const response = await DELETE(new NextRequest('http://localhost/api/extension/auth', { method: 'DELETE', headers: { 'x-api-key': 'ext_test_credential' } }));
@@ -149,7 +152,9 @@ describe("Extension auth route", () => {
     expect(query.sql).toContain('"prefix"');
     expect(query.params).toContain('ext');
     expect(query.params).not.toContain('ext_test_credential');
-    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', action: 'recorder_key_revoked', resourceId: 'extension-key' }));
+    // The audit log is read per organization: without one, the entry would never be seen.
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', organizationId: 'org-1', action: 'recorder_key_revoked', resourceId: 'extension-key' }));
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ organizationId: undefined, resourceId: 'older-key' }));
   });
   beforeEach(() => {
     jest.clearAllMocks();
@@ -422,8 +427,14 @@ describe("Extension auth route", () => {
 
     it("disables the oldest keys beyond the per-user cap when minting", async () => {
       __setLookupRows([1, 2, 3, 4, 5].map((day) => stored(`key-${day}`, day)));
+      const set = jest.fn((_values: unknown) => ({ where: async () => [] }));
+      jest.mocked(db.update).mockReturnValue({ set } as never);
       await POST(postRequest({ clientKeyId: null }));
-      expect(db.update).toHaveBeenCalledTimes(1);
+      expect(set.mock.calls.map(([values]) => values)).toEqual([{ enabled: false }, { metadata: { organizationId: "org-1" } }]);
+      expect(jest.mocked(logAuditEvent).mock.calls.map(([event]) => [event.action, event.organizationId, event.resourceId])).toEqual([
+        ["recorder_key_created", "org-1", "key-new"],
+        ["recorder_key_revoked", "org-1", "key-1"],
+      ]);
     });
 
     it("serialises concurrent connects per user so only one key is minted", async () => {

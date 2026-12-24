@@ -2,7 +2,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import type { LocationConfig, MonitorConfig, MonitoringLocation } from "@/db/schema";
 import { monitors, monitorResults } from "@/db/schema";
 import { db } from "@/utils/db";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { queueLogger as logger } from "@/lib/queue";
 import { getFirstVisibleProjectRestrictionCode } from "@/lib/location-registry";
 import { resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
@@ -44,7 +44,7 @@ export async function recordSchedulingFailure(
 
     // Read the latest result to maintain consecutive failure counting
     const lastResult = await db.query.monitorResults.findFirst({
-      where: eq(monitorResults.monitorId, monitorId),
+      where: and(eq(monitorResults.monitorId, monitorId), sql`${monitorResults.details} -> 'superseded' is distinct from 'true'::jsonb`),
       orderBy: [desc(monitorResults.checkedAt)],
       columns: {
         location: true,

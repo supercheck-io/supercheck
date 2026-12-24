@@ -1,9 +1,10 @@
 import { isMonitorInMaintenance } from './maintenance';
 import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNotNull, isNull, sql, inArray } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, inArray } from 'drizzle-orm';
 import { liveMonitor } from '../db/deletion-visibility';
 import type { z } from 'zod';
+import { markSuperseded, notSuperseded } from './superseded-result';
 import { DbService } from '../db/db.service';
 import * as schema from '../db/schema';
 import type {
@@ -556,7 +557,10 @@ export class MonitorEvaluator {
             })
           : undefined) ??
         (await this.dbService.db.query.monitorResults.findFirst({
-          where: eq(schema.monitorResults.monitorId, monitorId),
+          where: and(
+            eq(schema.monitorResults.monitorId, monitorId),
+            notSuperseded,
+          ),
           orderBy: [desc(schema.monitorResults.checkedAt)],
         }));
     }
@@ -979,16 +983,22 @@ export class MonitorEvaluator {
     );
   }
 
-  /** The group behind the monitor's current status. A single-location monitor stores no group ID, only its check time. */
+  /**
+   * The group behind the monitor's current status. A check from one location stores no group ID, only its check time;
+   * an ID from when the monitor had several locations stays in the config, so it is not read then.
+   */
   private async lastEvaluatedGroupId(
     tx: Parameters<Parameters<DbService['db']['transaction']>[0]>[0],
     monitor: typeof schema.monitors.$inferSelect,
+    multiLocation: boolean,
   ): Promise<string | null | undefined> {
-    const stored = (
-      monitor.config as {
-        aggregatedAlertState?: { executionGroupId?: string };
-      } | null
-    )?.aggregatedAlertState?.executionGroupId;
+    const stored = multiLocation
+      ? (
+          monitor.config as {
+            aggregatedAlertState?: { executionGroupId?: string };
+          } | null
+        )?.aggregatedAlertState?.executionGroupId
+      : undefined;
     if (stored || !monitor.lastCheckAt) return stored;
     const [last] = await tx
       .select({ groupId: schema.monitorResults.executionGroupId })
@@ -1084,9 +1094,14 @@ export class MonitorEvaluator {
       // status. Compared by each group's earliest check start (checkedAt is when it finished), since
       // checkedAt and lastCheckAt can be a slow region's, and a slow cycle can finish after a later one began.
       // Only regions both groups have count: a group missing its prompt region would look later than it was.
+      // With none in common (the monitor moved to another location) the groups are compared as a whole.
       // shortcut: a group whose every region was retried after a network error or lost its worker looks later than
       // it was; store each check's start time if that shows up.
-      const lastGroupId = await this.lastEvaluatedGroupId(tx, monitor);
+      const lastGroupId = await this.lastEvaluatedGroupId(
+        tx,
+        monitor,
+        this.isMultiLocationEvaluation(monitor.config, resultCount),
+      );
       if (lastGroupId && lastGroupId !== executionGroupId) {
         const startedAt = (groupId: string) =>
           sql`min(${schema.monitorResults.checkedAt} - make_interval(secs => coalesce(${schema.monitorResults.responseTimeMs}, 0) / 1000.0)) filter (where ${schema.monitorResults.executionGroupId} = ${groupId})`;
@@ -1109,10 +1124,11 @@ export class MonitorEvaluator {
           .as('starts');
         const [order] = await tx
           .select({
-            older: sql<boolean>`min(${starts.current}) < min(${starts.last})`,
+            older: sql<boolean>`coalesce(
+              min(${starts.current}) filter (where ${starts.last} is not null) < min(${starts.last}) filter (where ${starts.current} is not null),
+              min(${starts.current}) < min(${starts.last}))`,
           })
           .from(starts)
-          .where(and(isNotNull(starts.current), isNotNull(starts.last)))
           .limit(1);
         if (order?.older) {
           this.logger.warn(
@@ -1124,6 +1140,7 @@ export class MonitorEvaluator {
               checkedAt: checkedAt.toISOString(),
             }),
           );
+          await markSuperseded(tx, monitorId, executionGroupId);
           return null;
         }
       }
