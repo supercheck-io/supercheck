@@ -16,6 +16,7 @@ import { normalizeAlertConfig } from '../utils/alert-config.js'
 import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
+import { compactLocationConfig } from '../utils/location-config.js'
 import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
 import { statusPageToDefinition } from '../utils/status-pages.js'
 import { detectPackageManager, ensurePackageJson, installDependencies } from '../utils/package-manager.js'
@@ -468,19 +469,10 @@ export function buildMonitorDefinitions(
 
       // Clean up locationConfig: remove defaults, drop if empty/disabled
       if (config.locationConfig && typeof config.locationConfig === 'object') {
-        const loc = { ...(config.locationConfig as Record<string, unknown>) }
-        const hasLocations = Array.isArray(loc.locations) && (loc.locations as string[]).length > 0
-        if (!loc.enabled || !hasLocations) {
-          // Disabled or no locations — remove entirely
-          delete config.locationConfig
-        } else {
-          // Remove default values to reduce noise
-          if (loc.enabled === true) delete loc.enabled
-          if (loc.strategy === 'majority') delete loc.strategy
-          if (loc.threshold === 50) delete loc.threshold
-          config.locationConfig = Object.keys(loc).length > 0 ? loc : undefined
-          if (!config.locationConfig) delete config.locationConfig
-        }
+        const loc = config.locationConfig as Record<string, unknown>
+        const compact = loc.enabled ? compactLocationConfig(loc) : undefined
+        if (compact) config.locationConfig = compact
+        else delete config.locationConfig
       }
 
       if (Object.keys(config).length > 0) def.config = config

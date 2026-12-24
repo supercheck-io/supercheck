@@ -50,6 +50,7 @@ import {
   trackInFlight,
 } from '../../common/shutdown-intake';
 import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-executor.service';
+import { replaceNul } from '../../common/utils/replace-nul';
 import { TIMEOUTS } from '../../common/constants/timeouts.constants';
 
 type K6Task = K6ExecutionTask;
@@ -349,12 +350,13 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         );
 
       // Execute k6
-      const result = await this.k6ExecutionService.runK6Test(taskData);
+      const rawResult = await this.k6ExecutionService.runK6Test(taskData);
       // Meter only container run time evidenced by Kubernetes.
-      const billableMs = result.billableMs ?? 0;
+      const billableMs = rawResult.billableMs ?? 0;
       observedBillableMs = billableMs;
-      containerStarted = result.containerStarted === true || billableMs > 0;
-      observedVirtualUsers = result.billingVirtualUsers;
+      containerStarted = rawResult.containerStarted === true || billableMs > 0;
+      observedVirtualUsers = rawResult.billingVirtualUsers;
+      const result = replaceNul(rawResult);
 
       // Log execution result
       this.logger.log(

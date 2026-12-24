@@ -333,13 +333,13 @@ describe("Recordings API Route", () => {
       where: jest.fn().mockReturnThis(),
       limit: jest.fn().mockResolvedValue(result),
     });
-    const post = (script: string) => POST(
+    const post = (script: string, name = "Recording") => POST(
       new NextRequest("http://localhost/api/recordings", {
         method: "POST",
         headers: { "X-API-Key": "ext-test", "content-type": "application/json" },
         body: JSON.stringify({
           projectId,
-          name: "Recording",
+          name,
           script,
           metadata: { recordedAt: new Date().toISOString(), duration: 1, stepsCount: 1, baseUrl: "https://example.com" },
         }),
@@ -350,11 +350,12 @@ describe("Recordings API Route", () => {
     beforeEach(() => {
       projectQuery = rows([{ id: projectId, name: "P", organizationId: "org" }]);
       mockDb.select
+        .mockReset()
         .mockReturnValueOnce(rows([{ id: "key", userId: "user-1", prefix: "ext", banned: false, banExpires: null }]))
         .mockReturnValueOnce(projectQuery);
       const { resolveProjectPermissionContext, checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware");
-      resolveProjectPermissionContext.mockResolvedValueOnce({ userId: "user-1", organizationId: "org", project: { id: projectId, userRole: "project_editor" } });
-      checkPermissionWithContext.mockReturnValueOnce(true);
+      resolveProjectPermissionContext.mockReset().mockResolvedValueOnce({ userId: "user-1", organizationId: "org", project: { id: projectId, userRole: "project_editor" } });
+      checkPermissionWithContext.mockReset().mockReturnValueOnce(true);
     });
 
     it("only saves into active projects", async () => {
@@ -379,6 +380,13 @@ describe("Recordings API Route", () => {
       projectQuery.limit.mockResolvedValue([]);
       const response = await post("import { test } from '@playwright/test';");
       expect(response.status).toBe(404);
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
+
+    it.each([["   ", "Name is required"], ["a\u0000b", "Name cannot contain NUL characters"]])("rejects the name %j", async (name, message) => {
+      const response = await post("import { test } from '@playwright/test';", name);
+      expect(response.status).toBe(400);
+      expect((await response.json()).details).toEqual([{ field: "name", message }]);
       expect(mockDb.insert).not.toHaveBeenCalled();
     });
 

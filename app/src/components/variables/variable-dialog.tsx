@@ -246,7 +246,7 @@ export function VariableDialog({
     }
 
     if (formData.description.length > 300) {
-      newErrors.description = "Description must be less than 300 characters";
+      newErrors.description = "Description must be at most 300 characters";
     }
 
     setErrors(newErrors);

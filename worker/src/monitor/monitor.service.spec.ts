@@ -3294,6 +3294,27 @@ describe('MonitorService', () => {
       expect(aggregate).not.toHaveBeenCalled();
       await expect(service['saveMonitorResultToDb'](row)).resolves.toBe(true);
     });
+    it('saves a result whose output holds NUL characters, which Postgres cannot store', async () => {
+      const save = jest
+        .spyOn(service as any, 'saveMonitorResultToDb')
+        .mockResolvedValue(true);
+      jest.spyOn(service, 'saveMonitorResults').mockResolvedValue(undefined);
+      await service.saveDistributedMonitorResult(
+        {
+          monitorId: mockMonitor.id,
+          location: 'eu',
+          checkedAt: new Date(),
+          status: 'down',
+          isUp: false,
+          details: { errorMessage: 'Response: a\u0000b' },
+        },
+        {},
+      );
+      expect(save.mock.calls[0][0]).toMatchObject({
+        checkedAt: expect.any(Date),
+        details: { errorMessage: 'Response: a\uFFFDb' },
+      });
+    });
     it('drops the result of a monitor deleted mid-check (FK violation) without retrying, evaluating or throwing', async () => {
       const fkError = Object.assign(new Error('Failed query'), {
         cause: Object.assign(

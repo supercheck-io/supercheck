@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Too many deployments recorded. Try again shortly." }, { status: 429, headers: { "Retry-After": String(retryAfter) } });
   }
 
-  const read = await readJsonBody(request, MAX_BODY_BYTES, { rejectNul: true });
+  const read = await readJsonBody(request, MAX_BODY_BYTES);
   if (read instanceof NextResponse) return read;
   const parsed = recordDeploymentSchema.safeParse(read.body);
   if (!parsed.success) {

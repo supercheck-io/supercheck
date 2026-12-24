@@ -9,7 +9,7 @@ export function buildInvitationProjectInfo(role: string, projectNames: string[])
     projectInfo = `You'll have ${permission} permissions in the following projects: ${projectNames.join(", ")}.`;
   }
   if (roleRequiresProjectAssignments) {
-    projectInfo += " Other active projects in this team remain visible with read-only access.";
+    projectInfo += " Other projects in the organization stay hidden.";
   }
   return projectInfo;
 }

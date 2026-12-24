@@ -77,6 +77,9 @@ async function sendToBackground(message: unknown): Promise<unknown> {
             reason: 'Extension was updated. Please refresh the page.'
           });
           reject(new Error(chrome.runtime.lastError.message));
+        } else if (response?.success === false) {
+          // The background answered, but could not do what was asked.
+          reject(new Error(response.error || 'The recorder could not complete the request.'));
         } else {
           resolve(response);
         }

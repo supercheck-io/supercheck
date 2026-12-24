@@ -60,7 +60,7 @@ const recordingSchema = z.object({
   name: z
     .string()
     .min(1, "Name is required")
-    .max(255, "Name must be less than 255 characters")
+    .max(255, "Name must be at most 255 characters")
     .transform((val) => val.trim()),
   script: z
     .string()
@@ -74,7 +74,10 @@ const recordingSchema = z.object({
     browserInfo: z.string().optional(),
     extensionVersion: z.string().optional(),
   }),
-});
+})
+  // Checked after the name is trimmed.
+  .refine(({ name }) => name !== "", { path: ["name"], message: "Name is required" })
+  .refine(({ name }) => !name.includes("\0"), { path: ["name"], message: "Name cannot contain NUL characters" });
 
 /**
  * POST /api/recordings
@@ -175,7 +178,7 @@ export async function POST(request: NextRequest) {
     // ========================================
     // REQUEST VALIDATION
     // ========================================
-    const read = await readJsonBody(request, MAX_SCRIPT_BODY_BYTES);
+    const read = await readJsonBody(request, MAX_SCRIPT_BODY_BYTES, { nul: "keep" });
     if (read instanceof NextResponse) return read;
     const body = read.body;
 

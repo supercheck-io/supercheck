@@ -15,6 +15,9 @@ import {
   ORG_DETAILS_QUERY_KEY, ORG_MEMBERS_QUERY_KEY, ORG_PROJECTS_QUERY_KEY,
   fetchOrgDetails, fetchOrgMembers, fetchOrgProjects,
 } from "@/hooks/use-organization";
+import { canManageOrganization } from "@/lib/rbac/client-permissions";
+import { normalizeRole } from "@/lib/rbac/role-normalizer";
+
 const STALE_TIME = {
   INFINITE: Infinity,
   LONG: 5 * 60 * 1000,    // 5 min
@@ -50,7 +53,7 @@ export function DataPrefetcher() {
     const prefetched = didPrefetch.current;
     prefetched.sidebar = true;
 
-    const projectId = currentProject.id;
+    const { id: projectId, userRole } = currentProject;
     const prefetch = (qk: readonly unknown[], fn: () => Promise<unknown>, st: number) =>
       queryClient.prefetchQuery({ queryKey: qk, queryFn: fn, staleTime: st });
     const fetchWithProject = (endpoint: string) => async () => {
@@ -78,8 +81,11 @@ export function DataPrefetcher() {
       prefetch(getNotificationProvidersQueryKey(projectId), () => fetchNotificationProviders(projectId), STALE_TIME.LONG);
       // No org stats here: it counts every resource in the org, 403s for non-admins, and only the org admin
       // page reads it (its sidebar link prefetches it on hover).
-      prefetch(ORG_DETAILS_QUERY_KEY, fetchOrgDetails, STALE_TIME.LONG);
-      prefetch(ORG_MEMBERS_QUERY_KEY, fetchOrgMembers, STALE_TIME.LONG);
+      // Same page, and 403 for everyone else: organization details and members.
+      if (canManageOrganization(normalizeRole(userRole))) {
+        prefetch(ORG_DETAILS_QUERY_KEY, fetchOrgDetails, STALE_TIME.LONG);
+        prefetch(ORG_MEMBERS_QUERY_KEY, fetchOrgMembers, STALE_TIME.LONG);
+      }
       prefetch(ORG_PROJECTS_QUERY_KEY, fetchOrgProjects, STALE_TIME.LONG);
     };
 

@@ -51,9 +51,12 @@ const scheduleFields = {
   monthDay: z.number().int().nullish(),
 };
 
+const titleSchema = z.string().trim().min(1, "Title is required").max(200, "Title must be at most 200 characters");
+const descriptionSchema = z.string().trim().max(2000, "Description must be at most 2000 characters");
+
 export const windowInputSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(200),
-  description: z.string().trim().max(2000).nullish(),
+  title: titleSchema,
+  description: descriptionSchema.nullish(),
   scope: z.enum(["project", "services", "monitors"]),
   targets: targetsSchema.default({ serviceIds: [], monitorIds: [] }),
   ...scheduleFields,
@@ -64,8 +67,8 @@ export const windowInputSchema = z.object({
   notifySubscribers: z.boolean().default(false),
 });
 export const windowUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(200).optional(),
-  description: z.string().trim().max(2000).nullish(),
+  title: titleSchema.optional(),
+  description: descriptionSchema.nullish(),
   scope: z.enum(["project", "services", "monitors"]).optional(),
   targets: targetsSchema.optional(),
   ...Object.fromEntries(Object.entries(scheduleFields).map(([key, schema]) => [key, schema.optional()])) as {

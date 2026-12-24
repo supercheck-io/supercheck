@@ -33,9 +33,9 @@ export function rateLimitResponse(result: SreRateLimitResult): NextResponse | nu
 
 export const MAX_BODY_BYTES = 64 * 1024;
 
-/** Reads a JSON object body under the 64 KB cap (empty is `{}`); returns a response on failure. */
+/** Reads a JSON object body under the 64 KB cap (empty is `{}`, and NUL characters from scanned pages are replaced); returns a response on failure. */
 export async function readJsonBody(request: NextRequest): Promise<{ body: unknown } | NextResponse> {
-  return readCappedJsonBody(request, MAX_BODY_BYTES, { optional: true });
+  return readCappedJsonBody(request, MAX_BODY_BYTES, { optional: true, nul: "replace" });
 }
 
 /** Auth + path project + one permission. Returns the context or the response to send. */

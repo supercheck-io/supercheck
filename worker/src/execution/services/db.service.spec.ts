@@ -32,6 +32,20 @@ describe('blocked runs', () => {
   });
 });
 
+describe('error details', () => {
+  it('replace NUL characters, so a test error that holds one still saves the final status', async () => {
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
+    const service = new DbService(
+      { update: () => ({ set }) } as never,
+      {} as never,
+    );
+    await service.updateRunStatus('run-id', 'failed', '1s', 'bad \u0000 byte');
+    expect(set.mock.calls[0][0].errorDetails).toBe('bad \uFFFD byte');
+  });
+});
+
 describe('blocked run duration', () => {
   it('records no queue-time duration for a run that never executed', async () => {
     const set = jest.fn((_data: Record<string, unknown>) => ({

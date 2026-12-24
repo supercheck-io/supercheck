@@ -20,6 +20,7 @@ import type api from '../types/types';
 import type * as channels from '../protocol/channels';
 import { Page } from 'playwright-core/lib/client/page';
 import type { BrowserContext } from 'playwright-core/lib/client/browserContext';
+import type { Selectors } from 'playwright-core/lib/client/selectors';
 import type { Mode } from '@recorder/recorderTypes';
 import fs from '../shims/fs';
 
@@ -30,6 +31,7 @@ function from<T>(obj: any): T {
 export class Crx extends ChannelOwner<channels.CrxChannel> implements api.Crx {
 
   readonly fs: api.CrxFs = fs;
+  _selectors!: Selectors;
 
   private _crxAppPromise?: Promise<CrxApplication>;
   private _incognitoCrxPromise?: Promise<CrxApplication>;
@@ -55,6 +57,14 @@ export class Crx extends ChannelOwner<channels.CrxChannel> implements api.Crx {
   private async _start(options: channels.CrxStartOptions, onClose: () => void) {
     const crxApp = from<CrxApplication>((await this._channel.start(options ?? {})).crxApplication);
     crxApp.on('close', onClose);
+
+    // Contexts created by a browser type are registered by it; ours would miss the test ID attribute.
+    const context = crxApp.context() as unknown as BrowserContext;
+    this._selectors._contextsForSelectors.add(context);
+    crxApp.on('close', () => this._selectors._contextsForSelectors.delete(context));
+    const { testIdAttributeName } = this._selectors._withSelectorOptions({});
+    if (testIdAttributeName)
+      await context._channel.setTestIdAttributeName({ testIdAttributeName });
     return crxApp;
   }
 

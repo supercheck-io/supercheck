@@ -329,6 +329,23 @@ describe("monitor-scheduler", () => {
     expect(mockInsertValues).toHaveBeenCalledWith(expect.objectContaining({ location: "eu-central", isUp: false }));
   });
 
+  it("records an enqueue failure once, only when no retry is left", async () => {
+    mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
+    (getQueues as jest.Mock).mockResolvedValue({ monitorExecutionQueue: { "eu-central": {} } });
+    (partitionMonitorLocationsByAvailability as jest.Mock).mockResolvedValue({ enqueuedLocations: ["eu-central"], skippedLocations: [] });
+    (enqueueMonitorLocationJobs as jest.Mock).mockRejectedValue(new Error("Connection is closed."));
+    const attempt = (attemptsMade: number) =>
+      processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" }, attemptsMade, opts: { attempts: 3 } } as never);
+    for (const attemptsMade of [0, 1]) {
+      await expect(attempt(attemptsMade)).rejects.toThrow("Connection is closed.");
+      expect(mockUpdateSet).not.toHaveBeenCalled();
+      expect(mockInsertValues).not.toHaveBeenCalled();
+    }
+    await expect(attempt(2)).rejects.toThrow("Connection is closed.");
+    expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: "down" }));
+    expect(mockInsertValues).toHaveBeenCalledTimes(1);
+  });
+
   it("retries on a database read failure without recording the monitor as down", async () => {
     mockMonitorsFindFirst.mockRejectedValueOnce(new Error("connection pool exhausted"));
     await expect(processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" } } as never)).rejects.toThrow("connection pool exhausted");

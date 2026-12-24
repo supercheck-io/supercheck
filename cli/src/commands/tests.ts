@@ -1,5 +1,5 @@
 import { waitForRun } from '../utils/wait.js'
-import { parseIntStrict } from '../utils/number.js'
+import { parseIdleTimeout, parseIntStrict } from '../utils/number.js'
 import { Command } from 'commander'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -38,6 +38,11 @@ function requireApiTestType(input: string, optionName: string): ApiTestType {
     )
   }
   return normalized
+}
+
+/** The app requires a script too: an empty test could only fail. */
+function assertScriptNotEmpty(script: string, filePath: string): void {
+  if (!script.trim()) throw new CLIError(`${filePath} is empty. A test needs a script.`, ExitCode.ConfigError)
 }
 
 function refuseLocalAgent(script: string, name: string): void {
@@ -273,6 +278,7 @@ testCommand
     } catch {
       throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.ConfigError)
     }
+    assertScriptNotEmpty(script, filePath)
 
     const typeArg = options.type || scriptTestType(script) || inferTestType(options.file) || 'playwright'
 
@@ -349,6 +355,8 @@ testCommand
       } catch {
         throw new CLIError(`Cannot read file: ${filePath}`, ExitCode.ConfigError)
       }
+
+      assertScriptNotEmpty(raw, filePath)
 
       // The header only sets the type when --type is absent; without either, update leaves the type alone.
       const headerType = readScriptMetadata(raw, 'type')
@@ -592,8 +600,9 @@ export const isTerminalTestStatus = ({ data }: { data: unknown }): boolean => {
 testCommand
   .command('status <id>')
   .description('Stream live status events for a test')
-  .option('--idle-timeout <seconds>', 'Abort if no data received within this period', '60')
+  .option('--idle-timeout <seconds>', 'Abort if no data arrives for this many seconds (min 10)', '60')
   .action(async (id: string, options: { idleTimeout: string }) => {
+    const idleTimeoutMs = parseIdleTimeout(options.idleTimeout)
     await getSse(`/api/test-status/events/${encodeURIComponent(id)}`, ({ data }) => {
       const record = typeof data === 'object' && data !== null ? data as Record<string, unknown> : {}
       if (getOutputFormat() === 'json') logger.output(JSON.stringify(record))
@@ -604,7 +613,7 @@ testCommand
       }
       if (status === 'passed') return false
     }, {
-      idleTimeoutMs: Math.max(Number(options.idleTimeout) || 60, 10) * 1000,
+      idleTimeoutMs,
       isTerminal: isTerminalTestStatus,
     })
   })

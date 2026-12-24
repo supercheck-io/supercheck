@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
       return unauthorized();
     }
 
-    const read = await readCappedJson(request, MAX_PRIVATE_AGENT_RESULT_BYTES);
+    const read = await readCappedJson(request, MAX_PRIVATE_AGENT_RESULT_BYTES, { nul: "replace" });
     if (read.tooLarge) {
       return NextResponse.json({ error: "Job result payload too large" }, { status: 413 });
     }
