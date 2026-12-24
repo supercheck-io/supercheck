@@ -3708,8 +3708,10 @@ describe('ContainerExecutorService', () => {
         'pod',
         '/tmp/run',
       ).catch((e: unknown) => e);
-      expect(error).toBeInstanceOf(Error);
       expect(error).not.toBeInstanceOf(ExecutionOutputError);
+      expect(error).toEqual(
+        new Error('The report files could not be copied from the runner'),
+      );
     });
 
     it('counts a stuck exec connection as the cluster being unavailable', async () => {
