@@ -159,8 +159,7 @@ export async function processScheduledMonitor(
       );
       throw error;
     }
-    // Record every other enqueue failure so the monitor cannot remain falsely up, but only once the retries are used up:
-    // a short Redis failure that the next attempt survives is not downtime, and one missed check is one failure.
+    // Once the retries are used up: records a location setup error, and only logs a failure of our own.
     if (finalAttempt) {
       await recordSchedulingFailure(executionJobData.monitorId, error instanceof Error ? error.message : String(error));
     }

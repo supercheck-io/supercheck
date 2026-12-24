@@ -5,10 +5,11 @@ import { db } from "@/utils/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { queueLogger as logger } from "@/lib/queue";
 import { getFirstVisibleProjectRestrictionCode } from "@/lib/location-registry";
-import { resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
+import { isMonitorLocationResolutionError, resolveDefaultMonitorLocations, resolveMonitorLocations } from "@/lib/monitor-location-routing";
 
 /**
- * Mark a monitor as DOWN when the scheduler cannot enqueue execution jobs.
+ * Mark a monitor as DOWN when its location setup leaves nowhere to run it, which the customer has to fix.
+ * Any other failure to enqueue (Redis, database) is ours: the target was not checked, so nothing is recorded.
  *
  * In addition to updating the monitor status, we insert a monitor_results row
  * for the monitor's first configured location. Per-location failure history
@@ -22,6 +23,10 @@ export async function recordSchedulingFailure(
   monitorId: string,
   errorMessage: string
 ): Promise<void> {
+  if (!isMonitorLocationResolutionError(errorMessage)) {
+    logger.error({ monitorId, errorMessage }, "Monitor check could not be queued; status left unchanged");
+    return;
+  }
   try {
     const now = new Date();
 
