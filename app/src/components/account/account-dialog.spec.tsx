@@ -52,7 +52,7 @@ describe("AccountDialog", () => {
   it("says why a name is refused, by the same rule as the server", () => {
     render(<AccountDialog open onOpenChange={jest.fn()} />);
     const input = screen.getByLabelText("Name");
-    fireEvent.change(input, { target: { value: "Ada 2" } });
+    fireEvent.change(input, { target: { value: "Ada_2" } });
     expect(screen.getByRole("alert")).toHaveTextContent("Name can only contain letters");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     fireEvent.change(input, { target: { value: "José Müller" } });

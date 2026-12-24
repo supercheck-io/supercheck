@@ -33,6 +33,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Stricter API and MCP input.** Fields and arguments that Supercheck does not know are now refused with a clear error instead of being ignored. This covers MCP tool arguments, new maintenance windows and incidents, and heartbeat settings. Unknown filter values for requirements, and status page languages that are not available, are refused too.
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
 - **Ports Supercheck Cloud cannot reach.** A new monitor on port 2379, 2380, 6443, 9100, 9345, 10250 or 10255 is now refused on Supercheck Cloud. It would always have been reported as down.
+- **Names and passwords.** The rules for a new password (8 to 128 characters with an uppercase letter, a lowercase letter and a number) now also apply when it is set through the API, and sign-up says at once what is missing. Names can use letters of any language, but no web addresses. Existing passwords and names keep working.
 
 ### Fixed
 
@@ -200,6 +201,17 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Test page.** When a test cannot be loaded, the page now says so and offers a retry, instead of saying that the test does not exist.
 - **Choosing requirements from a document.** A click on the checkbox of a found requirement now selects or clears it. Only a click beside the checkbox worked.
 - **Long text in Copilot.** A long link or ID in a Copilot message now wraps instead of running out of the message. In dark mode, **Load earlier messages** is no longer see-through.
+- **Edits by two people.** When someone else changed a monitor, a requirement or the same status page setting after you opened it, your save is now refused and your text stays. It used to undo their change without a word. `PUT /api/monitors/{id}` offers the same check with `expectedUpdatedAt`.
+- **Invitations to several projects.** An invitation still works when one of its projects has been deleted.
+- **Unsaved status page settings.** What you typed in **Settings** stays when you look at another tab of the status page.
+- **Subscribing twice to a status page.** Subscribing by email now gives the same answer for every address, and says how to change an existing subscription. It used to announce an email that never came.
+- **Subscribe errors in the page's language.** When a subscription is refused, the status page says why in its own language. In Arabic, the **Subscribe** dialog runs from right to left.
+- **Status pages on a phone.** Components, status updates and subscribers no longer make the page scroll sideways.
+- **Sign-up after a lost connection.** The sign-up form shows an error and can be sent again. It used to hang.
+- **Removed members.** Someone who is removed from an organization while signed in is told that access is denied, instead of getting a server error.
+- **Renamed notification channels.** A channel renamed through the API or CLI keeps its new name when you open or save it in the app.
+- **App URL in project setup.** Setup no longer moves on with an address that is not valid.
+- **Viewers and requirements.** The requirement form no longer lets viewers fill in a form they cannot save.
 
 ### Security
 

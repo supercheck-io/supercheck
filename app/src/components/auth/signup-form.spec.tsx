@@ -91,7 +91,7 @@ describe("SignupForm validation", () => {
   };
 
   it.each([
-    ["Jose2", "Passw0rdX", /Name can only contain letters/],
+    ["Jose <2>", "Passw0rdX", /Name can only contain letters/],
     ["   ", "Passw0rdX", /Name is required/],
     ["José Müller", "alllowercase", /Password must contain/],
   ])("does not submit the name %p with the password %p", async (name, password, message) => {

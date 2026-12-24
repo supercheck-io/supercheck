@@ -36,8 +36,9 @@ export const passwordSchema = z
   );
 
 /**
- * Name validation schema: letters and marks of any language. The length is checked before
- * trimming, because the server stores the name as it was sent.
+ * A person's name in any language. Names appear in emails to other people, such as invitations, so nothing that
+ * a mail app would turn into a link is accepted. The length is checked before trimming, because the server stores
+ * the name as it was sent.
  */
 export const nameSchema = z
   .string()
@@ -46,9 +47,11 @@ export const nameSchema = z
   .min(1, "Name is required")
   .min(2, "Name must be at least 2 characters")
   .regex(
-    /^(?=.*\p{L})[\p{L}\p{M}\s\-'’]+$/u,
-    "Name can only contain letters, spaces, hyphens, and apostrophes"
-  );
+    // With the joiners of Persian and Indic names (U+200C, U+200D) and the Catalan middle dot.
+    /^(?=.*\p{L})[\p{L}\p{M}\p{N}\p{Zs}\u200C\u200D\-'’.,()·]+$/u,
+    "Name can only contain letters, numbers, spaces, hyphens, apostrophes, periods, commas and parentheses"
+  )
+  .regex(/^(?!.*\.[\p{L}\p{M}\p{N}]{2})/u, "Put a space after the period in your name");
 
 /**
  * Login form schema
