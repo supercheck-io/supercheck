@@ -97,7 +97,7 @@ export function SignupForm({
       email: inviteData?.email || "",
       password: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   // Update email field when inviteData changes

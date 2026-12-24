@@ -102,6 +102,17 @@ describe("SignupForm validation", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  // An error that only goes away on blur moves the button out from under the click that causes the blur.
+  it("removes an error as soon as the text is corrected, before the field loses focus", async () => {
+    render(<SignupForm {...baseProps} onSubmit={jest.fn()} inviteToken={null} inviteData={null} isSelfHosted />);
+    const password = screen.getByLabelText("Create password");
+    fireEvent.change(password, { target: { value: "alllowercase" } });
+    fireEvent.blur(password);
+    expect(await screen.findByText(/Password must contain/)).toBeInTheDocument();
+    fireEvent.change(password, { target: { value: "Passw0rdX" } });
+    await waitFor(() => expect(screen.queryByText(/Password must contain/)).not.toBeInTheDocument());
+  });
+
   it("submits the checked values", async () => {
     const onSubmit = jest.fn();
     render(<SignupForm {...baseProps} onSubmit={onSubmit} inviteToken={null} inviteData={null} isSelfHosted />);
