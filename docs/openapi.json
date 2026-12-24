@@ -18319,6 +18319,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "409": {
+            "description": "A newer automatic incident is already open for this component; update that one instead"
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },

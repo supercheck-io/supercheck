@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // Permission denials ask whether the organization is pending deletion; these specs run without a database.
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/org-state", () => {
   const overrides: Record<string, unknown> = {
     isOrgPendingDeletion: async () => false,
@@ -50,6 +51,7 @@ import { NextRequest } from "next/server";
 import { requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { DELETE } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 
 const TAG = "66666666-6666-4666-8666-666666666666";
 const authCtx = { userId: "u", organizationId: "o", project: { id: "p", name: "P" } };
@@ -118,5 +120,12 @@ describe("DELETE /api/tags/[id]", () => {
     expect(res.status).toBe(200);
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockFor).toHaveBeenCalledWith("update");
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ organizationId: "o", action: "tag_deleted", resourceId: TAG, metadata: expect.objectContaining({ tagName: "prod" }) }));
+  });
+
+  it("records nothing for a tag that is still in use", async () => {
+    queue(1, 0, 0);
+    expect((await DELETE(req(), params())).status).toBe(409);
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });

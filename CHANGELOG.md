@@ -54,6 +54,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
+- **Incidents that reopen by themselves.** When a monitor fails again and its incident reopens, the outage on your status page is linked to that incident again.
+- **Reopening an automatic status page incident.** If the same component already has a newer automatic incident, you are now told to update that one. It used to fail with a general error.
+- **Status page feeds and lists.** One hidden control character in an incident no longer breaks the RSS or calendar feed for every subscriber, and open incidents and planned maintenance are no longer pushed out of the list by many newer resolved ones.
 - **Private Agent queries.** When a data source rejects a query sent through a Private Agent, AI SRE can correct it and try again, instead of skipping that connector for the rest of the investigation.
 - **Elasticsearch connector.** Elasticsearch API keys now work as connector credentials, directly and through a Private Agent. Access tokens keep working; if one is rejected, add `Bearer ` before it. Update the Private Agent to get this fix.
 - **Google Cloud connector.** AI SRE reads all metric points in the time window, up to a limit, so short spikes are no longer missed. A log search that Google Cloud returns in several parts is read to the end or marked as incomplete, instead of reporting no logs.
@@ -123,7 +126,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Organization API.** `PUT /api/organizations/{id}` checks the slug, logo and metadata, and monitor and subscriber limit errors name the free trial as the current plan.
 - **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
-- **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames and members joining.
+- **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames, members joining, recorder keys being created or revoked, tag changes, notification channels linked to or removed from a monitor, a project's allowed locations, and tests and jobs created or changed through the CLI or API.
 - **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
 - **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
 - **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.

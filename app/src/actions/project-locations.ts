@@ -1,5 +1,6 @@
 "use server";
 
+import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 import { projectLocations, locations } from "@/db/schema/locations";
 import { projects } from "@/db/schema/organization";
@@ -121,6 +122,7 @@ export async function setProjectLocationRestrictions(
     }
 
     const uniqueLocationIds = Array.from(new Set(locationIds));
+    let locationCodes: string[] = [];
 
     // Validate all locations exist and are enabled
     if (uniqueLocationIds.length > 0) {
@@ -135,6 +137,7 @@ export async function setProjectLocationRestrictions(
         );
 
       const visibleValidLocations = getVisibleProjectRestrictions(validLocations);
+      locationCodes = visibleValidLocations.map((location) => location.code);
 
       if (visibleValidLocations.length !== uniqueLocationIds.length) {
         return {
@@ -161,6 +164,15 @@ export async function setProjectLocationRestrictions(
     });
 
     invalidateLocationCache();
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId: context.organizationId,
+      action: "project_locations_updated",
+      resource: "project",
+      resourceId: projectId,
+      metadata: { locationCodes },
+      success: true,
+    });
     return { success: true };
   } catch (error) {
     return {

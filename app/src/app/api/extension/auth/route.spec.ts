@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/utils/auth", () => ({
   auth: {
     api: {
@@ -83,6 +84,7 @@ jest.mock("@/lib/api-key-rate-limiter", () => ({
   createRateLimitHeaders: () => ({ "Retry-After": "30" }),
 }));
 import { DELETE, POST } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 
 const { requireAuthContext: mockRequireAuthContext } = jest.requireMock("@/lib/auth-context") as {
@@ -126,7 +128,7 @@ const postRequest = (body: Record<string, unknown> = {}) =>
 
 describe("Extension auth route", () => {
   it("answers 429 with Retry-After when the connect limit is exceeded", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockRequireAuthContext.mockResolvedValue({ userId: "user-1" });
     mockCanCreateKey.mockReturnValue(true);
     mockLimit.mockResolvedValueOnce({ allowed: false });
@@ -137,7 +139,7 @@ describe("Extension auth route", () => {
 
 
   it("allows a recorder to revoke only the key it holds without a session", async () => {
-    const returning = jest.fn(async () => [{ id: 'extension-key' }]);
+    const returning = jest.fn(async () => [{ id: 'extension-key', userId: 'user-1' }]);
     const revokeWhere = jest.fn((_condition: SQL) => ({ returning }));
     jest.mocked(db.update).mockReturnValue({ set: () => ({ where: revokeWhere }) } as never);
     const response = await DELETE(new NextRequest('http://localhost/api/extension/auth', { method: 'DELETE', headers: { 'x-api-key': 'ext_test_credential' } }));
@@ -147,6 +149,7 @@ describe("Extension auth route", () => {
     expect(query.sql).toContain('"prefix"');
     expect(query.params).toContain('ext');
     expect(query.params).not.toContain('ext_test_credential');
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1', action: 'recorder_key_revoked', resourceId: 'extension-key' }));
   });
   beforeEach(() => {
     jest.clearAllMocks();
@@ -159,7 +162,7 @@ describe("Extension auth route", () => {
   });
 
   it("refuses to create a recorder key while impersonating a user", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockImpersonated.mockResolvedValue(true);
     const response = await POST(postRequest());
     expect(response.status).toBe(403);
@@ -175,7 +178,7 @@ describe("Extension auth route", () => {
   });
 
   it("refuses a cross-origin session request to mint or revoke recorder keys", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     const cross = { origin: "https://evil.example" };
     const mint = await POST(new NextRequest("http://localhost/api/extension/auth", { method: "POST", headers: { "content-type": "application/json", ...cross }, body: "{}" }));
     expect(mint.status).toBe(403);
@@ -186,7 +189,7 @@ describe("Extension auth route", () => {
   });
 
   it("refuses to mint a key when the permission identity differs from the session user", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockRequireAuthContext.mockResolvedValue({ userId: "admin-2" });
     mockCanCreateKey.mockReturnValue(true);
     const response = await POST(postRequest());
@@ -198,7 +201,7 @@ describe("Extension auth route", () => {
   });
 
   it("answers 401, not 500, when a bad bearer token rides along with a valid session", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockRequireAuthContext.mockRejectedValue(
       Object.assign(new Error("Invalid or expired CLI token"), { name: "AuthError", status: 401 })
     );
@@ -319,6 +322,8 @@ describe("Extension auth route", () => {
         },
       },
     });
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", organizationId: "org-1", action: "recorder_key_created", resourceId: "key-2" }));
+    expect(JSON.stringify(jest.mocked(logAuditEvent).mock.calls)).not.toContain("extABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
   });
 
   it("normalizes extension key names to Better Auth limits before creation", async () => {
@@ -436,7 +441,7 @@ describe("Extension auth route", () => {
   });
 
   it("revokes every enabled extension key", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockAuth.api.updateApiKey.mockResolvedValue({});
 
     __setLookupRows([
@@ -451,6 +456,10 @@ describe("Extension auth route", () => {
 
     expect(response.status).toBe(200);
     expect(body.data.keysRevoked).toBe(2);
+    expect(jest.mocked(logAuditEvent).mock.calls.map(([event]) => [event.action, event.organizationId, event.resourceId])).toEqual([
+      ["recorder_key_revoked", "org-1", "key-1"],
+      ["recorder_key_revoked", "org-1", "key-2"],
+    ]);
     expect(mockAuth.api.updateApiKey).toHaveBeenCalledTimes(2);
   });
 
@@ -458,7 +467,7 @@ describe("Extension auth route", () => {
     // Regression: the lookup used to page through listApiKeys, whose adapter caps
     // unpaginated reads at 100 rows, so a newer extension key was invisible and
     // revocation silently did nothing.
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockAuth.api.updateApiKey.mockResolvedValue({});
 
     const filler = Array.from({ length: 150 }, (_, index) => ({
@@ -490,7 +499,7 @@ describe("Extension auth route", () => {
   });
 
   it("revokes permission-only keys without restricting the lookup by name or prefix", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     mockAuth.api.updateApiKey.mockResolvedValue({});
     __setLookupRows([
       { id: "permission-only", name: "Custom recorder", prefix: "cli", permissions: '{"recorder":["save"]}' },
@@ -513,7 +522,7 @@ describe("Extension auth route", () => {
   });
 
   it("reports zero revocations when there is no extension key", async () => {
-    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" } });
+    mockAuth.api.getSession.mockResolvedValue({ user: { id: "user-1" }, session: { activeOrganizationId: "org-1" } });
     __setLookupRows([]);
 
     const response = await DELETE(

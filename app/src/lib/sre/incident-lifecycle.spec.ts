@@ -32,6 +32,8 @@ const executor = {
   transaction: async (callback: (tx: unknown) => unknown) => callback(executor),
 };
 
+// Its own queries would take rows meant for the reopen; background-alert-triage.db.spec.ts covers the link.
+jest.mock("@/lib/status-page-reconciliation", () => ({ linkStatusPageIncidentsToSreIncident: jest.fn(async () => []) }));
 jest.mock("@/utils/db", () => ({
   db: {
     ...{

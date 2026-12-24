@@ -1,4 +1,5 @@
 /** @jest-environment node */
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: async (_org: unknown, message: string) => Response.json({ error: message }, { status: 403 }),
 }));
@@ -44,6 +45,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { tagNameError } from "@/lib/tag-validation";
 import { PUT } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 
 const TAG = "66666666-6666-4666-8666-666666666666";
 const put = (body: object) =>
@@ -75,6 +77,7 @@ describe("tag rename", () => {
     mockSelectQueue.push([{ id: TAG, name: "prod", color: "#000000" }], []);
     expect((await put({ name: " release-1 " })).status).toBe(200);
     expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ name: "release-1" }));
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "tag_updated", resourceId: TAG, metadata: expect.objectContaining({ previousTagName: "prod" }) }));
   });
 
   it("still lets a tag whose stored name predates the rules change color", async () => {

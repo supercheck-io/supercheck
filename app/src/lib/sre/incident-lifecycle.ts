@@ -20,6 +20,7 @@ import {
 import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
 import { runCancelledSql } from "@/lib/run-status-filter";
+import { linkStatusPageIncidentsToSreIncident } from "@/lib/status-page-reconciliation";
 import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
@@ -1356,6 +1357,10 @@ export async function reopenRecentlyAutoResolved(
     actorType: "system",
     createdAt: now,
   });
+  // A public outage posted while the incident was closed belongs to it now, so resolving it can close that post too.
+  if (source.sourceType === "monitor") {
+    await linkStatusPageIncidentsToSreIncident(tx, { sreIncidentId: latest.id, organizationId: source.organizationId, projectId: source.projectId, monitorId: source.sourceId });
+  }
   // The incident is open again, so an owner who lost access while it was closed must not stay on it.
   const cleared = await clearUnassignableOwners(tx, { organizationId: source.organizationId, projectId: source.projectId, userIds: [latest.assigneeUserId, latest.commanderUserId] });
   return {

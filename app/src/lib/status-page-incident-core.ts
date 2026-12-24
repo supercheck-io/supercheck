@@ -120,6 +120,7 @@ export type CreateStatusPageIncidentResult =
   | IncidentFailure;
 
 /** Posts per status page that may notify its subscribers, across every member and token. */
+const NEWER_AUTOMATIC_OPEN = "A newer automatic incident is already open for this component. Update that one instead.";
 const NOTIFY_RATE_LIMIT = { enabled: true, timeWindow: 600, maxRequests: 20 };
 
 const notifyKey = (statusPageId: string) => `status-page-notify:${statusPageId.toLowerCase()}`;
@@ -596,6 +597,9 @@ export async function updateStatusPageIncident(
     return { success: true, message: reopened ? "Incident reopened" : "Incident updated successfully", incident: result.incident, reopened };
   } catch (error) {
     if (error instanceof NotifyLimitError) return error.failure;
+    // One open automatic incident per component: this one was resolved, and a newer outage has opened its own.
+    const pg = [error, (error as { cause?: unknown } | null)?.cause].find((x) => (x as { code?: string } | null)?.code === "23505") as { constraint_name?: string } | undefined;
+    if (pg?.constraint_name === "incidents_open_automatic_component_idx") return { success: false, message: NEWER_AUTOMATIC_OPEN };
     console.error("Error updating incident status:", error);
     if (error instanceof z.ZodError) {
       return { success: false, message: error.issues[0]?.message || "Invalid data provided" };
@@ -698,6 +702,6 @@ export function httpStatusForIncidentFailure(result: { forbidden?: boolean; mess
   if (result.forbidden) return 403;
   if (result.limit) return result.limit.unavailable ? 503 : 429;
   if (/not found/i.test(result.message)) return 404;
-  if (/changed since/i.test(result.message)) return 409;
+  if (/changed since/i.test(result.message) || result.message === NEWER_AUTOMATIC_OPEN) return 409;
   return /^Failed to/.test(result.message) ? 500 : 400;
 }

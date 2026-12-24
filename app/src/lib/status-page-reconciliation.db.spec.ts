@@ -42,7 +42,8 @@ jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn() 
 jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
 import { reconcileStatusPages } from "./status-page-reconciliation";
 import { updateIncidentStatus } from "@/actions/update-incident-status";
-import { createStatusPageIncident, publishSreResolutionToStatusPages } from "./status-page-incident-core";
+import { createStatusPageIncident, httpStatusForIncidentFailure, publishSreResolutionToStatusPages } from "./status-page-incident-core";
+import { GET as getCalendar } from "@/app/api/status-pages/[id]/ical/route";
 import { deleteComponent, updateComponent } from "@/lib/status-pages/service";
 import { requestMonitorDeletion } from "@/lib/deletion/request";
 import { deleteIncident } from "@/actions/delete-incident";
@@ -1352,6 +1353,41 @@ it("leaves a component at the remaining open incident's status when another is d
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("partial_outage");
   expect(await deleteIncident(first.success ? first.incident.id : "", pageId)).toMatchObject({ success: true });
   expect((await mockDatabase.query.statusPageComponents.findFirst())?.status).toBe("operational");
+});
+
+describe("a page with many newer incidents", () => {
+  const day = 86_400_000;
+  const addResolved = (count: number) => mockDatabase.insert(schema.incidents).values(Array.from({ length: count }, (_, i) => ({
+    statusPageId: pageId, name: `Short ${i}`, status: "resolved" as const, impact: "minor" as const, createdAt: new Date(Date.now() - i * 1000), resolvedAt: new Date(Date.now() - i * 1000),
+  })));
+
+  it("still lists an outage that is going on, newest first", async () => {
+    const [open] = await mockDatabase.insert(schema.incidents).values({ statusPageId: pageId, name: "Long outage", status: "investigating", impact: "critical", createdAt: new Date(Date.now() - 40 * day) }).returning();
+    await addResolved(501);
+    const { incidents: listed } = await getPublicIncidents(pageId);
+    expect(listed).toHaveLength(500);
+    expect(listed.at(-1)!.id).toBe(open.id);
+    expect(listed[0].name).toBe("Short 0");
+  });
+
+  it("keeps planned maintenance in the calendar", async () => {
+    const [planned] = await mockDatabase.insert(schema.incidents).values({
+      statusPageId: pageId, name: "Database upgrade", status: "scheduled", impact: "none", createdAt: new Date(Date.now() - 20 * day), scheduledFor: new Date(Date.now() + 10 * day), scheduledUntil: new Date(Date.now() + 10 * day + 3_600_000),
+    }).returning();
+    await addResolved(51);
+    const response = await getCalendar({} as never, { params: Promise.resolve({ id: pageId }) });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(`UID:${planned.id}@`);
+  });
+});
+
+it("refuses to reopen an automatic incident while a newer one is open for its component", async () => {
+  const automatic = { statusPageId: pageId, impact: "major" as const, sourceComponentId: componentId };
+  const [old] = await mockDatabase.insert(schema.incidents).values({ ...automatic, name: "First outage", status: "resolved", resolvedAt: new Date() }).returning();
+  await mockDatabase.insert(schema.incidents).values({ ...automatic, name: "Second outage", status: "investigating" });
+  const result = await updateIncidentStatus({ incidentId: old.id, statusPageId: pageId, status: "monitoring", body: "Again", deliverNotifications: false, restoreComponentStatus: false });
+  expect(result).toMatchObject({ success: false, message: "A newer automatic incident is already open for this component. Update that one instead." });
+  expect(httpStatusForIncidentFailure(result as never)).toBe(409);
 });
 
 it("keeps when an incident ended when a follow-up note is posted as resolved", async () => {

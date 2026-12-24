@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { NextRequest, NextResponse } from "next/server";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
@@ -123,6 +124,11 @@ async function findEnabledExtensionKeys(executor: Executor, userId: string) {
       )
     )
     .orderBy(apikey.createdAt);
+}
+
+/** A recorder key belongs to a person, so the entry carries an organization only when a session names one. */
+function logRecorderKeyRevoked(keyId: string, userId: string, organizationId?: string | null) {
+  return logAuditEvent({ userId, organizationId: organizationId ?? undefined, action: "recorder_key_revoked", resource: "api_key", resourceId: keyId, success: true });
 }
 
 function getBetterAuthErrorStatus(error: unknown) {
@@ -304,6 +310,15 @@ export async function POST(request: NextRequest) {
       { userId, keyId: result.keyId, extensionVersion: data.extensionVersion },
       "Extension API key generated"
     );
+    await logAuditEvent({
+      userId,
+      organizationId: authContext.organizationId,
+      action: "recorder_key_created",
+      resource: "api_key",
+      resourceId: result.keyId,
+      metadata: { apiKeyName, projectId: authContext.project.id },
+      success: true,
+    });
 
     return NextResponse.json({
       success: true,
@@ -332,8 +347,10 @@ export async function DELETE(request: NextRequest) {
       // A recorder may revoke only the extension credential it possesses.
       const revoked = await db.update(apikey).set({ enabled: false }).where(and(
         eq(apikey.prefix, EXTENSION_API_KEY_PREFIX),
+        eq(apikey.enabled, true),
         or(...keyHashes.map((keyHash) => eq(apikey.key, keyHash))),
-      )).returning({ id: apikey.id });
+      )).returning({ id: apikey.id, userId: apikey.referenceId });
+      for (const key of revoked) await logRecorderKeyRevoked(key.id, key.userId);
       return NextResponse.json({ success: true, data: { keysRevoked: revoked.length } });
     }
     const requestHeaders = await headers();
@@ -368,6 +385,7 @@ export async function DELETE(request: NextRequest) {
       });
 
       revokedCount += 1;
+      await logRecorderKeyRevoked(key.id, userId, session.session.activeOrganizationId);
     }
 
     logger.info({ userId, keysRevoked: revokedCount }, "Extension API keys revoked");

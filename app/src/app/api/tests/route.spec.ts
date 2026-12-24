@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(),

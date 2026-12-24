@@ -13,18 +13,19 @@ import { getEffectiveStatusPageDomain } from "@/lib/status-page-domain";
 import { getTranslations, translateIncidentImpact, translateIncidentStatus } from "@/lib/status-page-translations";
 import { db } from "@/utils/db";
 import { statusPages, incidents } from "@/db/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { buildContentDisposition } from "@/lib/content-disposition";
 import { normalizePublicStatusPageId } from "@/lib/public-status-page-id";
 import { publicStatusPageName } from "@/lib/status-pages/public-name";
+import { withoutControlCharacters } from "@/lib/status-pages/feed-text";
 
 /**
  * Escape special characters for iCalendar text values
  * Per RFC 5545 section 3.3.11
  */
 function escapeIcalText(text: string): string {
-  return text
+  return withoutControlCharacters(text)
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
@@ -154,10 +155,10 @@ export async function GET(
       );
     }
 
-    // Fetch recent incidents (last 50)
+    // The last 50, open ones first: newer short outages must not push out maintenance that is still to come.
     const recentIncidents = await db.query.incidents.findMany({
       where: eq(incidents.statusPageId, statusPageId),
-      orderBy: desc(incidents.createdAt),
+      orderBy: (incident) => [sql`${incident.status} = 'resolved'`, desc(incident.createdAt)],
       limit: 50,
       with: {
         affectedComponents: {

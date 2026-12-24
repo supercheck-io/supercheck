@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { isUuid } from "@/lib/uuid";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
@@ -40,7 +41,8 @@ export async function DELETE(
     if (!isUuid((await params).id)) return NextResponse.json({ error: "Tag not found" }, { status: 404 });
     // Lock the tag row: join-table inserts take FOR KEY SHARE on it through their foreign keys,
     // so an assignment cannot commit between the usage counts and the delete.
-    return await db.transaction(async (tx) => {
+    const deleted: { tag?: typeof tags.$inferSelect } = {};
+    const response = await db.transaction(async (tx) => {
       const existingTag = await tx
         .select()
         .from(tags)
@@ -120,11 +122,24 @@ export async function DELETE(
         .delete(tags)
         .where(eq(tags.id, tagId));
 
+      deleted.tag = existingTag[0];
       return NextResponse.json({ 
         message: 'Tag deleted successfully',
         deletedTag: existingTag[0]
       });
     });
+    if (deleted.tag) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId,
+        action: 'tag_deleted',
+        resource: 'tag',
+        resourceId: tagId,
+        metadata: { tagName: deleted.tag.name, projectId: project.id, projectName: project.name },
+        success: true,
+      });
+    }
+    return response;
   } catch (error) {
     if (isAuthError(error)) {
       return NextResponse.json(
@@ -275,6 +290,15 @@ export async function PUT(
       .where(eq(tags.id, tagId))
       .returning();
 
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId,
+      action: 'tag_updated',
+      resource: 'tag',
+      resourceId: tagId,
+      metadata: { tagName: updatedTag.name, previousTagName: existingTag[0].name, projectId: project.id, projectName: project.name },
+      success: true,
+    });
     return NextResponse.json(updatedTag);
   } catch (error) {
     if (isAuthError(error)) {

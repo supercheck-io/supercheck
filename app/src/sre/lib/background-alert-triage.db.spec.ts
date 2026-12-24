@@ -1028,12 +1028,27 @@ it("links a new monitor incident to the open automatic status update for its com
     .values({ statusPageId: page.id, name: "Checkout down", status: "investigating", impact: "major", sourceComponentId: component.id } as never)
     .returning();
 
+  const expectLinked = async (statusIncidentId: string) => {
+    const [row] = await incidents();
+    const [sre] = await mockDatabase.select({ link: schema.sreIncidents.statusPageIncidentId }).from(schema.sreIncidents).where(eq(schema.sreIncidents.id, row.id));
+    const [pub] = await mockDatabase.select({ link: schema.incidents.sreIncidentId }).from(schema.incidents).where(eq(schema.incidents.id, statusIncidentId));
+    expect(sre.link).toBe(statusIncidentId);
+    expect(pub.link).toBe(row.id);
+  };
   await alert("monitor_failure", minutes(0));
-  const [row] = await incidents();
-  const [sre] = await mockDatabase.select({ link: schema.sreIncidents.statusPageIncidentId }).from(schema.sreIncidents).where(eq(schema.sreIncidents.id, row.id));
-  const [pub] = await mockDatabase.select({ link: schema.incidents.sreIncidentId }).from(schema.incidents).where(eq(schema.incidents.id, statusIncident.id));
-  expect(sre.link).toBe(statusIncident.id);
-  expect(pub.link).toBe(row.id);
+  await expectLinked(statusIncident.id);
+
+  // The failure returns and reopens the incident: the outage the page has posted meanwhile belongs to it too.
+  await alert("monitor_recovery", minutes(10));
+  await mockDatabase.update(schema.incidents).set({ status: "resolved" }).where(eq(schema.incidents.id, statusIncident.id));
+  await mockDatabase.update(schema.sreIncidents).set({ statusPageIncidentId: null });
+  const [again] = await mockDatabase
+    .insert(schema.incidents)
+    .values({ statusPageId: page.id, name: "Checkout down", status: "investigating", impact: "major", sourceComponentId: component.id } as never)
+    .returning();
+  await alert("monitor_failure", minutes(20));
+  expect(await incidents()).toEqual([expect.objectContaining({ status: "triggered" })]);
+  await expectLinked(again.id);
 });
 
 it("opens one incident when a failure is delivered to several channels", async () => {
