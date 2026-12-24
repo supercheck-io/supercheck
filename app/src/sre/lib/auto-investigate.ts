@@ -95,8 +95,10 @@ function autoAgentType(severity: string) {
   return severity === "sev3" || severity === "sev4" ? ("triage" as const) : ("investigation" as const);
 }
 
-async function blockingRunReason(executor: Executor, input: AutoInvestigateInput, agentType: "triage" | "investigation") {
-  const runs = await executor
+const usedUp = (runs: { origin: "auto" | "manual" }[]) => runs.filter((run) => run.origin === "auto").length >= MAX_AUTO_ATTEMPTS;
+
+function incidentRuns(executor: Executor, input: Omit<AutoInvestigateInput, "userId">, agentType: "triage" | "investigation") {
+  return executor
     .select({ status: sreInvestigationRuns.status, origin: sreInvestigationRuns.origin })
     .from(sreInvestigationRuns)
     .where(
@@ -107,8 +109,17 @@ async function blockingRunReason(executor: Executor, input: AutoInvestigateInput
         eq(sreInvestigationRuns.agentType, agentType),
       ),
     );
+}
+
+/** Whether this incident already had its automatic runs of this type, for a caller outside the project's opt-in. */
+export async function automaticAttemptsUsedUp(executor: Executor, input: Omit<AutoInvestigateInput, "userId">, agentType: "triage" | "investigation") {
+  return usedUp(await incidentRuns(executor, input, agentType));
+}
+
+async function blockingRunReason(executor: Executor, input: AutoInvestigateInput, agentType: "triage" | "investigation") {
+  const runs = await incidentRuns(executor, input, agentType);
   if (runs.some((run) => run.status === "running" || run.status === "completed")) return "already_investigated" as const;
-  if (runs.filter((run) => run.origin === "auto").length >= MAX_AUTO_ATTEMPTS) return "retry_limit" as const;
+  if (usedUp(runs)) return "retry_limit" as const;
   // Runs past the stale age are dead, not in flight, so they do not hold a slot.
   const [{ running }] = await executor
     .select({ running: count() })

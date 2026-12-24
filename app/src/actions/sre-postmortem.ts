@@ -26,6 +26,7 @@ import {
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
 import { checkSreIncidentUpdateRateLimit, checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { readStoredHypotheses } from "@/sre/lib/investigation-output";
@@ -61,6 +62,7 @@ async function loadResolvedIncident(organizationId: string, projectId: string, i
       severity: sreIncidents.severity,
       status: sreIncidents.status,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
       resolvedAt: sreIncidents.resolvedAt,
       resolutionSummary: sreIncidents.resolutionSummary,
       rootCauseSummary: sreIncidents.rootCauseSummary,
@@ -143,7 +145,7 @@ export async function generateSrePostmortem(
         )
         .limit(15),
       db
-        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot })
+        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot, completedAt: sreInvestigationRuns.completedAt })
         .from(sreInvestigationRuns)
         .where(
           and(
@@ -170,8 +172,10 @@ export async function generateSrePostmortem(
     const structured = run?.snapshot && typeof run.snapshot === "object"
       ? (run.snapshot as { structured?: { nextChecks?: unknown; outcome?: string } | null }).structured
       : null;
+    // A reopen clears the root cause, so one found by an earlier investigation is not what the incident stores now.
+    const investigated = Boolean(run) && !beforeReopen(incident, run);
     // Only a completed investigation rates the root cause; older briefs also stored a score on the incident.
-    const score = !run || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
+    const score = !investigated || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
     const context: PostmortemContext = {
       incidentNumber: incident.incidentNumber,
       title: incident.title,
@@ -184,7 +188,7 @@ export async function generateSrePostmortem(
       // Without a completed investigation the stored root cause is only the evidence brief's headline.
       rootCauseSummary: isNoEvidenceBrief(incident.rootCauseSummary)
         ? null
-        : run
+        : investigated
         ? storedRootCause(incident.rootCauseSummary)
         : incident.rootCauseSummary
           ? `Unverified, from the evidence brief: ${storedRootCause(incident.rootCauseSummary)}`

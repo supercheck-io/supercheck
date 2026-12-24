@@ -206,6 +206,16 @@ describe("generateSrePostmortem root cause", () => {
     await generateSrePostmortem({ incidentId });
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
   });
+
+  it("does not credit an investigation from before a reopen with the root cause a later brief stored", async () => {
+    const run = { hypotheses: null, snapshot: null, completedAt: new Date("2026-10-01T10:10:00Z") };
+    queue.push([{ ...resolved, confidenceScore: null, reopenedAt: new Date("2026-10-01T10:30:00Z") }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
+    queue.push([{ ...resolved, reopenedAt: new Date("2026-10-01T10:05:00Z") }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
+  });
 });
 
 describe("generateSrePostmortem no-evidence notice", () => {

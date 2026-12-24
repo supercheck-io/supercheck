@@ -53,7 +53,7 @@ The detail page has three sections.
 
 Incidents and alerts decide first. Monitors that are paused, waiting for a first check or in maintenance aren't counted.
 
-To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched.
+To link a resource, open the service, then **Resources → Link resource**. Pick the **Resource type** (**Monitor**, **Job**, **Test**, **Status component** or **k6 run**), the **Resource** and the **Relationship** (**Monitors service**, **Owned by service** or **Service depends on resource**), then select **Link resource**. Alerts from a linked monitor or job open incidents on this service, so its owner is assigned and connectors scoped to it are searched. If a monitor or job is linked to several services, its incidents open on the one it monitors, then one that owns it, then one that only depends on it.
 
 ### Service map
 

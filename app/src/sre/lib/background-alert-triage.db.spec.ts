@@ -30,7 +30,7 @@ import { requireAuthContext } from "@/lib/auth-context";
 import { resolveIncident } from "@/lib/sre/incident-lifecycle";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
-import { startSreIncidentTriage } from "@/sre/lib/triage-runner";
+import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 
 const execFileAsync = promisify(execFile);
 const name = `alert_incidents_${randomUUID().replaceAll("-", "")}`;
@@ -1262,4 +1262,47 @@ it("raises a declared incident's severity when a more severe alert of a listed m
   const rows = await incidents();
   expect(rows).toHaveLength(1);
   expect(rows[0].severity).toBe("sev2");
+});
+
+it("opens on the service the monitor watches, not on one that only depends on it", async () => {
+  const [search, payments] = await mockDatabase
+    .insert(schema.sreServices)
+    .values(["Search", "Payments"].map((serviceName) => ({ organizationId: orgId, projectId, name: serviceName, slug: serviceName.toLowerCase(), status: "active" as const })))
+    .returning({ id: schema.sreServices.id });
+  // Linked to the dependent service first, so the order of the rows alone would pick it.
+  await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: search.id, resourceType: "monitor", resourceId: monitorId, relationship: "depends_on" });
+  await mockDatabase.insert(schema.sreServiceResources).values({ serviceId: payments.id, resourceType: "monitor", resourceId: monitorId, relationship: "monitors" });
+  await alert("monitor_failure", minutes(0));
+  const [row] = await mockDatabase.select({ serviceId: schema.sreIncidents.primaryServiceId }).from(schema.sreIncidents);
+  expect(row.serviceId).toBe(payments.id);
+});
+
+describe("automatic triage that keeps failing", () => {
+  let starts = 0;
+  beforeEach(() => {
+    process.env.SRE_AUTOMATION_ENABLED = "true";
+    starts = 0;
+    jest.mocked(completeSreIncidentTriage).mockResolvedValue(undefined as never);
+    jest.mocked(startSreIncidentTriage).mockImplementation((async (input: { incidentId: string }) => {
+      starts++;
+      const [run] = await mockDatabase
+        .insert(schema.sreInvestigationRuns)
+        .values({ organizationId: orgId, projectId, incidentId: input.incidentId, agentType: "triage", status: "failed", modelId: "m", origin: "auto" })
+        .returning();
+      return { success: true, investigationRunId: run.id, run, incident: {}, startedAt: Date.now() };
+    }) as never);
+  });
+  afterEach(() => jest.mocked(startSreIncidentTriage).mockReset());
+
+  it.each([false, true])("stops after three attempts per incident and says so once (project opt-in: %s)", async (optIn) => {
+    if (optIn) {
+      await mockDatabase.insert(schema.notificationPolicies).values({ organizationId: orgId, projectId, autoInvestigateOnOpen: true, autoInvestigateEnabledAt: new Date(Date.now() - 86_400_000) } as never);
+      await mockDatabase.update(schema.monitors).set({ alertConfig: { enabled: true, incidentSeverity: "sev4" } as never }).where(eq(schema.monitors.id, monitorId));
+    }
+    for (let i = 0; i < 6; i++) await alert("monitor_failure", minutes(i));
+    const [only, ...others] = await incidents();
+    expect(others).toEqual([]);
+    expect(starts).toBe(3);
+    expect((await states(only.id)).filter((state) => state === "triage_skipped")).toHaveLength(1);
+  });
 });

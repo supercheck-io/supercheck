@@ -37,6 +37,7 @@ import * as triageQueue from "@/sre/lib/background-alert-triage-queue";
 import { relayControlPlaneSignals } from "./control-plane-signal-relay";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { validateAIConfiguration } from "@/lib/ai/ai-provider";
+import { editIncident } from "@/lib/sre/incident-edit";
 
 const execFileAsync = promisify(execFile);
 const dbName = `incident_sweep_${randomUUID().replaceAll("-", "")}`;
@@ -1015,4 +1016,53 @@ it("candidate queries reach investigation runs only through an index", async () 
   expect(staleUpdate).toBeDefined();
   const updatePlan = (await client.unsafe(`EXPLAIN (COSTS OFF) ${staleUpdate!.query}`, staleUpdate!.params as never[])).map((row) => String(row["QUERY PLAN"])).join("\n");
   expect(updatePlan).not.toMatch(/Seq Scan on sre_investigation_runs/);
+});
+
+describe("an automatically resolved incident that a person reopened", () => {
+  /** Resolved by the sweep (the check recovered 10 minutes ago), then set back to Investigating by hand. */
+  async function reopened(t: Tenant, source: "monitor" | "job") {
+    if (source === "monitor") await setMonitor(t, "up", 10);
+    else await jobRun(t, "passed", 10);
+    const id = await incident(t, { source, alertMinutesAgo: 30 });
+    expect(await reconcileRecoveries()).toBe(1);
+    const [person] = await mockDatabase.insert(schema.user).values({ name: "On call", email: `${randomUUID()}@example.com` }).returning();
+    const edited = await editIncident({ organizationId: t.orgId, projectId: t.projectId, userId: person.id }, { id, status: "investigating" });
+    expect(edited.success).toBe(true);
+    return id;
+  }
+
+  it.each(["monitor", "job"] as const)("stays open: the recovery of its %s from before the reopen does not end it again", async (source) => {
+    const t = await tenant();
+    const id = await reopened(t, source);
+    captured.length = 0;
+    expect(await reconcileRecoveries()).toBe(0);
+    expect((await statusOf(id))[id]).toBe("investigating");
+    // Not even picked, so it holds no batch slot.
+    expect(captured.some(({ query }) => /update "sre_incidents"/i.test(query))).toBe(false);
+    // The worker's own signal for that old recovery, arriving late.
+    await processSreBackgroundAlertTriageJob({
+      sourceRecovery: { sourceType: source, sourceId: source === "monitor" ? t.monitorId : t.jobId, recoveredAt: minutesAgo(9).toISOString() },
+    });
+    expect((await statusOf(id))[id]).toBe("investigating");
+  });
+
+  it("ends by itself once the check fails and recovers again", async () => {
+    const t = await tenant();
+    const id = await reopened(t, "monitor");
+    const later = (seconds: number) => new Date(Date.now() + seconds * 1000);
+    await mockDatabase.update(schema.sreAlertEvents).set({ status: "firing", firedAt: later(1) }).where(eq(schema.sreAlertEvents.sourceId, t.monitorId));
+    await mockDatabase.update(schema.sreIncidents).set({ alertCount: 1, lastAlertAt: later(1) }).where(eq(schema.sreIncidents.id, id));
+    await mockDatabase.update(schema.monitors).set({ status: "up", lastStatusChangeAt: later(2) }).where(eq(schema.monitors.id, t.monitorId));
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
+
+  it("ends by itself when it was reopened while the check was still down", async () => {
+    const t = await tenant();
+    const id = await reopened(t, "monitor");
+    await mockDatabase.update(schema.sreAlertEvents).set({ status: "firing" }).where(eq(schema.sreAlertEvents.sourceId, t.monitorId));
+    await mockDatabase.update(schema.monitors).set({ status: "up", lastStatusChangeAt: new Date(Date.now() + 2000) }).where(eq(schema.monitors.id, t.monitorId));
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
+  });
 });

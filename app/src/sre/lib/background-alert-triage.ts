@@ -15,8 +15,6 @@ import {
   sreIncidents,
   sreIncidentTimelineEvents,
   sreServiceDependencies,
-  sreServiceResources,
-  sreServices,
   type AlertDeliveryMetadata,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -42,6 +40,7 @@ import {
 } from "@/lib/sre/incident-lifecycle";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { findServiceForSource } from "@/lib/sre/source-service";
 import { incidentsEnabled } from "@/lib/incident-settings";
 import { isAttemptedAlertStatus } from "@/lib/alert-escalation";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
@@ -51,7 +50,7 @@ import { notifyIncidentEvent, type IncidentFallback } from "@/lib/sre/incident-n
 import { watchIncident } from "@/lib/sre/incident-watchers";
 import { findOpenIncidentListingMonitor } from "@/lib/sre/incident-resources";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
-import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { automaticAttemptsUsedUp, maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
 import { recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 import { db } from "@/utils/db";
@@ -124,6 +123,7 @@ export type SreBackgroundAlertTriageResult =
         | "ai_not_configured"
         | "daily_limit"
         | "daily_limit_unavailable"
+        | "retry_limit"
         | "auto_investigation";
       /** Set when the skip happened on an incident, so a caller giving up on a deferral can record it. */
       incidentId?: string;
@@ -423,20 +423,7 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
       sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
     );
 
-    const [mappedService] = await tx
-      .select({ id: sreServices.id })
-      .from(sreServiceResources)
-      .innerJoin(sreServices, eq(sreServiceResources.serviceId, sreServices.id))
-      .where(
-        and(
-          eq(sreServiceResources.resourceType, sourceType),
-          eq(sreServiceResources.resourceId, sourceId),
-          eq(sreServices.organizationId, organizationId),
-          eq(sreServices.projectId, projectId),
-          eq(sreServices.status, "active"),
-        ),
-      )
-      .limit(1);
+    const mappedService = await findServiceForSource(tx, { organizationId, projectId, sourceType, sourceId });
 
     const [existingAlertEvent] = await tx
       .select({ id: sreAlertEvents.id })
@@ -1013,6 +1000,11 @@ export async function startAutomaticIncidentTriage(incident: {
   if (auto.handled) return { skipped: true, reason: "auto_investigation" };
   // Already investigated automatically: a later alert joining this incident must not start another AI run.
   if (auto.reason === "already_investigated") return { skipped: true, reason: "already_triaged" };
+  // Its attempts are used up: the instance-wide triage must not carry on where they stopped.
+  if (auto.reason === "retry_limit") {
+    await recordTriageSkipped(incident.incidentId, "retry_limit");
+    return { skipped: true, reason: "retry_limit" };
+  }
 
   // Transient refusals: the alert job tries again later, so the project's investigation is not lost in a large outage.
   if (auto.reason === "org_concurrency_limit" || auto.reason === "daily_limit_unavailable") {
@@ -1038,6 +1030,12 @@ export async function startAutomaticIncidentTriage(incident: {
   if (limited) {
     await recordTriageSkipped(incident.incidentId, "daily_limit");
     return { skipped: true, reason: "daily_limit" };
+  }
+
+  // The same cap as the project's opt-in, so a failing provider does not cost a run for every alert that joins.
+  if (await automaticAttemptsUsedUp(db, incident, "triage")) {
+    await recordTriageSkipped(incident.incidentId, "retry_limit");
+    return { skipped: true, reason: "retry_limit" };
   }
 
   // Only the start (admission, billing and concurrency checks, run row) is awaited: the AI run

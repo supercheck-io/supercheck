@@ -39,13 +39,14 @@ import {
   sreInvestigationReports,
   sreInvestigationToolCalls,
   sreServiceDependencies,
-  sreServiceResources,
   sreServices,
   user,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
 import { alertSeverity } from "@/lib/sre/alert-severity";
+import { findServiceForSource } from "@/lib/sre/source-service";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import {
   ALERT_CORRELATION_LIMITS,
@@ -258,8 +259,10 @@ export type SreIncidentDetail = {
     firedAt: Date;
   }>;
   currentUserId: string;
-  /** The automatic triage finding, shown when no full investigation exists yet. */
+  /** The automatic triage finding, shown when no full investigation exists yet (or only one from before a reopen). */
   triageSummary?: string | null;
+  /** The triage finding is from before the incident was last reopened. */
+  triageBeforeReopen?: boolean;
   /** Why no AI run started by itself in the current open period, when nothing was analysed yet. */
   aiSkippedReason?: string | null;
   latestBrief: {
@@ -994,12 +997,14 @@ export async function getSreIncidentDetails(
       .orderBy(desc(sreInvestigationRuns.createdAt))
       .limit(1);
 
-    const [triageRun] = latestInvestigation
+    // After a reopen, an earlier investigation does not hide a triage of the new outage.
+    const [triageRun] = latestInvestigation && !beforeReopen(incident, latestInvestigation)
       ? []
       : await db
           .select({
             rootCauseHypothesis: sreInvestigationRuns.rootCauseHypothesis,
             agentStateSnapshot: sreInvestigationRuns.agentStateSnapshot,
+            completedAt: sreInvestigationRuns.completedAt,
           })
           .from(sreIncidents)
           .innerJoin(sreInvestigationRuns, eq(sreInvestigationRuns.id, sreIncidents.triageInvestigationRunId))
@@ -1012,10 +1017,13 @@ export async function getSreIncidentDetails(
             ),
           )
           .limit(1);
+    const triageBeforeReopen = beforeReopen(incident, triageRun);
     const triageSummary =
-      typeof triageRun?.agentStateSnapshot?.summary === "string"
-        ? triageRun.agentStateSnapshot.summary
-        : (triageRun?.rootCauseHypothesis ?? null);
+      latestInvestigation && triageBeforeReopen
+        ? null
+        : typeof triageRun?.agentStateSnapshot?.summary === "string"
+          ? triageRun.agentStateSnapshot.summary
+          : (triageRun?.rootCauseHypothesis ?? null);
 
     // A failed investigation may be from before the incident was reopened; getTriageSkippedReason looks only at runs since.
     const analysed = triageSummary || latestInvestigation?.status === "running" || latestInvestigation?.status === "completed";
@@ -1199,6 +1207,7 @@ export async function getSreIncidentDetails(
           latestInvestigationCreatedAt: latestInvestigation?.createdAt ?? null,
         },
         triageSummary,
+        triageBeforeReopen,
         aiSkippedReason,
         latestBrief: latestBrief ?? null,
         latestInvestigation: latestInvestigation
@@ -1421,25 +1430,9 @@ export async function createSreIncidentFromAlert(
         sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
       );
 
-      const [mappedService] = sourceId
-        ? await tx
-            .select({ id: sreServices.id })
-            .from(sreServiceResources)
-            .innerJoin(
-              sreServices,
-              eq(sreServiceResources.serviceId, sreServices.id),
-            )
-            .where(
-              and(
-                eq(sreServiceResources.resourceType, sourceType),
-                eq(sreServiceResources.resourceId, sourceId),
-                eq(sreServices.organizationId, organizationId),
-                eq(sreServices.projectId, project.id),
-                eq(sreServices.status, "active"),
-              ),
-            )
-            .limit(1)
-        : [];
+      const mappedService = sourceId
+        ? await findServiceForSource(tx, { organizationId, projectId: project.id, sourceType, sourceId })
+        : undefined;
 
       const [existingAlertEvent] = await tx
         .select({ id: sreAlertEvents.id })

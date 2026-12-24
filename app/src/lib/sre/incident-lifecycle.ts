@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
@@ -861,6 +861,14 @@ function describeDuration(ms: number) {
 }
 
 /**
+ * In a query on sre_incidents: a recovery at `at` counts for the incident's current open period. A person who reopens
+ * an incident has already seen the recovery before it, so only a later one may end it. No alert since the reopen tells
+ * their reopen from an automatic one, whose own recovery can be older than the moment its failure was processed.
+ */
+export const recoveryInCurrentOpenPeriod = (at: SQL) =>
+  or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`);
+
+/**
  * Handle a recovery signal for a monitor/job: auto-resolve open, unacknowledged
  * trigger incidents (when allowed), otherwise leave a `recovered` note for the owner.
  * An incident that groups several failing checks ends with the last of them, whichever that is.
@@ -888,6 +896,7 @@ export async function applySourceRecovery(
       and(
         linkedSourceMatch(source),
         ne(sreIncidents.status, "resolved"),
+        recoveryInCurrentOpenPeriod(sql`${source.recoveredAt.toISOString()}::timestamptz`),
         // Never end what a person declared because a check that joined it recovered.
         or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
       ),

@@ -9,13 +9,14 @@ const logger = createLogger({ module: "sre-triage-skipped" }) as {
   warn: (data: unknown, message?: string) => void;
 };
 
-type TriageSkipReason = "daily_limit" | "daily_limit_unavailable" | "triage_billing" | "ai_not_configured" | "org_concurrency_limit";
+type TriageSkipReason = "daily_limit" | "daily_limit_unavailable" | "triage_billing" | "ai_not_configured" | "org_concurrency_limit" | "retry_limit";
 
 const TRIAGE_SKIP_MESSAGES: Record<TriageSkipReason, string> = {
   daily_limit: "Daily AI usage limit reached for the organization. It resets at 00:00 UTC.",
   daily_limit_unavailable: "The AI usage limit could not be checked. Run an investigation by hand.",
   triage_billing: sreBillingErrorMessage(""),
   ai_not_configured: "No AI provider is configured.",
+  retry_limit: "Automatic AI runs failed several times. Run an investigation by hand.",
   org_concurrency_limit: "Too many AI runs were in progress for the organization. Run an investigation by hand.",
 };
 

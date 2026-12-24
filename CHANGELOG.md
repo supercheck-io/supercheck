@@ -62,6 +62,10 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
 - **Unsaved changes in the Playground.** A new test you have not edited no longer asks to replace unsaved changes when a recording arrives, or warns when you leave the page.
+- **Reopened incidents stay open.** An incident you reopen after it resolved by itself now stays open until you resolve it, or until its check fails and recovers again. It used to close again within a minute.
+- **AI results after a reopen.** After an incident is reopened, an AI conclusion from before the reopen is marked as such, and a new evidence brief replaces it. The old conclusion used to look current, and the new brief was not shown.
+- **Incidents of a check linked to several services.** The incident now opens on the service the check monitors, and is assigned to that service's owner. It could open on a service that only depends on it.
+- **Copilot actions someone else already did.** When you confirm a card for an incident that is already acknowledged or resolved, Copilot now says that nothing was changed, and that your resolution summary was not saved.
 - **Reopened incidents.** Reopening an incident no longer shows **Resolve this incident too?** straight away because its status page post was resolved before the reopen.
 - **Incidents that reopen by themselves.** When a monitor fails again and its incident reopens, the outage on your status page is linked to that incident again.
 - **Reopening an automatic status page incident.** If the same component already has a newer automatic incident, you are now told to update that one. It used to fail with a general error.

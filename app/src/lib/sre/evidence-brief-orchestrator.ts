@@ -503,7 +503,8 @@ export async function completeSreEvidenceBrief(
         .for("update");
 
       // The incident keeps a one-paragraph headline (the full brief and its score stay on the run). Only an
-      // investigation rates the incident, and a brief never replaces a completed investigation's result.
+      // investigation rates the incident, and a brief never replaces a completed investigation's result. One completed before
+      // the incident was reopened does not count: the reopen already cleared its result.
       await tx
         .update(sreIncidents)
         .set({
@@ -516,7 +517,7 @@ export async function completeSreEvidenceBrief(
             eq(sreIncidents.id, input.incidentId),
             eq(sreIncidents.organizationId, input.organizationId),
             eq(sreIncidents.projectId, input.projectId),
-            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed')`,
+            sql`not exists (select 1 from ${sreInvestigationRuns} where ${sreInvestigationRuns.organizationId} = ${input.organizationId} and ${sreInvestigationRuns.projectId} = ${input.projectId} and ${sreInvestigationRuns.incidentId} = ${input.incidentId} and ${sreInvestigationRuns.agentType} = 'investigation' and ${sreInvestigationRuns.status} = 'completed' and ${sreInvestigationRuns.completedAt} >= coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}))`,
           ),
         );
 

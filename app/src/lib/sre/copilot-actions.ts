@@ -398,6 +398,13 @@ const DONE: Record<CopilotActionTool, string> = {
   cancel_maintenance_window: "Cancelled",
 };
 
+/** Someone else was first: the incident already was in the asked state, so this action did nothing. */
+const UNCHANGED: Partial<Record<CopilotActionTool, string>> = {
+  acknowledge_incident: "Already acknowledged. Nothing was changed.",
+  assign_incident: "Already set that way. Nothing was changed.",
+  resolve_incident: "Already resolved. Nothing was changed, and your summary was not saved.",
+};
+
 /**
  * The user's decision on their own pending action. Confirm flips pending to executing in one update, so a double
  * click or a second tab cannot run it twice, then runs it with the caller's current role.
@@ -421,6 +428,7 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
       const tool = claimed.tool as CopilotActionTool;
       let status: SreCopilotActionStatus = "failed";
       let outcome = "The action could not be completed.";
+      let unchanged = false;
       try {
         if (!isCopilotActionTool(tool)) throw new Error("unknown tool");
         const result = await runThroughMcp(context, tool, claimed.args);
@@ -430,15 +438,16 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
           outcome = typeof content.message === "string" ? clip(content.message, 300) : outcome;
         } else {
           status = "succeeded";
+          unchanged = content.changed === false;
           const overlaps = Array.isArray(content.overlapsWith) ? content.overlapsWith.length : 0;
-          outcome = `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
+          outcome = (unchanged && UNCHANGED[tool]) || `${DONE[tool]}.${overlaps ? ` It overlaps ${overlaps} other maintenance window${overlaps === 1 ? "" : "s"}.` : ""}`;
         }
       } catch (error) {
         console.error("Copilot action failed", tool, error instanceof Error ? error.name : "error");
       }
       const [row] = await db
         .update(sreCopilotActions)
-        .set({ status, result: { outcome } })
+        .set({ status, result: { outcome, ...(unchanged ? { unchanged } : {}) } })
         .where(eq(sreCopilotActions.id, claimed.id))
         .returning();
       return toView(row, now);
@@ -463,7 +472,7 @@ export async function recentCopilotActionOutcomes(conversationId: string, userId
   // Tool, target id and status only: titles and messages can carry text from alerts, and this goes into the prompt.
   return rows.map((row) => {
     const target = typeof row.args.id === "string" ? ` ${row.args.id}` : "";
-    return `${row.tool}${target}: ${toView(row).status}`;
+    return `${row.tool}${target}: ${row.result?.unchanged === true ? "changed nothing, it was already done" : toView(row).status}`;
   });
 }
 

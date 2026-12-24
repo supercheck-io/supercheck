@@ -806,3 +806,70 @@ describe("defaultResolutionNote", () => {
     ).toBe("The checks that raised this incident recovered on Wed, 24 Jun 2026 12:00:00 GMT and are passing again.");
   });
 });
+
+describe("an incident that was reopened after its investigation", () => {
+  const summary = () => screen.getByTestId("incident-ai-summary");
+  const previous = "Previous conclusion, from before this incident was reopened";
+  /** Investigated at 12:00 and reopened at 13:00, which clears the stored root cause. */
+  function reopened(): SreIncidentDetail {
+    const detail = detailFixture();
+    detail.incident.reopenedAt = new Date("2026-06-24T13:00:00Z");
+    detail.incident.rootCauseSummary = null;
+    detail.incident.confidenceScore = null;
+    detail.latestBrief = null;
+    detail.latestInvestigation = {
+      ...detail.latestInvestigation!,
+      structured: { outcome: "identified", confidence: 0.9, conclusion: "Deploy 41 broke checkout.", nextChecks: ["Roll back 41"], topEvidenceIds: [], downgraded: false },
+    };
+    return detail;
+  }
+
+  it("keeps the earlier conclusion but marks it, without a rating or a next step", () => {
+    render(<SreIncidentDetailView detail={reopened()} services={[]} />);
+    expect(within(summary()).getByText("Deploy 41 broke checkout.")).toBeInTheDocument();
+    expect(within(summary()).getByText(previous)).toBeInTheDocument();
+    expect(within(summary()).queryByText(/Confidence|Next step/)).toBeNull();
+    openTab("Investigation");
+    expect(within(investigationTab()).getByText(previous)).toBeInTheDocument();
+    expect(within(investigationTab()).queryByText(/^Confidence:/)).toBeNull();
+  });
+
+  it("offers a brief again, and the new brief replaces the earlier conclusion at once", () => {
+    render(<SreIncidentDetailView detail={reopened()} services={[]} initialTab="investigation" />);
+    fireEvent.click(within(investigationTab()).getByRole("button", { name: "Generate brief" }));
+    expect(within(investigationTab()).getByText("Final brief")).toBeInTheDocument();
+    expect(within(investigationTab()).queryByText("Deploy 41 broke checkout.")).toBeNull();
+  });
+
+  it("shows the new outage's own brief once it is stored", () => {
+    const detail = reopened();
+    detail.incident.rootCauseSummary = "Pool exhausted.";
+    detail.latestBrief = { ...detailFixture().latestBrief!, agentStateSnapshot: { provider: "ai", summary: "Pool exhausted." }, completedAt: new Date("2026-06-24T13:05:00Z") };
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(within(summary()).getByText("Pool exhausted.")).toBeInTheDocument();
+    expect(within(summary()).getByText("From the evidence brief")).toBeInTheDocument();
+    expect(screen.queryByText(previous)).toBeNull();
+    expect(screen.queryByText("Deploy 41 broke checkout.")).toBeNull();
+  });
+
+  it("marks an earlier triage finding, and shows a new one as current", () => {
+    const detail = reopened();
+    detail.latestInvestigation = null;
+    detail.triageSummary = "Triage: pool exhausted";
+    detail.triageBeforeReopen = true;
+    const { unmount } = render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(within(summary()).getByText(previous)).toBeInTheDocument();
+    unmount();
+    render(<SreIncidentDetailView detail={{ ...reopened(), triageSummary: "Triage: disk full", triageBeforeReopen: false }} services={[]} />);
+    expect(within(summary()).getByText("Triage: disk full")).toBeInTheDocument();
+    expect(screen.queryByText(previous)).toBeNull();
+  });
+
+  it("does not report an earlier failed run as the last investigation", () => {
+    const detail = reopened();
+    detail.latestInvestigation = { ...detail.latestInvestigation!, status: "failed", structured: null, summary: "Timed out" };
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(within(summary()).getByText("No AI analysis yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/did not finish/)).toBeNull();
+  });
+});

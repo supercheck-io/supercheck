@@ -115,7 +115,8 @@ describe("evidence brief stored evidence", () => {
     const incidentCall = mockSet.mock.calls.findIndex(([v]) => "rootCauseSummary" in (v as object));
     expect(mockSet.mock.calls[incidentCall][0]).toMatchObject({ rootCauseSummary: "The checkout job timed out.", confidenceScore: null });
     const q = new PgDialect().sqlToQuery(mockUpdateWhere.mock.calls[incidentCall][0]);
-    expect(q.sql).toMatch(/not exists \(select 1 from "sre_investigation_runs".*'investigation'.*'completed'\)/);
+    // Only one completed since the incident was last reopened counts.
+    expect(q.sql).toMatch(/not exists \(select 1 from "sre_investigation_runs".*'investigation'.*'completed' and "sre_investigation_runs"."completed_at" >= coalesce\("sre_incidents"."reopened_at", "sre_incidents"."created_at"\)\)/);
     expect(q.params).toEqual(expect.arrayContaining(["incident-a", "org-a", "project-a"]));
     // The incident row is locked before the guarded update reads the run status.
     expect(mockLock).toHaveBeenCalledWith("update");
