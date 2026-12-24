@@ -302,6 +302,16 @@ describe("secrets stored as name and value pairs", () => {
     expect(() => JSON.parse(out)).not.toThrow();
   });
 
+  it("hides a value that was cut off when the text was saved", () => {
+    const plain = JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] });
+    const quoted = JSON.stringify({ annotation: plain });
+    for (const text of [plain, quoted]) {
+      for (let end = text.indexOf("hunter2") + 1; end <= text.length; end += 1) {
+        expect(redactConnectorText(text.slice(0, end))).not.toMatch(/value\\*"\s*:\s*\\*"(?!\[REDACTED\])./);
+      }
+    }
+  });
+
   it("keeps values of ordinary names", () => {
     const text = JSON.stringify([{ name: "LOG_LEVEL", value: "debug" }, { name: "token_count", value: "12" }, { name: "route", value: "/health" }]);
     expect(redactConnectorText(text)).toBe(text);

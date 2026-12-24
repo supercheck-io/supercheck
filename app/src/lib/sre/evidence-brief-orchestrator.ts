@@ -22,7 +22,7 @@ import type {
   BriefEvidenceInput,
   EvidenceBrief,
 } from "@/lib/sre/evidence-brief-generator";
-import { redactConnectorText } from "@/lib/sre/connectors/output-sanitizer";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 import {
   collectNativeEvidence,
   type NativeEvidenceCollection,
@@ -440,15 +440,15 @@ export async function completeSreEvidenceBrief(
       userId: input.userId,
       organizationId: input.organizationId,
       // Rows stored by older versions can hold credentials from alert text or run errors: clean them before the AI provider sees them.
-      evidence: briefEvidenceRows.map((item) => ({
+      evidence: briefEvidenceRows.map(redactStoredEvidence).map((item) => ({
         id: item.id,
-        title: redactConnectorText(item.title),
-        summary: item.summary && redactConnectorText(item.summary),
+        title: item.title,
+        summary: item.summary,
         evidenceType: item.evidenceType,
         severity: item.severity,
         confidence: item.confidence,
         sourceUri: item.sourceUri,
-        rawContentExcerpt: item.rawContentExcerpt && redactConnectorText(item.rawContentExcerpt),
+        rawContentExcerpt: item.rawContentExcerpt,
         observedAt: item.observedAt,
       })),
     });

@@ -31,6 +31,7 @@ jest.mock("@/sre/lib/triage-skipped", () => ({ recordAutoInvestigationRefused: j
 jest.mock("@/sre/lib/triage-automation", () => ({ maybeRunAutomaticSreTriage: jest.fn(async () => ({ attempted: false, reason: "disabled" })) }));
 jest.mock("@/sre/lib/feature-gates", () => ({ isSreInvestigationAgentEnabled: jest.fn(() => true), isSreAlertCorrelationEnabled: jest.fn(() => false) }));
 
+import { sreEvidenceItems } from "@/db/schema";
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
@@ -125,6 +126,20 @@ describe("getSreIncidentDetails investigation summary", () => {
     const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
     skipped.mockResolvedValue(null);
     expect(result.success && result.detail.aiSkippedReason).toBe(expected);
+  });
+
+  it("hides secrets in evidence that was saved before redaction knew them", async () => {
+    const applied = JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-saved" }] });
+    (db.select as jest.Mock)
+      .mockReturnValueOnce(selectRows([{ id: "00000000-0000-4000-8000-000000000001" }]))
+      .mockReturnValue({ ...selectRows([]), from: (table: unknown) => selectRows(table === sreEvidenceItems ? [{
+        id: "ev-1", title: "Pod checkout", summary: "password=hunter2-summary", citationQuery: "pods",
+        rawContentExcerpt: JSON.stringify({ metadata: { annotations: { "last-applied": applied } }, phase: "Running" }),
+      }] : []) });
+    const result = await getSreIncidentDetails("00000000-0000-4000-8000-000000000001");
+    expect(result.success).toBe(true);
+    expect(JSON.stringify(result)).not.toContain("hunter2");
+    expect(result.success && result.detail.evidence[0]).toMatchObject({ title: "Pod checkout", rawContentExcerpt: expect.stringContaining("Running") });
   });
 
   it("releases a stale running investigation (scoped) before reading the latest run", async () => {

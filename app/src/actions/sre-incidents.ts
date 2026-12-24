@@ -22,6 +22,7 @@ import { isActionableAlertForIncident } from "@/lib/alert-escalation";
 import type { SrePostmortem } from "@/db/schema";
 import { z } from "zod";
 import { supportedLiveConnectorTypes } from "@/sre/tools/connector-tools";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 
 import {
   alertHistory,
@@ -1232,7 +1233,7 @@ export async function getSreIncidentDetails(
             }
           : null,
         latestReportSnapshot: latestReportSnapshot ?? null,
-        evidence,
+        evidence: evidence.map(redactStoredEvidence),
         chatHistory,
         chatHistories,
         toolMetrics: {
