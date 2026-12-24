@@ -28,6 +28,12 @@ function parseWindowLength(value: string): number {
   return minutes
 }
 
+/** Empty, for example from an unset variable, would mean no end date: a series that mutes alerts for good. */
+function parseUntil(value: string): string | null {
+  if (!value.trim()) throw new CLIError('--until needs a date, YYYY-MM-DD, or "none".', ExitCode.ConfigError)
+  return value === 'none' ? null : value
+}
+
 /** Schedule flags the chosen --repeat does not use are refused, because the server would drop them. */
 function assertRepeatFlags(options: { repeat?: string; days?: string; day?: string; until?: string }) {
   if (options.days !== undefined && options.repeat !== 'weekly') throw new CLIError('--days needs --repeat weekly.', ExitCode.ConfigError)
@@ -155,6 +161,7 @@ maintenanceCommand.command('create')
     if (options.repeat === 'monthly') {
       monthDay = parseMonthDay(options.day)
     }
+    const endsOn = options.until === undefined ? null : parseUntil(options.until)
     const body = {
       title: options.title,
       ...(options.description ? { description: options.description } : {}),
@@ -164,7 +171,7 @@ maintenanceCommand.command('create')
       timezone: options.timezone,
       ...start,
       durationMinutes: parseWindowLength(options.duration),
-      ...(options.until && options.until !== 'none' ? { endsOn: options.until } : {}),
+      ...(endsOn ? { endsOn } : {}),
       ...(weekdays ? { weekdays } : {}),
       ...(monthDay !== undefined ? { monthDay } : {}),
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),
@@ -211,7 +218,7 @@ maintenanceCommand.command('update <id>')
       ...(options.duration ? { durationMinutes: parseWindowLength(options.duration) } : {}),
       ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.repeat ? { recurrence: options.repeat } : {}),
-      ...(options.until ? { endsOn: options.until === 'none' ? null : options.until } : {}),
+      ...(options.until !== undefined ? { endsOn: parseUntil(options.until) } : {}),
       ...(options.days ? { weekdays: parseWeekdays(options.days) } : {}),
       ...(options.day ? { monthDay: parseMonthDay(options.day) } : {}),
     }

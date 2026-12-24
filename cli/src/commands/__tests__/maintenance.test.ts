@@ -98,11 +98,17 @@ describe('maintenance CLI', () => {
     [['--repeat', 'daily', '--days', 'mon'], '--days needs --repeat weekly'],
     [['--repeat', 'weekly', '--days', 'mon', '--day', '3'], '--day needs --repeat monthly'],
     [['--until', '2027-01-31'], '--until needs --repeat'],
+    [['--repeat', 'daily', '--until', ''], '--until needs a date'],
     [['--duration', '4m'], '--duration must be between 5 minutes and 7 days'],
     [['--duration', '8d'], '--duration must be between 5 minutes and 7 days'],
   ])('refuses %j instead of ignoring it', async (args, message) => {
     await expect(run('create', '--title', 'W', '--project', '--start', '2027-01-01 02:00', '--duration', '1h', '--timezone', 'UTC', ...args)).rejects.toThrow(message)
     expect(mockPost).not.toHaveBeenCalled()
+  })
+
+  it('refuses an empty --until on update instead of ignoring it', async () => {
+    await expect(run('update', id(1), '--title', 'Nightly', '--until', '')).rejects.toThrow('--until needs a date')
+    expect(mockPatch).not.toHaveBeenCalled()
   })
 
   it('refuses an update whose --repeat does not use --days, --day or --until, and a zero extension', async () => {
