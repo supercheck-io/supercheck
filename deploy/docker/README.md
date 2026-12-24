@@ -125,6 +125,8 @@ sudo docker compose up -d
 
 `RUNNING_CAPACITY` and `QUEUED_CAPACITY` are **App-side** settings. The App uses them to gate how many runs can be in `running` and `queued` states before submissions are throttled or rejected. Keep `RUNNING_CAPACITY` aligned with total worker replicas so the gate matches actual execution throughput.
 
+Run at most 4 workers on one server (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
+
 For single-server deployments, keep `WORKER_LOCATION=local` so one worker processes all regional queues.
 
 ---

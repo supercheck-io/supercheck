@@ -11,6 +11,7 @@ import {
 } from './container-executor.service';
 import { CancellationService } from '../services/cancellation.service';
 import { EventEmitter } from 'events';
+import { join } from 'path';
 import { PassThrough, Writable } from 'stream';
 import { registerIntakeStopper, trackInFlight } from '../shutdown-intake';
 import {
@@ -1248,6 +1249,54 @@ describe('ContainerExecutorService', () => {
         ]),
       );
     });
+
+    // The self-hosted docs allow 4 workers per server, and a synthetic check can run beside them.
+    it.each([
+      ['Playwright', { memoryLimitMb: 2048, cpuLimit: 1.5 }],
+      ['k6', { memoryLimitMb: 1536, cpuLimit: 1 }],
+    ])(
+      'fits four %s runs and a check in the quota of setup-k3s.sh',
+      (_name, limits) => {
+        const setup = jest
+          .requireActual<typeof import('fs')>('fs')
+          .readFileSync(
+            join(__dirname, '../../../../deploy/docker/setup-k3s.sh'),
+            'utf8',
+          );
+        const units: Record<string, number> = { m: 0.001, Gi: 1024 };
+        const amount = (value: string) =>
+          parseFloat(value) * (units[value.replace(/[\d.]/g, '')] ?? 1);
+        const setting = (name: string) =>
+          amount(new RegExp(`${name}: "(.+)"`).exec(setup)![1]);
+
+        const { template } = (service as any).buildExecutionJob({
+          jobName: 'sc-quota-fit',
+          workspace: '/tmp/run',
+          workingDir: '/tmp',
+          limits: { valid: true, timeoutMs: 30_000, ...limits },
+          options: defaultOptions,
+        }).spec;
+        const { requests, limits: caps } =
+          template.spec.containers[0].resources;
+        // The quota also counts the RuntimeClass overhead of every pod.
+        const cpu = setting('podFixed:\\s+memory: ".+"\\s+cpu');
+        const memory = setting('podFixed:\\s+memory');
+
+        const runsThatFit = {
+          'requests.cpu':
+            setting('requests.cpu') / (amount(requests.cpu) + cpu),
+          'requests.memory':
+            setting('requests.memory') / (amount(requests.memory) + memory),
+          'limits.cpu': setting('limits.cpu') / (amount(caps.cpu) + cpu),
+          'limits.memory':
+            setting('limits.memory') / (amount(caps.memory) + memory),
+          pods: setting('pods'),
+          jobs: setting('count/jobs.batch'),
+        };
+        const tooSmall = Object.entries(runsThatFit).filter(([, n]) => n < 5);
+        expect(tooSmall).toEqual([]);
+      },
+    );
 
     it('fails startup when ephemeral storage exceeds the admission ceiling', () => {
       expect(

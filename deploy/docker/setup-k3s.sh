@@ -241,7 +241,7 @@ metadata:
 spec:
   hard:
     requests.cpu: "4"
-    requests.memory: "8Gi"
+    requests.memory: "12Gi"
     limits.cpu: "8"
     limits.memory: "16Gi"
     count/jobs.batch: "10"

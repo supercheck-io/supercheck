@@ -87,7 +87,7 @@ x-common-env: &common-env # Database Configuration
   # Scaling Examples:
   #   Single Server (4GB/4CPU): WORKER_REPLICAS=1 RUNNING_CAPACITY=1 (default)
   #   Medium Server (8GB/4CPU): WORKER_REPLICAS=2 RUNNING_CAPACITY=2
-  #   Large Server (16GB/8CPU): WORKER_REPLICAS=4 RUNNING_CAPACITY=4
+  #   Large Server (16GB/8CPU): WORKER_REPLICAS=4 RUNNING_CAPACITY=4 (the most one server's sandbox fits)
   #
   # Usage: WORKER_REPLICAS=2 RUNNING_CAPACITY=2 docker compose up -d
 
