@@ -81,13 +81,13 @@ afterAll(async () => {
 
 it("runs a confirmed maintenance window through the real MCP tool: one-off, no status page, audited", async () => {
   const { actionId } = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", {
-    title: "Database upgrade", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30,
+    title: "Database upgrade", scope: "project", timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30,
   });
   const view = await decideCopilotAction(ctx(), actionId, "confirm");
   expect(view).toEqual(expect.objectContaining({ status: "succeeded", outcome: "Scheduled. It overlaps 1 other maintenance window." }));
   expect(createMaintenanceWindow).toHaveBeenCalledWith(
     expect.objectContaining({ userId: alice, organizationId: org, project: { id: project, userRole: "project_editor" } }),
-    expect.objectContaining({ title: "Database upgrade", scope: "project", recurrence: "once", statusPages: [], timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 }),
+    expect.objectContaining({ title: "Database upgrade", scope: "project", recurrence: "once", statusPages: [], timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30 }),
     "mcp",
   );
   expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "mcp_tool_call", resource: "create_maintenance_window", metadata: expect.objectContaining({ clientId: "copilot" }) }));
@@ -99,8 +99,18 @@ it("refuses an impossible time before it reaches the card", async () => {
   })).rejects.toMatchObject({ code: "invalid" });
 });
 
+it("refuses a start that has passed before it reaches the card, but not the current minute", async () => {
+  const at = (minutesAgo: number) => {
+    const start = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    return { title: "x", scope: "project", timezone: "UTC", startsOn: start.slice(0, 10), localStartTime: start.slice(11, 16), durationMinutes: 120 };
+  };
+  await expect(proposeCopilotAction(ctx(), conversation, "create_maintenance_window", at(30))).rejects.toMatchObject({ code: "invalid", message: "The start must be in the future." });
+  await expect(proposeCopilotAction(ctx(), conversation, "create_maintenance_window", at(0))).resolves.toHaveProperty("actionId");
+  await client`DELETE FROM sre_copilot_actions`;
+});
+
 it("cancels the waiting proposals of a replaced reply, and only those", async () => {
-  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 };
+  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30 };
   const first = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
   const second = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
   await cancelPendingCopilotActions(ctx(bob), [first.actionId]);
@@ -115,7 +125,7 @@ const savedReply = async (ids: string[]) =>
   (await appendSreMessage({ ...session, role: "assistant", content: "Review it", attachments: [{ type: "copilot_actions", ids }] })).id;
 
 it("two tabs regenerate one reply: whichever ends last, the replaced reply's proposal cannot run", async () => {
-  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 };
+  const input = { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30 };
   for (const emptyTabEndsLast of [true, false]) {
     await client`DELETE FROM sre_copilot_actions`;
     const { actionId } = await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", input);
@@ -132,7 +142,7 @@ it("two tabs regenerate one reply: whichever ends last, the replaced reply's pro
 
 it("gives back only the proposals the regeneration itself cancelled", async () => {
   await client`DELETE FROM sre_copilot_actions`;
-  const propose = async () => (await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2026-12-05", localStartTime: "02:00", durationMinutes: 30 })).actionId;
+  const propose = async () => (await proposeCopilotAction(ctx(), conversation, "create_maintenance_window", { title: "x", scope: "project", timezone: "Europe/Berlin", startsOn: "2099-12-05", localStartTime: "02:00", durationMinutes: 30 })).actionId;
   const [waiting, declined] = [await propose(), await propose()];
   const reply = await savedReply([waiting, declined]);
   await decideCopilotAction(ctx(), declined, "cancel");

@@ -162,6 +162,16 @@ function audit(actor: StatusPageIncidentActor, action: string, windowId: string,
   });
 }
 
+/** A start this recent counts as "now": `--start now` and scripts send the current minute, which has already begun. */
+const START_NOW_GRACE_MS = 5 * MINUTE;
+export const PAST_START = "The start must be in the future.";
+const MOVED_WHILE_RUNNING = "This window is in progress. End it before changing its schedule.";
+
+/** A one-off whose start has passed would mute alerts, and post to status pages, from a time nobody chose. */
+export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrence: Occurrence | null, now: Date) {
+  return recurrence === "once" && (!occurrence || occurrence.startsAt.getTime() < now.getTime() - START_NOW_GRACE_MS);
+}
+
 /** Targets must be services or monitors of the window's project. */
 const NOTHING_PICKED = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" } as const;
 const UNKNOWN_TARGET = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" } as const;
@@ -354,6 +364,7 @@ export async function createMaintenanceWindow(
   if (Object.keys(fieldErrors).length) return { ok: false, code: "invalid", error: Object.values(fieldErrors)[0]!, fieldErrors };
   const now = new Date();
   const occurrence = occurrenceAtOrAfter(schedule, now);
+  if (startsInPast(schedule.recurrence, occurrence, now)) return { ok: false, code: "invalid", error: PAST_START, fieldErrors: { startsOn: PAST_START } };
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
   const rateLimited = await limited(actor);
   if (rateLimited) return rateLimited as WindowResult<never>;
@@ -590,10 +601,20 @@ export async function updateMaintenanceWindow(
   const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
-  // Edits apply to future occurrences only: an active occurrence keeps its times.
+  // Edits apply to future occurrences only: an active occurrence keeps its times, and a series that is not running
+  // never picks one that has begun, which may be the one just ended.
   const occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
-    : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+    : nextOccurrence(merged, now, merged.recurrence !== "once" ? now : row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+  // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
+  // starts again before this one ends, ending the window would leave its alerts muted.
+  if (state === "active" && scheduleEdit) {
+    const later = nextOccurrence(merged, row.occurrenceStartsAt!, row.occurrenceStartsAt);
+    if (later && (merged.recurrence === "once" || later.startsAt.getTime() < row.occurrenceEndsAt!.getTime() + ADVANCE_GRACE_MS)) {
+      return { ok: false, code: "invalid", error: MOVED_WHILE_RUNNING, fieldErrors: { startsOn: MOVED_WHILE_RUNNING } };
+    }
+  }
+  if (state !== "active" && startsInPast(merged.recurrence, occurrence, now)) return { ok: false, code: "invalid", error: PAST_START, fieldErrors: { startsOn: PAST_START } };
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
   // A title or notify-only edit cannot duplicate or overlap anything: it changes neither times nor coverage.
   const checked = scheduleEdit || data.scope !== undefined || data.targets !== undefined;
