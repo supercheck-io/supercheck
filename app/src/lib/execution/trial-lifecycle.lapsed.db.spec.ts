@@ -190,13 +190,19 @@ it("sends the welcome, day-3 tip and 3-days-left reminders only inside their win
     } as never);
     return org.id;
   };
+  const withTest = async (lengthDays: number, elapsedDays: number) => {
+    const id = await trial(lengthDays, elapsedDays);
+    const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: id, name: "P" }).returning();
+    await mockDatabase.insert(schema.tests).values({ organizationId: id, projectId: project.id, title: randomUUID() });
+    return id;
+  };
   const cases = [
     { id: await trial(30, 0.5), welcome: true, day3Tip: false, ending: false }, // started after the deploy
-    { id: await trial(30, 1.5), welcome: true, day3Tip: false, ending: false }, // inside the 48 hour window
-    { id: await trial(30, 2.5), welcome: false, day3Tip: false, ending: false }, // older: no welcome
-    { id: await trial(30, 3.5), welcome: false, day3Tip: true, ending: false },
-    { id: await trial(30, 5), welcome: false, day3Tip: true, ending: false },
-    { id: await trial(30, 10), welcome: false, day3Tip: false, ending: false }, // too far along for a "day 3" tip
+    { id: await withTest(30, 1.5), welcome: true, day3Tip: false, ending: false }, // inside the 48 hour window
+    { id: await withTest(30, 2.5), welcome: false, day3Tip: false, ending: false }, // older: no welcome
+    { id: await withTest(30, 3.5), welcome: false, day3Tip: true, ending: false },
+    { id: await withTest(30, 5), welcome: false, day3Tip: true, ending: false },
+    { id: await withTest(30, 10), welcome: false, day3Tip: false, ending: false }, // too far along for a "day 3" tip
     { id: await trial(30, 26), welcome: false, day3Tip: false, ending: false }, // 4 days left
     { id: await trial(30, 27.5), welcome: false, day3Tip: false, ending: true }, // 2.5 days left
     { id: await trial(30, 30.5), welcome: false, day3Tip: false, ending: false }, // already over

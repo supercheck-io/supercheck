@@ -503,6 +503,9 @@ describe("sendTrialReminders", () => {
     subscriptionPlan: null,
     subscriptionStatus: "none",
     subscriptionEndsAt: null,
+    monitorCount: 1,
+    statusPageCount: 0,
+    isEmpty: false,
     ...overrides,
   });
 
@@ -540,6 +543,9 @@ describe("sendTrialReminders", () => {
       organizationName: "Acme",
       daysRemaining: 5,
       browserMinutes: 1000,
+      monitorCount: 1,
+      statusPageCount: 0,
+      isEmpty: false,
       recipients: ["owner@example.com"],
     });
     expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);

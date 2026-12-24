@@ -1,11 +1,12 @@
-import { liveMonitor } from "@/lib/deletion/visibility";
-import { and, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
+import { liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
+import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
   executionEntitlements,
   member,
   monitors,
   organization,
   statusPages,
+  tests,
   trialSuspensions,
   user,
 } from "@/db/schema";
@@ -497,10 +498,16 @@ export interface TrialReminderDelivery {
   daysRemaining: number;
   /** Browser minutes the trial includes; named in the browser usage emails. */
   browserMinutes: number;
+  /** Monitors the end of the trial will pause (ending) or did pause (ended). */
+  monitorCount: number;
+  /** Status pages it will archive or did archive. */
+  statusPageCount: number;
+  /** No monitor and no status page at all. */
+  isEmpty: boolean;
   recipients: string[];
 }
 
-/** Sends one reminder; resolves true only if it reached at least one recipient. */
+/** Sends one reminder; resolves false only if it should be tried again. */
 export type DeliverTrialReminder = (
   delivery: TrialReminderDelivery,
 ) => Promise<boolean>;
@@ -548,6 +555,11 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       lte(started, new Date(now.getTime() - 3 * DAY_MS)),
       gt(started, new Date(now.getTime() - 6 * DAY_MS)),
       isNull(executionEntitlements.day3TipNotifiedAt),
+      // It teaches synthetic monitors: only for an account that has started and has none yet. Held rows stay
+      // unmarked, so someone who sets up on day 5 still gets it.
+      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()})
+        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()})`,
     );
   }
   if (kind === "ending") {
@@ -586,6 +598,23 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
 const MIN_BROWSER_RUN_MS = 5_000;
 
 const MARK_SENT_ATTEMPTS = 3;
+
+/** What the trial end will do (matching suspendOrganizationResources) or, once ended, what it recorded. */
+function resourceCounts(kind: TrialNotificationKind) {
+  const org = executionEntitlements.organizationId;
+  const suspended = (type: "monitor" | "status_page") =>
+    sql`${trialSuspensions.organizationId} = ${org} AND ${trialSuspensions.resourceType} = ${type}`;
+  return {
+    monitorCount: kind === "ended"
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${monitors} ON ${monitors.id} = ${trialSuspensions.resourceId} WHERE ${suspended("monitor")} AND ${liveMonitor()})`
+      : sql<number>`(SELECT count(*)::int FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${monitors.status} <> 'paused' AND ${liveMonitor()})`,
+    statusPageCount: kind === "ended"
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")})`
+      : sql<number>`(SELECT count(*)::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published')`,
+    isEmpty: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${liveMonitor()})
+      AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org}))`,
+  };
+}
 
 /**
  * Records a reminder that was already delivered. Marking before the send would lose a warning when
@@ -630,13 +659,17 @@ export async function sendTrialReminders(options: {
         subscriptionPlan: organization.subscriptionPlan,
         subscriptionStatus: organization.subscriptionStatus,
         subscriptionEndsAt: organization.subscriptionEndsAt,
+        ...resourceCounts(kind),
       })
       .from(executionEntitlements)
       .innerJoin(
         organization,
         eq(organization.id, executionEntitlements.organizationId),
       )
-      .where(reminderCondition(kind, now))
+      // Not marked as sent: the deletion can still be cancelled.
+      .where(and(reminderCondition(kind, now), notInPendingOrganization(executionEntitlements.organizationId)))
+      // Soonest to close first. Ended has no window, so newest first keeps addresses that always fail at the back.
+      .orderBy(kind === "ended" ? desc(executionEntitlements.expiresAt) : asc(executionEntitlements.expiresAt))
       .limit(REMINDER_BATCH_SIZE);
 
     const markSent = (organizationId: string) =>
@@ -665,6 +698,7 @@ export async function sendTrialReminders(options: {
             eq(member.organizationId, entry.organizationId),
             inArray(member.role, ["org_owner", "org_admin"]),
             eq(user.emailVerified, true),
+            or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
           ),
         );
       // Owners first; when none has a verified address, the admins hear about the trial instead.
@@ -685,6 +719,9 @@ export async function sendTrialReminders(options: {
           Math.ceil((entry.expiresAt.getTime() - now.getTime()) / DAY_MS),
         ),
         browserMinutes: Math.floor(entry.playwrightBudgetMs / 60_000),
+        monitorCount: entry.monitorCount,
+        statusPageCount: entry.statusPageCount,
+        isEmpty: entry.isEmpty,
         recipients,
       });
       if (!delivered) continue;

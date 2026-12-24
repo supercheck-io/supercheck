@@ -8,6 +8,8 @@ export interface EmailOptions {
   text: string;
   html: string;
   headers?: Record<string, string>;
+  /** Overrides SMTP_REPLY_TO, for emails that ask for a reply. */
+  replyTo?: string;
 }
 
 export interface MultiRecipientEmailOptions {
@@ -15,6 +17,7 @@ export interface MultiRecipientEmailOptions {
   subject: string;
   text: string;
   html: string;
+  replyTo?: string;
 }
 
 export interface MultiRecipientResult {
@@ -147,6 +150,7 @@ export class EmailService {
         text: options.text,
         html: options.html,
         headers: options.headers,
+        ...(options.replyTo ? { replyTo: options.replyTo } : {}),
       });
       return { success: true, message: "Email sent successfully via SMTP" };
     } catch (error) {
@@ -203,6 +207,7 @@ export class EmailService {
           subject: options.subject,
           text: options.text,
           html: options.html,
+          ...(options.replyTo ? { replyTo: options.replyTo } : {}),
         });
         sentCount++;
       } catch (error) {

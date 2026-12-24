@@ -15,6 +15,10 @@ const html = (kind: TrialNotificationKind, daysRemaining = 7) =>
   renderToStaticMarkup(
     TrialNotificationEmail({ ...base, kind, daysRemaining, browserMinutes: 1000 }),
   );
+const account = (kind: "ending" | "ended", monitorCount: number, statusPageCount: number, isEmpty = false) =>
+  renderToStaticMarkup(
+    TrialNotificationEmail({ ...base, kind, daysRemaining: 3, monitorCount, statusPageCount, isEmpty }),
+  ).replace(/<!-- -->/g, "");
 
 describe("TrialNotificationEmail", () => {
   it("welcomes a new trial with a path to the first monitor and one line on tests", () => {
@@ -42,7 +46,7 @@ describe("TrialNotificationEmail", () => {
   });
 
   it("says three days before the end that the trial ends in 3 days, and links to subscribe", () => {
-    const markup = html("ending", 3);
+    const markup = account("ending", 3, 1);
     expect(markup).toContain("Your free trial ends in 3 days");
     expect(markup).toContain("paused");
     expect(markup).toContain("Nothing is deleted");
@@ -54,13 +58,42 @@ describe("TrialNotificationEmail", () => {
   });
 
   it("tells an ended trial what happened and how to restore it", () => {
-    const markup = html("ended", 0);
+    const markup = account("ended", 3, 2);
     expect(markup).toContain("Your free trial has ended");
-    expect(markup).toContain(
-      "monitors are paused and your status pages are archived",
-    );
+    expect(markup).toContain("Your 3 monitors are paused and your 2 status pages are archived.");
     expect(markup).toContain("Nothing was deleted");
     expect(markup).toContain("Restore my setup");
+  });
+
+  it.each([
+    [3, 0, "your 3 monitors will be paused."],
+    [1, 0, "your monitor will be paused."],
+    [0, 1, "your status page will be archived."],
+    [2, 2, "your 2 monitors will be paused and your 2 status pages will be archived."],
+  ])("names only what the end will change (%i monitors, %i status pages)", (monitors, pages, sentence) => {
+    expect(account("ending", monitors, pages)).toContain(`If the trial ends first, ${sentence}`);
+  });
+
+  it("does not tell an account with nothing set up that anything will be paused", () => {
+    const markup = account("ending", 0, 0, true);
+    expect(markup).toContain("You have not set up a monitor yet, so nothing will be paused when the trial ends.");
+    expect(markup).toContain("Start monitoring");
+    expect(markup).not.toContain("Nothing is deleted");
+  });
+
+  it("invites an empty ended account to reply and see plans, without claiming anything was paused", () => {
+    const markup = account("ended", 0, 0, true);
+    expect(markup).toContain("creating monitors now needs a plan");
+    expect(markup).toContain("reply and tell us what you wanted to check");
+    expect(markup).toContain("See plans");
+    expect(markup).not.toMatch(/paused|archived|Restore/);
+  });
+
+  it("claims no pause for an account whose setup was already switched off", () => {
+    expect(account("ending", 0, 0)).toContain("nothing will be paused");
+    expect(account("ending", 0, 0)).not.toContain("You have not set up");
+    expect(account("ended", 0, 0)).not.toMatch(/are paused|are archived|is paused|is archived/);
+    expect(account("ended", 0, 0)).toContain("Nothing was deleted");
   });
 
   it("tells a 50% browser-minute user what is used and links to subscribe", () => {

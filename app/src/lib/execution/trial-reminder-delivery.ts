@@ -14,18 +14,21 @@ export function trialSubscribeUrl(
   return `${trialAppUrl(env)}/subscribe`;
 }
 
+export const SUPPORT_REPLY_TO = "hello@supercheck.io";
+
 const DAY3_TIP_DOCS_URL = "https://supercheck.io/docs/app/monitor#synthetic-monitor";
 
-/** Where each email's button goes: onboarding emails teach, the rest ask for a plan. */
-function trialCtaUrl(kind: TrialNotificationKind): string | undefined {
-  if (kind === "welcome") return `${trialAppUrl(process.env)}/monitors/create`;
+/** Where each email's button goes: setup for accounts that still need it, the plan page (undefined) otherwise. */
+function trialCtaUrl(kind: TrialNotificationKind, isEmpty: boolean): string | undefined {
+  // /setup survives sign-in (safe-next-path); /monitors/create without a type does not.
+  if (kind === "welcome" || (kind === "ending" && isEmpty)) return `${trialAppUrl(process.env)}/setup`;
   if (kind === "day3Tip") return DAY3_TIP_DOCS_URL;
   return undefined;
 }
 
 /**
  * Renders and sends one trial reminder to the organization owners. Resolves
- * true if it reached at least one owner, so a failed send is retried later.
+ * false only when a send failed and reached nobody, so it is retried later.
  */
 export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
   const email = await renderTrialNotificationEmail({
@@ -33,8 +36,11 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
     kind: delivery.kind,
     daysRemaining: delivery.daysRemaining,
     browserMinutes: delivery.browserMinutes,
+    monitorCount: delivery.monitorCount,
+    statusPageCount: delivery.statusPageCount,
+    isEmpty: delivery.isEmpty,
     subscribeUrl: trialSubscribeUrl(),
-    ctaUrl: trialCtaUrl(delivery.kind),
+    ctaUrl: trialCtaUrl(delivery.kind, delivery.isEmpty),
     manageBillingUrl: `${trialAppUrl(process.env)}/org-admin?tab=subscription`,
   });
   const result = await EmailService.getInstance().sendEmailToMultiple({
@@ -42,6 +48,9 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
     subject: email.subject,
     text: email.text,
     html: email.html,
+    // This one asks for a reply.
+    ...(delivery.kind === "ended" && delivery.isEmpty ? { replyTo: SUPPORT_REPLY_TO } : {}),
   });
-  return result.sentCount > 0;
+  // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones.
+  return result.sentCount > 0 || result.failedAddresses.length === 0;
 };
