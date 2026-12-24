@@ -225,6 +225,40 @@ it("retries a send that certainly failed up to three times, and reaches the othe
   expect(await rows(failing)).toMatchObject([{ status: "failed", attempts: 3, sentAt: null }]);
 });
 
+it.each([
+  ["refuses connections", true, "failed", 2],
+  ["drops the connection mid-send", false, "claimed", 1],
+])("stops the run when the mail server %s, and reaches the others later", async (_label, notDelivered, status, sends) => {
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  const first = await trial(3.5 * DAY);
+  const second = await trial(3 * DAY);
+  mockSend.mockResolvedValue({ success: false, notDelivered, serverFailed: true });
+  await run();
+  expect(recipients()).toEqual([first.email]);
+  expect(await rows(first)).toMatchObject([{ status, sentAt: null }]);
+  expect(await rows(second)).toEqual([]);
+  // A long outage does not use up the attempts.
+  if (notDelivered) for (let i = 0; i < 4; i++) await run();
+  mockSend.mockClear();
+  mockSend.mockResolvedValue({ success: true });
+  await run();
+  expect(mockSend).toHaveBeenCalledTimes(sends);
+  expect(await rows(second)).toMatchObject([{ status: "sent" }]);
+});
+
+it("leaves alone someone who already uses Supercheck in another organization", async () => {
+  const mine = await trial(3 * DAY);
+  const team = await trial(20 * DAY);
+  await mockDatabase.insert(schema.member).values({ organizationId: team.orgId, userId: mine.userId, role: "project_viewer", createdAt: new Date() });
+  await run(new Date(NOW.getTime() - HOUR));
+  expect(recipients()).toEqual([mine.email]); // The other organization is empty too.
+  await mockDatabase.delete(schema.lifecycleEmails);
+  mockSend.mockClear();
+  await monitor(team);
+  await run();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
 it("never sends again when the outcome is unknown or the process died after claiming", async () => {
   const unknown = await trial(3 * DAY);
   mockSend.mockResolvedValueOnce({ success: false, notDelivered: false });
@@ -257,7 +291,7 @@ it("asks the question on day 7 to 10, only three days after a sent nudge, with a
     headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
   });
   expect(mockSend.mock.calls[0][0].headers["List-Unsubscribe"]).toMatch(/^<https:\/\/app\.test\.io\/api\/email\/unsubscribe\/[0-9a-f-]{36}\.[\w-]{43}>$/);
-  expect(mockSend.mock.calls[0][0].replyTo).toBeUndefined();
+  expect(mockSend.mock.calls[0][0].replyTo).toBe("hello@supercheck.io");
   mockSend.mockClear();
   await run(new Date(NOW.getTime() + 3 * DAY)); // trial day 6: too early
   expect(mockSend).not.toHaveBeenCalled();

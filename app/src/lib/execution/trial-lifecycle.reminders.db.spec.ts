@@ -153,6 +153,13 @@ it("counts what the end of the trial did pause from its records, ignoring resour
     { organizationId: ended.orgId, resourceType: "monitor", resourceId: randomUUID(), previousStatus: "up" },
     { organizationId: ended.orgId, resourceType: "status_page", resourceId: page.id, previousStatus: "published" },
   ]);
+  // A deleted project's resources are not restored on subscribing, so they are not promised.
+  const [gone] = await mockDatabase.insert(schema.projects).values({ organizationId: ended.orgId, name: "Gone", status: "deleted" }).returning();
+  const inGone = { ...ended, projectId: gone.id };
+  await mockDatabase.insert(schema.trialSuspensions).values([
+    { organizationId: ended.orgId, resourceType: "monitor", resourceId: (await monitor(inGone, { status: "paused" })).id, previousStatus: "up" },
+    { organizationId: ended.orgId, resourceType: "status_page", resourceId: (await statusPage(inGone, "archived")).id, previousStatus: "published" },
+  ]);
   const empty = await trial(31);
   const testOnly = await trial(31);
   await test(testOnly);

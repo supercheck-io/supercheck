@@ -617,10 +617,10 @@ function resourceCounts(kind: TrialNotificationKind) {
     sql`${trialSuspensions.organizationId} = ${org} AND ${trialSuspensions.resourceType} = ${type}`;
   return {
     monitorCount: kind === "ended"
-      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${monitors} ON ${monitors.id} = ${trialSuspensions.resourceId} WHERE ${suspended("monitor")} AND ${liveMonitor()})`
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${monitors} ON ${monitors.id} = ${trialSuspensions.resourceId} WHERE ${suspended("monitor")} AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`
       : sql<number>`(SELECT count(*)::int FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${monitors.status} <> 'paused' AND ${liveMonitor()})`,
     statusPageCount: kind === "ended"
-      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")})`
+      ? sql<number>`(SELECT count(*)::int FROM ${trialSuspensions} JOIN ${statusPages} ON ${statusPages.id} = ${trialSuspensions.resourceId} WHERE ${suspended("status_page")} AND ${notInDeletedProject(statusPages.projectId)})`
       : sql<number>`(SELECT count(*)::int FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org} AND ${statusPages.status} = 'published')`,
     isEmpty: sql<boolean>`(NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${org} AND ${liveMonitor()})
       AND NOT EXISTS (SELECT 1 FROM ${statusPages} WHERE ${statusPages.organizationId} = ${org})
@@ -730,23 +730,29 @@ export async function sendTrialReminders(options: {
         await markSent(entry.organizationId);
         continue;
       }
-      const delivered = await options.deliver({
-        kind,
-        organizationId: entry.organizationId,
-        organizationName: entry.name,
-        daysRemaining: Math.max(
-          0,
-          Math.ceil((entry.expiresAt.getTime() - now.getTime()) / DAY_MS),
-        ),
-        browserMinutes: Math.floor(entry.playwrightBudgetMs / 60_000),
-        monitorCount: entry.monitorCount,
-        statusPageCount: entry.statusPageCount,
-        isEmpty: entry.isEmpty,
-        recipients,
-        ...(nudgesOn && kind === "day3Tip"
-          ? { optOutUserIds: Object.fromEntries(owners.map((owner) => [owner.email, owner.id])) }
-          : {}),
-      });
+      let delivered = false;
+      try {
+        delivered = await options.deliver({
+          kind,
+          organizationId: entry.organizationId,
+          organizationName: entry.name,
+          daysRemaining: Math.max(
+            0,
+            Math.ceil((entry.expiresAt.getTime() - now.getTime()) / DAY_MS),
+          ),
+          browserMinutes: Math.floor(entry.playwrightBudgetMs / 60_000),
+          monitorCount: entry.monitorCount,
+          statusPageCount: entry.statusPageCount,
+          isEmpty: entry.isEmpty,
+          recipients,
+          ...(nudgesOn && kind === "day3Tip"
+            ? { optOutUserIds: Object.fromEntries(owners.map((owner) => [owner.email, owner.id])) }
+            : {}),
+        });
+      } catch (error) {
+        // One account's failure must not hold up everyone else's emails.
+        console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
+      }
       if (!delivered) continue;
       await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
       result[kind] += 1;

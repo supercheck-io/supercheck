@@ -42,8 +42,9 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
     // This one asks for a reply.
     ...(delivery.kind === "ended" && delivery.isEmpty ? { replyTo: SUPPORT_REPLY_TO } : {}),
   });
-  // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones.
-  return result.sentCount > 0 || result.failedAddresses.length === 0;
+  // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones. Neither is a
+  // send that may have gone out: a server that drops every connection late would get the same email each run.
+  return result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
 };
 
 /** One message per person, each with their own unsubscribe link and one-click header. */
@@ -58,14 +59,15 @@ async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: 
       subject: email.subject,
       text: email.text,
       html: email.html,
+      replyTo: SUPPORT_REPLY_TO,
       headers: {
         "List-Unsubscribe": `<${appUrl}/api/email/unsubscribe/${token}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
     }));
   }
-  // As above: handled when someone got it, or when nothing failed.
-  return results.some((result) => result.success && !result.skipped) || results.every((result) => result.success);
+  // As above: handled when someone got it or may have, or when nothing failed.
+  return results.some((result) => (result.success ? !result.skipped : !result.notDelivered)) || results.every((result) => result.success);
 }
 
 function renderReminder(delivery: TrialReminderDelivery, unsubscribeUrl?: string) {

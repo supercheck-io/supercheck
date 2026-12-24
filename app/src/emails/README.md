@@ -93,7 +93,7 @@ after the trial emails, so `TRIAL_LIFECYCLE_ENABLED=false` stops them too. The t
 | Setup question (`setupQuestion`), signed by the founder, replies go to support | day 7 to day 10 | the reminder was sent 3 days or more before | none |
 
 **Who.** Every verified organization owner of a running trial with no monitor, status page, test or job in any
-project (deleted monitors and jobs do not count). **Never:** an organization that pays or has paid or is being deleted; a banned or unverified
+project, or in any other organization they belong to (deleted monitors and jobs do not count). **Never:** an organization that pays or has paid or is being deleted; a banned or unverified
 user; a platform administrator; anyone who opted out. There is no separate list of test accounts, but addresses on
 a blocked domain (`SMTP_BLOCKED_RECIPIENT_DOMAINS`) are recorded as skipped. A missed window is not made up.
 
@@ -104,11 +104,12 @@ browser-minute emails are not held back. Each run sends at most 50 of each kind.
 **Send record** (`lifecycle_emails`). A row is claimed, after re-checking the account, before the email goes out.
 `sent` and `skipped` are final. `failed` (the message certainly did not go out) is tried again, three times at
 most, inside the window. A row left at `claimed` (the process died, or the connection dropped mid-send) is never
-sent again. Each run logs counts by kind and outcome, without addresses (`[SETUP_NUDGES]`).
+sent again. When the mail server itself fails, the run stops there and the next one carries on, without using up a
+try. Each run logs counts by kind and outcome, without addresses (`[SETUP_NUDGES]`).
 
 **Opt-out** (`email_opt_outs`). Every setup email has a signed link to `/email/unsubscribe/<token>` and one-click
 `List-Unsubscribe` headers (`/api/email/unsubscribe/<token>`); opening the page changes nothing. It stops the setup
-emails and the Playwright tip. Trial ending, trial ended and browser-minute emails still go out. While setup
+emails and the Playwright tip. Replies to these emails go to support. Trial ending, trial ended and browser-minute emails still go out. While setup
 reminders are on, the tip carries the same link and is held for a day after a setup reminder.
 
 **Before turning them on**

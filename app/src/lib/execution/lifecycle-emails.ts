@@ -1,4 +1,5 @@
 import { and, asc, eq, exists, gt, gte, inArray, isNull, lt, lte, ne, notExists, or, sql } from "drizzle-orm";
+import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { emailOptOuts, executionEntitlements, jobs, lifecycleEmails, member, monitors, organization, statusPages, tests, user } from "@/db/schema";
 import { emailAppUrl } from "@/emails/base-layout";
 import type { SetupNudgeKind } from "@/emails";
@@ -34,6 +35,8 @@ function eligibility(database: Pick<typeof db, "select">, kind: SetupNudgeKind, 
   const { from, to } = WINDOWS[kind];
   const one = { one: sql`1` };
   const dayAgo = new Date(now.getTime() - DAY_MS);
+  const membership = alias(member, "membership");
+  const theirs = database.select({ id: membership.organizationId }).from(membership).where(eq(membership.userId, user.id));
   return and(
     gt(executionEntitlements.trialStartedAt, start),
     lte(executionEntitlements.trialStartedAt, new Date(now.getTime() - from)),
@@ -49,11 +52,11 @@ function eligibility(database: Pick<typeof db, "select">, kind: SetupNudgeKind, 
     or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
     or(isNull(user.role), ne(user.role, "super_admin")),
     notExists(database.select(one).from(emailOptOuts).where(eq(emailOptOuts.userId, user.id))),
-    // Nothing set up, in any project.
-    notExists(database.select(one).from(monitors).where(and(eq(monitors.organizationId, organization.id), liveMonitor()))),
-    notExists(database.select(one).from(tests).where(eq(tests.organizationId, organization.id))),
-    notExists(database.select(one).from(jobs).where(and(eq(jobs.organizationId, organization.id), liveJob()))),
-    notExists(database.select(one).from(statusPages).where(eq(statusPages.organizationId, organization.id))),
+    // Nothing set up, in this organization or another one they belong to: someone already using Supercheck needs no reminder.
+    notExists(database.select(one).from(monitors).where(and(inArray(monitors.organizationId, theirs), liveMonitor()))),
+    notExists(database.select(one).from(tests).where(inArray(tests.organizationId, theirs))),
+    notExists(database.select(one).from(jobs).where(and(inArray(jobs.organizationId, theirs), liveJob()))),
+    notExists(database.select(one).from(statusPages).where(inArray(statusPages.organizationId, theirs))),
     // Once per person; only a failed send of this organization's email is tried again.
     notExists(database.select(one).from(lifecycleEmails).where(and(
       eq(lifecycleEmails.userId, user.id),
@@ -129,7 +132,7 @@ async function deliver(kind: SetupNudgeKind, to: { userId: string; email: string
       "List-Unsubscribe": `<${appUrl}/api/email/unsubscribe/${token}>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
-    ...(kind === "setupQuestion" ? { replyTo: SUPPORT_REPLY_TO } : {}),
+    replyTo: SUPPORT_REPLY_TO,
   });
 }
 
@@ -160,8 +163,8 @@ export async function sendSetupNudges(options: { now?: Date; database?: Database
         const claimed = await claim(database, kind, userId, organizationId, now, start);
         if (!claimed) continue;
         // A render or signing error happens before anything is sent, so it is safe to try again.
-        const result = await deliver(kind, claimed).catch(() => ({ success: false, skipped: false, notDelivered: true }));
-        const record = (values: Partial<typeof lifecycleEmails.$inferInsert>) =>
+        const result = await deliver(kind, claimed).catch(() => ({ success: false, skipped: false, notDelivered: true, serverFailed: false }));
+        const record = (values: PgUpdateSetSource<typeof lifecycleEmails>) =>
           database.update(lifecycleEmails).set(values).where(eq(lifecycleEmails.id, claimed.id));
         if (result.skipped) {
           await record({ status: "skipped", reason: "undeliverable address" });
@@ -170,12 +173,18 @@ export async function sendSetupNudges(options: { now?: Date; database?: Database
           await record({ status: "sent", sentAt: now });
           counts[kind].sent += 1;
         } else if (result.notDelivered) {
-          await record({ status: "failed", reason: "not delivered" });
+          // An outage is not this address's fault, so it does not use up one of its attempts.
+          await record({ status: "failed", reason: "not delivered", ...(result.serverFailed ? { attempts: sql`${lifecycleEmails.attempts} - 1` } : {}) });
           counts[kind].failed += 1;
         } else {
           // It may have gone out: stays claimed, so it is never sent again.
           await record({ reason: "outcome unknown" });
           counts[kind].unknown += 1;
+        }
+        if (result.serverFailed) {
+          // The next one would only fail too, or be lost to an unknown outcome.
+          console.error(`[SETUP_NUDGES] The mail server failed; stopped until the next run ${JSON.stringify(counts)}`);
+          return counts;
         }
       } catch (error) {
         console.error(`[SETUP_NUDGES] ${kind} for organization ${organizationId} failed:`, error instanceof Error ? error.name : "unknown error");

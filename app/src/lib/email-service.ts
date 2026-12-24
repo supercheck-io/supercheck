@@ -26,6 +26,8 @@ export interface MultiRecipientResult {
   errors: Record<string, string>;
   /** On a domain that cannot receive mail; never handed to SMTP. */
   skippedAddresses: string[];
+  /** A failed send may still have gone out, so sending it again could duplicate it. */
+  maybeDelivered?: boolean;
 }
 
 type SmtpConfigError = { error: string };
@@ -75,12 +77,15 @@ const CONNECTION_ERROR_CODES = new Set([
   "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH",
 ]);
 
+const isServerFailure = (error: unknown) => CONNECTION_ERROR_CODES.has((error as { code?: string } | undefined)?.code ?? "");
+
 /** True only when the message certainly did not go out; a connection lost mid-send may have delivered it. */
 function wasNotDelivered(error: unknown): boolean {
   const { responseCode, code, message } = (error ?? {}) as { responseCode?: number; code?: string; message?: string };
   if (typeof responseCode === "number" && responseCode >= 400) return true;
   if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "ETLS"].includes(code ?? "")) return true;
-  return /ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout/.test(message ?? "");
+  // The last one is nodemailer's pool giving up on a message it never handed over.
+  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed/.test(message ?? "");
 }
 
 /**
@@ -138,7 +143,7 @@ export class EmailService {
    */
   async sendEmail(
     options: EmailOptions
-  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean; notDelivered?: boolean }> {
+  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean; notDelivered?: boolean; serverFailed?: boolean }> {
     // Reserved/blocked domains only bounce (and bounces get the SMTP account blocked); treat as done.
     // `skipped` lets flows that need real delivery (verification links) tell it from a send.
     if (isUndeliverableRecipient(options.to)) {
@@ -167,6 +172,7 @@ export class EmailService {
         message: "",
         error: error instanceof Error ? error.message : String(error),
         notDelivered: wasNotDelivered(error),
+        serverFailed: isServerFailure(error),
       };
     }
   }
@@ -202,6 +208,7 @@ export class EmailService {
     const failedAddresses: string[] = [];
     const errors: Record<string, string> = {};
     let connectionError: string | undefined;
+    let maybeDelivered = false;
 
     for (const recipient of deliverable) {
       if (connectionError) {
@@ -223,13 +230,11 @@ export class EmailService {
         const msg = error instanceof Error ? error.message : String(error);
         failedAddresses.push(recipient);
         errors[recipient] = msg;
-        const code = (error as { code?: unknown })?.code;
-        if (typeof code === "string" && CONNECTION_ERROR_CODES.has(code)) {
-          connectionError = msg;
-        }
+        if (!wasNotDelivered(error)) maybeDelivered = true;
+        if (isServerFailure(error)) connectionError = msg;
       }
     }
 
-    return { sentCount, failedAddresses, errors, skippedAddresses };
+    return { sentCount, failedAddresses, errors, skippedAddresses, ...(maybeDelivered ? { maybeDelivered } : {}) };
   }
 }

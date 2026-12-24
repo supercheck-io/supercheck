@@ -105,6 +105,11 @@ describe("deliverTrialReminder", () => {
     await expect(deliverTrialReminder(delivery)).resolves.toBe(false);
   });
 
+  it("does not send again when the message may already have gone out", async () => {
+    mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: ["owner@example.com"], errors: {}, skippedAddresses: [], maybeDelivered: true });
+    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+  });
+
   it("sends an empty account to setup before the end, and invites a reply after it", async () => {
     mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {}, skippedAddresses: [] });
     await deliverTrialReminder({ ...delivery, isEmpty: true });
@@ -128,8 +133,11 @@ describe("deliverTrialReminder", () => {
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockRender.mock.lastCall[0].unsubscribeUrl).toContain(`/email/unsubscribe/${userId}.`);
     expect(mockSendOne.mock.lastCall[0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${userId}.`);
-    mockSendOne.mockResolvedValue({ success: false });
-    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(false);
+    expect(mockSendOne.mock.lastCall[0].replyTo).toBe("hello@supercheck.io");
+    for (const notDelivered of [true, false]) {
+      mockSendOne.mockResolvedValue({ success: false, notDelivered });
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(!notDelivered);
+    }
     delete process.env.SECRET_ENCRYPTION_KEY;
   });
 });
