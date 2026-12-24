@@ -21,7 +21,7 @@ export function parseDurationMinutes(value: string, flag: string, max: number): 
   const match = /^(\d+)\s*([mhd])?$/i.exec(value.trim())
   const minutes = match ? Number(match[1]) * DURATION_UNITS[(match[2] ?? 'm').toLowerCase()] : NaN
   if (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > max) {
-    throw new CLIError(`Invalid value for ${flag}: "${value}". Use a duration such as 5m, 1h or 1d, between 1 minute and ${max} minutes.`, ExitCode.ConfigError)
+    throw new CLIError(`Invalid value for ${flag}: "${value}". Use a duration such as 5m, 1h or 1d, between 1 minute and ${max / 1440 === 1 ? '1 day' : `${max / 1440} days`}.`, ExitCode.ConfigError)
   }
   return minutes
 }
@@ -35,7 +35,7 @@ export function outputWithPingUrl(data: Record<string, unknown>, pingUrl: unknow
   const rest: Record<string, unknown> = { ...data, ...(heartbeat ? { heartbeat } : {}) }
   delete rest.pingUrl
   if (Object.keys(rest).length > 0) outputDetail(rest)
-  logger.output(`\nPing URL (keep it secret; it is shown only now):\n${pingUrl}`, { redact: false })
+  logger.output(`\nPing URL (keep it secret; show it again with supercheck monitor heartbeat-url):\n${pingUrl}`, { redact: false })
 }
 
 /** A heartbeat's live state (late included); the stored status lags until the sweep runs. */
@@ -257,6 +257,7 @@ export function buildAiEndpointPreset(options: { preset?: string; model?: string
   if (options.preset !== 'ai-endpoint') throw new CLIError(`Unknown preset: ${options.preset}. Use ai-endpoint.`, ExitCode.ConfigError)
   if (monitorType !== 'http_request') throw new CLIError('--preset ai-endpoint requires --type http_request.', ExitCode.ConfigError)
   if (!options.model?.trim()) throw new CLIError('--model is required with --preset ai-endpoint.', ExitCode.ConfigError)
+  if (options.prompt !== undefined && !options.prompt.trim()) throw new CLIError('--prompt cannot be empty.', ExitCode.ConfigError)
   // The preset always sends POST; an explicit other method would be silently ignored.
   if (options.method !== undefined && options.method.toUpperCase() !== 'POST') throw new CLIError('--method cannot be used with --preset ai-endpoint (it always sends POST).', ExitCode.ConfigError)
   return {
@@ -350,7 +351,7 @@ monitorCommand
   .command('create')
   .description('Create a new monitor (opens sev2 incidents on failure; the monitor sends no alerts until you enable alerts and add channels)')
   .requiredOption('--name <name>', 'Monitor name')
-  .option('--url <url>', 'URL or hostname to monitor (required except for synthetic tests)')
+  .option('--url <url>', 'URL or hostname to monitor (required except for synthetic_test and heartbeat)')
   .option('--type <type>', 'Monitor type (http_request, website, ping_host, port_check, synthetic_test, heartbeat, mcp_server)', 'http_request')
   .option('--interval-minutes <minutes>', 'Check interval in minutes (1-1440)', '5')
   .option('--every <duration>', 'Heartbeat: expected ping interval, e.g. 5m, 1h, 1d (up to 31d)')
@@ -406,12 +407,12 @@ monitorCommand
     const client = createAuthenticatedClient()
     const monitorType = normalizeMonitorType(options.type)
     const locationConfig = buildLocationConfig(options, 'create')
-    const requestConfig = buildRequestConfig(options, monitorType, { aiPreset: options.preset !== undefined, targetUrl: options.url })
+    assertTypeFlags(options, monitorType)
+    const requestConfig = buildRequestConfig(options, monitorType, { aiPreset: options.preset !== undefined, targetUrl: options.url, method: normalizeHttpMethod(options.method ?? 'GET') })
     const alertConfig = buildAlertConfig(options, 'create', monitorType)
     validateSslAlertFlag(options, { sslCheck: requestConfig.enableSslCheck === true, alerts: alertConfig?.enabled === true }, monitorType)
     if (monitorType === 'heartbeat') {
       if (locationConfig) throw new CLIError('--location does not apply to heartbeat monitors: your job pings from wherever it runs.', ExitCode.ConfigError)
-      if (options.url !== undefined) throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
       if (!options.every && !options.cron) throw new CLIError('--every or --cron is required for heartbeat monitors (e.g. --every 1h).', ExitCode.ConfigError)
       if (options.every && options.cron) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
       if (options.timezone !== undefined && !options.cron) throw new CLIError('--timezone needs --cron.', ExitCode.ConfigError)
@@ -461,6 +462,7 @@ monitorCommand
     if (monitorType === 'port_check' && !options.port) {
       throw new CLIError('--port is required for port_check.', ExitCode.ConfigError)
     }
+    if (monitorType !== 'synthetic_test' && options.testId !== undefined) throw new CLIError('--test-id applies only to --type synthetic_test.', ExitCode.ConfigError)
     if (monitorType !== 'port_check' && options.port !== undefined) throw new CLIError('--port applies only to --type port_check.', ExitCode.ConfigError)
     if (monitorType !== 'port_check' && monitorType !== 'mcp_server' && options.protocol !== undefined) throw new CLIError('--protocol applies only to --type port_check or mcp_server.', ExitCode.ConfigError)
     const portProtocol = options.protocol ?? 'tcp'
@@ -523,6 +525,14 @@ monitorCommand
     outputDetail(data)
   })
 
+/** Flags the monitor's type has no use for: refused, because the server would store them without any effect. */
+function assertTypeFlags(options: { url?: string; method?: string; timeout?: string }, type: string | undefined): void {
+  if (options.url !== undefined && type === 'synthetic_test') throw new CLIError('--url is not used by synthetic_test monitors; the test decides what is checked.', ExitCode.ConfigError)
+  if (options.url !== undefined && type === 'heartbeat') throw new CLIError('--url is not used by heartbeat monitors; your job calls the ping URL instead.', ExitCode.ConfigError)
+  if (options.timeout !== undefined && type === 'heartbeat') throw new CLIError('--timeout does not apply to heartbeat monitors; use --grace for how late a ping may be.', ExitCode.ConfigError)
+  if (options.method !== undefined && type !== undefined && type !== 'http_request' && type !== 'website') throw new CLIError('--method applies only to http_request and website monitors.', ExitCode.ConfigError)
+}
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const hasNull = (value: unknown): boolean => value === null || (typeof value === 'object' && Object.values(value as object).some(hasNull))
 // The server's merge skips these keys at any depth, so they could never be stored.
@@ -538,7 +548,7 @@ export function replacementPatch(previous: Record<string, unknown>, next: Record
   return patch
 }
 
-type ExistingMonitor = { type?: string; target?: string; config?: { aiEndpoint?: Record<string, unknown>; enableSslCheck?: unknown; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } }; alertConfig?: { enabled?: unknown } }
+type ExistingMonitor = { type?: string; target?: string; config?: { method?: string; aiEndpoint?: Record<string, unknown>; enableSslCheck?: unknown; mcp?: { auth?: { type?: string }; toolCall?: { name?: string; arguments?: Record<string, unknown> } } }; alertConfig?: { enabled?: unknown } }
 const UPDATE_CHECK_FLAGS = ['model', 'secret', 'keyHeader', 'prompt', 'expect', 'maxTokens', 'firstTokenTimeout', 'warnFirstTokenMs', 'warnTokens', 'header', 'protocol', 'requireTool', 'callTool', 'callArgs', 'slowMs'] as const
 type UpdateCheckOptions = { [K in (typeof UPDATE_CHECK_FLAGS)[number]]?: K extends 'requireTool' ? string[] : string }
 
@@ -549,6 +559,10 @@ type UpdateCheckOptions = { [K in (typeof UPDATE_CHECK_FLAGS)[number]]?: K exten
 export function buildCheckConfigPatch(options: UpdateCheckOptions, existing: ExistingMonitor): Record<string, unknown> {
   const given = UPDATE_CHECK_FLAGS.filter((key) => options[key] !== undefined)
   if (given.length === 0) return {}
+  if (existing.type === 'port_check' && given.length === 1 && options.protocol !== undefined) {
+    if (!['tcp', 'udp'].includes(options.protocol)) throw new CLIError('--protocol must be tcp or udp for port_check.', ExitCode.ConfigError)
+    return { protocol: options.protocol }
+  }
   if (existing.type === 'mcp_server') {
     const stray = given.find((key) => (AI_PRESET_ONLY as readonly string[]).includes(key) && key !== 'secret' && key !== 'expect')
     if (stray) throw new CLIError(`${flagName(stray)} applies only to AI endpoint monitors.`, ExitCode.ConfigError)
@@ -591,6 +605,8 @@ export function buildCheckConfigPatch(options: UpdateCheckOptions, existing: Exi
     return { mcp }
   }
   if (!existing.config?.aiEndpoint) {
+    const mcpOnly = given.find((key) => !(AI_PRESET_ONLY as readonly string[]).includes(key))
+    if (mcpOnly) throw new CLIError(`${flagName(mcpOnly)} applies only to ${mcpOnly === 'protocol' ? 'port_check and ' : ''}MCP server monitors.`, ExitCode.ConfigError)
     throw new CLIError(`${flagName(given[0])} applies only to AI endpoint and MCP server monitors; this monitor is neither.`, ExitCode.ConfigError)
   }
   const stray = given.find((key) => !(AI_PRESET_ONLY as readonly string[]).includes(key))
@@ -602,7 +618,10 @@ export function buildCheckConfigPatch(options: UpdateCheckOptions, existing: Exi
   }
   if (options.secret !== undefined) aiEndpoint.secretKey = options.secret
   if (options.keyHeader !== undefined) aiEndpoint.keyHeader = options.keyHeader
-  if (options.prompt !== undefined) aiEndpoint.prompt = options.prompt
+  if (options.prompt !== undefined) {
+    if (!options.prompt.trim()) throw new CLIError('--prompt cannot be empty.', ExitCode.ConfigError)
+    aiEndpoint.prompt = options.prompt
+  }
   if (options.expect !== undefined) aiEndpoint.expectText = options.expect
   if (options.maxTokens !== undefined) aiEndpoint.maxTokens = parseIntStrict(options.maxTokens, '--max-tokens', { min: 1, max: 512 })
   if (options.firstTokenTimeout !== undefined) aiEndpoint.firstTokenTimeoutMs = parseIntStrict(options.firstTokenTimeout, '--first-token-timeout', { min: 500, max: 60000 })
@@ -635,7 +654,9 @@ monitorCommand
   .option('--warn-first-token-ms <ms>', 'Warn when the first token is slower than this for 3 checks in a row, 100-60000 ms (AI endpoint)')
   .option('--warn-tokens <n>', 'Warn when a reply uses more than this many tokens (AI endpoint)')
   .option('--header <name>', 'Send the secret in this header instead of as a bearer token (mcp_server)')
-  .option('--protocol <protocol>', 'MCP protocol: auto, 2025 or 2026 (mcp_server)')
+  .option('--test-id <id>', 'Test to run (synthetic_test)')
+  .option('--port <port>', 'Port number, 1-65535 (port_check)')
+  .option('--protocol <protocol>', 'tcp or udp (port_check), or auto, 2025 or 2026 (mcp_server)')
   .option('--require-tool <name>', 'Tool the server must list; repeat for several, replaces the list (mcp_server)', collect)
   .option('--call-tool <name>', 'Call this tool on every check; pick a read-only one (mcp_server)')
   .option('--call-args <json>', 'JSON object of arguments for the tool call, replaces the previous ones (mcp_server)')
@@ -662,16 +683,17 @@ monitorCommand
   .option('--no-incident', 'Do not open incidents for this monitor')
   .option('--incident-severity <severity>', 'Incident severity: sev1, sev2, sev3 or sev4')
   .option('--dry-run', 'Show what would be sent without updating')
-  .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; dryRun?: boolean } & UpdateCheckOptions) => {
+  .action(async (id: string, options: MonitorFlagOptions & { location?: string[]; locationStrategy?: string; name?: string; url?: string; intervalMinutes?: string; interval?: string; every?: string; grace?: string; cron?: string; timezone?: string; timeout?: string; method?: string; active?: string; testId?: string; port?: string; dryRun?: boolean } & UpdateCheckOptions) => {
     if (options.name !== undefined && !options.name.trim()) throw new CLIError('--name must not be empty.', ExitCode.ConfigError)
     const client = createAuthenticatedClient()
 
     const body: Record<string, unknown> = {}
     if (options.name !== undefined) body.name = options.name
-    const needsExisting = options.url !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || options.location !== undefined || options.locationStrategy !== undefined || usesMonitorFlags(options) || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
+    const needsExisting = options.testId !== undefined || options.port !== undefined || options.url !== undefined || options.method !== undefined || options.timeout !== undefined || options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined || options.grace !== undefined || options.cron !== undefined || options.timezone !== undefined || options.location !== undefined || options.locationStrategy !== undefined || usesMonitorFlags(options) || UPDATE_CHECK_FLAGS.some((key) => options[key] !== undefined)
     const existing = needsExisting
       ? (await client.get<ExistingMonitor>(`/api/monitors/${encodeURIComponent(id)}`)).data
       : undefined
+    assertTypeFlags(options, existing?.type)
     if (options.url !== undefined) {
       validateMonitorTarget(options.url, existing?.type)
       body.target = options.url
@@ -706,7 +728,11 @@ monitorCommand
       }
       config.timeoutSeconds = timeout
     }
-    if (options.method !== undefined) config.method = normalizeHttpMethod(options.method)
+    if (options.method !== undefined) {
+      // The preset always sends POST; an explicit other method would be silently ignored.
+      if (existing?.config?.aiEndpoint && options.method.trim().toUpperCase() !== 'POST') throw new CLIError('--method does not apply to AI endpoint monitors: an AI endpoint check always sends POST.', ExitCode.ConfigError)
+      config.method = normalizeHttpMethod(options.method)
+    }
     // Back to an interval: `--cron ""` or any interval flag on a heartbeat drops the cron and time zone.
     const intervalFlag = options.interval !== undefined || options.intervalMinutes !== undefined || options.every !== undefined
     if (options.cron && intervalFlag) throw new CLIError('Use either --cron or an interval (--every), not both.', ExitCode.ConfigError)
@@ -723,8 +749,18 @@ monitorCommand
         ...(options.timezone !== undefined ? { timezone: options.timezone } : {}),
       }
     }
+    if (options.port !== undefined && existing?.type !== 'port_check') throw new CLIError('--port applies only to port_check monitors.', ExitCode.ConfigError)
+    if (options.testId !== undefined && existing?.type !== 'synthetic_test') throw new CLIError('--test-id applies only to synthetic_test monitors.', ExitCode.ConfigError)
+    if (options.port !== undefined) config.port = parseIntStrict(options.port, '--port', { min: 1, max: 65535 })
+    if (options.testId !== undefined) {
+      if (!z.string().guid().safeParse(options.testId).success) throw new CLIError('--test-id must be a valid test UUID.', ExitCode.ConfigError)
+      // As the app does: the target and the stored title follow the linked test.
+      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}`)
+      body.target = options.testId
+      Object.assign(config, { testId: options.testId, ...(test.title ? { testTitle: test.title } : {}) })
+    }
     if (existing) Object.assign(config, buildCheckConfigPatch(options, existing))
-    const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined, targetUrl: options.url ?? existing?.target })
+    const requestConfig = buildRequestConfig(options, existing?.type, { aiPreset: existing?.config?.aiEndpoint !== undefined, targetUrl: options.url ?? existing?.target, method: String(config.method ?? existing?.config?.method ?? 'GET').toUpperCase() })
     Object.assign(config, requestConfig)
     const alertConfig = buildAlertConfig(options, 'update', existing?.type)
     const sslCheckOn = options.sslCheck !== undefined ? options.sslCheck : options.sslWarningDays !== undefined ? true : existing?.config?.enableSslCheck === true
@@ -742,7 +778,7 @@ monitorCommand
     if (Object.keys(config).length > 0) body.config = config
 
     if (Object.keys(body).length === 0) {
-      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, --location, a request, SSL or alert flag, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
+      throw new CLIError('No fields to update. Use --name, --url, --interval-minutes, --every, --grace, --timeout, --method, --active, --port, --protocol, --test-id, --location, a request, SSL or alert flag, or an AI endpoint or MCP monitor option.', ExitCode.ConfigError)
     }
 
     if (options.dryRun) {

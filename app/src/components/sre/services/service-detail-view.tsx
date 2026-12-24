@@ -853,7 +853,11 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
                   <Metric label="Dependencies">{activeDependencies.length}</Metric>
                 </dl>
                 <dl className="space-y-0.5">
-                  {detail.service.ownerTeam && <DetailRow label="Owner">{detail.service.ownerTeam}</DetailRow>}
+                  {(detail.service.ownerTeam || detail.service.ownerName) && (
+                    <DetailRow label="Owner">
+                      {[detail.service.ownerTeam, detail.service.ownerName].filter(Boolean).join(", ")}
+                    </DetailRow>
+                  )}
                   {detail.service.otelServiceName && (
                     <DetailRow label="OTel name">
                       <code className="text-xs">{detail.service.otelServiceName}</code>

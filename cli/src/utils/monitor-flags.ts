@@ -26,6 +26,8 @@ const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
 // Same status-code grammar as the API: 200, 200-299 or 4xx, comma separated.
 const STATUS_PART = /^(?:[1-5]\d\d|[1-5]xx)$/i
 const MAX_BODY_BYTES = 512 * 1024
+// The only methods whose check sends a body.
+const BODY_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function parseRequestHeaders(values: string[]): Record<string, string> {
@@ -53,7 +55,7 @@ export function validateExpectedStatus(value: string): string {
 }
 
 /** `config` fields for the request flags. `type` is the monitor's type; `aiPreset` marks an AI endpoint monitor, which owns its own request. */
-export function buildRequestConfig(options: MonitorFlagOptions, type: string | undefined, { aiPreset = false, targetUrl }: { aiPreset?: boolean; targetUrl?: string } = {}): Record<string, unknown> {
+export function buildRequestConfig(options: MonitorFlagOptions, type: string | undefined, { aiPreset = false, targetUrl, method }: { aiPreset?: boolean; targetUrl?: string; method?: string } = {}): Record<string, unknown> {
   const http = type === undefined || type === 'http_request' || type === 'website'
   const given = {
     '--request-header': options.requestHeader !== undefined, '--body': options.body !== undefined, '--body-file': options.bodyFile !== undefined,
@@ -61,7 +63,7 @@ export function buildRequestConfig(options: MonitorFlagOptions, type: string | u
   }
   const ssl = options.sslCheck !== undefined || options.sslWarningDays !== undefined
   for (const [flag, used] of Object.entries(given)) {
-    if (used && (!http || aiPreset)) fail(`${flag} applies only to http_request and website monitors without --preset.`)
+    if (used && (!http || aiPreset)) fail(`${flag} applies only to ${flag.startsWith('--body') ? 'http_request monitors' : 'http_request and website monitors'} without --preset.`)
   }
   if (ssl && type !== undefined && type !== 'website') fail('--ssl-check, --no-ssl-check and --ssl-warning-days apply only to website monitors.')
   if (options.body !== undefined && options.bodyFile !== undefined) fail('Use either --body or --body-file, not both.')
@@ -79,6 +81,7 @@ export function buildRequestConfig(options: MonitorFlagOptions, type: string | u
     if (Buffer.byteLength(options.body) > MAX_BODY_BYTES) fail(`--body is larger than ${MAX_BODY_BYTES / 1024} KiB.`)
     config.body = options.body
   }
+  if (config.body && method !== undefined && !BODY_METHODS.includes(method)) fail(`--body needs --method POST, PUT, PATCH or DELETE: a ${method} check sends no body.`)
   if (options.expectedStatus !== undefined) config.expectedStatusCodes = validateExpectedStatus(options.expectedStatus)
   const keyword = options.keyword ?? options.keywordAbsent
   if (keyword !== undefined) {

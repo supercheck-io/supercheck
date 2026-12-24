@@ -70,3 +70,17 @@ describe('test create table output', () => {
     expect(text).not.toContain(`[script: ${Buffer.from(pw).toString('base64').length} chars`)
   })
 })
+
+describe('an empty script file', () => {
+  it.each(['', '  \n'])('is refused by create and update (%j)', async (body) => {
+    await expect(create(file(body))).rejects.toThrow('is empty')
+    await expect(run('update', '019a0000-0000-7000-8000-0000000000a1', '--file', file(body))).rejects.toThrow('is empty')
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('test status --idle-timeout', () => {
+  it.each(['5', 'abc'])('refuses %s like the other streaming commands', async (value) => {
+    await expect(run('status', '019a0000-0000-7000-8000-0000000000a1', '--idle-timeout', value)).rejects.toThrow('--idle-timeout must be a number of seconds >= 10.')
+  })
+})
