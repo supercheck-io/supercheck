@@ -2,64 +2,148 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { crc32, deflateRawSync, inflateRawSync } from 'zlib';
 
-/** Hold back only a trailing partial secret, so matches across transport chunks stay private. */
+const ESC = String.fromCharCode(27);
+// ESC [ parameters letter, or a lone ESC. The bounds keep a stream from waiting on endless parameters.
+const ANSI = new RegExp(`${ESC}(?:\\[[0-?]{0,64}[ -/]{0,8}[@-~])?`, 'g');
+// An escape at the end of a chunk, which the next chunk may complete.
+const OPEN_ANSI = new RegExp(`${ESC}(?:\\[[0-?]{0,64}[ -/]{0,8})?$`);
+
+export const stripAnsi = (text: string) => text.replace(ANSI, '');
+
+/**
+ * Masks console text that arrives in chunks: every secret in any encoded form, also with colour codes inside it.
+ * Occurrences that overlap or touch become one [SECRET]. Where the chunks are cut makes no difference, and only text
+ * that may still grow into a secret is held back.
+ */
+function consoleMasker(secrets: Record<string, string>) {
+  const forms = [
+    ...new Set(secretRedactionVariants(secrets, 1).map(stripAnsi)),
+  ].filter(Boolean);
+  const cache = new Map<string, number[]>();
+  const bordersOf = (form: string) => {
+    let borders = cache.get(form);
+    if (!borders) cache.set(form, (borders = secretBorders(form)));
+    return borders;
+  };
+  // How much of the end of `text` starts a secret. A fixed tail as long as the longest secret would stall live output.
+  const openLength = () => {
+    let open = 0;
+    for (const form of forms) {
+      let matched = 0;
+      for (
+        let i = Math.max(0, text.length - form.length + 1);
+        i < text.length;
+        i++
+      ) {
+        while (matched > 0 && form[matched] !== text[i])
+          matched = bordersOf(form)[matched - 1];
+        if (form[matched] === text[i]) matched++;
+      }
+      open = Math.max(open, matched);
+    }
+    return open;
+  };
+
+  let openAnsi = '';
+  let text = ''; // without escapes
+  let codes: { at: number; code: string }[] = []; // the escapes and their places in `text`
+  let done = 0; // this much of `text` is already returned as [SECRET], but another secret may start in it
+  let inSecret = false;
+  let droppedCode = false;
+
+  return (chunk: string, last: boolean): string => {
+    let raw = openAnsi + chunk;
+    openAnsi = last ? '' : (OPEN_ANSI.exec(raw)?.[0] ?? '');
+    raw = raw.slice(0, raw.length - openAnsi.length);
+    let from = 0;
+    for (const match of raw.matchAll(ANSI)) {
+      text += raw.slice(from, match.index);
+      codes.push({ at: text.length, code: match[0] });
+      from = match.index + match[0].length;
+    }
+    text += raw.slice(from);
+
+    const masked = secretMask(text, forms, bordersOf);
+    const open = text.length - (last ? 0 : openLength());
+    let end = masked.indexOf(0, Math.max(done, open));
+    if (end === -1) end = text.length;
+
+    let out = '';
+    let at = done;
+    let runEnd = done; // where the masked or unmasked run at `at` ends; found once per run, not once per escape
+    const leaveSecret = () => {
+      // A dropped code may have ended a colour, so the text after the secret starts from the default one.
+      if (droppedCode) out += `${ESC}[0m`;
+      droppedCode = inSecret = false;
+    };
+    const copyTo = (to: number) => {
+      while (at < to) {
+        const secret = masked[at] === 1;
+        if (at >= runEnd) {
+          runEnd = masked.indexOf(secret ? 0 : 1, at);
+          if (runEnd === -1) runEnd = text.length;
+        }
+        const stop = Math.min(runEnd, to);
+        if (!secret) {
+          if (inSecret) leaveSecret();
+          out += text.slice(at, stop);
+        } else if (!inSecret) {
+          out += '[SECRET]';
+          inSecret = true;
+        }
+        at = stop;
+      }
+    };
+    let used = 0;
+    for (const { at: place, code } of codes) {
+      if (place > end) break;
+      copyTo(place);
+      if (inSecret) {
+        // Only the next character tells whether the secret goes on.
+        if (place === end && !last) break;
+        if (masked[place] === 1) droppedCode = true;
+        else leaveSecret();
+      }
+      if (!inSecret) out += code;
+      used++;
+    }
+    copyTo(end);
+    if (last && inSecret) leaveSecret();
+
+    const keep = Math.min(open, end);
+    text = text.slice(keep);
+    done = end - keep;
+    codes = codes
+      .slice(used)
+      .map(({ at: place, code }) => ({ at: place - keep, code }));
+    return out;
+  };
+}
+
+/** Masks live console output; see consoleMasker. */
 export function createSecretStream(
   secrets: Record<string, string>,
   emit: (text: string) => Promise<void>,
 ) {
-  const values = [...new Set(Object.values(secrets).filter(Boolean))].sort(
-    (a, b) => b.length - a.length,
-  );
-  // Longest suffix of the text that starts a secret: only that may still grow into a match. A fixed
-  // longest-secret tail would stall live output for as long as the encoded secrets map.
-  const heldSuffix = (text: string) => {
-    let held = 0;
-    for (const value of values) {
-      for (
-        let i = Math.max(0, text.length - value.length + 1);
-        i < text.length;
-        i++
-      ) {
-        if (
-          text.length - i > held &&
-          text[i] === value[0] &&
-          value.startsWith(text.slice(i))
-        )
-          held = text.length - i;
-      }
-    }
-    return held;
-  };
-  let pending = '';
-  const redact = (text: string) => {
-    for (const value of values) text = text.split(value).join('[SECRET]');
-    return text;
-  };
+  const mask = consoleMasker(secrets);
   return {
     async write(chunk: string) {
-      pending += chunk;
-      let end = pending.length - heldSuffix(pending);
-      let previousEnd: number;
-      do {
-        previousEnd = end;
-        for (const value of values) {
-          let start = pending.indexOf(value);
-          while (start >= 0 && start < end) {
-            if (start + value.length > end) end = start;
-            start = pending.indexOf(value, start + 1);
-          }
-        }
-      } while (end !== previousEnd);
-      const output = pending.slice(0, end);
-      pending = pending.slice(end);
-      if (output) await emit(redact(output));
+      const output = mask(chunk, false);
+      if (output) await emit(output);
     },
     async flush() {
-      const output = pending;
-      pending = '';
-      if (output) await emit(redact(output));
+      const output = mask('', true);
+      if (output) await emit(output);
     },
   };
+}
+
+/** Complete console output or an error message, masked like the live stream. */
+export function redactConsoleText(
+  text: string | null | undefined,
+  secrets: Record<string, string>,
+): string {
+  return text ? consoleMasker(secrets)(text, true) : '';
 }
 
 const EMPTY_SECRETS_B64 = Buffer.from('{}').toString('base64');
@@ -88,6 +172,9 @@ const MAX_SCRUB_FILE_BYTES = 20 * 1024 * 1024;
 // index.html can embed the whole Playwright report zip, so it gets a higher cap before failing closed.
 const MAX_SCRUB_REPORT_HTML_BYTES = 100 * 1024 * 1024;
 
+// A shorter encoded form of a very short secret (base64url of "1" is "MQ") would mask unrelated text.
+const MIN_ENCODED_LENGTH = 4;
+
 /** Raw, base64, URL-encoded, JSON-escaped and HTML-entity-escaped forms of each secret of at least `minLength`. */
 export function secretRedactionVariants(
   secrets: Record<string, string>,
@@ -96,18 +183,24 @@ export function secretRedactionVariants(
   const out = new Set<string>();
   for (const value of Object.values(secrets)) {
     if (typeof value !== 'string' || value.length < minLength) continue;
-    out.add(value);
-    out.add(Buffer.from(value, 'utf8').toString('base64'));
-    out.add(encodeURIComponent(value));
-    out.add(JSON.stringify(value).slice(1, -1));
-    out.add(
+    const url = encodeURIComponent(value);
+    const encoded = [
+      Buffer.from(value, 'utf8').toString('base64'),
+      Buffer.from(value, 'utf8').toString('base64url'),
+      url,
+      url.replace(/%[0-9A-F]{2}/g, (hex) => hex.toLowerCase()),
+      new URLSearchParams([['', value]]).toString().slice(1), // a query string: "+" for a space
+      JSON.stringify(value).slice(1, -1),
       value
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;'),
-    );
+    ];
+    out.add(value);
+    for (const form of encoded)
+      if (form.length >= MIN_ENCODED_LENGTH) out.add(form);
   }
   return [...out]
     .filter((v) => v.length >= minLength)
@@ -297,21 +390,21 @@ export async function scrubSecretsFromReportDir(
 }
 
 /**
- * `text` with every occurrence of a secret replaced by [SECRET]. Occurrences that overlap or touch, of one secret or of
- * several, are replaced together, so no part of a secret stays visible next to another. Inside an occurrence the secret
- * is not compared again at every position: a long repetitive one would block the worker's event loop for seconds.
+ * Marks every character of `text` that is part of a secret. Inside an occurrence the secret is not compared again at
+ * every position: a long repetitive one would block the worker's event loop for seconds.
  */
-export function maskSecrets(text: string, secrets: Iterable<string>): string {
+function secretMask(
+  text: string,
+  secrets: string[],
+  bordersOf: (secret: string) => number[],
+): Uint8Array {
   const masked = new Uint8Array(text.length);
-  for (const secret of new Set(secrets)) {
-    if (!secret) continue;
-    // borders[i]: how much of the secret's start the text still matches after its first i + 1 characters (KMP).
-    let borders: number[] | undefined;
+  for (const secret of secrets) {
     let start = text.indexOf(secret);
     while (start !== -1) {
+      const borders = bordersOf(secret);
       let end = start + secret.length;
       masked.fill(1, start, end);
-      borders ??= secretBorders(secret);
       // Continue inside this occurrence: the next one can start there.
       let next = end;
       let matched = borders[secret.length - 1];
@@ -330,18 +423,10 @@ export function maskSecrets(text: string, secrets: Iterable<string>): string {
       start = text.indexOf(secret, next);
     }
   }
-  let out = '';
-  let from = 0;
-  while (from < text.length) {
-    const start = masked.indexOf(1, from);
-    if (start === -1) break;
-    out += `${text.slice(from, start)}[SECRET]`;
-    const end = masked.indexOf(0, start);
-    from = end === -1 ? text.length : end;
-  }
-  return out + text.slice(from);
+  return masked;
 }
 
+/** borders[i]: how much of the secret's start the text still matches after its first i + 1 characters (KMP). */
 function secretBorders(secret: string): number[] {
   const borders = [0];
   for (let i = 1, matched = 0; i < secret.length; i++) {

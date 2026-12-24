@@ -25,8 +25,8 @@ import {
 } from '../../common/utils/script-analysis';
 import {
   createSecretStream,
-  maskSecrets,
-  secretRedactionVariants,
+  redactConsoleText,
+  stripAnsi,
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
@@ -601,18 +601,15 @@ export class ExecutionService implements OnModuleDestroy {
       billableMs = execResult.billableMs ?? 0;
       // Without start evidence the pod never ran, so a retry cannot hit the target twice.
       containerRan = execResult.started === true || billableMs > 0;
-      execResult.stdout = this.redactSecretsFromText(
+      execResult.stdout = redactConsoleText(
         execResult.stdout,
         redactionSecrets,
       );
-      execResult.stderr = this.redactSecretsFromText(
+      execResult.stderr = redactConsoleText(
         execResult.stderr,
         redactionSecrets,
       );
-      execResult.error = this.redactSecretsFromText(
-        execResult.error,
-        redactionSecrets,
-      );
+      execResult.error = redactConsoleText(execResult.error, redactionSecrets);
 
       const wasCancelled = execResult.cancelled === true;
       if (wasCancelled) {
@@ -1112,18 +1109,9 @@ export class ExecutionService implements OnModuleDestroy {
       const taskSecrets = withEncodedSecretsBlob(task.secrets ?? {}, jobEnv);
       jobBillableMs = execResult.billableMs ?? 0;
       jobStarted = execResult.started === true || jobBillableMs > 0;
-      execResult.stdout = this.redactSecretsFromText(
-        execResult.stdout,
-        taskSecrets,
-      );
-      execResult.stderr = this.redactSecretsFromText(
-        execResult.stderr,
-        taskSecrets,
-      );
-      execResult.error = this.redactSecretsFromText(
-        execResult.error,
-        taskSecrets,
-      );
+      execResult.stdout = redactConsoleText(execResult.stdout, taskSecrets);
+      execResult.stderr = redactConsoleText(execResult.stderr, taskSecrets);
+      execResult.error = redactConsoleText(execResult.error, taskSecrets);
 
       overallSuccess = execResult.success;
       stdout_log = execResult.stdout;
@@ -1729,7 +1717,7 @@ export class ExecutionService implements OnModuleDestroy {
       const tests = await readAgentSummaries(
         await report,
         extractedReportsDir,
-        (text) => this.redactSecretsFromText(text, secrets),
+        (text) => redactConsoleText(text, secrets),
       );
       agent = agentMetadata(tests);
     } catch (err) {
@@ -1931,24 +1919,14 @@ export class ExecutionService implements OnModuleDestroy {
     env?: Record<string, string>,
     limit = 3,
   ): Promise<string[]> {
-    // Redacted before the first line is taken: half of a secret with several lines would no longer match. ANSI codes
-    // (ESC [ ... letter, or a lone ESC) are removed from the text first, so each form of a secret is matched without
-    // them too.
-    const ansi = new RegExp(
-      `${String.fromCharCode(27)}(?:\\[[0-?]*[ -/]*[@-~])?`,
-      'g',
+    const secrets = withEncodedSecretsBlob(
+      this.decodeRuntimeSecretsFromEnv(env),
+      env,
     );
-    const plain = (text: string) => text.replace(ansi, '');
-    const forms = secretRedactionVariants(
-      withEncodedSecretsBlob(this.decodeRuntimeSecretsFromEnv(env), env),
-      1,
-    );
-    const redactions = Object.fromEntries(
-      [...forms, ...forms.map(plain)].entries(),
-    );
+    // Redacted before the first line is taken: half of a secret with several lines would no longer match.
     const clean = (text: unknown) =>
       typeof text === 'string'
-        ? (this.redactSecretsFromText(plain(text), redactions)
+        ? (redactConsoleText(stripAnsi(text), secrets)
             .split('\n')
             .map((line) => line.trim())
             .find(Boolean) ?? '')
@@ -2237,15 +2215,15 @@ export class ExecutionService implements OnModuleDestroy {
     await consoleStream.flush();
 
     // Return the container execution result with proper error context
-    const redactedStdout = this.redactSecretsFromText(
+    const redactedStdout = redactConsoleText(
       containerResult.stdout,
       runtimeSecrets,
     );
-    const redactedStderr = this.redactSecretsFromText(
+    const redactedStderr = redactConsoleText(
       containerResult.stderr,
       runtimeSecrets,
     );
-    const redactedError = this.redactSecretsFromText(
+    const redactedError = redactConsoleText(
       containerResult.error,
       runtimeSecrets,
     );
@@ -2576,20 +2554,6 @@ export class ExecutionService implements OnModuleDestroy {
 `;
 
     return `${runtimeHelpers}\n${script}`;
-  }
-
-  private redactSecretsFromText(
-    text: string | null | undefined,
-    secrets: Record<string, string>,
-  ): string {
-    if (text == null) {
-      return '';
-    }
-
-    return maskSecrets(
-      text,
-      Object.values(secrets).filter((value) => typeof value === 'string'),
-    );
   }
 
   private decodeRuntimeSecretsFromEnv(

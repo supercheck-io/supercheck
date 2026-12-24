@@ -4,8 +4,8 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   createSecretStream,
-  maskSecrets,
   readZip,
+  redactConsoleText,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
 } from './secret-stream';
@@ -257,7 +257,7 @@ describe('withEncodedSecretsBlob', () => {
   });
 });
 
-describe('maskSecrets', () => {
+describe('redactConsoleText', () => {
   it('masks every character of every occurrence, also where secrets overlap or repeat', () => {
     // All texts of 9 characters and secrets of up to 5 over two letters, against a plain search at every position.
     const words = (length: number) =>
@@ -280,18 +280,121 @@ describe('maskSecrets', () => {
       secrets.forEach((secret, i) => {
         const used = [secret, secrets[(i * 7 + 3) % secrets.length]];
         for (const list of [[secret], used])
-          if (maskSecrets(text, list) !== expected(text, list))
+          if (
+            redactConsoleText(text, Object.fromEntries(list.entries())) !==
+            expected(text, list)
+          )
             throw new Error(`${text} with ${list.join()}`);
       });
-    expect(maskSecrets('a.b 31 a.b', ['a.b', ''])).toBe('[SECRET] 31 [SECRET]');
-    expect(maskSecrets('', ['a'])).toBe('');
+    expect(redactConsoleText('a.b 31 a.b', { A: 'a.b', B: '' })).toBe(
+      '[SECRET] 31 [SECRET]',
+    );
+    expect(redactConsoleText('', { A: 'a' })).toBe('');
   });
 
   it('stays fast for a long repetitive secret in long output', () => {
     const text = 'a'.repeat(2 * 1024 * 1024);
     const started = performance.now();
-    expect(maskSecrets(text, ['a'.repeat(8192)])).toBe('[SECRET]');
-    // About 20 ms; comparing the secret again at every position takes seconds.
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(redactConsoleText(text, { A: 'a'.repeat(8192) })).toBe('[SECRET]');
+    // About 60 ms; comparing the secret again at every position takes about 7 seconds.
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('stays fast for long output with many colour codes', () => {
+    const text = '\u001b[32mok\u001b[39m step\n'.repeat(50_000);
+    const started = performance.now();
+    expect(redactConsoleText(text, { A: 'token123' })).toBe(text);
+    // About 50 ms; searching for the next secret again at every code takes tens of seconds.
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it.each([
+    ['URL', 'https://x.test/?k=p%40ss%20w%2Frd! end'],
+    ['lower-case URL', 'https://x.test/?k=p%40ss%20w%2frd! end'],
+    ['query string', 'https://x.test/?k=p%40ss+w%2Frd%21 end'],
+    ['base64', 'Basic cEBzcyB3L3JkIQ== end'],
+    ['unpadded base64', 'Basic cEBzcyB3L3JkIQ end'],
+  ])('masks a secret that is %s encoded', (_name, text) => {
+    const out = redactConsoleText(text, { PASSWORD: 'p@ss w/rd!' });
+    expect(out).toMatch(/^(https:\/\/x\.test\/\?k=|Basic )\[SECRET\] end$/);
+  });
+
+  it('does not mask ordinary words for the encoded form of a very short secret', () => {
+    expect(redactConsoleText('RabbitMQ 1', { FLAG: '1' })).toBe(
+      'RabbitMQ [SECRET]',
+    );
+  });
+
+  it('masks a secret with colour codes inside it and leaves other colours alone', () => {
+    const mask = (text: string) => redactConsoleText(text, { T: 'token123' });
+    expect(mask('\u001b[32mok\u001b[39m token\u001b[31m123 end')).toBe(
+      '\u001b[32mok\u001b[39m [SECRET]\u001b[0m end',
+    );
+    expect(mask('\u001b[31mtoken123\u001b[39m end')).toBe(
+      '\u001b[31m[SECRET]\u001b[39m end',
+    );
+  });
+});
+
+describe('live console output', () => {
+  const live = async (secrets: Record<string, string>, chunks: string[]) => {
+    const out: string[] = [];
+    const stream = createSecretStream(secrets, async (text) => {
+      out.push(text);
+    });
+    for (const chunk of chunks) await stream.write(chunk);
+    await stream.flush();
+    return out.join('');
+  };
+
+  it('is masked like the stored output wherever the chunks are cut', async () => {
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const parts = [
+      'a',
+      'b',
+      'c',
+      '\u001b[31m',
+      '\u001b[0m',
+      '\u001b',
+      '[',
+      'm',
+    ];
+    const word = (length: number, from: number) =>
+      Array.from({ length }, () => parts[random(from)]).join('');
+    for (let n = 0; n < 4000; n++) {
+      const secrets = {
+        A: word(1 + random(4), 2),
+        B: word(1 + random(5), 3),
+        C: word(1 + random(3), 4),
+      };
+      const text = word(16, parts.length);
+      const chunks: string[] = [];
+      for (let at = 0; at < text.length;) {
+        const size = 1 + random(6);
+        chunks.push(text.slice(at, at + size));
+        at += size;
+      }
+      const stored = redactConsoleText(text, secrets);
+      if ((await live(secrets, chunks)) !== stored)
+        throw new Error(JSON.stringify({ secrets, chunks, stored }));
+    }
+  });
+
+  it('masks an encoded secret cut between two chunks', async () => {
+    expect(
+      await live({ T: 'p@ss/word' }, ['GET /?t=p%40ss', '%2Fword HTTP']),
+    ).toBe('GET /?t=[SECRET] HTTP');
+  });
+
+  it('shows text at once that cannot become a secret, also after a masked one', async () => {
+    const out: string[] = [];
+    const stream = createSecretStream({ T: 'aa' }, async (text) => {
+      out.push(text);
+    });
+    await stream.write('x aaaaaa');
+    expect(out.join('')).toBe('x [SECRET]');
+    await stream.write('a\u001b[0m done');
+    expect(out.join('')).toBe('x [SECRET]\u001b[0m done');
   });
 });

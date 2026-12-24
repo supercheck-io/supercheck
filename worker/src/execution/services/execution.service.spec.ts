@@ -35,6 +35,7 @@ import {
   ensureProperTraceConfiguration,
   isWindows,
 } from './execution.service';
+import { redactConsoleText } from '../../common/utils/secret-stream';
 import { LIMITED_RUN_OVERHEAD_MS } from './execution-admission.service';
 
 describe('ExecutionService', () => {
@@ -458,6 +459,54 @@ describe('single Playwright execution outcome', () => {
     ).resolves.toMatchObject({ success: false, ...example.expected });
   });
 
+  it('masks an encoded secret in the stored output, the error and the live console', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executeCommandSafely: (...args: unknown[]) => Promise<unknown>;
+    };
+    const live: string[] = [];
+    Object.assign(service, {
+      logger: { log: jest.fn(), debug: jest.fn(), error: jest.fn() },
+      redisService: {
+        getClient: () => ({
+          publish: async (_channel: string, text: string) => live.push(text),
+        }),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        executeInContainer: async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          await options.onStdoutChunk('GET /?t=p%40ss');
+          await options.onStdoutChunk('%2Fword\n');
+          return {
+            success: false,
+            stdout: 'GET /?t=p%40ss%2Fword\n',
+            stderr: 'Basic cEBzcy93b3Jk',
+            error: 'p@ss\u001b[31m/word',
+            duration: 1,
+          };
+        },
+      },
+    });
+    const result = await service.executeCommandSafely('npx', [], {
+      runId: 'run-1',
+      inlineScriptContent: 'test()',
+      env: {
+        SUPERCHECK_SECRETS_B64: Buffer.from(
+          JSON.stringify({ PASSWORD: 'p@ss/word' }),
+        ).toString('base64'),
+      },
+    });
+    expect(result).toMatchObject({
+      stdout: 'GET /?t=[SECRET]\n',
+      stderr: 'Basic [SECRET]',
+      error: '[SECRET]\u001b[0m',
+    });
+    expect(live.join('')).toBe('GET /?t=[SECRET]\n');
+  });
+
   it('passes a timeout on to the job result', async () => {
     const service = Object.create(
       ExecutionService.prototype,
@@ -625,10 +674,6 @@ describe('single Playwright execution outcome', () => {
     const message = `${'x'.repeat(190)} ${secret} tail`;
     const service = Object.create(ExecutionService.prototype) as unknown as {
       playwrightFailures: (dir: string) => Promise<string[]>;
-      redactSecretsFromText: (
-        text: string,
-        secrets: Record<string, string>,
-      ) => string;
     };
     Object.assign(service, {
       loadPlaywrightReport: async () => ({
@@ -652,9 +697,9 @@ describe('single Playwright execution outcome', () => {
     });
     const [reason] = await service.playwrightFailures('/tmp/reports');
     expect(reason).toBe(`login: ${message}`);
-    expect(
-      service.redactSecretsFromText(reason, { TOKEN: secret }),
-    ).not.toContain(secret.slice(0, 8));
+    expect(redactConsoleText(reason, { TOKEN: secret })).not.toContain(
+      secret.slice(0, 8),
+    );
   });
 
   it('redacts a secret with several lines before it keeps the first line of an error', async () => {

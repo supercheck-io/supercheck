@@ -998,8 +998,52 @@ describe('K6ExecutionService', () => {
       expect(result.stdout).toBe('ENVB64=[SECRET]');
     });
 
+    it('masks an encoded secret in the stored and live console output', async () => {
+      const publish = jest.fn(async (_channel: string, _text: string) => 1);
+      jest
+        .spyOn(service['redisService'], 'getClient')
+        .mockReturnValueOnce({ publish } as never)
+        .mockReturnValueOnce({ publish } as never);
+      mockContainerExecutorService.executeInContainer.mockImplementationOnce(
+        async (
+          _script: unknown,
+          _command: unknown,
+          options: { onStdoutChunk: (chunk: string) => Promise<void> },
+        ) => {
+          await options.onStdoutChunk('GET /?t=p%40ss');
+          await options.onStdoutChunk('%2Fword\n');
+          return {
+            exitCode: 0,
+            stdout: 'GET /?t=p%40ss%2Fword\n',
+            stderr: 'Basic cEBzcy93b3Jk',
+            error: null,
+            timedOut: false,
+          };
+        },
+      );
+
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        {
+          SUPERCHECK_SECRETS_B64: Buffer.from(
+            JSON.stringify({ PASSWORD: 'p@ss/word' }),
+          ).toString('base64'),
+        },
+      );
+
+      expect(result.stdout).toBe('GET /?t=[SECRET]\n');
+      expect(result.stderr).toBe('Basic [SECRET]');
+      expect(publish.mock.calls.map(([, text]) => text).join('')).toBe(
+        'GET /?t=[SECRET]\n',
+      );
+    });
+
     it('should redact literal secrets containing regex chars and overlapping values', () => {
-      const redacted = (service as any).redactSecretsFromText(
+      const redacted = secretStream.redactConsoleText(
         'a.b[c] then abc then ab',
         {
           TOKEN_1: 'a.b[c]',

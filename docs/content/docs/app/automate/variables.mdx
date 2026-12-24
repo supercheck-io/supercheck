@@ -111,7 +111,7 @@ Masking does not cover traces, screenshots, videos, or text files over 20 MB. If
 <Accordions>
 <Accordion title="What is masked" id="secret-masking">
 
-- Console output and errors: any secret length, replaced with `[SECRET]`.
+- Console output and errors, live and stored: any secret length, replaced with `[SECRET]`. Base64, URL-encoded and JSON-escaped forms too.
 - `.html`, `.json`, `.txt`, `.md` and `.xml` report files up to 20 MB: base64, URL-encoded and JSON-escaped forms too. Secrets shorter than 6 characters are skipped here, so use longer secrets.
 - The Playwright HTML report, including the test data compressed inside it, up to 100 MB. A report that cannot be masked, or is larger, is not uploaded.
 - A script that uses an undecryptable secret fails with a message naming the key. k6 runs, and scripts that call `getSecret` with a non-literal key, read every project secret, so any undecryptable secret can fail them.
