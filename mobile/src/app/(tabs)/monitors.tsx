@@ -7,7 +7,7 @@ import { Screen } from "@/components/screen";
 import { Empty, List, Segments } from "@/components/ui";
 import { monitorState, type MonitorState } from "@/lib/labels";
 import { useMonitors } from "@/lib/queries";
-import { MAX_SCALE, TEXT, useColors } from "@/lib/theme";
+import { MAX_TEXT_SCALE, TEXT, useColors } from "@/lib/theme";
 
 type Filter = "all" | Exclude<MonitorState, "pending">;
 const FILTERS = [["all", "All"], ["down", "Down"], ["up", "Up"], ["planned", "Planned"], ["paused", "Paused"]] as const;
@@ -44,7 +44,7 @@ export default function MonitorsScreen() {
         <View style={styles.filters}>
           <TextInput
             accessibilityLabel="Search monitors"
-            maxFontSizeMultiplier={MAX_SCALE.body}
+            maxFontSizeMultiplier={MAX_TEXT_SCALE}
             placeholder="Search"
             placeholderTextColor={colors.mutedText}
             value={search}

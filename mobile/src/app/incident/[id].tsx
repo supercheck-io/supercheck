@@ -15,7 +15,7 @@ import { Badge, Button, Heading, IconButton, List, Row, SwitchRow, Txt } from "@
 import { confirmIdentity } from "@/lib/confirm-identity";
 import { duration, moment, severity, since } from "@/lib/format";
 import { INCIDENT_STATUS, monitorState, SEVERITY_TONE } from "@/lib/labels";
-import { useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
+import { RESOLVED_TEXT, useAcknowledge, useAddNote, useAssign, useHome, useIncident, useProject, useResolve } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { IncidentDetail } from "@/lib/types";
 
@@ -210,7 +210,7 @@ function AssignSheet({ data, userId, onClose }: { data: IncidentDetail; userId: 
   const assign = useAssign(data.incident.id);
   const people = data.people.filter((person) => person.id !== data.incident.assigneeUserId).sort((a, b) => Number(b.id === userId) - Number(a.id === userId));
   return (
-    <Sheet title="Who handles it?" text={people.length ? "They are alerted now." : undefined} onClose={onClose}>
+    <Sheet title="Who handles it?" text={people.some((person) => person.id !== userId) ? "They are alerted now." : undefined} onClose={onClose}>
       {people.length ? (
         <List>
           {people.map((person, index) => (
@@ -252,8 +252,9 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
     resolve.mutate(
       { summary, publish },
       {
-        onSuccess: ({ warning }) => {
+        onSuccess: ({ warning, alreadyResolved }) => {
           if (warning) toast.warn(`Resolved. ${warning}`);
+          else if (alreadyResolved && publish) toast.warn("This was already resolved. Check your status page.");
           else toast.done("Incident resolved");
           onClose();
         },
@@ -269,7 +270,7 @@ function ResolveSheet({ data, down, onClose }: { data: IncidentDetail; down: boo
           <SwitchRow
             first
             title="Also tell customers it is resolved"
-            detail={data.statusPageIncidents.some((item) => item.deliverNotifications) ? "Posts the text above on your status page and emails subscribers" : "Posts the text above on your status page"}
+            detail={`Posts ${summary.trim() ? "the text above" : `“${RESOLVED_TEXT}”`} on your status page${data.statusPageIncidents.some((item) => item.deliverNotifications) ? " and emails subscribers" : ""}`}
             value={publish}
             onChange={setPublish}
           />

@@ -34,7 +34,7 @@ The app is for the person who gets the alert. It reads, and it offers the few ac
 - Say "all clear" only when data was loaded and says so. Offline and failed states show what is known and how old it is.
 - An action that failed must say so. This matters most for **Acknowledge** on a notification, where nobody is looking at the app.
 - Import each icon from its own file through `src/components/icons.ts`.
-- Text scales with the system setting and touch targets are at least `TOUCH` (44 points on iOS, 48 on Android). Check 320 px width, a tablet, light and dark.
+- Text scales with the system setting, up to `MAX_TEXT_SCALE`, and touch targets are at least `TOUCH` (44 points on iOS, 48 on Android). Check 320 px width, a tablet, light and dark.
 
 ## Checks
 

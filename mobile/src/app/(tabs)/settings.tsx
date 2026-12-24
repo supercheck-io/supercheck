@@ -38,7 +38,8 @@ export default function SettingsScreen() {
 
   const test = useMutation({
     mutationFn: async () => {
-      if (!device?.pushEnabled) await registerDevice();
+      // The server may have dropped this phone since the app last asked.
+      await registerDevice();
       return api("/api/mobile/device/test", { method: "POST" });
     },
     onSuccess: () => toast.done("Test alert sent"),

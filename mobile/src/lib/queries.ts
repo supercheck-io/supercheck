@@ -141,10 +141,11 @@ const incidentPath = (id: string, action: string) => `/api/sre/incidents/${encod
 export const useAcknowledge = (id: string) => useProjectMutation((_: void, projectId) => api(incidentPath(id, "acknowledge"), { method: "POST", projectId }));
 export const useAssign = (id: string) => useProjectMutation((assigneeUserId: string, projectId) => api(incidentPath(id, "assign"), { method: "POST", projectId, body: { assigneeUserId } }));
 export const useAddNote = (id: string) => useProjectMutation((text: string, projectId) => api(incidentPath(id, "notes"), { method: "POST", projectId, body: { text } }));
+/** Sent when the person writes nothing: the server wants a summary. Customers read it too when it goes to the status page. */
+export const RESOLVED_TEXT = "This incident is resolved.";
 export const useResolve = (id: string) =>
   useProjectMutation(({ summary, publish }: { summary: string; publish: boolean }, projectId) =>
-    // The server wants a summary; on a phone, writing one is optional. Customers read it too when it goes to the status page.
-    api<{ warning?: string }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || "This incident is resolved.", ...(publish ? { publishToStatusPages: true } : {}) } }),
+    api<{ warning?: string; alreadyResolved?: boolean }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
   );
 
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));

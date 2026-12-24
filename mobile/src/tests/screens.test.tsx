@@ -158,11 +158,35 @@ describe("Incident", () => {
     mockResult = { success: true, warning: "The resolution could not be posted to Shop status. Post it from the status page." };
     await show(<IncidentScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    expect(await screen.findByText("Posts \u201cThis incident is resolved.\u201d on your status page")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("What fixed it (optional)"), "Rolled back");
     expect(await screen.findByText("Posts the text above on your status page")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("What fixed it (optional)"), " ");
     await fireEvent(screen.getByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
     await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
     await waitFor(() => expect(sent[0]?.body).toEqual({ resolutionSummary: "This incident is resolved.", publishToStatusPages: true }));
     expect(await screen.findByText(/could not be posted to Shop status/)).toBeTruthy();
+  });
+
+  it("does not claim a public post when the incident was already resolved", async () => {
+    const linked = { id: "s1", statusPageId: "page", statusPageName: "Shop status", status: "investigating", deliverNotifications: false };
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident({ displayStatus: "acknowledged", acknowledgedAt: now }, "up"), statusPageIncidents: [linked] } });
+    mockResult = { success: true, alreadyResolved: true };
+    await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve" }));
+    await fireEvent(await screen.findByRole("switch", { name: "Also tell customers it is resolved" }), "valueChange", true);
+    await fireEvent.press(await screen.findByRole("button", { name: "Resolve incident" }));
+    expect(await screen.findByText("This was already resolved. Check your status page.")).toBeTruthy();
+  });
+
+  it("does not promise an alert to the person who takes the incident", async () => {
+    serve(ALL, { "/api/mobile/incidents/i1": { ...incident(), people: [{ id: "me", name: "Maya" }] } });
+    await show(<IncidentScreen />);
+    await screen.findByText("Checkout fails");
+    await openMenu();
+    await fireEvent.press(await screen.findByRole("button", { name: /Change who handles it/ }));
+    expect(await screen.findByRole("button", { name: "Me" })).toBeTruthy();
+    expect(screen.queryByText("They are alerted now.")).toBeNull();
   });
 
   it("does not promise an alert when there is nobody to hand over to", async () => {
@@ -198,8 +222,7 @@ describe("Incident", () => {
 it("limits how far text grows, so words do not break in the middle at the largest text size", async () => {
   serve(ALL, { "/api/mobile/incidents/i1": incident() });
   await show(<IncidentScreen />);
-  expect((await screen.findByText("Checkout fails")).props.maxFontSizeMultiplier).toBe(1.7);
-  expect(screen.getByText("Acknowledge").props.maxFontSizeMultiplier).toBe(2);
+  expect((await screen.findByText("Checkout fails")).props.maxFontSizeMultiplier).toBe(2);
 });
 
 describe("Monitor", () => {
@@ -238,9 +261,9 @@ describe("Settings", () => {
     expect([stepTime(1410, 1), stepTime(0, -1), stepTime(615, 1), stepTime(615, -1)]).toEqual([0, 1410, 630, 600]);
   });
 
-  it("connects a phone that is not connected yet before it asks for a test alert", async () => {
+  // Also when the app believes it is connected: the server may have dropped the phone since.
+  it("connects the phone before it asks for a test alert", async () => {
     serve(ALL, {});
-    (answers["/api/mobile/me"] as { device: { pushEnabled: boolean } }).device.pushEnabled = false;
     await show(<SettingsScreen />);
     await fireEvent.press(await screen.findByRole("button", { name: /Send a test alert/ }));
     await waitFor(() => expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["PATCH /api/mobile/device", "POST /api/mobile/device/test"]));

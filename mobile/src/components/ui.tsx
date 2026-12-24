@@ -3,13 +3,13 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, useWi
 
 import { ChevronRight } from "@/components/icons";
 import type { Tone } from "@/lib/labels";
-import { MAX_SCALE, TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
+import { MAX_TEXT_SCALE, TEXT, TOUCH, useColors, type ColorName, type Colors } from "@/lib/theme";
 
 export type Icon = ComponentType<{ size?: number; color?: string; strokeWidth?: number }>;
 
 export function Txt({ kind = "body", color = "text", style, ...props }: TextProps & { kind?: keyof typeof TEXT; color?: ColorName }) {
   const colors = useColors();
-  return <Text maxFontSizeMultiplier={MAX_SCALE[kind]} {...props} style={[TEXT[kind], { color: colors[color] }, style]} />;
+  return <Text maxFontSizeMultiplier={MAX_TEXT_SCALE} {...props} style={[TEXT[kind], { color: colors[color] }, style]} />;
 }
 
 export function Heading({ children, first }: { children: ReactNode; first?: boolean }) {
@@ -97,7 +97,7 @@ type ButtonProps = { label: string; onPress: () => void; primary?: boolean; icon
 
 export function Button({ label, onPress, primary, icon: IconComponent, busy, disabled, danger, share, style }: ButtonProps) {
   const colors = useColors();
-  const textScale = Math.min(useWindowDimensions().fontScale, MAX_SCALE.strong);
+  const textScale = Math.min(useWindowDimensions().fontScale, MAX_TEXT_SCALE);
   const color = primary ? colors.onPrimary : danger ? colors.failureText : colors.text;
   return (
     <Pressable
