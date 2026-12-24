@@ -163,7 +163,7 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
                   Rotate token
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
+                  variant="destructive"
                   onClick={() => meta?.onDisable?.(agent)}
                 >
                   Disable agent
@@ -171,7 +171,7 @@ export const columns: ColumnDef<PrivateAgentListItem>[] = [
               </>
             ) : null}
             <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
+              variant="destructive"
               onClick={() => meta?.onDelete?.(agent)}
             >
               Delete agent

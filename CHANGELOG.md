@@ -159,6 +159,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Self-hosted servers with a firewall.** The installer no longer says Supercheck is ready when a firewall such as `ufw` keeps the worker from starting tests. It prints the rule to add and exits with code `3`. On worker servers and manual installs, check with `sudo bash setup-k3s.sh --check-worker`.
 - **Four workers on one self-hosted server.** The test sandbox now has room for four browser tests at once, the most the scaling guide suggests. The fourth used to wait and could fail. The normal upgrade steps apply this; if you only pull new images, run the new release's `sudo bash setup-k3s.sh` once on each server.
 - **Restoring a backup on another server.** `backup.sh --restore` now restores the files into the storage Supercheck uses when the backup had another project name. It keeps the server's own addresses and ports, so a backup from a multi-server setup no longer fails half-way. It also checks the settings before it changes anything.
+- **Error messages in dark mode.** Form errors, error boxes, delete entries in menus and the red border of an invalid field are now easy to read in dark mode. In light mode the red is a little darker.
 
 ### Security
 

@@ -84,7 +84,7 @@ function RowActions({ window, meta }: { window: MaintenanceWindowItem; meta: Tab
         {canEnd && <DropdownMenuItem onClick={() => void meta.run(window, "end")}>End now</DropdownMenuItem>}
         {canCancel && <DropdownMenuItem onClick={() => meta.confirm(window, "cancel")}>Cancel</DropdownMenuItem>}
         {canRemove && (canEnd || canCancel) && <DropdownMenuSeparator />}
-        {canRemove && <DropdownMenuItem className="text-destructive" onClick={() => meta.confirm(window, "delete")}>Delete</DropdownMenuItem>}
+        {canRemove && <DropdownMenuItem variant="destructive" onClick={() => meta.confirm(window, "delete")}>Delete</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
