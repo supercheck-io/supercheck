@@ -671,41 +671,35 @@ export class MonitorService {
       `Executing monitor ${jobData.monitorId} from ${locations.length} location(s): ${locations.join(', ')}`,
     );
 
-    let interrupted: CheckInterruptedError | undefined;
-    const skipped: MonitoringLocation[] = [];
-    const run = async (location: MonitoringLocation) => {
-      try {
-        return await this.executeMonitor(resolvedJobData, location);
-      } catch (error) {
-        // Only this location has no result; the others still count.
-        if (!(error instanceof CheckInterruptedError)) throw error;
-        interrupted = error;
-        skipped.push(location);
-        return null;
+    // Synthetic locations share the organization's execution capacity in legacy mode.
+    if (resolvedJobData.type === 'synthetic_test') {
+      const results: MonitorExecutionResult[] = [];
+      let interrupted: CheckInterruptedError | undefined;
+      for (const location of locations) {
+        try {
+          const result = await this.executeMonitor(resolvedJobData, location);
+          if (result) results.push(result);
+        } catch (error) {
+          // Only this location has no result; the others still count.
+          if (!(error instanceof CheckInterruptedError)) throw error;
+          if (await this.lostRegionWasFailing(jobData.monitorId, location))
+            throw error;
+          interrupted = error;
+        }
       }
-    };
-    const checks: Array<MonitorExecutionResult | null> = [];
-    // Synthetic locations share the organization's execution capacity in legacy mode; other checks take no slot.
-    if (resolvedJobData.type === 'synthetic_test')
-      for (const location of locations) checks.push(await run(location));
-    else checks.push(...(await Promise.all(locations.map(run))));
-    // Null: a skipped location, or a paused or deleting monitor.
-    const results = checks.filter((check) => check !== null);
-    if (!interrupted) return results;
-    if (results.length === 0) throw interrupted;
-    // Asked once every location is done, so an outage that another check recorded meanwhile counts.
-    const failing = await Promise.all(
-      skipped.map((location) =>
-        this.lostRegionWasFailing(jobData.monitorId, location),
+      if (interrupted && results.length === 0) throw interrupted;
+      return results;
+    }
+
+    // Lightweight checks do not acquire an execution slot.
+    const results = await Promise.all(
+      locations.map((location) =>
+        this.executeMonitor(resolvedJobData, location),
       ),
     );
-    if (!failing.includes(true)) return results;
-    // No verdict without the failing location, but the checks that did run go to the history. A save that keeps
-    // failing is logged there and must not re-run them.
-    await Promise.allSettled(
-      replaceNul(results).map((result) => this.insertResultWithRetry(result)),
-    );
-    throw interrupted;
+
+    // Filter out null results (paused or deleting monitors)
+    return results.filter((r) => r !== null);
   }
 
   /**
