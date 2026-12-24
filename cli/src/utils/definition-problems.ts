@@ -4,7 +4,7 @@ import { cronProblem, jobCronWarning } from './cron.js'
 import { CLIError, ExitCode } from './errors.js'
 import { logger } from './logger.js'
 import { unknownLocationsMessage } from './locations.js'
-import { alertThresholdProblems, mayBeStored, monitorDefinitionProblems } from './monitor-definition.js'
+import { alertThresholdProblems, mayBeStored, monitorDefinitionProblems, TARGET_REQUIRED } from './monitor-definition.js'
 import { routingKeyFromEnv } from './pagerduty.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 import { tagNameError } from './tag-validation.js'
@@ -64,7 +64,8 @@ const addresses = (emails: unknown): string[] => String(emails ?? '').split(',')
 function providerProblems({ type, config }: Definition): string[] {
   const fields = isRecord(config) ? config : {}
   if (type === 'email') {
-    return addresses(fields.emails).every((email) => EMAIL.test(email)) ? [] : ['config.emails must be valid email addresses']
+    const texts = [fields.emails ?? ''].flat().every((item) => typeof item === 'string')
+    return texts && addresses(fields.emails).every((email) => EMAIL.test(email)) ? [] : ['config.emails must be valid email addresses']
   }
   if (type === 'telegram') return []
   return (REQUIRED_PROVIDER_FIELDS[String(type)] ?? []).filter((field) => !isBlank(fields[field])).flatMap((field) => {
@@ -103,7 +104,9 @@ export function offlineProblems({ type, name, definition }: Pick<LocalResource, 
   const label = (problem: string) => `${type}/${name}: ${problem}`
   const report = (found: string[]) => (deployed ? warnings : problems).push(...found.map(label))
   if (type === 'monitor') {
-    const found = monitorDefinitionProblems(definition)
+    // A deployed monitor keeps the target or config that is left out here.
+    const kept = (problem: string) => deployed && ((definition.target === undefined && problem === TARGET_REQUIRED) || (definition.config === undefined && problem.startsWith('config.')))
+    const found = monitorDefinitionProblems(definition).filter((problem) => !kept(problem))
     problems.push(...found.filter((problem) => !mayBeStored(problem)).map(label))
     report(found.filter(mayBeStored))
   }

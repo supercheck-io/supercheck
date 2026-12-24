@@ -62,6 +62,7 @@ describe('a config the API would refuse', () => {
     ['requirement tag', { type: 'requirement', name: 'R', definition: { title: 'R', tags: ['a b'] } }, 'tag "a b"'],
     ['Slack webhook', provider('slack', { webhookUrl: 'http://hooks.slack.com/services/T0/B0/secret' }), 'config.webhookUrl must be an https:// URL'],
     ['email address', provider('email', { emails: 'nobody' }), 'config.emails must be valid email addresses'],
+    ['unset item in an email list', provider('email', { emails: ['ops@example.com', undefined] }), 'config.emails must be valid email addresses'],
     ['notification provider name', monitor({ alertConfig: { enabled: true, notificationProviders: ['Slak'] } }), 'monitor/M: Unresolved notificationProvider reference "Slak"'],
     ['job notification provider ID', job({ alertConfig: { enabled: true, notificationProviders: [GONE] } }), `job/J: notificationProvider "${GONE}" does not exist`],
     ['job alerts without a channel', job({ alertConfig: { enabled: true, notificationProviders: [] } }), 'job/J: alertConfig needs a notification provider'],

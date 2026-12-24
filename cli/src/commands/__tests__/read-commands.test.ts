@@ -1081,6 +1081,19 @@ describe('read-only and operational commands', () => {
       ])
     })
 
+    it('does not ask for what a deployed monitor may leave out', async () => {
+      const definitions = [{ type: 'http_request', frequencyMinutes: 10 }, { type: 'port_check', target: 'example.com' }]
+      const run = (id?: string) => {
+        mockWarn.mockClear()
+        mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/tmp/supercheck.config.ts' })
+        mockBuildLocalResources.mockReturnValueOnce(definitions.map((definition, index) => ({ id, type: 'monitor', name: `M${index}`, definition })))
+        return validateCommand.parseAsync(['node', 'validate'])
+      }
+      await run('019a0000-0000-7000-8000-000000000009')
+      expect(mockWarn).not.toHaveBeenCalled()
+      await expect(run()).rejects.toMatchObject({ details: { problems: ['monitor/M0: target is required', expect.stringContaining('monitor/M1: config.port'), expect.stringContaining('monitor/M1: config.protocol')] } })
+    })
+
     it('treats a resource in the state file as deployed, and any other as new', async () => {
       const dir = mkdtempSync(join(tmpdir(), 'supercheck-validate-'))
       const state = (content: string) => { writeFileSync(join(dir, 'supercheck.state.json'), content) }

@@ -15,6 +15,7 @@ const UNSAFE_NAME = /<(script|iframe|object|embed|form|input|svg|math|link|style
 
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+export const TARGET_REQUIRED = 'target is required'
 const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
 const PORT_NEEDS_PROTOCOL = 'config.protocol must be tcp or udp'
 const TIMEOUT_LIMIT = `must be at most ${MAX_TIMEOUT_SECONDS} seconds`
@@ -52,7 +53,7 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
   if ([...name].some((char) => { const code = char.charCodeAt(0); return code < 32 || code === 127 || code === 0x85 || code === 0x2028 || code === 0x2029 })) problems.push('name must not contain control characters or line breaks')
   else if (UNSAFE_NAME.test(name)) problems.push('name must not contain HTML tags or ${...} expressions')
 
-  if (type !== 'heartbeat' && type !== 'synthetic_test' && !target.trim()) problems.push('target is required')
+  if (type !== 'heartbeat' && type !== 'synthetic_test' && !target.trim()) problems.push(TARGET_REQUIRED)
   if (target && (type === 'http_request' || type === 'website' || type === 'mcp_server')) {
     try {
       const url = new URL(target)
