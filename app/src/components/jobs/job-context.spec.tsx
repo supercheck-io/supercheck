@@ -186,6 +186,32 @@ describe("when the connection was lost", () => {
     view.unmount();
   });
 
+  it("keeps showing a newer run when the result of the one before it follows late", async () => {
+    list([item("r-1", "j-1")]);
+    const view = await mount(new QueryClient());
+    list([]);
+    await reconnect();
+    send({ runId: "r-2", jobId: "j-1", status: "running", hasJobId: true });
+    send({ runId: "r-1", jobId: "j-1", status: "passed", hasJobId: true });
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    send({ runId: "r-2", jobId: "j-1", status: "passed", hasJobId: true });
+    expect(screen.getByText("Passed")).toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("goes by the newest list when an older request answers late", async () => {
+    list([]);
+    const view = await mount(new QueryClient());
+    const answers: ((data: object) => void)[] = [];
+    (getExecutionsData as jest.Mock).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    await reconnect();
+    await reconnect();
+    await act(async () => { answers[0]({ running: [item("r-1", "j-1")], queued: [] }); });
+    await act(async () => { answers[1]({ running: [], queued: [] }); });
+    expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
   it("still announces a result that arrives after the list no longer has the run", async () => {
     const view = await mount(new QueryClient());
     send({ runId: "r-1", jobId: "j-1", status: "running", hasJobId: true });

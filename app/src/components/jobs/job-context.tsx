@@ -278,7 +278,10 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         ["completed", "passed", "failed", "error", "blocked"].includes(status)
       ) {
         endedRunsRef.current.add(runId);
-        setJobStatus(jobId, payload.status);
+        const activeRun = activeRunsRef.current[jobId];
+        // The late result of an earlier run says nothing about the one that is active now.
+        if (!activeRun || activeRun.runId === runId)
+          setJobStatus(jobId, payload.status);
         // Every finished job run (scheduled, other tab or this one) changes the list's Last Run and the job page.
         // Active queries only: every project run ends here, and hidden caches refetch when they mount.
         if (payload.hasJobId === true) {
@@ -287,7 +290,7 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
           // The job page's run history and summary follow this job's runs query.
           queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
         }
-        const active = activeRunsRef.current[jobId]?.runId === runId;
+        const active = activeRun?.runId === runId;
         // A run that was forgotten because the list no longer had it is still announced: its result can follow later.
         if (active || mapped) {
           const jobName =
@@ -388,11 +391,13 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let isMounted = true;
+    let latestLoad = 0;
 
     // This function uses module-level cache, so multiple components calling it
     // will share the same cached data within 5 seconds
     const fetchRunningJobs = async (fresh: boolean) => {
       if (!projectId) return;
+      const load = ++latestLoad;
       try {
         // The stream does not repeat what was sent while it was down, so a followed run missing from a list
         // loaded after now has ended.
@@ -405,7 +410,8 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
           return;
         }
 
-        if (!isMounted) {
+        // An overtaken answer may name a run that the newer one already knows has ended.
+        if (!isMounted || load !== latestLoad) {
           return;
         }
 
