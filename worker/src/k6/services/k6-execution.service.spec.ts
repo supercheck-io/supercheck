@@ -1042,6 +1042,37 @@ describe('K6ExecutionService', () => {
       );
     });
 
+    it('drops a secret that the size limit cut off from the returned output and console.log', async () => {
+      const note = secretStream.OUTPUT_TRUNCATED_NOTE;
+      mockContainerExecutorService.executeInContainer.mockResolvedValueOnce({
+        exitCode: 0,
+        stdout: `line one\np@ss/${note}`,
+        stderr: `cEBzcy93${note}`,
+        error: null,
+        timedOut: false,
+      });
+      const result = await service['executeK6Binary'](
+        ['run', 'test.js'],
+        'export default function() {}',
+        '/tmp/k6-test',
+        'run-123',
+        'run-123-abc',
+        {
+          SUPERCHECK_SECRETS_B64: Buffer.from(
+            JSON.stringify({ PASSWORD: 'p@ss/word' }),
+          ).toString('base64'),
+        },
+      );
+      expect(result.stdout).toBe(`line one\n${note}`);
+      expect(result.stderr).toBe(note);
+      const log = jest
+        .mocked(jest.requireMock<typeof import('fs/promises')>('fs/promises'))
+        .writeFile.mock.calls.findLast(
+          ([file]) => file === '/tmp/k6-test/console.log',
+        )?.[1];
+      expect(log).toBe(`line one\n${note}\n\n[stderr]\n${note}`.trimEnd());
+    });
+
     it('should redact literal secrets containing regex chars and overlapping values', () => {
       const redacted = secretStream.redactConsoleText(
         'a.b[c] then abc then ab',

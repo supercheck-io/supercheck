@@ -775,7 +775,8 @@ describe('single Playwright execution outcome', () => {
         [colored, colored],
         ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
         ['alpha-token\nomega', 'alpha\u001b[2K-to\u001b[?25lken\nomega'],
-        // More codes in a row than live output looks past.
+        // As many codes in a row as live output looks past, and one more.
+        ['private-token', `private-${'\u001b[31m'.repeat(25)}token`],
         ['private-token', `private-${'\u001b[31m'.repeat(26)}token`],
         // Starts inside another secret (SHORT), which must not hide its beginning.
         ['1-private\nomega', '31-private\nomega'],
