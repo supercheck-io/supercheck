@@ -20,6 +20,11 @@ describe("GET /api/queue-stats/sse auth", () => {
     expect((await GET(request())).status).toBe(403);
   });
 
+  it("returns 403 to a signed-in member who lost access to the project", async () => {
+    requireAuthContext.mockRejectedValueOnce(Object.assign(new Error("Access denied"), { code: "PROJECT_ACCESS_DENIED" }));
+    expect((await GET(request())).status).toBe(403);
+  });
+
   it("returns 401 when unauthenticated", async () => {
     requireAuthContext.mockRejectedValueOnce(new AuthError("no session"));
     expect((await GET(request())).status).toBe(401);

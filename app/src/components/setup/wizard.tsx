@@ -139,8 +139,11 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
     if (!session.draft.completed) session.patchDraft((draft) => ({ ...draft, completed: completedSteps }));
     session.patch({ currentStep: step });
   };
+  // The open step may refuse Continue; it then shows why itself.
+  const canContinue = useRef<(() => boolean) | null>(null);
   const go = (target: number, mode: "back" | "continue" | "skip" = "continue") => {
     if (mode === "back" || readOnly) return goTo(steps[target]);
+    if (mode === "continue" && canContinue.current?.() === false) return;
     const skipped = new Set(session.skipped);
     if (mode === "skip") skipped.add(key);
     else skipped.delete(key);
@@ -165,6 +168,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
     userEmail,
     scan,
     setScan,
+    canContinue,
   };
   const Body = STEP_COMPONENTS[key];
 

@@ -370,7 +370,7 @@ export async function createRequirement(
  */
 export async function updateRequirement(
   data: UpdateRequirementInput
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; updatedAt?: string }> {
   try {
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
@@ -404,7 +404,7 @@ export async function updateRequirement(
 
     // Note: revalidatePath removed intentionally — see createRequirement comment.
 
-    return { success: true };
+    return { success: true, updatedAt: result.updatedAt };
   } catch (error) {
     console.error("Error updating requirement:", error);
     return {

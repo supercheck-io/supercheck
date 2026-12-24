@@ -135,7 +135,7 @@ const statusBadgeConfig: Record<string, { label: string; tone: TableBadgeTone }>
   },
 };
 
-const formatRoleLabel = (role: string | null | undefined) => {
+export const formatRoleLabel = (role: string | null | undefined) => {
   if (!role) {
     return "Unknown Role";
   }

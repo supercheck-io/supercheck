@@ -36,7 +36,8 @@ export async function recordSchedulingFailure(
       }).from(monitors).where(and(eq(monitors.id, monitorId), liveMonitor())).for("update");
       if (!current) return;
       await transaction.update(monitors).set({
-        status: 'down', lastCheckAt: now, updatedAt: now,
+        // Not updatedAt: that is the time of the last edit, and an open edit form is refused when it moved.
+        status: 'down', lastCheckAt: now,
         lastStatusChangeAt: current.status === "down" ? undefined : now,
       }).where(eq(monitors.id, monitorId));
       return current;

@@ -91,6 +91,16 @@ describe("job AI analysis tenant boundary", () => {
 });
 
 describe("job AI analysis permission", () => {
+  it("answers 403, not 500, to a member who lost access to the project", async () => {
+    requireAuthContext.mockRejectedValue(Object.assign(new Error("Access denied"), { code: "PROJECT_ACCESS_DENIED" }));
+    const response = await POST(new NextRequest("http://localhost/api/ai/analyze-job", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ runId: "00000000-0000-4000-8000-000000000001" }),
+    }));
+    expect(response.status).toBe(403);
+    expect((await response.json()).reason).toBe("forbidden");
+  });
+
   it("needs job update permission, not just view, before spending credits", async () => {
     const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
     AuthService.validateUserAccess.mockResolvedValue({ user: { id: "user-1", organizationId: "org-1" }, tier: "free" });

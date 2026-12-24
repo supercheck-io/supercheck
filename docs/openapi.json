@@ -7927,7 +7927,24 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MonitorUpdateRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MonitorUpdateRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "expectedUpdatedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "description": "The updatedAt of the monitor you read (null if it was null). The save fails with 409 if the monitor changed since. Omit the field to save without this check."
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
@@ -7959,7 +7976,7 @@
             "description": "Resuming needs an active subscription (Supercheck Cloud only), for example after a trial has ended. Body: `{ error, code }`."
           },
           "503": {
-            "description": "Too many concurrent resume requests (retry after the `Retry-After` interval), or the check schedule could not be updated.",
+            "description": "Too many concurrent resume requests (retry after the `Retry-After` interval), or the monitor was saved but its check schedule could not be updated. In that case the body has the saved `updatedAt`; send it as `expectedUpdatedAt` when you retry.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -7970,7 +7987,7 @@
             }
           },
           "409": {
-            "description": "The monitor was changed by someone else while this update ran; reload it and retry"
+            "description": "The monitor changed since the `expectedUpdatedAt` you sent, or while this update ran. Nothing was saved; reload it and retry"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"

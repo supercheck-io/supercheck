@@ -56,7 +56,7 @@ import { Test } from "@/components/jobs/schema";
 import React from "react";
 import { httpUrlSchema } from "@/lib/requirements/http-url-schema";
 import { normalizeRole } from "@/lib/rbac/role-normalizer";
-import { canCreateTags, canDeleteTags, canDeleteRequirements } from "@/lib/rbac/client-permissions";
+import { canCreateRequirements, canCreateTags, canDeleteTags, canDeleteRequirements, canEditRequirements } from "@/lib/rbac/client-permissions";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { useSession } from "@/utils/auth-client";
 import { REQUIREMENTS_PATH } from "@/lib/requirements/url";
@@ -91,6 +91,8 @@ type FormData = z.infer<typeof requirementFormSchema>;
 type RequirementFormProps = {
     mode: "create" | "edit";
     defaultValues?: Partial<FormData> & { id?: string };
+    /** The updatedAt loaded with defaultValues, so a save over someone else's change is refused. */
+    updatedAt?: Date | null;
     onSuccess?: (id: string) => void;
     onCancel?: () => void;
 };
@@ -98,6 +100,7 @@ type RequirementFormProps = {
 export function RequirementForm({
     mode,
     defaultValues,
+    updatedAt,
     onSuccess,
     onCancel,
 }: RequirementFormProps) {
@@ -107,6 +110,7 @@ export function RequirementForm({
     const [selectedTests, setSelectedTests] = useState<Test[]>([]);
     const [showDeleteDialog, setShowDeleteDialog] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const loadedUpdatedAtRef = React.useRef(updatedAt && updatedAt.toISOString());
 
     // Define requirementId early so hooks can use it
     const requirementId = defaultValues?.id;
@@ -122,6 +126,7 @@ export function RequirementForm({
     const canUserCreateTags = role ? canCreateTags(role) : false;
     const canUserDeleteTags = role ? canDeleteTags(role) : false;
     const canUserDeleteRequirements = role ? canDeleteRequirements(role) : false;
+    const canSave = role ? (mode === "create" ? canCreateRequirements(role) : canEditRequirements(role)) : false;
 
     // Function to check if specific tag can be deleted by current user
     const canDeleteSpecificTag = (tag: Tag): boolean => {
@@ -319,10 +324,13 @@ export function RequirementForm({
                 const result = await updateRequirement({
                     id: targetId,
                     ...cleanedData,
+                    expectedUpdatedAt: loadedUpdatedAtRef.current,
                 } as UpdateRequirementInput);
                 if (!result.success) {
                     throw new Error(result.error || "Failed to update requirement");
                 }
+                // A retry after its tests or tags failed builds on this save.
+                loadedUpdatedAtRef.current = result.updatedAt;
             }
 
             // Handle Test Linking/Unlinking
@@ -717,7 +725,8 @@ export function RequirementForm({
                                 <Button
                                     type="submit"
                                     className="flex items-center"
-                                    disabled={isSubmitting || !linkedTestsReady}
+                                    disabled={isSubmitting || !linkedTestsReady || !canSave}
+                                    title={role && !canSave ? `Insufficient permissions to ${mode} requirements` : undefined}
                                 >
                                     {isSubmitting ? (
                                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />

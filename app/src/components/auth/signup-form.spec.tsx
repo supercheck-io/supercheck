@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SignupForm } from "./signup-form";
 
 const social = jest.fn();
@@ -79,5 +79,34 @@ describe("SignupForm invitation sign-in routes", () => {
   it("shows no social buttons without an invitation", () => {
     render(<SignupForm {...baseProps} inviteToken={null} inviteData={null} />);
     expect(social).not.toHaveBeenCalled();
+  });
+});
+
+describe("SignupForm validation", () => {
+  const fill = (name: string, password: string) => {
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: name } });
+    fireEvent.change(screen.getByTestId("signup-email-input"), { target: { value: "jose@example.com" } });
+    fireEvent.change(screen.getByLabelText("Create password"), { target: { value: password } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+  };
+
+  it.each([
+    ["Jose2", "Passw0rdX", /Name can only contain letters/],
+    ["   ", "Passw0rdX", /Name is required/],
+    ["José Müller", "alllowercase", /Password must contain/],
+  ])("does not submit the name %p with the password %p", async (name, password, message) => {
+    const onSubmit = jest.fn();
+    render(<SignupForm {...baseProps} onSubmit={onSubmit} inviteToken={null} inviteData={null} isSelfHosted />);
+    fill(name, password);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("submits the checked values", async () => {
+    const onSubmit = jest.fn();
+    render(<SignupForm {...baseProps} onSubmit={onSubmit} inviteToken={null} inviteData={null} isSelfHosted />);
+    fill(" José Müller ", "Passw0rdX");
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0][0]).toEqual({ name: "José Müller", email: "jose@example.com", password: "Passw0rdX" });
   });
 });

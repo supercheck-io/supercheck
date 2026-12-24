@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { ensureProject, PROJECT_HEADER } from "../create-runner";
 import type { SetupDraft } from "@/lib/setup/draft-schema";
 import type { SetupFeatures } from "@/lib/setup/features";
@@ -21,6 +22,8 @@ export interface StepProps {
   /** Latest scan of the app URL (kept by the server too); null when none ran. */
   scan: ScanSummary | null;
   setScan: (scan: ScanSummary) => void;
+  /** A step sets this to a check that returns false (after showing why) to keep Continue on the step. */
+  canContinue?: RefObject<(() => boolean) | null>;
 }
 
 const hostOf = (url: string) => new URL(url).host.replace(/^www\./i, "").toLowerCase();

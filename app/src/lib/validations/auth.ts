@@ -7,6 +7,7 @@ import { z } from "zod";
  */
 export const signupEmailSchema = z
   .string()
+  .trim()
   .min(1, "Email is required")
   .email("Please enter a valid email address")
   .max(255, "Email must be 255 characters or less");
@@ -35,15 +36,17 @@ export const passwordSchema = z
   );
 
 /**
- * Name validation schema
+ * Name validation schema: letters and marks of any language. The length is checked before
+ * trimming, because the server stores the name as it was sent.
  */
 export const nameSchema = z
   .string()
+  .max(100, "Name must be 100 characters or less")
+  .trim()
   .min(1, "Name is required")
   .min(2, "Name must be at least 2 characters")
-  .max(100, "Name must be 100 characters or less")
   .regex(
-    /^[a-zA-Z\s\-']+$/,
+    /^(?=.*\p{L})[\p{L}\p{M}\s\-'’]+$/u,
     "Name can only contain letters, spaces, hyphens, and apostrophes"
   );
 

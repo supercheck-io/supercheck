@@ -2,7 +2,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { deleteMonitorWithContext } from "@/lib/resource-deletion/monitor";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
 import { isDeepStrictEqual } from "node:util";
-import { executionConfig, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
+import { executionConfig, MONITOR_CONFLICT_ERROR, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
 import { cronFallbackMinutes, trialIntervalMinutes } from "@/lib/heartbeat/schedule";
@@ -77,6 +77,8 @@ import type { LocationConfig, MonitorConfig } from "@/db/schema";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { expectedUpdatedAtSchema } from "@/lib/sre/postmortem-format";
+import { unchangedSince } from "@/lib/unchanged-since";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const logger = createLogger({ module: "monitor-detail-api" }) as {
@@ -218,6 +220,14 @@ export async function PUT(
     }
 
     const updateData = validationResult.data;
+    // The updatedAt the editor loaded; when sent, the save only applies if the monitor is unchanged since.
+    const expected = expectedUpdatedAtSchema.safeParse(rawData.expectedUpdatedAt);
+    if (!expected.success) {
+      return NextResponse.json(
+        { error: "Invalid input", details: "expectedUpdatedAt must be an ISO timestamp or null" },
+        { status: 400 },
+      );
+    }
 
     if (!isUuid(id)) return NextResponse.json({ error: "Monitor not found" }, { status: 404 });
 
@@ -463,12 +473,14 @@ export async function PUT(
               eq(monitors.projectId, authCtx.project.id),
               eq(monitors.organizationId, authCtx.organizationId),
               liveMonitor(),
+              unchangedSince(monitors.updatedAt, expected.data),
               ...(guardTarget ? [secretStateUnchanged(monitors, { target: currentMonitor.target, config: currentMonitor.config })] : []),
             ),
           )
           .returning();
 
         if (!updated) {
+          if (expected.data !== undefined) throw new MonitorTargetChangedError(MONITOR_CONFLICT_ERROR);
           if (guardTarget) throw new MonitorTargetChangedError();
           return null;
         }
@@ -611,7 +623,8 @@ export async function PUT(
       success: true,
     });
 
-    if (scheduleFailed) return NextResponse.json({ error: SCHEDULE_FAILURE_MESSAGE }, { status: 503 });
+    // The save itself went through, so a retry has to expect the version it wrote.
+    if (scheduleFailed) return NextResponse.json({ error: SCHEDULE_FAILURE_MESSAGE, updatedAt: updatedMonitor.updatedAt }, { status: 503 });
     return NextResponse.json(monitorForResponse(updatedMonitor));
   } catch (error) {
     if (isAuthError(error)) {
