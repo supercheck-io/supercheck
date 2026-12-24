@@ -8,9 +8,12 @@ describe('VariableResolverService', () => {
     } as unknown as DbService;
     const service = new VariableResolverService(dbService);
 
-    await expect(service.resolveProjectVariables('project-1')).rejects.toThrow(
-      'Failed to securely resolve project variables',
-    );
+    await expect(
+      service.resolveProjectVariables('project-1'),
+    ).rejects.toMatchObject({
+      message: 'Failed to securely resolve project variables',
+      cause: new Error('offline'),
+    });
   });
 
   it('does not silently omit a secret that cannot be decrypted', async () => {

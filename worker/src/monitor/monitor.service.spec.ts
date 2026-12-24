@@ -4958,6 +4958,61 @@ describe('MonitorService', () => {
         expect(await check('cluster')).toBe('skipped');
       });
 
+      it('treats a failed read of the test or its variables the same way, never as a deleted test', async () => {
+        const read = (projectId: string | null) => {
+          mockDbService.getTestById.mockResolvedValueOnce({
+            id: 'test-1',
+            title: 'Health',
+            script: 'test("health", async () => {});',
+            projectId,
+          });
+          return runCheck(
+            {
+              monitorId: 'monitor-1',
+              type: 'synthetic_test',
+              target: '',
+              config: { testId: 'test-1' },
+            } as never,
+            'us-east',
+          );
+        };
+        const resolve = jest.spyOn(
+          service['variableResolverService'],
+          'resolveProjectVariables',
+        );
+        mockExecutionService.runSingleTest.mockClear();
+        mockDbService.getTestById.mockReset();
+        mockDbService.getTestById.mockRejectedValueOnce(
+          new Error('Failed query: select "script" from "tests"'),
+        );
+        await expect(
+          runCheck(
+            {
+              monitorId: 'monitor-1',
+              type: 'synthetic_test',
+              target: '',
+              config: { testId: 'test-1' },
+            } as never,
+            'us-east',
+          ),
+        ).rejects.toThrow(CheckInterruptedError);
+        resolve.mockRejectedValueOnce(
+          new Error('Failed to securely resolve project variables', {
+            cause: new Error('connection closed'),
+          }),
+        );
+        await expect(read('project-1')).rejects.toThrow(CheckInterruptedError);
+        // A secret that cannot be decrypted needs the customer, so it is recorded at once.
+        resolve.mockRejectedValueOnce(
+          new Error("secret 'TOKEN' could not be decrypted"),
+        );
+        await expect(read('project-1')).resolves.toMatchObject({
+          status: 'error',
+        });
+        expect(mockExecutionService.runSingleTest).not.toHaveBeenCalled();
+        resolve.mockRestore();
+      });
+
       it('keeps raw cluster text out of the recorded error', async () => {
         await check('cluster');
         await check('cluster');
