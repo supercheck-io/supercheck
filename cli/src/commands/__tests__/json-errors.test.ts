@@ -31,7 +31,7 @@ describe('deployments list --limit', () => {
   const run = (limit: string) =>
     spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'deployments', 'list', '--limit', limit], {
       encoding: 'utf8',
-      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '' },
     })
   it('accepts the documented maximum of 200 before any request', () => {
     expect(run('150').stderr).not.toContain('--limit')
@@ -41,11 +41,16 @@ describe('deployments list --limit', () => {
   })
 })
 
+it('runs without the login saved on this machine (jest.global-setup.js)', () => {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'whoami'], { encoding: 'utf8', env: process.env })
+  expect(JSON.parse(result.stderr)).toMatchObject({ exitCode: 2 })
+})
+
 describe('notification test without a saved channel', () => {
   const run = (...args: string[]) =>
     spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', 'notification', 'test', ...args], {
       encoding: 'utf8',
-      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: '' },
     })
   it('accepts --type and --payload without an id', () => {
     const result = run('--type', 'webhook', '--payload', '{"url":"https://example.com"}')
@@ -61,7 +66,7 @@ describe('arguments refused before any request', () => {
   const run = (...args: string[]) =>
     spawnSync(process.execPath, ['--import', 'tsx', entry, '--json', ...args], {
       encoding: 'utf8',
-      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: 'sck_live_test', SUPERCHECK_URL: 'http://127.0.0.1:9', SUPERCHECK_CONFIG_DIR: '/nonexistent' },
+      env: { ...process.env, NO_COLOR: '1', SUPERCHECK_TOKEN: 'sck_live_test', SUPERCHECK_URL: 'http://127.0.0.1:9' },
     })
   it.each([
     [['job', 'keys', 'delete', '019a0000-0000-7000-8000-0000000000a1', '019a0000-0000-7000-8000-0000000000a1'], 'Revoke trigger key 019a0000-0000-7000-8000-0000000000a1?'],

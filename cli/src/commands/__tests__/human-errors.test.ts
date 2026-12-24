@@ -26,7 +26,7 @@ describe('a failed request in the terminal', () => {
   const run = (...args: string[]) => new Promise<{ code: number | null; stderr: string }>((resolve) => {
     const child = spawn(process.execPath, ['--import', 'tsx', entry, ...args], {
       cwd: cli,
-      env: { ...process.env, NO_COLOR: '1', NO_PROXY: '127.0.0.1', SUPERCHECK_CONFIG_DIR: cwd, SUPERCHECK_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, SUPERCHECK_TOKEN: `sck_live_${'a'.repeat(32)}` },
+      env: { ...process.env, NO_COLOR: '1', NO_PROXY: '127.0.0.1', SUPERCHECK_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, SUPERCHECK_TOKEN: `sck_live_${'a'.repeat(32)}` },
     })
     let stderr = ''
     child.stderr.on('data', (chunk) => (stderr += chunk))

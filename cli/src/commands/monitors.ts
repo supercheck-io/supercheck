@@ -755,7 +755,7 @@ monitorCommand
     if (options.testId !== undefined) {
       if (!z.string().guid().safeParse(options.testId).success) throw new CLIError('--test-id must be a valid test UUID.', ExitCode.ConfigError)
       // As the app does: the target and the stored title follow the linked test.
-      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}`)
+      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}?includeScript=false`)
       body.target = options.testId
       Object.assign(config, { testId: options.testId, ...(test.title ? { testTitle: test.title } : {}) })
     }

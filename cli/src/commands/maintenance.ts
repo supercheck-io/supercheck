@@ -131,7 +131,7 @@ maintenanceCommand.command('create')
   .addOption(new Option('--repeat <recurrence>', 'Repeat the window').choices(['daily', 'weekly', 'monthly']))
   .option('--days <days>', 'Weekly: comma-separated days, for example mon,thu')
   .option('--day <day>', 'Monthly: a day from 1 to 28, or "last"')
-  .option('--until <date>', 'Last local date an occurrence may start, YYYY-MM-DD')
+  .option('--until <date>', 'Last local date an occurrence may start, YYYY-MM-DD, or "none"')
   .option('--status-page <id>', 'Also post a scheduled maintenance to this status page (once for a one-off window, per occurrence for a series)')
   .option('--component <id>', 'Status page component UUID (repeatable, needs --status-page)', collect, [])
   .option('--notify', 'Notify status page subscribers at creation, start and end, with reminders before each start')
@@ -164,7 +164,7 @@ maintenanceCommand.command('create')
       timezone: options.timezone,
       ...start,
       durationMinutes: parseWindowLength(options.duration),
-      ...(options.until ? { endsOn: options.until } : {}),
+      ...(options.until && options.until !== 'none' ? { endsOn: options.until } : {}),
       ...(weekdays ? { weekdays } : {}),
       ...(monthDay !== undefined ? { monthDay } : {}),
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),

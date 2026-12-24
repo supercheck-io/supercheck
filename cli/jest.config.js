@@ -13,6 +13,9 @@ const config = {
   // Node environment for CLI testing
   testEnvironment: 'node',
 
+  // An empty home directory: no test may use the login saved on this machine
+  globalSetup: '<rootDir>/jest.global-setup.js',
+
   // ESM support
   extensionsToTreatAsEsm: ['.ts'],
 
