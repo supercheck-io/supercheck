@@ -33,8 +33,8 @@ export const diffCommand = new Command('diff')
     const { localResources, remoteResources } = await withSpinner(
       'Comparing local and remote resources...',
       async () => {
-        const local = state.resolveTests(state.apply(builtLocal))
         const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
+        const local = state.resolveTests(state.apply(builtLocal, remote))
         return { localResources: local, remoteResources: remote }
       },
       { successText: 'Resources compared' },

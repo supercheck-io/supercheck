@@ -115,7 +115,8 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
   }
   return {
     path, target,
-    apply(local: LocalResource[]): LocalResource[] {
+    /** Gives each local resource the ID this file (or its own `id`) ties it to. `remote` also lets a renamed test file keep its test. */
+    apply(local: LocalResource[], remote: RemoteResource[] = []): LocalResource[] {
       // An explicit ID carries ownership through a rename; its old name must not adopt a new definition.
       for (const item of local) if (item.id) {
         const id = lookup(item.type, item.id)
@@ -124,6 +125,20 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
         }
       }
       const resolved = local.map((item) => ({ ...item, id: item.id ? lookup(item.type, item.id) : lookup(item.type, item.name) }))
+      // A test's path is its identity, so a renamed file looks new. When its title matches the one test this file owns
+      // whose path is gone, it is that test. Anything less certain stays a new resource.
+      const localKeys = new Set(local.map((item) => key(item.type, item.name)))
+      const claimed = new Set(resolved.filter((item) => item.type === 'test').map((item) => item.id))
+      const orphans = Object.entries(ids).filter(([alias]) => alias.startsWith('test:') && !localKeys.has(alias))
+        .map(([alias, ownedId]) => ({ alias, id: lookup('test', ownedId) })).filter(({ id }) => !claimed.has(id))
+      for (const item of resolved) {
+        const title = item.definition.title
+        if (item.type !== 'test' || item.id || resolved.filter((other) => other.type === 'test' && !other.id && other.definition.title === title).length !== 1) continue
+        const matches = orphans.filter(({ id }) => remote.some((test) => test.type === 'test' && test.id === id && test.name === title && (test.raw.testType === 'k6') === (item.definition.testType === 'k6')))
+        if (matches.length !== 1) continue
+        item.id = matches[0].id
+        retiredAliases.add(matches[0].alias)
+      }
       for (const item of resolved) if (item.id) aliases[key(item.type, item.name)] = item.id
       return resolved
     },

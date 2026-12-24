@@ -423,7 +423,11 @@ Deploys record server-assigned IDs and names of managed resources in `supercheck
 <Accordions>
 <Accordion title="State file and ownership details" id="state-details">
 
-Names never establish ownership. If a same-name remote resource has no ID in the config or state file, deploy stops: pull it or supply its ID. Renaming an ID-less non-test resource creates a separate one, and the old one remains unless you use `--delete`. Deploy does not rename local test files.
+Names never establish ownership. If a same-name remote resource has no ID in the config or state file, `diff` and `deploy` stop: pull it or supply its ID.
+
+- Renaming an ID-less non-test resource creates a separate one, and the old one remains unless you use `--delete`.
+- A renamed or moved test file keeps its test when the title is unchanged and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.
+- Deploy does not rename local test files.
 
 </Accordion>
 <Accordion title="Offline validation and pull behavior" id="offline-and-pull">

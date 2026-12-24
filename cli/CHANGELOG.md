@@ -43,6 +43,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
 - **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.
 - **Rotated secrets are deployed.** `deploy` sends the value of every secret variable that has one in your config or environment, and `diff` notes that it cannot compare it. This was skipped without a message. An empty value keeps the stored secret, and sending a value does not count as a change: `--json` lists the names in `secretsSent`.
+- **Renamed test files.** A test file that you rename or move keeps its test when its title is unchanged. Before, every deploy stopped with `UNMANAGED_RESOURCE` until the test's ID was in the file name.
 
 ## [0.9.0] - 2026-12-19
 
