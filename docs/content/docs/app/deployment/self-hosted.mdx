@@ -319,8 +319,19 @@ External PostgreSQL, Redis or S3 are not covered; use your provider's backups.
 | `0` | Installed and healthy | Open the printed URL |
 | `1` | A step failed | The installer prints the last log lines; the full log is `/var/log/supercheck/install.log`. Fix the cause and re-run. A large upgrade can take several minutes to start. If the installer stops with "app is unhealthy", wait until `sudo docker compose ps` shows the app as healthy, then run the same command again |
 | `2` | Bad usage | Check the options with `bash install.sh --help` |
-| `3` | Running, but `/api/health` reports a problem | Run `curl http://localhost:3000/api/health` (or your `APP_HOST_PORT`) to see which dependency fails, then `sudo docker compose logs --tail=100 app worker` |
+| `3` | Running, but a final check reports a problem | If the worker cannot reach the test sandbox, run the command the installer prints (see [Test runs cannot start](#sandbox-blocked)). Otherwise run `curl http://localhost:3000/api/health` (or your `APP_HOST_PORT`) to see which dependency fails, then `sudo docker compose logs --tail=100 app worker` |
 | `130` | Interrupted (Ctrl+C or a termination signal) | Re-run the same command to resume |
+
+</Accordion>
+<Accordion title="Test runs cannot start" id="sandbox-blocked">
+
+A firewall on the server, such as `ufw`, can keep the worker from reaching the test sandbox while everything else works. Check it from `deploy/docker`:
+
+```bash
+sudo bash setup-k3s.sh --check-worker
+```
+
+If the worker is blocked, this prints the firewall rule to add. Check again after `docker compose down`, because Docker can then give the worker a different network.
 
 </Accordion>
 <Accordion title="HTTPS certificate is not issued" id="acme-failure">

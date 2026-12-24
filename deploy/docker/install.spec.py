@@ -1014,6 +1014,106 @@ echo survived
         self.assertIn('survived', out)
         self.assertIn('port 443 is not allowed', out)
 
+    def _check_worker(self, code, *, reachable=False, host_reachable=True, ufw='inactive', workers='abc123',
+                      container_config=None):
+        """Run `setup-k3s.sh --check-worker` with stubbed docker, ufw and curl."""
+        (self.root / 'setup.sh').write_text(
+            (DEPLOY / 'setup-k3s.sh').read_text().replace('$EUID', '$INSTALL_TEST_EUID'))
+        config = 'clusters:\n  - name: supercheck-k3s\n    cluster:\n      server: https://10.0.0.5:6443\n'
+        (self.root / 'worker.kubeconfig').write_text(config)
+        (self.root / 'container.kubeconfig').write_text(container_config or config)
+        binaries = self.root / 'bin'
+        binaries.mkdir(exist_ok=True)
+        stubs = {
+            'docker': rf"""case "$*" in
+  'ps -q'*'volume=/run/secrets/supercheck-kubeconfig'*) printf '%s' '{workers}' ;;
+  'inspect'*Mounts*) echo "$TEST_ROOT/worker.kubeconfig" ;;
+  'inspect'*Networks*) echo net-id ;;
+  'inspect'*) echo /acme-worker-1 ;;
+  'network inspect'*net-id*) printf '%s\n' 192.168.80.0/20 fd00:1::/64 ;;
+  'exec'*cat*) cat "$TEST_ROOT/container.kubeconfig" ;;
+  'exec'*curl*https://10.0.0.5:6443*) exit {0 if reachable else 28} ;;
+  *) echo "unexpected docker $*" >&2; exit 99 ;;
+esac
+""",
+            'ufw': f"echo 'Status: {ufw}'\n[[ $1 == status ]] || touch \"$TEST_ROOT/firewall-changed\"\n",
+            'curl': f'exit {0 if host_reachable else 7}\n',
+            'uname': '[[ "$1" == -s ]] && echo Linux || echo x86_64\n',
+        }
+        for name, body in stubs.items():
+            (binaries / name).write_text('#!/usr/bin/env bash\n' + body)
+            (binaries / name).chmod(0o755)
+        output = self.run_shell('PATH="$TEST_ROOT/bin:$PATH" bash "$TEST_ROOT/setup.sh" --check-worker\n', code)
+        self.assertNotIn('unexpected docker', output)
+        self.assertFalse((self.root / 'firewall-changed').exists())
+        return output
+
+    def test_blocked_worker_gets_the_exact_ufw_command_for_its_network(self):
+        output = self._check_worker(1, ufw='active')
+        self.assertIn('acme-worker-1 cannot reach', output)
+        self.assertIn('sudo ufw allow from 192.168.80.0/20 to any port 6443 proto tcp\n', output)
+        self.assertNotIn('fd00:1::', output)
+
+    def test_blocked_worker_without_ufw_names_the_port_and_network(self):
+        output = self._check_worker(1)
+        self.assertIn('acme-worker-1 cannot reach', output)
+        self.assertNotIn('ufw allow', output)
+        self.assertIn('6443', output)
+        self.assertIn('192.168.80.0/20', output)
+
+    def test_unreachable_k3s_is_not_blamed_on_the_firewall(self):
+        output = self._check_worker(1, host_reachable=False, ufw='active')
+        self.assertNotIn('ufw allow', output)
+        self.assertIn('systemctl status k3s', output)
+
+    def test_reachable_worker_passes_even_with_ufw_active(self):
+        self.assertIn('acme-worker-1 can reach', self._check_worker(0, reachable=True, ufw='active'))
+
+    def test_worker_with_a_replaced_kubeconfig_is_told_to_restart(self):
+        # A bind-mounted file keeps its old content in a running container after setup-k3s.sh replaces it.
+        output = self._check_worker(1, reachable=True, container_config='      server: https://10.0.0.4:6443\n')
+        self.assertIn('sudo docker restart acme-worker-1', output)
+
+    def test_worker_check_needs_a_running_worker(self):
+        self.assertIn('No running worker', self._check_worker(1, workers=''))
+
+    def _install_with_worker_check(self, check, code):
+        (self.root / 'setup-k3s.sh').write_text(check)
+        return self.run_shell(r'''touch "$TEST_ROOT/docker-compose.yml" "$TEST_ROOT/init-secrets.sh"
+echo BETTER_AUTH_SECRET=fixture > "$TEST_ROOT/.env"
+MODE=local
+CAN_PROMPT=false
+preflight() { :; }
+check_ports() { :; }
+docker_ready() { return 0; }
+install_prerequisites() { :; }
+setup_sandbox() { :; }
+pull_images() { :; }
+start_stack() { :; }
+dc() {
+  case "$*" in
+    config) echo 'WORKER_IMAGE: worker:latest' ;;
+    'ps --status running -q worker') echo worker-id ;;
+  esac
+}
+curl() { echo '{"status":"ok"}'; }
+main
+''', code)
+
+    def test_install_is_not_ready_when_the_worker_cannot_reach_the_sandbox(self):
+        output = self._install_with_worker_check(
+            '[[ "$1" == --check-worker ]] || exit 99\n'
+            'echo "worker is blocked"\necho "  sudo ufw allow from 172.19.0.0/16"\nexit 1\n', 3)
+        self.assertIn('worker is blocked', output)
+        self.assertIn('sudo ufw allow from 172.19.0.0/16', output)
+        self.assertIn('test runs cannot start', output)
+        self.assertNotIn('is ready', output)
+
+    def test_install_is_ready_when_the_worker_reaches_the_sandbox_or_the_release_has_no_check(self):
+        for check in ('[[ "$1" == --check-worker ]] || exit 99\necho reachable\n', 'exit 64 # older release\n'):
+            with self.subTest(check=check):
+                self.assertIn('Supercheck is ready', self._install_with_worker_check(check, 0))
+
     def test_public_https_probe_warns_instead_of_failing(self):
         out = self.run_shell(r'''curl() { return 22; }
 check_public_https app.example.com

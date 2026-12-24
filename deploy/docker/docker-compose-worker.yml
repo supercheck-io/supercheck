@@ -14,6 +14,7 @@
 #   2. Run: sudo bash setup-k3s.sh
 #   3. Create .env with the required connection details listed below
 #   4. Run: KUBECONFIG_FILE=/etc/rancher/k3s/supercheck-worker.kubeconfig docker compose -f docker-compose-worker.yml up -d
+#   5. Check that the worker can start tests: sudo bash setup-k3s.sh --check-worker
 #
 # Upgrading:
 #   Set SUPERCHECK_VERSION in your .env file or shell environment:

@@ -147,6 +147,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Saved queries through a Private Agent.** Saved queries up to 5,000 characters and quoted CloudWatch values now work. Update the Private Agent to get this fix. Kubernetes connectors no longer offer saved queries, which could never run.
 - **AI SRE over MCP and the API.** Errors now give the real reason, such as an expired token or a missing plan, and a brief is still written from the evidence when the daily AI limit is reached, as in the app.
 - **Webhooks to private addresses.** On self-hosted installs with `ALLOW_INTERNAL_TARGETS=true` and the `monitor-control` profile, alerts that service sends now reach webhooks on private addresses too.
+- **Self-hosted servers with a firewall.** The installer no longer says Supercheck is ready when a firewall such as `ufw` keeps the worker from starting tests. It prints the rule to add and exits with code `3`. On worker servers and manual installs, check with `sudo bash setup-k3s.sh --check-worker`.
 
 ### Security
 

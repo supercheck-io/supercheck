@@ -219,6 +219,7 @@ jobs:
           if [ "$WITH_WORKER" = "true" ]; then services+=(worker); fi
           docker compose up -d --wait --wait-timeout 600 "${services[@]}"
           curl -fsS http://127.0.0.1:3000/api/health
+          if [ "$WITH_WORKER" = "true" ]; then sudo bash setup-k3s.sh --check-worker; fi
 
       # Signs up the throwaway accounts through the app, then adds the history only a worker
       # would create (tests/screenshots/). The seed refuses any non-local target.
