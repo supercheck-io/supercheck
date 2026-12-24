@@ -687,35 +687,34 @@ export async function sendTrialReminders(options: {
         );
 
     for (const entry of due) {
-      // A subscriber does not need trial reminders; record it so it is not reconsidered.
-      if (hasPaidAccess(entry, now)) {
-        await markSent(entry.organizationId);
-        continue;
-      }
-      const owners = await database
-        .select({ email: user.email, role: member.role })
-        .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
-        .where(
-          and(
-            eq(member.organizationId, entry.organizationId),
-            inArray(member.role, ["org_owner", "org_admin"]),
-            eq(user.emailVerified, true),
-            or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
-          ),
-        );
-      // Owners first; when none has a verified address, the admins hear about the trial instead.
-      const owned = owners.filter((owner) => owner.role === "org_owner");
-      const recipients = [
-        ...new Set((owned.length ? owned : owners).map((owner) => owner.email)),
-      ];
-      if (recipients.length === 0) {
-        await markSent(entry.organizationId);
-        continue;
-      }
-      let delivered = false;
       try {
-        delivered = await options.deliver({
+        // A subscriber does not need trial reminders; record it so it is not reconsidered.
+        if (hasPaidAccess(entry, now)) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const owners = await database
+          .select({ email: user.email, role: member.role })
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId))
+          .where(
+            and(
+              eq(member.organizationId, entry.organizationId),
+              inArray(member.role, ["org_owner", "org_admin"]),
+              eq(user.emailVerified, true),
+              or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
+            ),
+          );
+        // Owners first; when none has a verified address, the admins hear about the trial instead.
+        const owned = owners.filter((owner) => owner.role === "org_owner");
+        const recipients = [
+          ...new Set((owned.length ? owned : owners).map((owner) => owner.email)),
+        ];
+        if (recipients.length === 0) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const delivered = await options.deliver({
           kind,
           organizationId: entry.organizationId,
           organizationName: entry.name,
@@ -729,13 +728,13 @@ export async function sendTrialReminders(options: {
           isEmpty: entry.isEmpty,
           recipients,
         });
+        if (!delivered) continue;
+        await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
+        result[kind] += 1;
       } catch (error) {
         // One account's failure must not hold up everyone else's emails.
         console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
       }
-      if (!delivered) continue;
-      await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
-      result[kind] += 1;
     }
   }
 

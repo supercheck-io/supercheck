@@ -169,6 +169,7 @@ describe("EmailService", () => {
     ["connect EHOSTUNREACH 192.0.2.1:587", { code: "ESOCKET" }, undefined],
     ["Reached maximum number of retries after connection was closed", { code: "ECONNECTION" }, undefined],
     ["Message failed: 451 try later", { code: "EMESSAGE", responseCode: 451 }, undefined],
+    ["Message size larger than allowed 1000", { code: "EMESSAGE" }, undefined],
     ["Invalid login", { code: "EAUTH" }, undefined],
   ])("says whether a failed send may have gone out (%s)", async (message, fields, maybeDelivered) => {
     mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error(message), fields)) });
