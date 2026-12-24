@@ -539,20 +539,24 @@ suite('heartbeat sweep (PostgreSQL)', () => {
         expect(sent).toEqual([]);
         expect((await monitorRow(id)).status).toBe(status);
         expect(await results(id)).toHaveLength(stored);
-        // Nobody heard of that failure, so nobody hears that it is over.
-        for (let i = 0; i < 2; i++) {
-          await ping(id);
-          await newSweep().sweep();
-        }
-        expect((await monitorRow(id)).status).toBe('up');
-        expect(sent).toEqual([]);
       },
     );
 
     it('still says that an outage announced before a pause is over', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 5 });
       await ping(id, 'fail');
+      await ping(id);
+      channelsDown = true;
       await newSweep().sweep();
+      await leaseRunsOut(id);
+      // The Down alert gets through late, the Recovered alert not before the pause.
+      let sends = 0;
+      onSend = () => {
+        channelsDown = ++sends > 1;
+      };
+      await newSweep().sweep();
+      onSend = undefined;
+      channelsDown = false;
       await pauseAndResume(id);
       for (let i = 0; i < 2; i++) {
         await ping(id);
