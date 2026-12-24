@@ -100,3 +100,18 @@ it("returns the latest row per location, bounded to the requested period (c21)",
   // One gte for the stats query and one for the latest-result query.
   expect(jest.mocked(gte)).toHaveBeenCalledTimes(2);
 });
+
+// Cleanup keeps only status-change rows before the watermark, so counting from there skews uptime.
+it.each([
+  ["purged inside the window", 1, true],
+  ["purged before the window", 30, false],
+])("counts no further back than the raw history (%s)", async (_name, daysAgo, clamped) => {
+  const rawPurgedBefore = new Date(Date.now() - daysAgo * 86_400_000);
+  jest.mocked(db.query.monitors.findFirst).mockResolvedValue({ id: "m", organizationId: "o", projectId: "p", rawPurgedBefore } as never);
+  jest.mocked(gte).mockClear();
+  select.mockImplementation(() => builder([]));
+  distinct.mockImplementation(() => builder([]));
+  const { meta } = await (await get()).json();
+  expect(meta.startDate === rawPurgedBefore.toISOString()).toBe(clamped);
+  for (const call of jest.mocked(gte).mock.calls) expect((call[1] as Date).toISOString()).toBe(meta.startDate);
+});

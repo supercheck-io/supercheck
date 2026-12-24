@@ -7669,7 +7669,9 @@ paths:
       operationId: getMonitorLocationStats
       summary: Get monitor location stats
       description: Return per-location aggregated statistics (uptime, response times)
-        for a monitor over the requested window.
+        for a monitor over the requested window. Counting starts later than
+        requested when older checks are past retention; meta.startDate is the
+        actual start.
       tags:
         - Monitors
       responses:
