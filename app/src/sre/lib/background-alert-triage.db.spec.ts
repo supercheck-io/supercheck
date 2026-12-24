@@ -22,7 +22,8 @@ jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: jest.fn() })
 jest.mock("@/lib/auth-context", () => ({ requireAuthContext: jest.fn(), isAuthError: () => false }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
 
-import { processSreBackgroundAlertTriageJob, recordTriageSkipped } from "./background-alert-triage";
+import { processSreBackgroundAlertTriageJob } from "./background-alert-triage";
+import { recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
@@ -1129,6 +1130,26 @@ it("records a skipped AI triage once per open period, also when two writers race
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await recordTriageSkipped(row.id, "daily_limit");
   expect(await skips()).toHaveLength(2);
+});
+
+it.each([
+  ["daily_limit", /Daily AI usage limit/],
+  ["daily_limit_unavailable", /could not be checked/],
+  ["org_concurrency_limit", /Too many AI runs/],
+  ["ai_not_configured", /No AI provider/],
+  ["billing", /./],
+  ["subscription_required", /./],
+  ["disabled", null],
+  ["already_investigated", null],
+  [undefined, null],
+])("records a refused automatic investigation: %s", async (reason, comment) => {
+  await alert("monitor_failure", minutes(0));
+  const [row] = await incidents();
+  await recordAutoInvestigationRefused(row.id, reason);
+  const events = (await mockDatabase.select().from(schema.sreIncidentTimelineEvents))
+    .map((event) => event.eventData as { state?: string; comment?: string })
+    .filter((data) => data.state === "triage_skipped");
+  expect(events).toEqual(comment ? [expect.objectContaining({ comment: expect.stringMatching(comment) })] : []);
 });
 
 it("does not count an alert again when its deferred job is replayed after a newer alert", async () => {

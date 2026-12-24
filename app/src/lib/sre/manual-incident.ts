@@ -15,6 +15,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { recordAutoInvestigationRefused } from "@/sre/lib/triage-skipped";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-manual-incident" }) as {
@@ -217,7 +218,9 @@ export async function createManualIncident(
     assigneeUserId,
   }).catch(() => undefined);
   // Project opt-in only; runs in the background and never blocks creating the incident.
-  void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId }).catch(() => undefined);
+  void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
+    .then((auto) => recordAutoInvestigationRefused(incident.id, auto.reason))
+    .catch(() => undefined);
 
   let statusPageIncidentId: string | undefined;
   let warning: "status_page_failed" | undefined;

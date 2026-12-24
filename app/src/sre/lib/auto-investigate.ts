@@ -148,7 +148,7 @@ async function startOnce(
       const triageInput = { ...input, origin: "auto" as const };
       const triage = await startSreIncidentTriage(triageInput);
       if (!triage.success && triage.status === 409) return { handled: false, reason: triage.reason ?? "already_running" };
-      if (!triage.success) return { handled: false, reason: "triage_refused" };
+      if (!triage.success) return { handled: false, reason: triage.status === 402 ? "billing" : "triage_refused" };
       // Settles in the background, like the investigation below.
       void completeSreIncidentTriage(triage, triageInput).catch((error) => logger.error({ errorName: error instanceof Error ? error.name : typeof error, incidentId: input.incidentId }, "Automatic triage failed after it started"));
       return { handled: true };

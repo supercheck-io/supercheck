@@ -46,13 +46,13 @@ import { incidentsEnabled } from "@/lib/incident-settings";
 import { isAttemptedAlertStatus } from "@/lib/alert-escalation";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
 import { alertSeverity, isMoreSevere, type SreSeverity } from "@/lib/sre/alert-severity";
-import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
 import { linkStatusPageIncidentsToSreIncident } from "@/lib/status-page-reconciliation";
 import { notifyIncidentEvent, type IncidentFallback } from "@/lib/sre/incident-notifier";
 import { watchIncident } from "@/lib/sre/incident-watchers";
 import { findOpenIncidentListingMonitor } from "@/lib/sre/incident-resources";
 import { isMonitorInMaintenance } from "@/lib/maintenance/predicate";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { recordAutoInvestigationRefused, recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
 import { db } from "@/utils/db";
 import { isInformationalAlertType } from "@/lib/alerts/warning-kinds";
@@ -183,60 +183,6 @@ async function escalateSeverity(tx: Tx, incidentId: string, severity: SreSeverit
     createdAt: new Date(),
   });
 }
-
-type TriageSkipReason = "daily_limit" | "daily_limit_unavailable" | "triage_billing" | "ai_not_configured" | "org_concurrency_limit";
-
-const TRIAGE_SKIP_MESSAGES: Record<TriageSkipReason, string> = {
-  daily_limit: "Daily AI usage limit reached for the organization. It resets at 00:00 UTC.",
-  daily_limit_unavailable: "The AI usage limit could not be checked. Start triage by hand.",
-  triage_billing: sreBillingErrorMessage(""),
-  ai_not_configured: "No AI provider is configured.",
-  org_concurrency_limit: "Too many AI runs were in progress for the organization. Start triage by hand.",
-};
-
-/**
- * Automatic triage will not run for this incident (a limit, billing or configuration): leave one trace on the
- * timeline, so "AI suppressed" is told apart from "automation off". Once per incident: later alerts joining it
- * repeat the same skip. Best effort: returns false when the write failed, for a caller that can try again.
- * `blockedSince` is when a deferred job started waiting: an incident reopened after that is in a new open period,
- * which the reopening alert's own job decides, so nothing is written.
- */
-export async function recordTriageSkipped(
-  incidentId: string,
-  reason: TriageSkipReason,
-  { message, blockedSince }: { message?: string; blockedSince?: Date } = {},
-): Promise<boolean> {
-  const eventData = { state: "triage_skipped", reason, comment: message ?? TRIAGE_SKIP_MESSAGES[reason] };
-  // Raw sql fragments are not type-mapped: pass an explicit timestamptz, never a Date.
-  const samePeriod = blockedSince
-    ? sql`and (i.reopened_at is null or i.reopened_at <= ${blockedSince.toISOString()}::timestamptz)`
-    : sql``;
-  try {
-    // One statement under a per-incident lock, so two replicas cannot both write it; a reopened incident's new open
-    // period gets its own entry.
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`triage-skipped:${incidentId}`}))`);
-      await tx.execute(sql`
-        insert into ${sreIncidentTimelineEvents} (id, incident_id, event_type, event_data, actor_type, created_at)
-        select uuidv7(), i.id, 'state_change', ${JSON.stringify(eventData)}::jsonb, 'system', now()
-        from ${sreIncidents} i
-        where i.id = ${incidentId}
-          ${samePeriod}
-          and not exists (
-            select 1 from ${sreIncidentTimelineEvents} e
-            where e.incident_id = i.id
-              and e.event_type = 'state_change'
-              and e.event_data->>'state' = 'triage_skipped'
-              and e.created_at >= coalesce(i.reopened_at, i.created_at)
-          )`);
-    });
-    return true;
-  } catch (error) {
-    logger.warn({ error, incidentId }, "Triage-skipped timeline write failed");
-    return false;
-  }
-}
-
 
 type SourceRecoveryInput = {
   organizationId: string;
@@ -1075,14 +1021,8 @@ export async function startAutomaticIncidentTriage(incident: {
 
   // Incidents open regardless; AI triage is the optional part on top.
   if (!isSreAutomaticTriageEnabled()) {
-    // Nothing else will try: the project's opt-in was refused for a reason that needs a person.
-    if (auto.reason === "daily_limit" || auto.reason === "ai_not_configured") {
-      await recordTriageSkipped(incident.incidentId, auto.reason);
-    } else if (auto.reason === "billing" || auto.reason === "subscription_required") {
-      await recordTriageSkipped(incident.incidentId, "triage_billing", {
-        message: sreBillingErrorMessage(auto.reason === "subscription_required" ? auto.reason : ""),
-      });
-    }
+    // Nothing else will try: say why when the project's opt-in was refused for a reason that needs a person.
+    await recordAutoInvestigationRefused(incident.incidentId, auto.reason);
     return { skipped: true, reason: "ai_disabled" };
   }
   try {

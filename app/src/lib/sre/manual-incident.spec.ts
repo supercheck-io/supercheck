@@ -9,6 +9,7 @@ jest.mock("@/lib/sre/incident-watchers", () => ({ watchIncident: jest.fn() }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSreIncidentCreateRateLimit: jest.fn() }));
 jest.mock("@/lib/status-page-incident-core", () => ({ createStatusPageIncident: jest.fn(), findStatusPageTargetError: jest.fn(), notifyLimitFailure: jest.fn() }));
 jest.mock("@/sre/lib/auto-investigate", () => ({ maybeAutoInvestigateOnOpen: jest.fn().mockResolvedValue({ handled: false }) }));
+jest.mock("@/sre/lib/triage-skipped", () => ({ recordAutoInvestigationRefused: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/sre/incident-resources", () => ({
   MAX_INCIDENT_RESOURCES: 50,
   resolveIncidentResources: jest.fn(),
@@ -28,6 +29,7 @@ import { resolveIncidentResources } from "@/lib/sre/incident-resources";
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { recordAutoInvestigationRefused } from "@/sre/lib/triage-skipped";
 import { db } from "@/utils/db";
 import { createManualIncident, updateIncidentResources } from "./manual-incident";
 
@@ -84,6 +86,14 @@ describe("createManualIncident", () => {
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "sre_incident_created_manual", metadata: expect.objectContaining({ source: "api", severity: "sev2" }) }));
     expect(notifyIncidentEvent).toHaveBeenCalledWith(expect.objectContaining({ event: "created", actorUserId: id(1), assigneeUserId: id(1) }));
     expect(maybeAutoInvestigateOnOpen).toHaveBeenCalledWith(expect.objectContaining({ incidentId: id(9) }));
+  });
+
+  it("records why the automatic investigation of a declared incident was refused", async () => {
+    mockTransaction();
+    jest.mocked(maybeAutoInvestigateOnOpen).mockResolvedValueOnce({ handled: false, reason: "org_concurrency_limit" });
+    await createManualIncident(actor(), { title: "t" }, "api");
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(recordAutoInvestigationRefused).toHaveBeenLastCalledWith(id(9), "org_concurrency_limit");
   });
 
   it("leaves the incident unassigned when the declarer was downgraded before the locks", async () => {

@@ -42,7 +42,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
 | **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
-If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period.
+If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until something is analysed.
 
 ![Declare an incident](/screenshots/create-incident-dialog.webp)
 
@@ -263,7 +263,7 @@ One **Default policy** per project, edited from **Organization → Projects → 
 
 **Automatic investigation** covers only incidents opened after you turn it on, and uses stored evidence, not live sources. Plan and usage limits are the same as for a manual start.
 
-- It is skipped while three runs are in progress in the organization. Start it by hand once one finishes.
+- It is skipped while three runs are in progress in the organization, after waiting up to 30 minutes for an incident an alert opened. The incident then says why. Start it by hand once one finishes.
 - A failed run retries on a later trigger, up to three attempts.
 - A manual run of another type doesn't block it.
 

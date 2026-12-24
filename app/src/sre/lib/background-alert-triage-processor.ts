@@ -1,7 +1,8 @@
 import { DelayedError, Worker } from "bullmq";
 
 import { getRedisConnection, queueLogger } from "@/lib/queue";
-import { processSreBackgroundAlertTriageJob, recordTriageSkipped } from "@/sre/lib/background-alert-triage";
+import { processSreBackgroundAlertTriageJob } from "@/sre/lib/background-alert-triage";
+import { recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { SRE_ALERT_TRIAGE_QUEUE_NAME, type SreAlertTriageQueueJob } from "@/sre/lib/background-alert-triage-queue";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import { watchConsumer } from "@/lib/consumer-watchdog";

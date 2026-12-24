@@ -28,6 +28,8 @@ type IncidentAiSummaryCardProps = {
   onOpenInvestigation?: () => void;
   /** Run controls shown when nothing has been analysed yet, so the first run starts from the card. */
   runControls?: React.ReactNode;
+  /** Why no AI run started by itself, shown while nothing has been analysed yet. */
+  skippedReason?: string | null;
   /** What produced the text: only an investigation carries a confidence rating. */
   source?: "investigation" | "brief" | "triage";
   /** A resolved incident has no next step to take; the checks stay on the Investigation tab. */
@@ -115,6 +117,7 @@ export function IncidentAiSummaryCard({
   feedback,
   onOpenInvestigation,
   runControls,
+  skippedReason = null,
   source = "investigation",
   resolved = false,
   inconclusiveHint,
@@ -196,7 +199,9 @@ export function IncidentAiSummaryCard({
         ) : (
           !running && !failed && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">No AI analysis yet.</p>
+              <p className="min-w-0 text-sm text-muted-foreground">
+                {skippedReason ? `AI did not start automatically. ${skippedReason}` : "No AI analysis yet."}
+              </p>
               {runControls}
             </div>
           )

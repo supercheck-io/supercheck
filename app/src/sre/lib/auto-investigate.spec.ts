@@ -215,6 +215,12 @@ it("retries after failed runs, but stops after three failed automatic attempts",
   expect(start).not.toHaveBeenCalled();
 });
 
+it("reports a triage refused by billing as billing, so the incident can say so", async () => {
+  incidentRows = [{ severity: "sev3", status: "triggered" }];
+  triage.mockResolvedValue({ success: false, status: 402, error: "limit" });
+  await expect(maybeAutoInvestigateOnOpen(input)).resolves.toEqual({ handled: false, reason: "billing" });
+});
+
 it("applies the daily token limit to triage as well", async () => {
   incidentRows = [{ severity: "sev4", status: "triggered" }];
   dailyLimit.mockResolvedValue({});
