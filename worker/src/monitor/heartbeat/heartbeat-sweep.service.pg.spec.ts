@@ -486,21 +486,54 @@ suite('heartbeat sweep (PostgreSQL)', () => {
       }
     });
 
-    it('forgets an overtaken /fail from before a pause', async () => {
+    it('keeps trying the Recovered alert when the Down alert took all its attempts', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 5 });
       await ping(id, 'fail');
-      await ping(id);
       channelsDown = true;
+      for (let i = 0; i < 4; i++) {
+        await newSweep().sweep();
+        await leaseRunsOut(id);
+      }
+      await ping(id);
+      // The channel is back for the Down alert only.
+      let sends = 0;
+      onSend = () => {
+        channelsDown = ++sends > 1;
+      };
       await newSweep().sweep();
+      onSend = undefined;
       channelsDown = false;
-      await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
       await leaseRunsOut(id);
-      // Resume, as the app does it.
-      await client`UPDATE monitors SET status = 'pending', heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
       await newSweep().sweep();
-      expect(sent).toEqual([]);
-      expect((await monitorRow(id)).status).toBe('up');
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
     });
+
+    it.each([
+      ['overtaken by a ping', true, 'up'],
+      ['that is the newest ping', false, 'pending'],
+    ])(
+      'forgets a /fail from before a pause %s',
+      async (_name, overtaken, status) => {
+        const id = await seedHeartbeat({ pingAgoMin: 5 });
+        await ping(id, 'fail');
+        if (overtaken) await ping(id);
+        channelsDown = true;
+        await newSweep().sweep();
+        channelsDown = false;
+        const stored = (await results(id)).length;
+        await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
+        await leaseRunsOut(id);
+        // Resume, as the app does it.
+        await client`UPDATE monitors SET status = 'pending', heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
+        await newSweep().sweep();
+        expect(sent).toEqual([]);
+        expect((await monitorRow(id)).status).toBe(status);
+        expect(await results(id)).toHaveLength(stored);
+      },
+    );
 
     it('goes on with a ping that arrives before the next attempt', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 80 });

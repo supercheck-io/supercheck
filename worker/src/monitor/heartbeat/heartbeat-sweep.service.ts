@@ -146,7 +146,10 @@ export function decideHeartbeat(
       newPing: true,
       ...(state.failSeq !== undefined ? { evaluatedFailSeq: failSeq } : {}),
     };
+    // A /fail from before the monitor was paused and resumed no longer counts.
+    const anchorAt = toMs(state.anchorAt) ?? Number.NEGATIVE_INFINITY;
     if (state.lastPingKind === 'fail') {
+      if (lastPingAt < anchorAt) return { finish };
       return {
         result: {
           kind: 'fail',
@@ -157,13 +160,12 @@ export function decideHeartbeat(
         finish,
       };
     }
-    // A /fail the newest ping overtook within one sweep window still counts as a failure, unless the monitor was
-    // paused and resumed since.
+    // A /fail the newest ping overtook within one sweep window still counts as a failure.
     const lastFailAt = toMs(state.lastFailAt);
     const priorFailAt =
       failSeq > (state.evaluatedFailSeq ?? 0) &&
       lastFailAt !== null &&
-      lastFailAt >= (toMs(state.anchorAt) ?? Number.NEGATIVE_INFINITY)
+      lastFailAt >= anchorAt
         ? new Date(lastFailAt)
         : undefined;
     // shortcut: the state keeps only the newest /start, so it counts only within one interval before the
@@ -557,10 +559,9 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
           monitor,
           result,
           {
-            storedResultId:
-              attempts > 0
-                ? await this.resultIdAt(monitor.id, checkedAt)
-                : undefined,
+            storedResultId: state.alertRetry
+              ? await this.resultIdAt(monitor.id, checkedAt)
+              : undefined,
             afterFailure: decision.priorFailAt !== undefined,
           },
         );
@@ -569,7 +570,10 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
           outcome.deliveryFailed ||
           (failureUndelivered && !outcome.alertSent)
         ) {
-          if (attempts + 1 < MAX_ALERT_ATTEMPTS) {
+          // The Recovered alert after a delivered Down alert gets attempts of its own.
+          const alertsToSend =
+            decision.priorFailAt && !failureUndelivered ? 2 : 1;
+          if (attempts + 1 < alertsToSend * MAX_ALERT_ATTEMPTS) {
             // Not finished: the lease runs out and the alert is tried again. Otherwise the next try would be the
             // next ping or miss, for a daily job a day later.
             await this.rememberAlertRetry(monitor, {
