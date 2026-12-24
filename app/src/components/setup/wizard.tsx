@@ -332,7 +332,7 @@ export function SetupWizard({ response, persona, userEmail }: WizardProps) {
                 goTo("alerts");
               }}
               stopRef={stopCreate}
-              completed={session.status === "completed"}
+              completed={session.savedStatus === "completed"}
               complete={async () => {
                 session.patch({ status: "completed" });
                 return session.flush();

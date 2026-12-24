@@ -12,6 +12,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 - **Project setup.** Setup now warns you before it creates monitors that would alert nobody, and marks **Alerts** as done only once a channel is saved. After **Create**, each monitor links to its page, where the first result appears.
 - **System status link.** On Supercheck Cloud, the **Help** menu at the bottom of the sidebar links to the Supercheck system status page, so you can check whether Supercheck itself has an incident.
+- **Transferring an organization.** An owner can now make another member the owner, from **Organization actions → Transfer ownership**. The previous owner becomes an Org Admin and can then leave. The plan and billing stay the same.
 
 ### Changed
 
@@ -60,6 +61,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Connector query errors.** When **Preview data** fails, it now says why, such as a query the source did not accept, refused credentials or an endpoint it could not reach. Searches through a Private Agent name the connection problem too, after you update the Private Agent.
 - **Alerts for jobs that waited but never started.** A job with failure alerts now notifies you when its run is given up after waiting for free capacity, or because its runner could not be reached. It used to fail silently.
 - **k6 reports on phones.** Comparing two k6 reports on a small screen now shows them one below the other.
+- **Finishing project setup.** **Setup is finished** now appears once that is saved. Leaving the page right after the click could bring the setup guide back.
 - **k6 scripts without semicolons.** A k6 script whose `import` lines have no semicolons runs as written. It could fail with "Process exited with code 107" although it saved without an error.
 - **Connecting an app with a new account.** If you sign up while connecting ChatGPT, Claude or another app, the connection page now offers **Create my workspace** and then continues. It used to stop at "No project to connect".
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
@@ -69,6 +71,8 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 - **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
 - **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
+- **Failed runs say why.** A failed Playwright run now names the failing test and its error even when its console output could not be read in full. Secrets are hidden in that text, also when they have several lines or appear in escaped or encoded form. A run that crashes is no longer recorded as cancelled, without an alert, because its error text mentions a cancellation.
+- **No false Down from a short hiccup.** A monitor is no longer marked **Down** when Supercheck briefly fails to start its check and the retry succeeds. If the retries fail too, that counts as one failure instead of three.
 - **Incidents from multi-location monitors.** A short outage that ends within a minute now still opens an incident, an acknowledged incident notes when its monitor recovers, and reminders count towards the incident's alerts, also when the monitor only opens incidents.
 - **Incident severity back to Auto.** Changing a monitor's or job's incident **Severity** from a fixed level back to **Auto** is now saved.
 - **Telegram channels.** A Telegram channel whose bot token was pasted with a space now receives alerts, and a token that cannot work is refused when it is saved.
@@ -105,7 +109,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Members without a project.** A signed-in member who has no project they can use is now told they have no access, instead of that their session has ended.
 - **Verification emails for teams.** Teammates who sign up from the same office now all get their verification email, and asking for too many says how long to wait.
 - **Audit log.** The audit log now records trigger keys being changed or deleted, organization renames and members joining.
-- **Leaving an organization.** The docs and the Leave dialog no longer tell owners to transfer ownership, which Supercheck does not offer.
 - **Dashboard tab.** Picking **Runs** under **Needs attention** while the page is still loading no longer jumps to **Incidents** a moment later.
 - **Organization page.** When the organization cannot be loaded, the page says why and offers a retry.
 - **Super Admin users list.** Roles are shown in words, such as **Project Admin**, in the list and in the **Role** filter.

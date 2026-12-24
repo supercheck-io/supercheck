@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   createSecretStream,
+  maskSecrets,
   readZip,
   scrubSecretsFromReportDir,
   withEncodedSecretsBlob,
@@ -253,5 +254,44 @@ describe('withEncodedSecretsBlob', () => {
       withEncodedSecretsBlob({}, { SUPERCHECK_SECRETS_B64: b64({}) }),
     ).toEqual({});
     expect(withEncodedSecretsBlob({ A: 'x' }, undefined)).toEqual({ A: 'x' });
+  });
+});
+
+describe('maskSecrets', () => {
+  it('masks every character of every occurrence, also where secrets overlap or repeat', () => {
+    // All texts of 9 characters and secrets of up to 5 over two letters, against a plain search at every position.
+    const words = (length: number) =>
+      Array.from({ length: 2 ** length }, (_, n) =>
+        n
+          .toString(2)
+          .padStart(length, '0')
+          .replace(/0/g, 'a')
+          .replace(/1/g, 'b'),
+      );
+    const secrets = [1, 2, 3, 4, 5].flatMap(words);
+    const expected = (text: string, used: string[]) => {
+      const chars = [...text];
+      for (const secret of used)
+        for (let i = 0; i <= text.length - secret.length; i++)
+          if (text.startsWith(secret, i)) chars.fill('*', i, i + secret.length);
+      return chars.join('').replace(/\*+/g, '[SECRET]');
+    };
+    for (const text of words(9))
+      secrets.forEach((secret, i) => {
+        const used = [secret, secrets[(i * 7 + 3) % secrets.length]];
+        for (const list of [[secret], used])
+          if (maskSecrets(text, list) !== expected(text, list))
+            throw new Error(`${text} with ${list.join()}`);
+      });
+    expect(maskSecrets('a.b 31 a.b', ['a.b', ''])).toBe('[SECRET] 31 [SECRET]');
+    expect(maskSecrets('', ['a'])).toBe('');
+  });
+
+  it('stays fast for a long repetitive secret in long output', () => {
+    const text = 'a'.repeat(2 * 1024 * 1024);
+    const started = performance.now();
+    expect(maskSecrets(text, ['a'.repeat(8192)])).toBe('[SECRET]');
+    // About 20 ms; comparing the secret again at every position takes seconds.
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

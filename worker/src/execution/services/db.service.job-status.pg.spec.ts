@@ -2,7 +2,7 @@
  * Real-PostgreSQL test for job status derivation from runs. Skipped unless MONITOR_CYCLE_TEST_DATABASE_URL is
  * set (CI sets it); migrations are applied by the app's own runner into a throwaway database.
  */
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import * as schema from '../../db/schema';
 import {
   createTestDatabase,
@@ -150,10 +150,7 @@ suite('DbService.syncJobStatusFromRuns (PostgreSQL)', () => {
     await service.failRunUnlessCancelled(failed, reason);
     await service.failRunUnlessCancelled(cancelled, reason);
 
-    // Nothing sends it from here, so any worker's sweep picks it up once the lease has passed.
-    await testDb.db.execute(
-      sql`update runs set metadata = jsonb_set(metadata, '{pendingJobAlert,dueAt}', '0') where metadata ? 'pendingJobAlert'`,
-    );
+    // No worker is about to send it, so the next sweep may take it at once.
     const due = await service.claimDueJobAlerts();
     expect(due).toHaveLength(1);
     expect(due[0]).toMatchObject({

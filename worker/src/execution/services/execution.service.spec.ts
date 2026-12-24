@@ -657,6 +657,95 @@ describe('single Playwright execution outcome', () => {
     ).not.toContain(secret.slice(0, 8));
   });
 
+  it('redacts a secret with several lines before it keeps the first line of an error', async () => {
+    const pem = '-----BEGIN KEY-----\nabc1234\n-----END KEY-----';
+    const colored = 'first\u001b[31mpart\nsecond part';
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      executePlaywrightDirectly: (
+        ...args: unknown[]
+      ) => Promise<{ error: string | null }>;
+    };
+    const blobOf = (secret: string) =>
+      Buffer.from(JSON.stringify({ SHORT: '31', KEY: secret })).toString(
+        'base64',
+      );
+    const run = (stdout: string, secret: string, shown: string) => {
+      Object.assign(service, {
+        logger: { log: jest.fn(), debug: jest.fn() },
+        containerExecutorService: {
+          resolveWorkerDir: async () => '/worker',
+          resolveBrowsersPath: async () => undefined,
+        },
+        executeCommandSafely: async () => ({
+          success: false,
+          stdout,
+          stderr: '',
+        }),
+        loadPlaywrightReport: async () => ({
+          suites: [
+            {
+              title: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'login',
+                  tests: [
+                    {
+                      status: 'unexpected',
+                      results: [
+                        {
+                          status: 'failed',
+                          error: { message: `Error: got ${shown} back` },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      return service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        false,
+        undefined,
+        'run-1',
+        {
+          SUPERCHECK_SECRETS_B64: blobOf(secret),
+        },
+      );
+    };
+    for (const stdout of ['', '1 failed\n', 'Running 1 test\n'])
+      for (const [secret, shown] of [
+        [pem, pem],
+        [pem, JSON.stringify(pem).slice(1, -1)],
+        [pem, encodeURIComponent(pem)],
+        // Secrets shorter than the report's own limit.
+        ['a"\nb', 'a\\"\\nb'],
+        ['a&b!c', encodeURIComponent('a&b!c')],
+        ['a&b!c', 'a&amp;b!c'],
+        ['a&b!c', Buffer.from('a&b!c').toString('base64')],
+        // Colour codes inside the secret, and inside its text only (SHORT is part of the code).
+        [colored, colored],
+        ['alpha-token\nomega', 'alpha\u001b[31m-token\nomega'],
+        ['alpha-token\nomega', 'alpha\u001b[2K-to\u001b[?25lken\nomega'],
+        // Starts inside another secret (SHORT), which must not hide its beginning.
+        ['1-private\nomega', '31-private\nomega'],
+      ]) {
+        const { error } = await run(stdout, secret, shown);
+        expect(error).toBe(
+          `${stdout.startsWith('1 failed') ? '1 failed. ' : ''}First failure: login: Error: got [SECRET] back. See the report for details.`,
+        );
+      }
+    // The variable that carries all secrets, URL-encoded.
+    expect(blobOf(pem)).toMatch(/=$/);
+    const { error } = await run('', pem, encodeURIComponent(blobOf(pem)));
+    expect(error).toBe(
+      'First failure: login: Error: got [SECRET] back. See the report for details.',
+    );
+  });
+
   it('stops a single test at its limit inside Playwright and leaves uncharged time to export the report', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (
@@ -796,6 +885,77 @@ describe('single Playwright execution outcome', () => {
     );
     expect(result.error).not.toContain('\u001b');
   });
+
+  it.each(['', 'Running 2 tests using 1 worker\n'])(
+    'says why from the report when the runner output has no summary (%j)',
+    async (stdout) => {
+      const service = Object.create(ExecutionService.prototype) as unknown as {
+        executePlaywrightDirectly: (
+          ...args: unknown[]
+        ) => Promise<{ error: string | null }>;
+        loadPlaywrightReport: () => Promise<unknown>;
+      };
+      Object.assign(service, {
+        logger: {
+          log: jest.fn(),
+          debug: jest.fn(),
+          warn: jest.fn(),
+          error: jest.fn(),
+        },
+        containerExecutorService: {
+          resolveWorkerDir: async () => '/worker',
+          resolveBrowsersPath: async () => undefined,
+        },
+        executeCommandSafely: jest.fn().mockResolvedValue({
+          success: false,
+          stdout,
+          stderr: '',
+        }),
+        loadPlaywrightReport: async () => ({
+          suites: [
+            {
+              title: 'a.spec.ts',
+              specs: [
+                {
+                  title: 'passes',
+                  tests: [
+                    { status: 'expected', results: [{ status: 'passed' }] },
+                  ],
+                },
+                {
+                  title: 'checkout',
+                  tests: [
+                    {
+                      status: 'unexpected',
+                      results: [
+                        {
+                          status: 'failed',
+                          error: {
+                            message:
+                              '\u001b[31mError: expect(received).toBe(expected)\u001b[39m\n\nExpected: 200\nReceived: 500',
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      });
+      const result = await service.executePlaywrightDirectly(
+        { scriptContent: 'test()', fileName: 'a.spec.ts' },
+        '/tmp/reports',
+        false,
+        undefined,
+        'run-1',
+      );
+      expect(result.error).toMatch(
+        /^First failure: checkout: Error: expect\(received\)\.toBe\(expected\)\. See the report for details\.$/,
+      );
+    },
+  );
 
   it('lists several failing tests when more than one failed', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
