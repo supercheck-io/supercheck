@@ -1056,6 +1056,8 @@ export async function startAutomaticIncidentTriage(incident: {
     return { skipped: true, reason: "org_concurrency_limit" };
   }
 
+  if (!triage.success && triage.reason === "resolved_incident") return { skipped: true, reason: triage.reason };
+
   if (!triage.success && triage.status === 409) {
     // Another triage/investigation is already running for this incident; nothing to retry.
     logger.warn({ incidentId: incident.incidentId }, "Background triage skipped: an investigation is already running");
