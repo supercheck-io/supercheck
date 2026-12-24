@@ -432,19 +432,25 @@ describe('live console output', () => {
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
-  it('shows a finished line at once after a long partial match', async () => {
-    const shown: string[] = [];
-    const stream = createSecretStream(
-      { T: 'x'.repeat(8192) + 'b' },
-      async (text) => {
-        shown.push(text);
-      },
-    );
-    await stream.write('x'.repeat(5000));
-    expect(shown.join('')).toBe('');
-    await stream.write('no\n');
-    expect(shown.join('')).toBe('x'.repeat(5000) + 'no\n');
-  });
+  it.each([
+    ['x'.repeat(5000), 'no'],
+    ['x'.repeat(2500) + '\u001b[1m' + 'x'.repeat(2500), 'no\n'],
+  ])(
+    'shows text at once when a long partial match ends',
+    async (start, end) => {
+      const shown: string[] = [];
+      const stream = createSecretStream(
+        { T: 'x'.repeat(8192) + 'b' },
+        async (text) => {
+          shown.push(text);
+        },
+      );
+      await stream.write(start);
+      expect(shown.join('')).toBe('');
+      await stream.write(end);
+      expect(shown.join('')).toBe(start + end);
+    },
+  );
 
   it.each([
     ['token-', '1234567', 'the start of a secret'],

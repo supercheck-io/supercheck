@@ -122,17 +122,25 @@ function consoleMasker(
   let gap = 0; // the escapes directly before `raw`, see readAnsi
   let done = 0; // this much of `raw` is already returned as [SECRET], but another secret may start in it
   let readAt = 0; // the length of `raw` that is worth another look
+  let hasAnsi = false; // whether `raw` has an escape
   let inSecret = false;
   let droppedCode = false;
 
   return (chunk: string, last: boolean): string => {
     raw += chunk;
-    // A long secret printed in small pieces is not compared from its start again for every piece. A finished line is
-    // always looked at, so it never waits.
-    if (!last && raw.length < readAt && !chunk.includes('\n')) return '';
+    hasAnsi ||= chunk.includes('\u001b');
+    // A long secret printed in small pieces is not searched again for every piece while it still matches. With colour
+    // codes in it that check is not cheap, so then only a finished line is looked at right away.
+    if (
+      !last &&
+      raw.length < readAt &&
+      (hasAnsi
+        ? !chunk.includes('\n')
+        : plain.some((form) => form.startsWith(raw) && form !== raw))
+    )
+      return '';
     const masked = new Uint8Array(raw.length);
     let open = raw.length;
-    const hasAnsi = raw.includes('\u001b');
     if (hasAnsi) {
       const { text, places, end } = readAnsi(raw, gap, last, limit);
       markSecrets(masked, text, plain, bordersOf, places);
@@ -190,6 +198,7 @@ function consoleMasker(
       gap = before;
     } else if (keep > 0) gap = 0;
     raw = raw.slice(keep);
+    hasAnsi &&= raw.includes('\u001b');
     done = end - keep;
     readAt = raw.length > 4096 ? raw.length * 1.25 : 0;
     return out;
