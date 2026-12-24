@@ -1,10 +1,12 @@
 /** @jest-environment node */
 const mockSend = jest.fn();
+const mockSendOne = jest.fn();
 const mockRender = jest.fn();
 jest.mock("@/lib/email-service", () => ({
   EmailService: {
     getInstance: () => ({
       sendEmailToMultiple: (...args: unknown[]) => mockSend(...args),
+      sendEmail: (...args: unknown[]) => mockSendOne(...args),
     }),
   },
 }));
@@ -116,5 +118,18 @@ describe("deliverTrialReminder", () => {
   it("counts a reminder as handled when every address was skipped as undeliverable", async () => {
     mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: ["owner@example.com"] });
     await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+  });
+
+  it("sends each person their own unsubscribe link and header when the tip carries one", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    mockSendOne.mockResolvedValue({ success: true });
+    const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(true);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockRender.mock.lastCall[0].unsubscribeUrl).toContain(`/email/unsubscribe/${userId}.`);
+    expect(mockSendOne.mock.lastCall[0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${userId}.`);
+    mockSendOne.mockResolvedValue({ success: false });
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(false);
+    delete process.env.SECRET_ENCRYPTION_KEY;
   });
 });

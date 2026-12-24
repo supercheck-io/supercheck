@@ -75,6 +75,14 @@ const CONNECTION_ERROR_CODES = new Set([
   "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH",
 ]);
 
+/** True only when the message certainly did not go out; a connection lost mid-send may have delivered it. */
+function wasNotDelivered(error: unknown): boolean {
+  const { responseCode, code, message } = (error ?? {}) as { responseCode?: number; code?: string; message?: string };
+  if (typeof responseCode === "number" && responseCode >= 400) return true;
+  if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "ETLS"].includes(code ?? "")) return true;
+  return /ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout/.test(message ?? "");
+}
+
 /**
  * From/Reply-To for every message. The display name is SMTP_FROM_NAME, or "Supercheck" so app and worker
  * mail always shows the same sender, unless SMTP_FROM_EMAIL already carries one ("Name <a@b.c>"); SMTP_REPLY_TO is optional.
@@ -130,7 +138,7 @@ export class EmailService {
    */
   async sendEmail(
     options: EmailOptions
-  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean }> {
+  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean; notDelivered?: boolean }> {
     // Reserved/blocked domains only bounce (and bounces get the SMTP account blocked); treat as done.
     // `skipped` lets flows that need real delivery (verification links) tell it from a send.
     if (isUndeliverableRecipient(options.to)) {
@@ -138,7 +146,7 @@ export class EmailService {
     }
     const transporter = this.getTransporter();
     if ("error" in transporter) {
-      return { success: false, message: "", error: transporter.error };
+      return { success: false, message: "", error: transporter.error, notDelivered: true };
     }
     const sender = smtpSender();
 
@@ -158,6 +166,7 @@ export class EmailService {
         success: false,
         message: "",
         error: error instanceof Error ? error.message : String(error),
+        notDelivered: wasNotDelivered(error),
       };
     }
   }

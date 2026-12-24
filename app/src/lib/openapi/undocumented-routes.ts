@@ -87,6 +87,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/private-agents/jobs/result",
       "/api/private-agents/registration/exchange",
       "/api/recordings",
+      "/api/email/unsubscribe/{token}",
       "/api/status-pages/unsubscribe/{token}",
     ],
   },

@@ -185,6 +185,29 @@ describe("EmailService", () => {
       skippedAddresses: [],
     });
   });
+
+  it.each([
+    ["a rejected recipient", { responseCode: 550 }, true],
+    ["a temporary refusal", { responseCode: 451 }, true],
+    ["a failed login", { code: "EAUTH" }, true],
+    ["a refused connection", { code: "ESOCKET", message: "connect ECONNREFUSED 127.0.0.1:587" }, true],
+    ["a socket timeout mid-send", { code: "ETIMEDOUT", message: "Timeout" }, false],
+    ["a reset mid-send", { code: "ESOCKET", message: "read ECONNRESET" }, false],
+  ])("says whether %s certainly did not deliver", async (_label, fields, notDelivered) => {
+    mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error("failed"), fields)) });
+    await expect(service.sendEmail({ to: "user@test.com", subject: "s", text: "t", html: "h" })).resolves.toMatchObject({ success: false, notDelivered });
+  });
+
+  it("lets one email override the reply address", async () => {
+    process.env.SMTP_REPLY_TO = "replies@test.com";
+    const sendMail = jest.fn().mockResolvedValue({});
+    mockedCreateTransport.mockReturnValue({ sendMail });
+    const email = { subject: "s", text: "t", html: "h", replyTo: "hello@test.com" };
+    await service.sendEmail({ to: "user@test.com", ...email });
+    await service.sendEmailToMultiple({ recipients: ["user@test.com"], ...email });
+    expect(sendMail.mock.calls.map(([message]) => message.replyTo)).toEqual(["hello@test.com", "hello@test.com"]);
+    delete process.env.SMTP_REPLY_TO;
+  });
 });
 
 describe("smtpSender", () => {

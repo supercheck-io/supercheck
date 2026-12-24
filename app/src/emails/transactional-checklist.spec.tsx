@@ -10,6 +10,7 @@ import {
   OrganizationInvitationEmail,
   OwnershipTransferEmail,
   PasswordResetEmail,
+  SetupNudgeEmail,
   StatusPageVerificationEmail,
   StatusPageWelcomeEmail,
   TestEmail,
@@ -38,6 +39,8 @@ const templates: Array<[string, React.ReactElement]> = [
   ["test-email", <TestEmail key="8" sentAt={at} />],
   ["usage-notification", <UsageNotificationEmail key="9" organizationName="Acme" notificationType="usage_80_percent" resourceType="k6" usageAmount={800} usageLimit={1000} usagePercentage={80} billingPageUrl="https://app.io/org-admin?tab=subscription" periodEndDate="Tue, 01 Dec 2026 00:00:00 UTC" />],
   ["trial-notification", <TrialNotificationEmail key="10" organizationName="Acme" kind="ending" daysRemaining={1} subscribeUrl="https://app.io/billing" />],
+  ["setup-nudge", <SetupNudgeEmail key="16" organizationName="Acme" kind="setupNudge" setupUrl="https://app.io/setup" unsubscribeUrl="https://app.io/email/unsubscribe/t" />],
+  ["setup-question", <SetupNudgeEmail key="17" organizationName="Acme" kind="setupQuestion" setupUrl="https://app.io/setup" unsubscribeUrl="https://app.io/email/unsubscribe/t" />],
   ["organization-deletion", <OrganizationDeletionEmail key="11" organizationName="Acme" kind="requested" purgeDate={at} settingsUrl="https://app.io/org-admin" />],
   ["ownership-transfer-new-owner", <OwnershipTransferEmail key="14" recipient="new_owner" organizationName="Acme" otherPersonName="Ada" organizationUrl="https://app.io/org-admin" />],
   ["ownership-transfer-previous-owner", <OwnershipTransferEmail key="15" recipient="previous_owner" organizationName="Acme" otherPersonName="Grace" organizationUrl="https://app.io/org-admin" />],
@@ -77,7 +80,8 @@ describe.each(templates)("%s follows the transactional email checklist", (_name,
   });
 
   it("has one primary button at most (exactly one when it asks for an action) and only absolute web links", () => {
-    expect(primaryButtons(html)).toHaveLength(_name === "test-email" ? 0 : 1);
+    // The setup question asks for a reply, not a click.
+    expect(primaryButtons(html)).toHaveLength(_name === "test-email" || _name === "setup-question" ? 0 : 1);
     for (const href of hrefs(html)) expect(href).toMatch(/^https?:\/\//);
   });
 

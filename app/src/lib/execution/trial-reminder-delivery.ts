@@ -1,7 +1,8 @@
 import { EmailService } from "@/lib/email-service";
 import { renderTrialNotificationEmail } from "@/lib/email-renderer";
 import type { TrialNotificationKind } from "@/emails";
-import type { DeliverTrialReminder } from "./trial-lifecycle";
+import { signEmailOptOutToken } from "@/lib/subscriber-tokens";
+import type { DeliverTrialReminder, TrialReminderDelivery } from "./trial-lifecycle";
 
 /** Public app origin; trial emails go to inboxes, so a relative link is never acceptable. */
 const trialAppUrl = (env: NodeJS.ProcessEnv) =>
@@ -31,18 +32,8 @@ function trialCtaUrl(kind: TrialNotificationKind, isEmpty: boolean): string | un
  * false only when a send failed and reached nobody, so it is retried later.
  */
 export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
-  const email = await renderTrialNotificationEmail({
-    organizationName: delivery.organizationName,
-    kind: delivery.kind,
-    daysRemaining: delivery.daysRemaining,
-    browserMinutes: delivery.browserMinutes,
-    monitorCount: delivery.monitorCount,
-    statusPageCount: delivery.statusPageCount,
-    isEmpty: delivery.isEmpty,
-    subscribeUrl: trialSubscribeUrl(),
-    ctaUrl: trialCtaUrl(delivery.kind, delivery.isEmpty),
-    manageBillingUrl: `${trialAppUrl(process.env)}/org-admin?tab=subscription`,
-  });
+  if (delivery.optOutUserIds && process.env.SECRET_ENCRYPTION_KEY) return deliverWithUnsubscribe(delivery, delivery.optOutUserIds);
+  const email = await renderReminder(delivery);
   const result = await EmailService.getInstance().sendEmailToMultiple({
     recipients: delivery.recipients,
     subject: email.subject,
@@ -54,3 +45,41 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
   // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones.
   return result.sentCount > 0 || result.failedAddresses.length === 0;
 };
+
+/** One message per person, each with their own unsubscribe link and one-click header. */
+async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: Record<string, string>) {
+  const appUrl = trialAppUrl(process.env);
+  const results = [];
+  for (const to of delivery.recipients) {
+    const token = signEmailOptOutToken(userIds[to]);
+    const email = await renderReminder(delivery, `${appUrl}/email/unsubscribe/${token}`);
+    results.push(await EmailService.getInstance().sendEmail({
+      to,
+      subject: email.subject,
+      text: email.text,
+      html: email.html,
+      headers: {
+        "List-Unsubscribe": `<${appUrl}/api/email/unsubscribe/${token}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+    }));
+  }
+  // As above: handled when someone got it, or when nothing failed.
+  return results.some((result) => result.success && !result.skipped) || results.every((result) => result.success);
+}
+
+function renderReminder(delivery: TrialReminderDelivery, unsubscribeUrl?: string) {
+  return renderTrialNotificationEmail({
+    organizationName: delivery.organizationName,
+    kind: delivery.kind,
+    daysRemaining: delivery.daysRemaining,
+    browserMinutes: delivery.browserMinutes,
+    monitorCount: delivery.monitorCount,
+    statusPageCount: delivery.statusPageCount,
+    isEmpty: delivery.isEmpty,
+    subscribeUrl: trialSubscribeUrl(),
+    ctaUrl: trialCtaUrl(delivery.kind, delivery.isEmpty),
+    manageBillingUrl: `${trialAppUrl(process.env)}/org-admin?tab=subscription`,
+    unsubscribeUrl,
+  });
+}
