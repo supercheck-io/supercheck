@@ -205,6 +205,26 @@ describe('Playwright job results', () => {
     ]);
   });
 
+  it.each([
+    [
+      'names the scripts when none of them holds a test',
+      ['Error: No tests found'],
+      'No test found in the script of: a, b',
+    ],
+    [
+      'keeps the error of a script that does not load',
+      ['SyntaxError: b.spec.js', 'Error: No tests found'],
+      'Script execution failed. See the report for details.',
+    ],
+  ])('%s', async (_name, messages, error) => {
+    const result = await runJob(
+      { suites: [], errors: messages.map((message) => ({ message })) },
+      { error: 'Process exited with code 1' },
+    );
+    expect(result).toMatchObject({ success: false, error });
+    expect(result.results.map((r) => r.error)).toEqual([error, error]);
+  });
+
   it('says why a run failed that ended without a report', async () => {
     // A script that calls process.exit(0): Playwright exits 0 and writes nothing.
     const result = await runJob(null, { success: true, exitCode: 0 });

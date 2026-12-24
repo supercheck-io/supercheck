@@ -1167,6 +1167,8 @@ export class ExecutionService implements OnModuleDestroy {
       if (someNotRun) {
         overallSuccess = false;
         finalError ||= testsNotRunError(notRun.map((ts) => ts.name || ts.id));
+      } else if (await this.foundNoTests(report)) {
+        finalError = testsNotRunError(notRun.map((ts) => ts.name || ts.id));
       }
       if (!reportOutcome.foundReport) finalError ||= NO_REPORT_ERROR;
       const testRetries = await this.readJobTestRetries(
@@ -1560,6 +1562,23 @@ export class ExecutionService implements OnModuleDestroy {
         'utf-8',
       ),
     ) as PlaywrightReport;
+  }
+
+  /** Every script was empty. A script that does not load adds its own error to the list, and that one is the reason. */
+  private async foundNoTests(
+    report: Promise<PlaywrightReport>,
+  ): Promise<boolean> {
+    const errors: unknown = await report.then(
+      (r) => r?.errors,
+      () => undefined,
+    );
+    return (
+      Array.isArray(errors) &&
+      errors.length > 0 &&
+      errors.every((error: { message?: unknown } | null) =>
+        String(error?.message).startsWith('Error: No tests found'),
+      )
+    );
   }
 
   /**
