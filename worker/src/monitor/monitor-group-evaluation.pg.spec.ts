@@ -111,11 +111,13 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
 
   describe('a group older than the last evaluated one', () => {
     // One row per region, `secondsAgo` in the order the config lists them, so results[0] is eu.
+    // `tookSeconds: null` is a row from a worker that did not record when its check started.
     async function cycle(
       group: string,
       status: 'up' | 'down',
       secondsAgo: [number, number],
-      tookSeconds: [number, number] = [0, 0],
+      tookSeconds: [number, number] | null = [0, 0],
+      requestMs = 100,
     ) {
       const times = secondsAgo.map((s) => new Date(Date.now() - s * 1000));
       for (const [i, location] of ['eu', 'us'].entries()) {
@@ -123,10 +125,14 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
           monitorId,
           location,
           checkedAt: times[i],
-          responseTimeMs: tookSeconds[i] * 1000,
+          // The request alone; a check can take longer (certificate, retry).
+          responseTimeMs: requestMs,
           status,
           isUp: status === 'up',
           executionGroupId: group,
+          details: (tookSeconds
+            ? { startedAtMs: times[i].getTime() - tookSeconds[i] * 1000 }
+            : {}) as never,
         });
       }
       return evaluator.prepareGroupEvaluation(
@@ -172,6 +178,7 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
         status: 'up' as const,
         isUp: true,
         executionGroupId: 'partial',
+        details: { startedAtMs: at(20).getTime() } as never,
       };
       await db.insert(schema.monitorResults).values(partial);
       expect(
@@ -208,6 +215,9 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
           status: state,
           isUp: state === 'up',
           executionGroupId: group,
+          details: {
+            startedAtMs: checkedAt.getTime() - tookSeconds * 1000,
+          } as never,
         });
         return evaluator.prepareGroupEvaluation(
           monitorId,
@@ -253,7 +263,10 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
             responseTimeMs: tookSeconds * 1000,
             status: state,
             isUp: state === 'up',
-            details: { executionGroupId: group },
+            details: {
+              executionGroupId: group,
+              startedAtMs: checkedAt.getTime() - tookSeconds * 1000,
+            },
           },
           true,
         );
@@ -325,6 +338,27 @@ suite('MonitorEvaluator group receipt (PostgreSQL)', () => {
         expect(await status()).toBe('up');
       });
     });
+
+    it('keeps an outage seen while an older website check was still reading a slow certificate', async () => {
+      expect(await cycle('slow-ssl', 'up', [60, 60], [40, 40])).not.toBeNull();
+      // Started 10 s after 'slow-ssl' and timed out after it had finished.
+      expect(
+        await cycle('outage', 'down', [50, 50], [40, 40], 40_000),
+      ).not.toBeNull();
+      expect(await status()).toBe('down');
+    });
+
+    it.each([
+      ['the late group', [0, 0], null],
+      ['the last evaluated group', null, [0, 0]],
+    ] as Array<[string, [number, number] | null, [number, number] | null]>)(
+      'judges a late group when %s has no start time',
+      async (_name, last, late) => {
+        expect(await cycle('last', 'up', [120, 119], last)).not.toBeNull();
+        expect(await cycle('late', 'down', [180, 180], late)).not.toBeNull();
+        expect(await status()).toBe('down');
+      },
+    );
 
     it('does not drop the next cycle after one with a slow region', async () => {
       // The previous cycle's eu answered after this cycle had started.
