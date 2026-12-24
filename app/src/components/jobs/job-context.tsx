@@ -402,10 +402,10 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
         // The stream does not repeat what was sent while it was down, so a followed run missing from a list
         // loaded after now has ended.
         const followed = Object.values(activeRunsRef.current);
-        const data = await getExecutionsData(
-          projectId,
-          fresh || followed.length > 0
-        );
+        // Once more after a failed request: an older answer is no longer used.
+        const data =
+          (await getExecutionsData(projectId, fresh || followed.length > 0)) ??
+          (await getExecutionsData(projectId, true));
         if (!data) {
           return;
         }

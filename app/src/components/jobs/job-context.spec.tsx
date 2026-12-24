@@ -209,6 +209,14 @@ describe("when the connection was lost", () => {
     await act(async () => { answers[0]({ running: [item("r-1", "j-1")], queued: [] }); });
     await act(async () => { answers[1]({ running: [], queued: [] }); });
     expect(screen.queryByText("Running")).not.toBeInTheDocument();
+    // The older answer is not used, so a failed newest request is made again.
+    await reconnect();
+    await reconnect();
+    const current = { running: [item("r-2", "j-1")], queued: [] };
+    await act(async () => { answers[2](current); });
+    await act(async () => { answers[3](null as unknown as object); });
+    await act(async () => { answers[4](current); });
+    expect(screen.getByText("Running")).toBeInTheDocument();
     view.unmount();
   });
 
