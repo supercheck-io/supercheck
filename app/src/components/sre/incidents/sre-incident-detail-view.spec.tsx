@@ -697,20 +697,18 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     fireEvent.keyDown(trigger, { key: "Enter" });
   };
 
-  it("gives editors Edit and Ask Copilot, with investigation reached from the card", () => {
+  it("gives editors Edit and Resolve in the menu, with investigation reached from the card", () => {
     render(<SreIncidentDetailView detail={detailFixture()} services={[]} />);
     openMenu();
     expect(screen.getByRole("menuitem", { name: "Edit incident" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "Ask Copilot" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /investigation/i })).not.toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Resolve incident" })).toBeInTheDocument();
   });
 
-  it("links Ask Copilot to the incident-scoped Copilot page", () => {
+  it("shows Ask Copilot in the header, linked to the incident-scoped Copilot page", () => {
     const detail = detailFixture();
     render(<SreIncidentDetailView detail={detail} services={[]} />);
-    openMenu();
-    expect(screen.getByRole("menuitem", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
+    expect(screen.getByRole("link", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
   });
 
   it("adds a commander from the menu instead of a permanent sidebar link", () => {
@@ -734,14 +732,13 @@ describe("SreIncidentDetailView actions menu and primary button", () => {
     expect(within(screen.getByTestId("incident-ai-summary")).getByRole("button", { name: "Run investigation" })).toBeInTheDocument();
   });
 
-  it("offers viewers only Ask Copilot in the actions menu", () => {
+  it("offers viewers Ask Copilot and no actions menu", () => {
     const detail = detailFixture();
     detail.permissions.canUpdate = false;
     detail.permissions.canInvestigate = false;
     render(<SreIncidentDetailView detail={detail} services={[]} />);
-    openMenu();
-    expect(screen.getByRole("menuitem", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
-    expect(screen.queryByRole("menuitem", { name: "Edit incident" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ask Copilot" })).toHaveAttribute("href", `/copilot?incident=${detail.incident.id}`);
+    expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
   });
 
   it("shows Acknowledge, then Resolve as the incident progresses", () => {
