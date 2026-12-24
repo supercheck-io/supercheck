@@ -202,7 +202,7 @@ export function SreIncidentDetailView({
               </Tooltip>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             {needsAck && <AcknowledgeSreIncidentButton incidentId={incident.id} />}
             {needsResolve && (
               <Button size="sm" onClick={() => setResolveOpen(true)}>
