@@ -6,7 +6,7 @@ import { projectVariables } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { resolveProjectPermissionContext, checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { updateVariableSchema, keySchema, MAX_FILE_SIZE, ALLOWED_FILE_MIME_TYPES, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
+import { updateVariableSchema, keySchema, MAX_FILE_SIZE, ALLOWED_FILE_MIME_TYPES, readVariableForm, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { encryptValue } from "@/lib/encryption";
 import { getS3Client } from "@/lib/s3-proxy";
@@ -500,11 +500,9 @@ async function handleFileVariableUpdate(
     );
   }
 
-  const formData = await request.formData().catch(() => null);
-  if (!formData) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
-  const key = formData.get("key") as string | null;
-  const description = formData.get("description") as string | null;
-  const file = formData.get("file") as File | null;
+  const form = await readVariableForm(request);
+  if (!form) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
+  const { key, description, file } = form;
 
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),

@@ -356,7 +356,9 @@ const parseRequestBody = async (
   }
 
   if (contentType.includes("application/x-www-form-urlencoded")) {
-    const formData = await request.formData();
+    const formData = await request.formData().catch(() => {
+      throw new HttpError(400, "Invalid form data");
+    });
     const body: Record<string, string> = {};
     for (const [key, value] of formData.entries()) {
       if (typeof value === "string") {
@@ -367,7 +369,9 @@ const parseRequestBody = async (
   }
 
   if (contentType.includes("multipart/form-data")) {
-    const formData = await request.formData();
+    const formData = await request.formData().catch(() => {
+      throw new HttpError(400, "Invalid form data");
+    });
     const body: Record<string, unknown> = {};
     for (const [key, value] of formData.entries()) {
       body[key] = value;
