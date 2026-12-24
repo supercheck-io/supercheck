@@ -259,6 +259,10 @@ describe("status page service", () => {
   });
 
   describe("updateStatusPageSettings", () => {
+    beforeEach(() => {
+      chainResult.value = [{ id: pageId }]; // the row the save wrote
+    });
+
     it("returns not_found for a page outside the project", async () => {
       pageFindFirst.mockResolvedValue(undefined);
       expect(await updateStatusPageSettings(ctx, pageId, { name: "x" })).toMatchObject({ ok: false, code: "not_found" });

@@ -15,6 +15,7 @@ jest.mock("@/utils/db", () => ({
   },
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
+import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { setStatusPagePublished, updateComponent, updateStatusPageSettings } from "./service";
 
 const execFileAsync = promisify(execFile);
@@ -187,6 +188,23 @@ describe("two people editing the settings", () => {
     expect((await save({ headline: "", expected: { headline: "New" } })).ok).toBe(true);
     expect((await save({ headline: "Again", expected: { headline: null } })).ok).toBe(true);
     expect(await stored()).toMatchObject({ headline: "Again", allowRssFeed: false, status: "archived" });
+  });
+
+  it("says a page is gone when someone deletes it during the save", async () => {
+    const { ctx, page, save } = await setup();
+    const read = jest.spyOn(mockDatabase.query.statusPages, "findFirst").mockResolvedValue(page);
+    await mockDatabase.delete(schema.statusPages).where(eq(schema.statusPages.id, page.id));
+    const gone = { ok: false, code: "not_found" };
+    expect(await save({ headline: "A" })).toMatchObject(gone);
+    expect(await setStatusPagePublished(ctx, page.id, "archived")).toMatchObject(gone);
+    read.mockRestore();
+  });
+
+  it("writes nothing for an incident that someone deleted meanwhile", async () => {
+    const { page } = await setup();
+    const incident = { id: randomUUID(), statusPageId: page.id, status: "investigating" as const, sourceComponentId: null };
+    const update = { incidentId: incident.id, statusPageId: page.id, status: "identified" as const, body: "x", deliverNotifications: false, restoreComponentStatus: false };
+    await expect(mockDatabase.transaction((tx) => writeStatusPageIncidentUpdate(tx as never, incident, update, null))).resolves.toBeNull();
   });
 
   it("overwrites as before for a client that does not send what it loaded", async () => {
