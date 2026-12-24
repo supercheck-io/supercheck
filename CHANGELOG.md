@@ -40,7 +40,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.
 - **False downtime.** A monitor no longer goes down when an older check finishes after a newer one. A late check also no longer changes how many failures or passes in a row are counted for alerts and incidents.
-- **Runs while Kubernetes restarts.** A run keeps its result and report when the cluster API restarts during the run, and a run you cancel at that moment still stops.
+- **Runs while Kubernetes restarts.** A run keeps its result and report when the cluster API restarts during the run, and a run you cancel at that moment still stops. A passed run is no longer reported as timed out when the connection failed just as it finished.
 - **Monitor status during a Supercheck problem.** When Supercheck itself cannot start a check, the monitor now keeps its status and uptime. It was shown as down before, although your site had not been checked.
 - **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
 - **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.

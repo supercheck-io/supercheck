@@ -1531,7 +1531,7 @@ describe('ContainerExecutorService', () => {
       (configuredService as any).execClient = {
         // The last argument receives the command's exit status.
         exec: jest.fn((...args: unknown[]) => {
-          (args.at(-1) as () => void)();
+          (args.at(-1) as (status: unknown) => void)({ status: 'Success' });
           return Promise.resolve(socket);
         }),
       };
@@ -2269,10 +2269,7 @@ describe('ContainerExecutorService', () => {
         expect(result.success).toBe(!earlyTermination);
         if (earlyTermination)
           expect(result.error).toContain('before requested artifacts');
-        else {
-          expect(service['extractPodArtifacts']).toHaveBeenCalledTimes(1);
-          expect(service['signalExecutionExit']).toHaveBeenCalledTimes(1);
-        }
+        else expect(service['extractPodArtifacts']).toHaveBeenCalledTimes(1);
       },
     );
 
@@ -3859,11 +3856,11 @@ describe('ContainerExecutorService', () => {
               _stderr,
               _stdin,
               _tty,
-              onExit: () => void,
+              onExit: (status: unknown) => void,
             ) => {
               stdout.write(Buffer.alloc(limit));
               setImmediate(() => {
-                onExit();
+                onExit({ status: 'Success' });
                 socket.close();
               });
               return socket;
@@ -4315,13 +4312,13 @@ describe('ContainerExecutorService', () => {
               stderr: Writable,
               _stdin,
               _tty,
-              onExit: () => void,
+              onExit: (status: unknown) => void,
             ) => {
               const socket = openSocket();
               setImmediate(() => {
                 if (archive.length > 0) stdout.write(archive);
                 if (stderrText) stderr.write(Buffer.from(stderrText));
-                onExit();
+                onExit({ status: 'Success' });
                 socket.close();
               });
               return socket;
@@ -4343,10 +4340,12 @@ describe('ContainerExecutorService', () => {
 
     it('keeps only the start of what an exec in the pod prints', async () => {
       service['execClient'] = {
-        exec: jest.fn(async (_n, _p, _c, _cmd, stdout: Writable) => {
+        exec: jest.fn(async (...args: unknown[]) => {
           const socket = openSocket();
           setImmediate(() => {
+            const stdout = args[4] as Writable;
             for (let i = 0; i < 10; i++) stdout.write(Buffer.alloc(3000, '1'));
+            (args[8] as (status: unknown) => void)({ status: 'Success' });
             socket.close();
           });
           return socket;
@@ -4354,6 +4353,128 @@ describe('ContainerExecutorService', () => {
       } as unknown as NonNullable<(typeof service)['execClient']>;
       const text = await service['execInPod']('pod', ['cat']);
       expect(text).toHaveLength(4096);
+    });
+
+    it.each([
+      ['succeeds', { status: 'Success' }, true],
+      [
+        'exits with an error code',
+        { status: 'Failure', reason: 'NonZeroExitCode' },
+        true,
+      ],
+      [
+        'is cut off inside the cluster',
+        { status: 'Failure', code: 500, reason: 'InternalError' },
+        false,
+      ],
+      ['closes without a status', undefined, false],
+    ])(
+      'takes the answer of an exec only when the command ran: it %s',
+      async (_name, status, ran) => {
+        service['execClient'] = {
+          exec: jest.fn(async (...args: unknown[]) => {
+            const socket = openSocket();
+            setImmediate(() => {
+              if (status) (args[8] as (value: unknown) => void)(status);
+              socket.close();
+            });
+            return socket;
+          }),
+        } as unknown as NonNullable<(typeof service)['execClient']>;
+        await expect(
+          service['readExecutionExitCode']('pod', '/tmp/run/exit'),
+        ).resolves.toBe(ran ? null : undefined);
+        const signal = service['signalExecutionExit']('pod', '/tmp/run');
+        if (ran) await expect(signal).resolves.toBeUndefined();
+        else await expect(signal).rejects.toThrow('before its command ended');
+      },
+    );
+
+    describe('the signal that lets a finished pod exit', () => {
+      const lost = () =>
+        Promise.reject(new Error('Unexpected server response: 500'));
+      /** The script has finished; its pod exits once a signal arrives, unless something keeps running in it. */
+      const readUntilExit = (signal: jest.Mock, runsOn = false) => {
+        jest.useFakeTimers();
+        const startedAt = new Date();
+        let exited = false;
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(0);
+        service['signalExecutionExit'] = async () => {
+          await signal();
+          exited = !runsOn;
+        };
+        usePodReads(
+          jest.fn(async () =>
+            podState(
+              exited
+                ? { terminated: { exitCode: 0, startedAt } }
+                : { running: { startedAt } },
+            ),
+          ),
+        );
+        return readOutcome();
+      };
+
+      it('is sent again until it arrives', async () => {
+        const signal = jest
+          .fn()
+          .mockImplementationOnce(lost)
+          .mockImplementationOnce(lost);
+        const outcome = readUntilExit(signal);
+        await jest.advanceTimersByTimeAsync(20_000);
+        await expect(outcome).resolves.toMatchObject({
+          exitCode: 0,
+          timedOut: false,
+        });
+        expect(signal).toHaveBeenCalledTimes(3);
+      });
+
+      it('is not reported as a timeout of the script when it never arrives', async () => {
+        const outcome = expect(
+          readUntilExit(jest.fn().mockImplementation(lost)),
+        ).rejects.toThrow(CLUSTER_LOST_ERROR);
+        await jest.advanceTimersByTimeAsync(200_000);
+        await outcome;
+      });
+
+      it('leaves a script that runs on after it a timeout', async () => {
+        // A script can write the completion marker itself.
+        const signal = jest.fn();
+        const outcome = readUntilExit(signal, true);
+        await jest.advanceTimersByTimeAsync(200_000);
+        await expect(outcome).resolves.toMatchObject({ timedOut: true });
+        expect(signal).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('keeps retrying the delete of a cancelled run when an older lookup answers last', async () => {
+      jest.useFakeTimers();
+      const deleteExecutionJob = jest
+        .fn()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValue(true);
+      service['deleteExecutionJob'] = deleteExecutionJob;
+      service['cancellationService'] = {
+        // Redis is slow for the first look, and has no cancellation: this one is an abort.
+        isCancelled: jest
+          .fn()
+          .mockImplementationOnce(
+            () => new Promise((resolve) => setTimeout(resolve, 1_500, false)),
+          )
+          .mockResolvedValue(false),
+      } as unknown as (typeof service)['cancellationService'];
+      const onCancelled = jest.fn();
+      service['startKubernetesCancellationPoller'](
+        'run-10',
+        'job-10',
+        onCancelled,
+      );
+      await jest.advanceTimersByTimeAsync(1_100);
+      service.abortRun('run-10');
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(deleteExecutionJob).toHaveBeenCalledTimes(2);
+      expect(onCancelled).toHaveBeenCalledTimes(1);
+      expect(service['activeCancellationIntervals'].size).toBe(0);
     });
 
     it('stops only the live Jobs of the run it is given', async () => {

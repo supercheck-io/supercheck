@@ -93,6 +93,19 @@ export function isClusterUnavailable(error: unknown): boolean {
 /** The connection to a pod ended before its command did, so what arrived may be incomplete. */
 class ExecCutError extends Error {}
 
+/** The Kubernetes client rejects a failed exec with a WebSocket event: its error, with the network code, is inside. */
+function execError(rejection: unknown): unknown {
+  const { error, message } = (rejection ?? {}) as {
+    error?: unknown;
+    message?: unknown;
+  };
+  if (rejection instanceof Error) return rejection;
+  if (error instanceof Error) return error;
+  return typeof message === 'string' && message
+    ? new Error(message)
+    : rejection;
+}
+
 /** The API server is restarting, changing leader or shedding load: the same call can succeed a moment later. */
 function isTransientClusterError(error: unknown): boolean {
   const { code, message } = (error ?? {}) as {
@@ -1302,20 +1315,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               );
               throw extractError;
             }
-          }
-
-          if (podName) {
-            await this.signalExecutionExit(podName, workspace).catch(
-              (signalError) => {
-                this.logger.debug(
-                  `Failed to signal execution pod exit for ${podName}: ${
-                    signalError instanceof Error
-                      ? signalError.message
-                      : String(signalError)
-                  }`,
-                );
-              },
-            );
           }
         },
         // The egress wait runs before the script; it must not extend script time.
@@ -2680,8 +2679,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // starts, the script gets exactly timeoutMs from its own start.
     let timeoutAt = startedAt + timeoutMs + startAllowanceMs;
     let executionDeadlineSet = false;
+    const latestTimeoutAt = timeoutAt + 90_000;
     const exitCodeFile = this.getWorkspaceExitCodeFile(workspace);
     let artifactsCollected = false;
+    let exitSignalled = false;
 
     // One extra pass after the deadline: a script that finished just before it
     // waits for our exit signal, so only the marker check can see it completed.
@@ -2779,7 +2780,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // inside the Job's activeDeadlineSeconds (timeout + 120s from Job start).
         timeoutAt = Math.min(
           Math.max(startEvidence.startedAtMs, startedAt) + timeoutMs,
-          startedAt + startAllowanceMs + timeoutMs + 90_000,
+          latestTimeoutAt,
         );
       }
       if (terminated) {
@@ -2821,16 +2822,25 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         artifactsCollected = true;
         const extractionStartedAt = Date.now();
         await collectArtifacts();
-        // Artifact transfer has its own socket bound. Allow the wrapper's exit
-        // signal to reach kubelet without charging that transfer to script time.
-        // Never extend past the Job's activeDeadlineSeconds (timeout + 120s), or
-        // Kubernetes deletes the pod and the run is misreported as cancelled.
+        // Artifact transfer has its own socket bound: do not charge it to script time.
+        timeoutAt += Date.now() - extractionStartedAt;
+      }
+      // The pod waits for this signal, so repeat one that an API restart swallowed.
+      if (artifactsCollected && !exitSignalled) {
+        exitSignalled = await this.signalExecutionExit(podName, workspace).then(
+          () => true,
+          (error) => {
+            this.logger.debug(
+              `Failed to signal execution pod exit for ${podName}: ${getErrorMessage(error)}`,
+            );
+            return false;
+          },
+        );
+        // Allow the signal to reach kubelet. Never extend past the Job's activeDeadlineSeconds
+        // (timeout + 120s), or Kubernetes deletes the pod and the run is misreported as cancelled.
         timeoutAt = Math.min(
-          Math.max(
-            timeoutAt + Date.now() - extractionStartedAt,
-            Date.now() + 30_000,
-          ),
-          startedAt + startAllowanceMs + timeoutMs + 90_000,
+          Math.max(timeoutAt, Date.now() + 30_000),
+          latestTimeoutAt,
         );
       }
 
@@ -2840,8 +2850,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // The script may have finished and be waiting for us: no exec got through to see it.
-    if (markerUnreadable && startEvidence.startedAtMs !== null)
+    // The script may have finished and be waiting for us: no exec got through to see it, or to let its pod exit.
+    if (
+      startEvidence.startedAtMs !== null &&
+      (artifactsCollected ? !exitSignalled : markerUnreadable)
+    )
       throw new Error(CLUSTER_LOST_ERROR);
 
     return {
@@ -2882,10 +2895,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       `if [ -f ${this.escapeShellArg(exitCodeFile)} ]; then head -c 16 ${this.escapeShellArg(exitCodeFile)}; fi`,
     ];
     const stdout = await this.execInPod(podName, command).catch((err) => {
-      // The Kubernetes client rejects with a WebSocket ErrorEvent, which is not an Error but has a message.
-      const { message } = (err ?? {}) as { message?: unknown };
-      const msg =
-        typeof message === 'string' && message ? message : String(err);
+      const msg = getErrorMessage(err);
       // Log exec failures at warn level on first occurrence so RBAC / connectivity
       // problems are immediately visible in production instead of being silently
       // swallowed at debug level for the entire timeout window.
@@ -2915,9 +2925,22 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const stdout = this.execTextSink(stdoutChunks);
     const stderr = this.execTextSink(stderrChunks);
 
-    const socket = await this.openExecSocket(podName, command, stdout, stderr);
+    let finished = false;
+    const socket = await this.openExecSocket(
+      podName,
+      command,
+      stdout,
+      stderr,
+      () => {
+        finished = true;
+      },
+    );
 
     await this.waitForExecSocket(socket, `exec in pod ${podName}`);
+    if (!finished)
+      throw new ExecCutError(
+        `Connection to pod ${podName} closed before its command ended`,
+      );
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -2946,7 +2969,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     stdout: Writable,
     stderr: Writable,
     /** Called when the command itself ended, not just the connection. */
-    onExit?: () => void,
+    onExit: () => void,
   ): Promise<ExecSocket> {
     const opening = this.execClient!.exec(
       this.executionNamespace,
@@ -2957,7 +2980,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       stderr,
       null,
       false,
-      onExit,
+      // Any other failure is the cluster's: the command may not have run, or not to its end.
+      ({ status, reason }) => {
+        if (status === 'Success' || reason === 'NonZeroExitCode') onExit();
+      },
     ) as unknown as Promise<ExecSocket>;
     try {
       return await this.bounded(
@@ -2969,7 +2995,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         (socket) => socket.close(),
         () => undefined,
       );
-      throw error;
+      throw execError(error);
     }
   }
 
@@ -3187,12 +3213,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         if (deleting) return;
         try {
           if (!cancelled) {
-            const aborted = this.consumeAbort(runId);
-            cancelled =
-              aborted || (await this.cancellationService.isCancelled(runId));
-            if (!cancelled || deleting) {
-              return;
-            }
+            const requested =
+              this.consumeAbort(runId) ||
+              (await this.cancellationService.isCancelled(runId));
+            // A later look may have answered first: never take back what it found.
+            if (!requested || cancelled) return;
+            cancelled = true;
 
             this.logger.warn(
               `[${runId}] Cancellation detected — deleting execution job ${jobName}`,

@@ -71,10 +71,20 @@ describe('ContainerExecutorService artifact archives', () => {
                 throw new Error('Unexpected server response: 403');
               const stdout = args[4] as { write: (data: Buffer) => void };
               if (step.data) stdout.write(step.data);
-              if (step.end === 'finished')
-                (args[8] as ((status: unknown) => void) | undefined)?.({
-                  status: 'Success',
-                });
+              if (step.end === 'tls')
+                // The Kubernetes client rejects with a WebSocket event that wraps the error.
+                throw {
+                  type: 'error',
+                  message: 'Client network socket disconnected',
+                  error: Object.assign(
+                    new Error('Client network socket disconnected'),
+                    { code: 'ECONNRESET' },
+                  ),
+                } as unknown as Error;
+              const onExit = args[8] as ((status: unknown) => void) | undefined;
+              if (step.end === 'finished') onExit?.({ status: 'Success' });
+              if (step.end === 'internal error')
+                onExit?.({ status: 'Failure', reason: 'InternalError' });
               return {
                 readyState: 3,
                 on: () => undefined,
@@ -105,6 +115,12 @@ describe('ContainerExecutorService artifact archives', () => {
       [
         'ends in the middle',
         () => ({ data: whole().subarray(0, 700), end: 'cut' }),
+      ],
+      ['drops while it is set up', () => ({ end: 'tls' })],
+      ['fails inside the cluster', () => ({ end: 'internal error' })],
+      [
+        'fails inside the cluster in the middle',
+        () => ({ data: whole().subarray(0, 700), end: 'internal error' }),
       ],
     ])('downloads again when it %s', async (_, first) => {
       expect(

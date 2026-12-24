@@ -4975,6 +4975,18 @@ describe('MonitorService', () => {
         execute.mockRestore();
       });
 
+      it('judges a lost region by its last result that counted', async () => {
+        mockDbService.db.query.monitors.findFirst.mockResolvedValueOnce({
+          id: 'monitor-1',
+          status: 'down',
+        });
+        const { findFirst } = mockDbService.db.query.monitorResults;
+        findFirst.mockResolvedValueOnce({ isUp: false });
+        await service.lostRegionWasFailing('monitor-1', 'eu-central');
+        const { where } = findFirst.mock.calls.at(-1)![0] as { where: never };
+        expect(new PgDialect().sqlToQuery(where).sql).toContain('superseded');
+      });
+
       it('treats an unreadable last result as failing, and needs none while the monitor is up', async () => {
         const { findFirst } = mockDbService.db.query.monitors;
         findFirst.mockResolvedValueOnce({ id: 'monitor-1', status: 'down' });

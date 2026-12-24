@@ -714,6 +714,7 @@ export class MonitorService {
         where: and(
           eq(schema.monitorResults.monitorId, monitorId),
           eq(schema.monitorResults.location, location),
+          notSuperseded,
         ),
         orderBy: [desc(schema.monitorResults.checkedAt)],
       });
