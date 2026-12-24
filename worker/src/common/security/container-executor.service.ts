@@ -2819,17 +2819,20 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const stdout = this.execTextSink(stdoutChunks);
     const stderr = this.execTextSink(stderrChunks);
 
-    let answered = false;
+    let result: string | undefined;
     const socket = await this.openExecSocket(
       podName,
       command,
       stdout,
       stderr,
-      () => (answered = true),
+      ({ status }) => (result = status),
     );
 
     await this.waitForExecSocket(socket, `exec in pod ${podName}`);
-    if (!answered) throw new Error(CLUSTER_LOST_ERROR);
+    if (!result) throw new Error(CLUSTER_LOST_ERROR);
+    // It failed or never started: no output then does not mean there is nothing to report.
+    if (result !== 'Success')
+      throw new Error(`exec in pod ${podName} ended with ${result}`);
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -2844,7 +2847,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let room = ContainerExecutorService.EXEC_TEXT_MAX_BYTES;
     return new Writable({
       write: (chunk, _encoding, callback) => {
-        const kept = Buffer.from(chunk as Uint8Array).subarray(0, room);
+        const kept = Buffer.from((chunk as Uint8Array).subarray(0, room));
         room -= kept.length;
         if (kept.length > 0) chunks.push(kept);
         callback();
@@ -2861,7 +2864,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     command: string[],
     stdout: Writable,
     stderr: Writable,
-    onStatus: () => void,
+    onStatus: (status: k8s.V1Status) => void,
   ): Promise<ExecSocket> {
     const opening = this.execClient!.exec(
       this.executionNamespace,
@@ -3207,7 +3210,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Stops waiting for a request after `ms`; the request itself is not cancelled. */
+  /**
+   * Stops waiting for a request after `ms`.
+   * shortcut: an exec or log connection that never opens is not cancelled and stays until the peer closes it; give
+   * the client a connect timeout if such sockets pile up.
+   */
   private bounded<T>(
     request: Promise<T>,
     ms = ContainerExecutorService.POD_EVENT_CHECK_MS,
