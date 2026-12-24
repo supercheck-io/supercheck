@@ -107,7 +107,7 @@ describe('maintenance CLI', () => {
 
   it('refuses an update whose --repeat does not use --days, --day or --until, and a zero extension', async () => {
     await expect(run('update', id(1), '--repeat', 'once', '--until', '2027-01-31')).rejects.toThrow('--until needs --repeat')
-    await expect(run('extend', id(1), '--by', '0m')).rejects.toThrow('--by must be at least 1 minute')
+    for (const by of ['0m', '8d', '10081']) await expect(run('extend', id(1), '--by', by)).rejects.toThrow('--by must be between 1 minute and 7 days')
     expect(mockPatch).not.toHaveBeenCalled()
     expect(mockPost).not.toHaveBeenCalled()
   })
