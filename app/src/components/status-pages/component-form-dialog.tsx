@@ -400,7 +400,7 @@ export function ComponentFormDialog({
                   disabled={isSubmitting}
                 />
                 {errors.name && (
-                  <p className="text-xs text-red-500">{errors.name.message}</p>
+                  <p className="text-xs text-destructive">{errors.name.message}</p>
                 )}
               </div>
 
@@ -415,7 +415,7 @@ export function ComponentFormDialog({
                   className="resize-none"
                 />
                 {errors.description && (
-                  <p className="text-xs text-red-500">
+                  <p className="text-xs text-destructive">
                     {errors.description.message}
                   </p>
                 )}
@@ -771,7 +771,7 @@ export function ComponentFormDialog({
                       {errors.failureThreshold && (
                         <p
                           id="component-threshold-error"
-                          className="text-xs text-red-500"
+                          className="text-xs text-destructive"
                         >
                           Enter a whole number from 1 to 100.
                         </p>

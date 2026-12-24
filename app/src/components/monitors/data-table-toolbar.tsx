@@ -32,7 +32,7 @@ export function DataTableToolbar<TData>({
           {(table.getState().globalFilter as string)?.length > 0 && (
             <button
               type="reset"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-red-500 rounded-sm bg-red-200 p-0.5"
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground"
               onClick={() => table.setGlobalFilter("")}
               tabIndex={0}
               aria-label="Clear search"

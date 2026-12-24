@@ -587,7 +587,7 @@ export default function TestSelector({
                       }}
                       aria-label={`Remove test ${test.name}`}
                     >
-                      <XCircle className="h-4 w-4 text-red-700" />
+                      <XCircle className="h-4 w-4 text-destructive" />
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -643,7 +643,7 @@ export default function TestSelector({
                   {testFilter.length > 0 && (
                     <button
                       type="reset"
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-red-500 rounded-sm bg-red-200 p-0.5"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-sm text-muted-foreground hover:text-foreground"
                       onClick={() => setTestFilter("")}
                       tabIndex={0}
                       aria-label="Clear search"
