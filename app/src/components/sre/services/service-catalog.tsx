@@ -168,7 +168,7 @@ export function ServiceCatalog({
     if (!archivingService) return;
 
     startArchiveTransition(async () => {
-      const result = await archiveSreService({ id: archivingService.id });
+      const result = await archiveSreService({ id: archivingService.id }).catch(() => ({ success: false as const, error: "Could not archive the service. Try again." }));
       if (!result.success) {
         toast.error(result.error);
         return;

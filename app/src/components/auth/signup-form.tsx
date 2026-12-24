@@ -29,7 +29,8 @@ interface InviteData {
 
 interface SignupFormProps {
   className?: string;
-  onSubmit: (event: React.FormEvent<HTMLFormElement>) => Promise<void>;
+  /** Called with the checked values. */
+  onSubmit: (values: SignupFormData) => Promise<void>;
   isLoading: boolean;
   error: string | null;
   inviteData: InviteData | null;
@@ -96,7 +97,7 @@ export function SignupForm({
       email: inviteData?.email || "",
       password: "",
     },
-    mode: "onBlur",
+    mode: "onTouched",
   });
 
   // Update email field when inviteData changes
@@ -143,7 +144,7 @@ export function SignupForm({
   return (
     <AuthCard className={className} footer={shouldShowLegalFooter ? <AuthLegal /> : undefined}>
       <Form {...form}>
-        <form method="post" onSubmit={onSubmit}>
+        <form method="post" noValidate onSubmit={form.handleSubmit((values) => onSubmit(values))}>
           <FieldGroup>
             <AuthHeader
               logoHref="/"

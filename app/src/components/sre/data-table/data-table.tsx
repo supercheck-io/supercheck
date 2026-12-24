@@ -25,6 +25,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 
@@ -358,19 +359,14 @@ export function DataTable<TData, TValue>({
           </TableHeader>
           <TableBody ref={bodyRef}>
             {isLoading ? (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-24 text-center"
-                >
-                  <div className="flex justify-center items-center space-x-2">
-                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                    <span className="text-muted-foreground">
-                      Loading data...
-                    </span>
-                  </div>
-                </TableCell>
-              </TableRow>
+              <TableMessageRow colSpan={columns.length}>
+                <div className="flex justify-center items-center space-x-2">
+                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                  <span className="text-muted-foreground">
+                    Loading data...
+                  </span>
+                </div>
+              </TableMessageRow>
             ) : table.getRowModel().rows?.length ? (
               table.getRowModel().rows.map((row) => {
                 // Get row ID for prefetch tracking
@@ -429,14 +425,9 @@ export function DataTable<TData, TValue>({
                 );
               })
             ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={columns.length}
-                  className="h-24 text-center"
-                >
-                  {emptyMessage}
-                </TableCell>
-              </TableRow>
+              <TableMessageRow colSpan={columns.length}>
+                {emptyMessage}
+              </TableMessageRow>
             )}
           </TableBody>
         </Table>

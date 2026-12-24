@@ -49,6 +49,17 @@ describe("AccountDialog", () => {
     await waitFor(() => expect(mockUpdateUser).toHaveBeenCalledWith({ name: "Grace" }));
   });
 
+  it("says why a name is refused, by the same rule as the server", () => {
+    render(<AccountDialog open onOpenChange={jest.fn()} />);
+    const input = screen.getByLabelText("Name");
+    fireEvent.change(input, { target: { value: "Ada_2" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Name can only contain letters");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    fireEvent.change(input, { target: { value: "José Müller" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+  });
+
   it("keeps Save off until something changes, and shows the default preset as selected", () => {
     render(<AccountDialog open onOpenChange={jest.fn()} />);
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();

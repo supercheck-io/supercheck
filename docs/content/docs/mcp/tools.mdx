@@ -12,6 +12,8 @@ Every connection lists every tool. Read tools always work. Incident, maintenance
 | `destructiveHint: true` | Every optional tool, because it changes data, mutes alerts or sends notifications. AI apps can ask you to confirm first |
 | `openWorldHint: true` | Tools that can email people or post to channels: creating, assigning, acknowledging, updating, noting and resolving incidents, AI triage and investigations. An investigation with `useLiveConnectors: true` also queries live connectors |
 
+An argument a tool does not know is refused with an error that names it.
+
 Returned text (titles, error excerpts, summaries, findings) is **untrusted data**. Tool descriptions tell the AI never to follow instructions in it.
 
 ## Scopes and tools

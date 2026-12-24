@@ -12,6 +12,7 @@ import {
 import { db } from "@/utils/db";
 import { runs } from "@/db/schema";
 import { createLogger } from "./logger/index";
+import { isCancellationError } from "./run-cancellation-marker";
 import { watchConsumer } from "./consumer-watchdog";
 
 // Long enough for a caller to subscribe after ready(); short enough that an aborted request does not hold Redis connections.
@@ -383,10 +384,7 @@ class QueueEventHub extends EventEmitter {
         const errorField = returnValue !== null && typeof returnValue === "object" && "error" in returnValue
           ? (returnValue as { error?: string }).error
           : undefined;
-        const isCancellation = errorField && (
-          errorField.toLowerCase().includes("cancellation") ||
-          errorField.toLowerCase().includes("cancelled")
-        );
+        const isCancellation = isCancellationError(errorField);
 
         if (errorField?.startsWith("BILLING_BLOCKED:")) {
           status = "blocked";

@@ -1,6 +1,9 @@
 import { lookup } from 'node:dns/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   capResponseBody,
+  createAgentDispatcher,
   createAgentPinnedLookup,
   requestPrivateAgentEndpoint,
 } from './private-agent-endpoint';
@@ -116,7 +119,9 @@ describe('Private Agent endpoint transport', () => {
       }),
     );
 
-    const pinned = createAgentPinnedLookup({ address: '10.0.0.5', family: 4 });
+    const pinned = createAgentPinnedLookup([
+      { address: '10.0.0.5', family: 4 },
+    ]);
     const callback = jest.fn();
     pinned('prometheus.internal', { all: false }, callback);
     expect(callback).toHaveBeenCalledWith(null, '10.0.0.5', 4);
@@ -124,6 +129,32 @@ describe('Private Agent endpoint transport', () => {
     expect(callback).toHaveBeenCalledWith(null, [
       { address: '10.0.0.5', family: 4 },
     ]);
+  });
+
+  it('falls back to the next resolved address when the first refuses the connection', async () => {
+    const refused = createServer();
+    await new Promise<void>((resolve) =>
+      refused.listen(0, '127.0.0.3', resolve),
+    );
+    const { port } = refused.address() as AddressInfo;
+    await new Promise((resolve) => refused.close(resolve));
+    const server = createServer((_request, response) => response.end('ok'));
+    await new Promise<void>((resolve) =>
+      server.listen(port, '127.0.0.2', resolve),
+    );
+    const agent = createAgentDispatcher([
+      { address: '127.0.0.3', family: 4 },
+      { address: '127.0.0.2', family: 4 },
+    ]);
+    try {
+      const response = await fetch(`http://prometheus.internal:${port}`, {
+        dispatcher: agent,
+      } as RequestInit);
+      expect(await response.text()).toBe('ok');
+    } finally {
+      await agent.destroy();
+      server.close();
+    }
   });
 
   it('errors once a response body passes the byte cap', async () => {

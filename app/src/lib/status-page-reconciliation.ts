@@ -90,7 +90,7 @@ export async function linkOpenSreIncident(
  * open automatic status-page incidents of components that include that monitor.
  */
 export async function linkStatusPageIncidentsToSreIncident(
-  tx: Tx,
+  tx: Tx | typeof db,
   args: {
     sreIncidentId: string;
     organizationId: string;

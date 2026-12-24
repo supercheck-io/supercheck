@@ -23,6 +23,15 @@ describe("connector credential vault", () => {
     });
   });
 
+  it("says to enter the credential again when the stored one cannot be decrypted", () => {
+    const context = { organizationId: "org_1", projectId: "project_1", connectorId: "connector_1" };
+    const { encryptedCredential } = encryptConnectorCredential({ token: "github-token" }, context);
+    process.env.SECRET_ENCRYPTION_KEY = "ffffffffffffffffffffffffffffffff";
+    for (const stored of [encryptedCredential, "{}", "not json"]) {
+      expect(() => decryptConnectorCredential(stored, context)).toThrow("The stored connector credential cannot be read. Enter it again.");
+    }
+  });
+
   it("masks connector credentials for display", () => {
     expect(maskConnectorCredential({ token: "github-token", nested: { password: "secret" } })).toEqual({
       token: "gi********en",

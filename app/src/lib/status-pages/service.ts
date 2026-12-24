@@ -14,10 +14,11 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { HEX_COLOR_REGEX, normalizeHexColor } from "@/lib/status-page-branding";
-import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { isDeletingError } from "@/lib/deletion/errors";
 import { db } from "@/utils/db";
 import {
+  incidentComponents,
   incidents,
   monitors,
   sreServices,
@@ -49,6 +50,7 @@ import { generateProxyUrl } from "@/lib/asset-proxy";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
 import { writeStatusPageIncidentUpdate } from "@/lib/status-page-incident-update";
 import { getSystemMessages } from "@/lib/status-page-system-messages";
+import { isSupportedStatusPageLanguage } from "@/lib/status-page-translations";
 import { isValidTimeZone } from "@/lib/maintenance/occurrence";
 
 const UNVERIFIED_DOMAIN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -66,6 +68,7 @@ export type ServiceErrorCode =
   | "not_found"
   | "forbidden"
   | "conflict"
+  | "stale"
   | "busy"
   | "internal";
 
@@ -89,6 +92,7 @@ export function httpStatusForServiceError(code: ServiceErrorCode): number {
     case "forbidden":
       return 403;
     case "conflict":
+    case "stale":
       return 409;
     case "busy":
       return 429;
@@ -172,6 +176,14 @@ export const statusPageSettingsFieldsSchema = z.object({
 });
 
 export type StatusPageSettingsInput = z.infer<typeof statusPageSettingsFieldsSchema>;
+
+/** The stored values a form was loaded with, for the fields it changes. */
+const expectedSettingsSchema = z.partialRecord(
+  statusPageSettingsFieldsSchema.keyof(),
+  z.union([z.string(), z.boolean(), z.null()])
+);
+
+export type ExpectedStatusPageSettings = z.infer<typeof expectedSettingsSchema>;
 
 const componentStatusEnum = z.enum([
   "operational",
@@ -470,7 +482,9 @@ export async function createStatusPage(
 
 class CustomDomainConflictError extends Error {}
 class StatusPageGoneError extends Error {}
+class StaleSettingsError extends Error {}
 
+/** With `expected` in the input, a field that someone else changed since it was loaded refuses the save as `stale`. */
 export async function updateStatusPageSettings(
   ctx: StatusPageServiceContext,
   statusPageId: string,
@@ -481,9 +495,9 @@ export async function updateStatusPageSettings(
     if (!z.string().guid("Invalid status page ID").safeParse(statusPageId).success) {
       return fail("validation", "Invalid status page ID");
     }
-    const parsed = statusPageSettingsFieldsSchema.safeParse(input);
+    const parsed = statusPageSettingsFieldsSchema.extend({ expected: expectedSettingsSchema.optional() }).safeParse(input);
     if (!parsed.success) return fail("validation", firstIssue(parsed.error, "Invalid input data"));
-    const settings = parsed.data;
+    const { expected, ...settings } = parsed.data;
 
     // SECURITY: Verify status page belongs to this organization AND project
     const statusPage = await findOwnedStatusPage(ctx, statusPageId);
@@ -492,6 +506,10 @@ export async function updateStatusPageSettings(
         `[SECURITY] User ${userId} attempted to update status page ${statusPageId} without ownership`
       );
       return fail("not_found", "Status page not found or access denied");
+    }
+    // A saved unsupported code (shown in English) may be sent back unchanged by an unrelated edit.
+    if (settings.language && settings.language !== statusPage.language && !isSupportedStatusPageLanguage(settings.language)) {
+      return fail("validation", `Status pages are not available in the language "${settings.language}"`);
     }
 
     const updatePayload: Record<string, unknown> = {
@@ -594,16 +612,29 @@ export async function updateStatusPageSettings(
         if (existingDomain) throw new CustomDomainConflictError();
       }
 
+      const ownPage = and(
+        eq(statusPages.id, statusPageId),
+        eq(statusPages.organizationId, organizationId),
+        eq(statusPages.projectId, projectId)
+      );
+      if (expected) {
+        // Values, not updated_at: publishing, uploads and domain checks move that too. A value that is
+        // already the one being saved passes, so a repeat after a lost answer is not refused.
+        const [current] = await tx.select().from(statusPages).where(ownPage).for("update");
+        const changedMeanwhile = (Object.keys(expected) as (keyof typeof expected)[]).some(
+          (key) =>
+            settings[key] !== undefined &&
+            current &&
+            current[key] !== expected[key] &&
+            current[key] !== updatePayload[key]
+        );
+        if (changedMeanwhile) throw new StaleSettingsError();
+      }
+
       const updated = await tx
         .update(statusPages)
         .set(updatePayload)
-        .where(
-          and(
-            eq(statusPages.id, statusPageId),
-            eq(statusPages.organizationId, organizationId),
-            eq(statusPages.projectId, projectId)
-          )
-        )
+        .where(ownPage)
         .returning({ id: statusPages.id });
       // The page was deleted while the DNS lookup ran: roll the release back too.
       if (claimDomain && !updated.length) throw new StatusPageGoneError();
@@ -647,6 +678,9 @@ export async function updateStatusPageSettings(
     console.error("Error updating status page settings:", error);
 
     if (error instanceof StatusPageGoneError) return fail("not_found", "Status page not found or access denied");
+    if (error instanceof StaleSettingsError) {
+      return fail("stale", "These settings were changed by someone else or in another tab. Nothing was saved. Copy your text, reload the page and try again.");
+    }
 
     if (
       error instanceof CustomDomainConflictError ||
@@ -944,6 +978,23 @@ export async function createComponent(
   }
 }
 
+/** Whether an incident or maintenance other than the component's own automatic incident sets its status now. */
+async function heldByOpenIncident(componentId: string): Promise<boolean> {
+  const [held] = await db
+    .select({ id: incidents.id })
+    .from(incidentComponents)
+    .innerJoin(incidents, eq(incidents.id, incidentComponents.incidentId))
+    .where(
+      and(
+        eq(incidentComponents.componentId, componentId),
+        notInArray(incidents.status, ["resolved", "scheduled"]),
+        sql`${incidents.sourceComponentId} is distinct from ${componentId}`
+      )
+    )
+    .limit(1);
+  return held !== undefined;
+}
+
 export async function updateComponent(
   ctx: StatusPageServiceContext,
   statusPageId: string,
@@ -986,8 +1037,8 @@ export async function updateComponent(
     if (validatedData.name !== undefined) updateData.name = validatedData.name;
     if (validatedData.description !== undefined) updateData.description = validatedData.description;
     if (validatedData.status !== undefined) updateData.status = validatedData.status;
-    // A new status set by hand replaces the outage a manual resolve kept, so reconciliation must not reset it. The form
-    // always sends the status, so an unchanged one keeps the suppression. Compared on the locked row, not the read above.
+    // A new status set by hand replaces the outage a manual resolve kept, so reconciliation must not reset it. A client may
+    // send every field, so an unchanged one keeps the suppression. Compared on the locked row, not the read above.
     const suppression =
       validatedData.status === undefined
         ? {}
@@ -1057,8 +1108,8 @@ export async function updateComponent(
 
       if (linkedMonitorIds.length > 0) {
 
-        // Preserve explicit manual status updates; only aggregate when status not provided
-        if (validatedData.status === undefined) {
+        // An explicit status is kept, and so is the one from an open incident or running maintenance, as in reconciliation.
+        if (validatedData.status === undefined && !(await heldByOpenIncident(componentId))) {
           await statusAggregationService.updateComponentStatus(componentId);
           const refreshed = await db.query.statusPageComponents.findFirst({
             where: eq(statusPageComponents.id, componentId),

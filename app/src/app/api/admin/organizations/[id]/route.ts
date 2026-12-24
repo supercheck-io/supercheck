@@ -90,52 +90,6 @@ export async function GET(
   }
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const resolvedParams = await params;
-  try {
-    await requireAdmin();
-    const originError = requireSessionSameOrigin(request);
-    if (originError) return originError;
-    
-    const read = await readJsonBody(request);
-    if (read instanceof NextResponse) return read;
-    const body = read.body;
-    const { name, slug, logo, metadata } = body;
-    
-    if (!isUuid((await params).id)) return NextResponse.json({ error: "Organization not found" }, { status: 404 });
-    const [updatedOrg] = await db
-      .update(organization)
-      .set({
-        name,
-        slug,
-        logo,
-        metadata
-      })
-      .where(eq(organization.id, resolvedParams.id))
-      .returning();
-    
-    if (!updatedOrg) {
-      return NextResponse.json(
-        { success: false, error: 'Organization not found' },
-        { status: 404 }
-      );
-    }
-    
-    return NextResponse.json({
-      success: true,
-      data: updatedOrg
-    });
-  } catch (error) {
-    const denied = adminDeniedResponse(error);
-    if (denied) return denied;
-    console.error('Admin organization PUT error:', error);
-    return NextResponse.json(
-      { success: false, error: 'Failed to update organization' },
-      { status: 500 }
-    );
-  }
-}
-
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = await params;
   try {

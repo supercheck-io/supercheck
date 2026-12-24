@@ -322,7 +322,7 @@ export function normalizeProviderConfig(
   if (type === "telegram") {
     // The token goes into the request URL as stored, so a pasted space or line break would stop every alert.
     const trimmed = (value: unknown) => (typeof value === "string" ? value.trim() : value);
-    return { ...config, botToken: trimmed(config.botToken), chatId: trimmed(config.chatId) };
+    return { ...config, botToken: trimmed(config.botToken), chatId: typeof config.chatId === "number" ? String(config.chatId) : trimmed(config.chatId) };
   }
   if (type !== "webhook") {
     return { ...config };

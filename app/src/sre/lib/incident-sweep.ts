@@ -1,10 +1,10 @@
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
-import { and, eq, gte, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
-import { incidentHasFailingCheck, recoverableTrigger } from "@/lib/sre/incident-lifecycle";
-import { isMultiLocationMonitor, sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { incidentHasFailingCheck, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
+import { isMultiLocationMonitor, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
@@ -99,12 +99,14 @@ export async function sweepSreIncidents(now = new Date()) {
 // with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
 // A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
 // last one was paused or deleted; until then it would hold a batch slot for nothing.
-const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date) =>
+// One a person reopened after the source's last recovery (`recoveredAt`) stays theirs until it fails and recovers again.
+const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date, recoveredAt: SQL) =>
   and(
     ne(sreIncidents.status, "resolved"),
     isNull(sreIncidents.createdByUserId),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
+    recoveryInCurrentOpenPeriod(recoveredAt),
     recoverableTrigger(),
     eq(sreAlertEvents.organizationId, sreIncidents.organizationId),
     eq(sreAlertEvents.projectId, sreIncidents.projectId),
@@ -152,7 +154,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(monitors.alertConfig, "monitor", now),
+        openAutomaticIncident(monitors.alertConfig, "monitor", now, sql`${monitors.lastStatusChangeAt}`),
         liveMonitor(),
         eq(monitors.status, "up"),
         // Resolving first would leave a reminder that is on its way uncounted; the recovery signal follows it.
@@ -186,7 +188,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(jobs.alertConfig, "job", now),
+        openAutomaticIncident(jobs.alertConfig, "job", now, sql`(select max(r.completed_at) from ${runs} r where r.job_id = ${jobs.id})`),
         liveJob(),
       ),
     )
@@ -437,7 +439,7 @@ export async function openUnsignalledFailures(
               and (${aggregated}->>'consecutiveFailureCount')::numeric > 0
             else false end
           else coalesce((select r.alerts_sent_for_failure from ${monitorResults} r
-            where r.monitor_id = ${monitors.id} order by r.checked_at desc limit 1), 0) >= 1 end`,
+            where r.monitor_id = ${monitors.id} and ${notSuperseded("r")} order by r.checked_at desc limit 1), 0) >= 1 end`,
         // Covered: an open incident of this outage alerted within the refresh interval, or one a person resolved while no
         // later incident of the outage is open (that later one still needs its refresh). The daily refresh keeps a long
         // outage's incident inside the recovery reconcile's window, since the control plane sends at most three failures per outage.

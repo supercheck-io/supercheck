@@ -1,6 +1,7 @@
 /**
  * Shared utilities for test filename generation and script metadata handling.
  */
+import { posix } from 'node:path'
 
 /**
  * Convert a string to a URL/filesystem-friendly slug.
@@ -68,12 +69,17 @@ export function extractUuidFromFilename(filename: string): string | undefined {
   return match ? match[1] : undefined
 }
 
+/** One spelling for the path of a test file: `./_supercheck_/a.pw.ts`, `_supercheck_\a.pw.ts` and `a.pw.ts` are the same test. */
+export const normalizeTestRef = (ref: string): string => posix.normalize(ref.replace(/\\/g, '/')).replace(/^_supercheck_\//, '')
+
 /** Local-only annotations injected by `supercheck pull`; stripped before diff and deploy. */
 const METADATA_KEYS = 'title|priority|tags|type'
 type MetadataKey = 'title' | 'priority' | 'tags' | 'type'
 
 // `@type {import('x').Y}` is a JSDoc type expression, not our annotation.
 const LINE_ENTRY = new RegExp(`^\\s*\\/\\/\\s*@(${METADATA_KEYS})\\s+(?!\\s*\\{)(\\S.*?)\\s*$`)
+// An empty title line is still a header line: it names nothing, but the annotations below it count.
+const EMPTY_TITLE_LINE = /^\s*\/\/\s*@title\s*$/
 const DOC_ENTRY = new RegExp(`^(\\s*\\*\\s*)@(${METADATA_KEYS})\\s+(?!\\s*\\{)(.*?)\\s*(\\*\\/)?\\s*$`)
 
 const DOC_TYPE_WORD = /^(?:browser|api|database|custom|agent|performance|playwright|k6)$/i
@@ -95,12 +101,13 @@ function findHeader(lines: string[]): Header {
     return { kind: 'none', first: 0, last: -1 }
   }
   let j = i
-  while (j < lines.length && LINE_ENTRY.test(lines[j])) j++
+  while (j < lines.length && (LINE_ENTRY.test(lines[j]) || EMPTY_TITLE_LINE.test(lines[j]))) j++
   return j > i ? { kind: 'line', first: i, last: j - 1 } : { kind: 'none', first: 0, last: -1 }
 }
 
 function entryAt(header: Header, line: string, index: number): { key: string; value: string } | undefined {
   if (header.kind === 'line') {
+    if (EMPTY_TITLE_LINE.test(line)) return { key: 'title', value: '' }
     const m = LINE_ENTRY.exec(line)
     return m ? { key: m[1], value: m[2] } : undefined
   }

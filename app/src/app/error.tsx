@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 
 export default function Error({
   error,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  reset: () => void;
+  /** Loads the page from the server again; `reset` would only draw the same failed result. */
+  retry: () => void;
 }) {
   // Log the error for debugging purposes
   console.error("Application error:", error);
@@ -24,7 +25,7 @@ export default function Error({
         </p>
 
         <div className="flex gap-4">
-          <Button onClick={() => reset()}>
+          <Button onClick={() => retry()}>
             Try Again
           </Button>
           <Button variant="outline" asChild>

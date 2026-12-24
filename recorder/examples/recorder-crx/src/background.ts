@@ -33,7 +33,7 @@ type StoredRecordingContext = RecordingContextPayload & {
 type CrxMode = Mode | 'detached';
 
 const stoppedModes: CrxMode[] = ['none', 'standby', 'detached'];
-const recordingModes: CrxMode[] = ['recording', 'assertingText', 'assertingVisibility', 'assertingValue', 'assertingSnapshot'];
+const recordingModes: CrxMode[] = ['recording', 'recording-inspecting', 'assertingText', 'assertingVisibility', 'assertingValue', 'assertingSnapshot'];
 
 // we must lazy initialize it
 let crxAppPromise: Promise<CrxApplication> | undefined;

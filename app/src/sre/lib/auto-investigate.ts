@@ -4,7 +4,8 @@ import { sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { validateAIConfiguration } from "@/lib/ai/ai-provider";
 import { createLogger } from "@/lib/logger/index";
 import { lapsedWriteBlock } from "@/lib/sre/lapsed-org-gate";
-import { assertCanStartSreInvestigation } from "@/lib/sre/investigation-billing";
+import { sreBillingErrorMessage } from "@/lib/sre/billing-error-messages";
+import { assertCanStartSreInvestigation, SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { getNotificationPolicy } from "@/lib/sre/notification-policy";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
 import { isSreEnabled } from "@/sre/lib/feature-gates";
@@ -29,12 +30,15 @@ export type AutoInvestigateInput = {
   userId: string | null;
 };
 
+/** `message` is the fixed client-facing text of a billing refusal. */
+export type AutoInvestigateResult = { handled: boolean; reason?: string; message?: string };
+
 /**
  * Project opt-in (off by default, it spends AI credits): when an incident opens, SEV1-2 get a full
  * investigation and SEV3-4 a quick triage. Goes through the same billing, daily-token and
  * configuration gates as starting either by hand. `handled` is true once a run was started.
  */
-export async function maybeAutoInvestigateOnOpen(input: AutoInvestigateInput): Promise<{ handled: boolean; reason?: string }> {
+export async function maybeAutoInvestigateOnOpen(input: AutoInvestigateInput): Promise<AutoInvestigateResult> {
   try {
     if (!isSreEnabled()) return { handled: false, reason: "sre_disabled" };
     const policy = await getNotificationPolicy(input.projectId);
@@ -91,8 +95,10 @@ function autoAgentType(severity: string) {
   return severity === "sev3" || severity === "sev4" ? ("triage" as const) : ("investigation" as const);
 }
 
-async function blockingRunReason(executor: Executor, input: AutoInvestigateInput, agentType: "triage" | "investigation") {
-  const runs = await executor
+const usedUp = (runs: { origin: "auto" | "manual" }[]) => runs.filter((run) => run.origin === "auto").length >= MAX_AUTO_ATTEMPTS;
+
+function incidentRuns(executor: Executor, input: Omit<AutoInvestigateInput, "userId">, agentType: "triage" | "investigation") {
+  return executor
     .select({ status: sreInvestigationRuns.status, origin: sreInvestigationRuns.origin })
     .from(sreInvestigationRuns)
     .where(
@@ -103,8 +109,18 @@ async function blockingRunReason(executor: Executor, input: AutoInvestigateInput
         eq(sreInvestigationRuns.agentType, agentType),
       ),
     );
+}
+
+/** Whether this incident's automatic runs of this type all failed, for a caller outside the project's opt-in. The last one may still succeed while it runs. */
+export async function automaticAttemptsUsedUp(executor: Executor, input: Omit<AutoInvestigateInput, "userId">, agentType: "triage" | "investigation") {
+  const runs = await incidentRuns(executor, input, agentType);
+  return usedUp(runs) && !runs.some((run) => run.status === "running");
+}
+
+async function blockingRunReason(executor: Executor, input: AutoInvestigateInput, agentType: "triage" | "investigation") {
+  const runs = await incidentRuns(executor, input, agentType);
   if (runs.some((run) => run.status === "running" || run.status === "completed")) return "already_investigated" as const;
-  if (runs.filter((run) => run.origin === "auto").length >= MAX_AUTO_ATTEMPTS) return "retry_limit" as const;
+  if (usedUp(runs)) return "retry_limit" as const;
   // Runs past the stale age are dead, not in flight, so they do not hold a slot.
   const [{ running }] = await executor
     .select({ running: count() })
@@ -126,7 +142,7 @@ async function blockingRunReason(executor: Executor, input: AutoInvestigateInput
 async function startOnce(
   input: AutoInvestigateInput,
   severity: string,
-): Promise<{ handled: boolean; reason?: string }> {
+): Promise<AutoInvestigateResult> {
   try {
     try {
       validateAIConfiguration();
@@ -148,6 +164,7 @@ async function startOnce(
       const triageInput = { ...input, origin: "auto" as const };
       const triage = await startSreIncidentTriage(triageInput);
       if (!triage.success && triage.status === 409) return { handled: false, reason: triage.reason ?? "already_running" };
+      if (!triage.success && triage.status === 402) return { handled: false, reason: "billing", message: triage.error };
       if (!triage.success) return { handled: false, reason: "triage_refused" };
       // Settles in the background, like the investigation below.
       void completeSreIncidentTriage(triage, triageInput).catch((error) => logger.error({ errorName: error instanceof Error ? error.name : typeof error, incidentId: input.incidentId }, "Automatic triage failed after it started"));
@@ -156,10 +173,12 @@ async function startOnce(
 
     try {
       await assertCanStartSreInvestigation(input.organizationId);
-    } catch {
-      return { handled: false, reason: "billing" };
+    } catch (error) {
+      return { handled: false, reason: "billing", message: sreBillingErrorMessage(error instanceof SreInvestigationBillingError ? error.code : "") };
     }
     const started = await startSreIncidentInvestigation({ ...input, enableLiveConnectors: false, origin: "auto" });
+    // The start counts this run and unbilled ones against the spending cap, so it can refuse where the check above passed.
+    if (!started.success && started.status === 402) return { handled: false, reason: "billing", message: started.error };
     if (!started.success) return { handled: false, reason: started.status === 409 ? (started.reason ?? "already_running") : "not_started" };
     // Settles in the background, like the investigate API; billing is taken only on completion.
     void completeSreIncidentInvestigation(started.investigationRunId, started.incident, {

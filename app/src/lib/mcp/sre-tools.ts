@@ -65,6 +65,10 @@ function retryMessage(limit: { unavailable?: boolean }, what: string) {
   return limit.unavailable ? `${what} rate limiter is temporarily unavailable. Try again shortly.` : `${what} rate limit reached. Wait before starting another run.`;
 }
 
+/** The tool failure code for a run the runner refused to start. */
+const startFailureCode = (status: number) =>
+  status === 404 ? "not_found" : status === 402 ? "subscription_required" : status === 409 ? "conflict" : "internal_error";
+
 /** Same checks, in the same order, as the REST routes that start AI SRE work. */
 async function startGate(ctx: McpCallContext, kind: "triage" | "investigate" | "brief", incidentId: string, liveConnectors = false) {
   if (!isSreEnabled()) throw new McpToolFailure("feature_disabled", "AI SRE is not enabled on this server");
@@ -94,10 +98,11 @@ async function startGate(ctx: McpCallContext, kind: "triage" | "investigate" | "
     if (active) throw new McpToolFailure("conflict", `A ${kind === "triage" ? "triage" : "evidence brief"} run is already in progress for this incident`);
   }
   const limit = await (kind === "triage" ? checkSreTriageRateLimit : kind === "brief" ? checkSreEvidenceBriefRateLimit : checkSreInvestigationRateLimit)(ctx.userId, incidentId);
-  if (!limit.allowed) throw new McpToolFailure("rate_limited", retryMessage(limit, kind));
-  const daily = await checkSreDailyTokenLimit(ctx.organizationId);
-  if (!daily.allowed) throw new McpToolFailure(daily.unavailable ? "unavailable" : "daily_limit", "The daily AI limit for this organization is reached or unavailable");
+  if (!limit.allowed) throw new McpToolFailure(limit.unavailable ? "unavailable" : "rate_limited", retryMessage(limit, kind));
+  // A brief over the daily AI limit is still written, from the evidence alone (as in the app and the CLI).
   if (kind !== "brief") {
+    const daily = await checkSreDailyTokenLimit(ctx.organizationId);
+    if (!daily.allowed) throw new McpToolFailure(daily.unavailable ? "unavailable" : "daily_limit", "The daily AI limit for this organization is reached or unavailable");
     try {
       // Triage refuses an exhausted trial allowance inside the detached runner; run the same admission check now (no row is created).
       if (kind === "triage") await withSreTriageAdmission(ctx.organizationId, async () => null);
@@ -294,7 +299,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
     // The run row is taken now, so a second concurrent call is refused here (as REST does) instead of reporting a run that never starts.
     const input = { ...actor, incidentId };
     const started = await startSreIncidentTriage(input);
-    if (!started.success) throw new McpToolFailure(started.status === 404 ? "not_found" : started.status === 402 ? "subscription_required" : started.status === 409 ? "conflict" : "internal_error", started.error);
+    if (!started.success) throw new McpToolFailure(startFailureCode(started.status), started.error);
     // Detached: triage can outlive the request.
     after(() => completeSreIncidentTriage(started, input).then((r) => {
       if (!r.success) logger.error({ incidentId, status: r.status }, "MCP triage did not complete");
@@ -307,7 +312,7 @@ export function registerSreTools(tool: ToolRegistrar, ctx: McpCallContext): void
       await startGate(ctx, "investigate", incidentId, useLiveConnectors);
       const input = { ...actor, incidentId, enableLiveConnectors: useLiveConnectors, guidance };
       const started = await startSreIncidentInvestigation(input);
-      if (!started.success) throw new McpToolFailure(started.status === 404 ? "not_found" : "conflict", started.error);
+      if (!started.success) throw new McpToolFailure(startFailureCode(started.status), started.error);
       after(() => completeSreIncidentInvestigation(started.investigationRunId, started.incident, input).then((r) => {
         if (!r.success) logger.error({ incidentId, investigationRunId: started.investigationRunId, status: r.status }, "MCP investigation did not complete");
       }, (error) => logger.error({ err: error, incidentId, investigationRunId: started.investigationRunId }, "MCP investigation failed")));

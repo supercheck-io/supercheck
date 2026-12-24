@@ -45,3 +45,25 @@ it("reloads while a delivery is pending and stops once it settles", async () => 
     jest.useRealTimers();
   }
 });
+
+it("keeps the list when one refresh fails", async () => {
+  jest.useFakeTimers();
+  try {
+    getDeliveries.mockResolvedValueOnce({ success: true, deliveries: [delivery("pending")] }).mockRejectedValue(new Error("offline"));
+    render(<DeliveryHistory statusPageId="p1" />);
+    expect(await screen.findByText("pending")).toBeInTheDocument();
+    await act(async () => {
+      jest.advanceTimersByTime(5_000);
+    });
+    expect(screen.getByText("pending")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("says so when the deliveries cannot be loaded, instead of claiming there are none", async () => {
+  getDeliveries.mockRejectedValue(new Error("offline"));
+  render(<DeliveryHistory statusPageId="p1" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server.");
+});

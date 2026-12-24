@@ -133,3 +133,33 @@ describe("monitor form tags", () => {
     expect(onSave.mock.calls[0][0].apiData).not.toHaveProperty("tags");
   });
 });
+
+describe("monitor form saves over what it loaded", () => {
+  const sent = (call: number) => JSON.parse((global.fetch as jest.Mock).mock.calls[call][1].body as string).expectedUpdatedAt;
+  const respond = (status: number, body: object) =>
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: status < 400, status, json: async () => body });
+
+  it("sends the loaded version, shows a refusal, and after a save that was not scheduled sends that save's version", async () => {
+    mockMonitorTags = { data: [api], isFetchedAfterMount: true, isSuccess: true };
+    render(<MonitorForm editMode id="m1" monitorType="website" initialData={initialData} updatedAt="2026-01-01T00:00:00.000Z" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Tags: api" }));
+    const save = async () => {
+      const button = screen.getByRole("button", { name: /Update Monitor/ });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+    };
+
+    respond(409, { error: "Monitor changed since you opened it — reload" });
+    await save();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to update monitor", { description: "Monitor changed since you opened it — reload" }));
+    expect(sent(0)).toBe("2026-01-01T00:00:00.000Z");
+
+    respond(503, { error: "Monitor saved, but updating the check schedule failed.", updatedAt: "2026-01-02T00:00:00.000Z" });
+    await save();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toBe("2026-01-01T00:00:00.000Z");
+    await save();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(3));
+    expect(sent(2)).toBe("2026-01-02T00:00:00.000Z");
+  });
+});

@@ -17,7 +17,6 @@ Element.prototype.scrollIntoView = jest.fn();
 
 const all = {
   canInvestigateSre: true,
-  canConfigureSre: true,
   canCreateProjects: true,
   canInviteMembers: true,
   canCreateCliTokens: true,
@@ -104,7 +103,7 @@ describe("command palette", () => {
     const groups = openPalette({});
     const titles = groups.flatMap((g) => g.items.map((i) => i.title));
     // A viewer: no create actions at all, content included.
-    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Services", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
+    for (const hidden of ["Super Admin", "Organization", "Connected apps", "Integrations", "Project", "Member", "CLI Token", "Service", "Private Agent", "Browser Test", "Playwright Job", "HTTP Monitor", "Status Page", "Secret"]) {
       expect(titles).not.toContain(hidden);
     }
     // Settings keeps only Project setup, which every member can open.
@@ -112,6 +111,8 @@ describe("command palette", () => {
     expect(groups.map((g) => g.heading)).not.toContain("Configure AI SRE");
     // Copilot chat is read-only, so every role gets it.
     expect(titles).toContain("Copilot");
+    // Every role can view services, and the sidebar lists them for everyone.
+    expect(titles).toContain("Services");
   });
 
   it("keeps Services for a project admin but hides organization-admin pages", () => {

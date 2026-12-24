@@ -36,6 +36,7 @@ const assertAgentTestSwitchRunnable = jest.fn();
 jest.mock("@/lib/monitor-write", () => ({ ...jest.requireActual("@/lib/monitor-write"), assertAgentTestSwitchRunnable: (...a: unknown[]) => assertAgentTestSwitchRunnable(...a) }));
 
 import { DELETE, PUT } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { ExecutionQueueError } from "@/lib/execution-errors";
 import { AuthError } from "@/lib/auth-context";
 
@@ -66,6 +67,7 @@ describe("PUT /api/tests/[id] with type agent", () => {
     requireAuthContext.mockResolvedValue(ctx("project_editor"));
     expect((await put()).status).toBe(200);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ type: "agent" }));
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "test_updated", resource: "test", resourceId: ID }));
   });
 
   it("stores \" Agent \" as agent, and refuses an invalid type with 400 without writing", async () => {

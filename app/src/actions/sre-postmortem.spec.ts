@@ -14,7 +14,11 @@ const audit = jest.fn();
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: (...a: unknown[]) => audit(...a) }));
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
 const rate = jest.fn();
-jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSrePostmortemRateLimit: (...a: unknown[]) => rate(...a) }));
+const updateRate = jest.fn();
+jest.mock("@/lib/sre/sre-rate-limiter", () => ({
+  checkSrePostmortemRateLimit: (...a: unknown[]) => rate(...a),
+  checkSreIncidentUpdateRateLimit: (...a: unknown[]) => updateRate(...a),
+}));
 const subscription = jest.fn();
 jest.mock("@/app/api/sre/_auth", () => ({ requireSreSubscription: (...a: unknown[]) => subscription(...a) }));
 const generate = jest.fn();
@@ -66,6 +70,7 @@ beforeEach(() => {
   queue.length = 0; wheres.length = 0; updates.length = 0; updateRows = [{ id: "row" }];
   perm.mockReturnValue(true);
   rate.mockResolvedValue({ allowed: true, remaining: 4 });
+  updateRate.mockResolvedValue({ allowed: true, remaining: 29 });
   generate.mockResolvedValue({ sections, source: "template" });
   subscription.mockResolvedValue(null);
 });
@@ -201,6 +206,23 @@ describe("generateSrePostmortem root cause", () => {
     await generateSrePostmortem({ incidentId });
     expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
   });
+
+  it("hides a secret in an evidence title that was saved before it was recognized", async () => {
+    queue.push([resolved], [], [], [{ count: 0 }], [{ id: "ev", title: "env DB_PASSWORD=hunter2" }], []);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0].evidence).toEqual([{ id: "ev", title: expect.stringContaining("DB_PASSWORD") }]);
+    expect(JSON.stringify(generate.mock.calls[0][0])).not.toContain("hunter2");
+  });
+
+  it("does not credit an investigation from before a reopen with the root cause a later brief stored", async () => {
+    const run = { hypotheses: null, snapshot: null, completedAt: new Date("2026-10-01T10:10:00Z") };
+    queue.push([{ ...resolved, confidenceScore: null, reopenedAt: new Date("2026-10-01T10:30:00Z") }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[0][0]).toMatchObject({ rootCauseSummary: "Unverified, from the evidence brief: cause", confidenceLabel: null });
+    queue.push([{ ...resolved, reopenedAt: new Date("2026-10-01T10:05:00Z") }], [], [], [{ count: 0 }], [], [run]);
+    await generateSrePostmortem({ incidentId });
+    expect(generate.mock.calls[1][0]).toMatchObject({ rootCauseSummary: "cause", confidenceLabel: "High" });
+  });
 });
 
 describe("generateSrePostmortem no-evidence notice", () => {
@@ -229,6 +251,13 @@ describe("generateSrePostmortem usage gate", () => {
 });
 
 describe("saveSrePostmortem", () => {
+  it("shares the incident update limit with the REST route", async () => {
+    updateRate.mockResolvedValue({ allowed: false, remaining: 0 });
+    expect(await saveSrePostmortem({ incidentId, sections })).toEqual({ success: false, error: expect.stringContaining("Too many incident updates") });
+    expect(updateRate).toHaveBeenCalledWith(ctx.userId, incidentId);
+    expect(updates).toEqual([]);
+  });
+
   it("rejects oversized sections and unresolved incidents", async () => {
     expect((await saveSrePostmortem({ incidentId, sections: { ...sections, summary: "x".repeat(4001) } })).success).toBe(false);
     queue.push([{ ...resolved, status: "triggered" }]);

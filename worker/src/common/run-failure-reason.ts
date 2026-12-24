@@ -9,9 +9,12 @@ export const CLOUD_JOB_FAILURE_REASON =
 const WORKER_FAILURE_MESSAGES = new Set([
   'Cancellation requested by user', // RUN_CANCELLATION_MARKER
   'No valid test scripts found to execute for this job.', // execution/services/execution.service.ts
+  'The tests ended without writing a report. A script that calls process.exit() can cause this.', // NO_REPORT_ERROR, same file
   'The job was deleted while this run was in progress.', // K6_JOB_DELETED_RESULT
   'Execution timed out - marked as stalled by automatic recovery', // stalled-job-handler.service.ts
   'Execution capacity was full and the run could not be confirmed as not started, so it was not retried', // EXECUTION_QUOTA_UNCONFIRMED_ERROR
+  'The execution cluster stopped answering while the test was running', // CLUSTER_LOST_ERROR, common/security/container-executor.service.ts
+  'The files this run produced are larger than 100 MB, so its report could not be saved', // EXECUTION_OUTPUT_TOO_LARGE_ERROR
   'k6 execution timed out before completion.', // k6/processors/k6-execution.processor.ts
   'Interrupted by worker restart', // WORKER_INTERRUPTED_ERROR
   'Execution capacity stayed full for 30 minutes; the run was not started', // common/capacity-deferral.ts
@@ -34,6 +37,8 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'k6 jobs support exactly one performance test',
 ]);
 const WORKER_FAILURE_PATTERNS = [
+  // The tests' own names (testsNotRunError, execution/services/execution.service.ts).
+  /^No test found in the script of: .+$/,
   /^Execution timed out after \d+ms$/,
   // Keys only, never values (common/services/variable-resolver.service.ts).
   /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,

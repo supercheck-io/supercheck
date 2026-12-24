@@ -64,6 +64,7 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 
 import {
+  getRequirement,
   getRequirements,
   findRequirementsForSetup,
   createRequirement,
@@ -462,6 +463,20 @@ describe("Requirements Server Actions", () => {
   // ==========================================================================
   // TENANT ISOLATION TESTS
   // ==========================================================================
+
+  describe("getRequirement", () => {
+    const dbFails = () => (mockDb.select as jest.Mock).mockImplementation(() => { throw new Error("connect ECONNREFUSED"); });
+
+    it("reports a failed load instead of a missing requirement, without the cause", async () => {
+      dbFails();
+      await expect(getRequirement(testRequirementId)).rejects.toThrow(/^Could not load the requirement$/);
+    });
+
+    it("answers that a malformed id does not exist", async () => {
+      dbFails();
+      await expect(getRequirement("not-an-id")).resolves.toBeNull();
+    });
+  });
 
   describe("Tenant Isolation", () => {
     it("should scope all queries by projectId", async () => {

@@ -5,6 +5,7 @@ const linkFindFirst = jest.fn();
 const countWhere = jest.fn();
 const insertReturning = jest.fn();
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/utils/db", () => ({
   db: {
     query: {
@@ -59,6 +60,7 @@ jest.mock("@/lib/logger/index", () => ({
 
 import { NextRequest } from "next/server";
 import { DELETE, GET, POST } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { hasPermissionForUser } from "@/lib/rbac/middleware";
 import { requireAuthContext } from "@/lib/auth-context";
 
@@ -117,6 +119,7 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     expect(mirrorProviderRowsToAlertConfig).toHaveBeenCalledWith(expect.anything(), MONITOR_ID);
     // Monitor row lock first, so concurrent links serialize and cannot deadlock with PUT/PATCH.
     expect(callOrder).toEqual(["lock", "count", "insert", "mirror"]);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", organizationId: "o1", action: "monitor_channel_linked", resourceId: MONITOR_ID }));
   });
 
   it("mirrors an unlink into alertConfig, and skips it when no link was removed", async () => {
@@ -132,6 +135,7 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     callOrder.length = 0;
     expect((await unlink()).status).toBe(200);
     expect(callOrder).toEqual(["lock", "delete", "mirror"]);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "monitor_channel_unlinked", resourceId: MONITOR_ID }));
     expect(mirrorProviderRowsToAlertConfig).toHaveBeenCalledWith(expect.anything(), MONITOR_ID);
     mirrorProviderRowsToAlertConfig.mockClear();
     // Removing the last channel of an enabled alert that cannot open incidents is refused (and rolled back).

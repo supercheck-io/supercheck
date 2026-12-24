@@ -24,6 +24,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 
@@ -355,17 +356,12 @@ export function AdminDataTable<TData, TValue>({
                 </TableRow>
               ))
             ) : (
-              <TableRow>
-                <TableCell
-                  colSpan={Math.max(table.getVisibleLeafColumns().length, 1)}
-                  className="py-12"
-                >
-                  <div className="flex flex-col items-center justify-center space-y-1 text-center">
-                    <p className="text-sm font-medium text-foreground">{resolvedEmptyTitle}</p>
-                    <p className="text-sm text-muted-foreground">{resolvedEmptyDescription}</p>
-                  </div>
-                </TableCell>
-              </TableRow>
+              <TableMessageRow colSpan={Math.max(table.getVisibleLeafColumns().length, 1)} className="py-12">
+                <div className="flex flex-col items-center justify-center space-y-1 text-center">
+                  <p className="text-sm font-medium text-foreground">{resolvedEmptyTitle}</p>
+                  <p className="text-sm text-muted-foreground">{resolvedEmptyDescription}</p>
+                </div>
+              </TableMessageRow>
             )}
           </TableBody>
         </Table>

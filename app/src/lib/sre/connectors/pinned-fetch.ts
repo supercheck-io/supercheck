@@ -9,7 +9,7 @@ import {
   lookupBounded,
   METADATA_ADDRESS_ERROR,
 } from "./endpoint-policy";
-import { createPinnedLookup } from "./pinned-lookup";
+import { CONNECT_ATTEMPT_MS, createPinnedLookup } from "./pinned-lookup";
 import { allowInternalWebhookTargets } from "@/lib/url-validator";
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -74,6 +74,8 @@ async function fetchPinnedEndpoint(
         method: init.method ?? "GET",
         headers: Object.fromEntries(headers.entries()),
         lookup: createPinnedLookup(addresses),
+        // Spread: http passes it to the socket, but @types/node omits it from RequestOptions.
+        ...{ autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS },
       },
       (response) => {
         const chunks: Buffer[] = [];

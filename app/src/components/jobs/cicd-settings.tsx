@@ -319,6 +319,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
+                              aria-label={`${key.enabled ? "Disable" : "Enable"} key ${key.name}`}
                               variant="ghost"
                               size="icon"
                               className="h-8 w-8"
@@ -341,6 +342,7 @@ export function CicdSettings({ jobId, onChange }: CicdSettingsProps) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
+                              aria-label={`Delete key ${key.name}`}
                               variant="ghost"
                               size="icon"
                               className={cn("h-8 w-8", !canDeleteApiKeys && "cursor-not-allowed")}

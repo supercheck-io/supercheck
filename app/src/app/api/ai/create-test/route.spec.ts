@@ -61,6 +61,14 @@ describe("AI create-test input bounds", () => {
     expect(await response.json()).toMatchObject({ reason: "forbidden", message: expect.stringContaining("permission") });
   });
 
+  it("returns 403, not 500, to a member who lost access to the project", async () => {
+    const { requireAuth } = jest.requireMock("@/lib/rbac/middleware") as { requireAuth: jest.Mock };
+    requireAuth.mockRejectedValueOnce(Object.assign(new Error("Access denied"), { code: "PROJECT_ACCESS_DENIED" }));
+    const response = await post({ userRequest: "write a login test", testType: "playwright" });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ reason: "forbidden" });
+  });
+
   it("refuses a caller without test create permission before any AI call or credit charge", async () => {
     const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
     checkPermissionWithContext.mockReturnValueOnce(false);

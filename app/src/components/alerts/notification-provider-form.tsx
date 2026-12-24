@@ -588,9 +588,8 @@ export function NotificationProviderForm({
       ? {
         type: initialData.type,
         config: {
-          name:
-            initialString("name") ||
-            (typeof initialData.name === "string" ? initialData.name : ""),
+          // The channel's own name; an API rename may leave the copy in the config behind.
+          name: initialData.name || initialString("name"),
           emails: initialString("emails"),
           webhookUrl: initialString("webhookUrl"),
           channel: initialString("channel"),

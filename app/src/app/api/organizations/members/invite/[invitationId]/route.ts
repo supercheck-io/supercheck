@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { safeErrorFields } from "@/lib/log-safe-error";
 import { db } from "@/utils/db";
 import { invitation, member, organization, projects, user as userTable } from "@/db/schema";
-import { buildInvitationProjectInfo } from "@/lib/invitation-project-info";
+import { buildInvitationProjectInfo, invitedProjectIds } from "@/lib/invitation-project-info";
 import { eq, and, gte, inArray, sql } from "drizzle-orm";
 import { checkTeamMemberLimit } from "@/lib/middleware/plan-enforcement";
 import { insertWithinPlanLimit } from "@/lib/middleware/plan-limit-lock";
@@ -273,6 +273,21 @@ export async function POST(
       return NextResponse.json({ error: "This address cannot receive email" }, { status: 400 });
     }
 
+    // The projects accepting would give now. Without any, a role that works per project cannot join.
+    const invitedIds = invitedProjectIds(invite.selectedProjects).filter(isUuid);
+    const assignedProjects = invitedIds.length
+      ? await db
+          .select({ name: projects.name })
+          .from(projects)
+          .where(and(inArray(projects.id, invitedIds), eq(projects.organizationId, organizationId), eq(projects.status, "active")))
+      : [];
+    if ((invite.role === "project_admin" || invite.role === "project_editor") && assignedProjects.length === 0) {
+      return NextResponse.json(
+        { error: "The projects in this invitation were deleted. Cancel it and invite this person again." },
+        { status: 400 }
+      );
+    }
+
     // Only count a resend against the limit once the invitation is valid.
     // Rate limit resend operations
     const rateLimitResult = await checkResendRateLimit(userId);
@@ -346,16 +361,6 @@ export async function POST(
     // Send email invitation
     const emailService = EmailService.getInstance();
     const inviteUrl = `${emailAppUrl()}/invite/${invite.id}`;
-
-    const assignedIds = Array.isArray(invite.selectedProjects)
-      ? invite.selectedProjects.filter((id): id is string => typeof id === "string" && isUuid(id))
-      : [];
-    const assignedProjects = assignedIds.length
-      ? await db
-          .select({ name: projects.name })
-          .from(projects)
-          .where(and(inArray(projects.id, assignedIds), eq(projects.organizationId, organizationId), eq(projects.status, "active")))
-      : [];
 
     const emailContent = await renderOrganizationInvitationEmail({
       inviteUrl,

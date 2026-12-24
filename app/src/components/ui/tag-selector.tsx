@@ -233,7 +233,7 @@ export function TagSelector({
               }
             }}
             className={cn(
-              "flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+              "flex min-h-10 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
               "cursor-pointer hover:bg-accent/50",
               disabled && "opacity-50 cursor-not-allowed"
             )}
@@ -364,9 +364,10 @@ export function TagSelector({
                       )}
                       {onDeleteTag && canDeleteTag && canDeleteTag(tag) && (
                         <Button
+                          aria-label={`Delete tag ${tag.name}`}
                           variant="ghost"
                           size="sm"
-                          className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                           onClick={(e) => handleDeleteTag(tag.id, e)}
                         >
                           <Trash2 className={cn("h-3 w-3", ACTION_ICON.delete)} />

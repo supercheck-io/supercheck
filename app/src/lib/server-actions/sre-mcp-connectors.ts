@@ -9,7 +9,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
-import { assertEndpointAllowedForExecution } from "@/lib/sre/connectors";
+import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
+import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
 import {
   MAX_MCP_ALLOWLIST_TOOLS,
   MCP_DISCOVERY_SERVICE_ID,
@@ -50,6 +51,7 @@ const saveAllowlistSchema = z.object({
 
 export type SreMcpToolState = {
   discoveredAt: string | null;
+  discoveryTruncated: boolean;
   discovered: McpConnectorConfig["discovered"];
   allowlist: Array<{
     name: string;
@@ -66,6 +68,7 @@ function toState(config: Record<string, unknown> | null | undefined): SreMcpTool
   const parsed = readMcpConfig(config);
   return {
     discoveredAt: parsed.discoveredAt,
+    discoveryTruncated: parsed.discoveryTruncated,
     discovered: parsed.discovered,
     allowlist: parsed.allowlist.map(({ name, description, fixedArguments }) => ({
       name,
@@ -182,6 +185,8 @@ export async function discoverSreMcpTools(
         error:
           code === "connector_credential_expired"
             ? "Connector credential expired. Rotate it and try again."
+            : code === "connector_credential_unreadable"
+              ? new ConnectorCredentialUnreadableError().message
             : "Tool discovery failed. Check the endpoint, credential and Private Agent.",
       };
     }
@@ -201,7 +206,7 @@ export async function discoverSreMcpTools(
     // allowlist save or endpoint rotation is not overwritten.
     const config = await db.transaction(async (tx) => {
       const [fresh] = await tx
-        .select({ config: externalConnectors.config })
+        .select({ config: externalConnectors.config, status: externalConnectors.status })
         .from(externalConnectors)
         .where(
           and(
@@ -211,6 +216,8 @@ export async function discoverSreMcpTools(
           ),
         )
         .for("update");
+      // Disabled during the wait: storing "valid" would switch it back on.
+      if (fresh?.status === "disabled") return null;
       const freshConfig = fresh?.config ?? connector.config ?? {};
       const previous = readMcpConfig(freshConfig);
       const merged: Record<string, unknown> = {
@@ -219,6 +226,7 @@ export async function discoverSreMcpTools(
           ...previous,
           discovered,
           discoveredAt: new Date().toISOString(),
+          discoveryTruncated: result.job.resultSummary?.truncated === true,
           allowlist: markDestructiveAllowlistEntries(previous.allowlist, discovered),
         },
       };
@@ -241,6 +249,7 @@ export async function discoverSreMcpTools(
         );
       return merged;
     });
+    if (!config) return { success: false, error: "MCP connector not found or disabled" };
 
     await logAuditEvent({
       userId,
@@ -260,7 +269,8 @@ export async function discoverSreMcpTools(
     };
   } catch (error) {
     console.error("Error discovering MCP tools:", error);
-    return { success: false, error: "Failed to discover MCP tools" };
+    const known = error instanceof PrivateAgentUnavailableError || error instanceof ConnectorCredentialUnreadableError;
+    return { success: false, error: known ? error.message : "Failed to discover MCP tools" };
   }
 }
 

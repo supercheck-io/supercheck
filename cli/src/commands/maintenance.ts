@@ -28,6 +28,12 @@ function parseWindowLength(value: string): number {
   return minutes
 }
 
+/** Empty, for example from an unset variable, would mean no end date: a series that mutes alerts for good. */
+function parseUntil(value: string): string | null {
+  if (!value.trim()) throw new CLIError('--until needs a date, YYYY-MM-DD, or "none".', ExitCode.ConfigError)
+  return value === 'none' ? null : value
+}
+
 /** Schedule flags the chosen --repeat does not use are refused, because the server would drop them. */
 function assertRepeatFlags(options: { repeat?: string; days?: string; day?: string; until?: string }) {
   if (options.days !== undefined && options.repeat !== 'weekly') throw new CLIError('--days needs --repeat weekly.', ExitCode.ConfigError)
@@ -47,7 +53,7 @@ function rejectNow(value: string): undefined {
 }
 
 function parseStart(value: string, timezone?: string) {
-  // "now" is the current minute in the window's zone; the server accepts a window that is already running.
+  // "now" is the current minute in the window's zone; the server accepts a start up to 5 minutes ago.
   if (value.trim().toLowerCase() === 'now') {
     let stamp: string
     try { stamp = new Date().toLocaleString('sv-SE', { timeZone: timezone }) } catch { throw new CLIError(`Unknown --timezone "${timezone}".`, ExitCode.ConfigError) }
@@ -131,7 +137,7 @@ maintenanceCommand.command('create')
   .addOption(new Option('--repeat <recurrence>', 'Repeat the window').choices(['daily', 'weekly', 'monthly']))
   .option('--days <days>', 'Weekly: comma-separated days, for example mon,thu')
   .option('--day <day>', 'Monthly: a day from 1 to 28, or "last"')
-  .option('--until <date>', 'Last local date an occurrence may start, YYYY-MM-DD')
+  .option('--until <date>', 'Last local date an occurrence may start, YYYY-MM-DD, or "none"')
   .option('--status-page <id>', 'Also post a scheduled maintenance to this status page (once for a one-off window, per occurrence for a series)')
   .option('--component <id>', 'Status page component UUID (repeatable, needs --status-page)', collect, [])
   .option('--notify', 'Notify status page subscribers at creation, start and end, with reminders before each start')
@@ -155,6 +161,7 @@ maintenanceCommand.command('create')
     if (options.repeat === 'monthly') {
       monthDay = parseMonthDay(options.day)
     }
+    const endsOn = options.until === undefined ? null : parseUntil(options.until)
     const body = {
       title: options.title,
       ...(options.description ? { description: options.description } : {}),
@@ -164,7 +171,7 @@ maintenanceCommand.command('create')
       timezone: options.timezone,
       ...start,
       durationMinutes: parseWindowLength(options.duration),
-      ...(options.until ? { endsOn: options.until } : {}),
+      ...(endsOn ? { endsOn } : {}),
       ...(weekdays ? { weekdays } : {}),
       ...(monthDay !== undefined ? { monthDay } : {}),
       ...(options.statusPage ? { statusPages: [{ statusPageId: options.statusPage, componentIds: options.component }] } : {}),
@@ -211,7 +218,7 @@ maintenanceCommand.command('update <id>')
       ...(options.duration ? { durationMinutes: parseWindowLength(options.duration) } : {}),
       ...(options.timezone ? { timezone: options.timezone } : {}),
       ...(options.repeat ? { recurrence: options.repeat } : {}),
-      ...(options.until ? { endsOn: options.until === 'none' ? null : options.until } : {}),
+      ...(options.until !== undefined ? { endsOn: parseUntil(options.until) } : {}),
       ...(options.days ? { weekdays: parseWeekdays(options.days) } : {}),
       ...(options.day ? { monthDay: parseMonthDay(options.day) } : {}),
     }
@@ -231,12 +238,13 @@ maintenanceCommand.command('end <id>').description('End an active window now; al
 
 maintenanceCommand.command('extend <id>')
   .description('Extend an active window')
-  .option('--by <duration>', 'How much longer: minutes, or 30m, 1h')
+  .option('--by <duration>', 'How much longer: minutes, or 30m, 1h (1 minute to 7 days)')
   .option('--to <time>', 'New end, later than the current one: an ISO 8601 date-time such as 2026-11-20T04:00 (local time) or 2026-11-20T04:00:00Z')
   .action((id: string, options: { by?: string; to?: string }) => {
     if (Boolean(options.by) === Boolean(options.to)) throw new CLIError('Pass exactly one of --by or --to.', ExitCode.ConfigError)
-    if (options.by && parseDuration(options.by) < 1) throw new CLIError('--by must be at least 1 minute.', ExitCode.ConfigError)
-    return lifecycle(id, 'extend', options.by ? { byMinutes: parseDuration(options.by) } : { until: parseInstant(options.to!) }, 'Maintenance window extended')
+    const byMinutes = options.by ? parseDuration(options.by) : undefined
+    if (byMinutes !== undefined && (byMinutes < 1 || byMinutes > 10080)) throw new CLIError('--by must be between 1 minute and 7 days.', ExitCode.ConfigError)
+    return lifecycle(id, 'extend', byMinutes !== undefined ? { byMinutes } : { until: parseInstant(options.to!) }, 'Maintenance window extended')
   })
 
 maintenanceCommand.command('cancel <id>').description('Cancel a scheduled window, or the rest of a recurring one').action((id: string) => lifecycle(id, 'cancel', {}, 'Maintenance window cancelled'))

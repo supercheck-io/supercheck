@@ -1,5 +1,4 @@
 import {
-  getDefaultExpectedStatusCodes,
   getStatusCategory,
   isClientErrorStatus,
   isExpectedStatus,
@@ -112,23 +111,6 @@ describe('http-validators', () => {
         expect(methodSupportsBody(method)).toBe(false);
       },
     );
-  });
-
-  describe('getDefaultExpectedStatusCodes', () => {
-    it('allows only 2xx for website monitors', () => {
-      expect(getDefaultExpectedStatusCodes('website')).toBe('200-299');
-    });
-
-    it('allows redirects for HTTP request monitors', () => {
-      expect(getDefaultExpectedStatusCodes('http_request')).toBe(
-        '200-299,300-399',
-      );
-    });
-
-    it('falls back to 2xx for unknown monitor types', () => {
-      expect(getDefaultExpectedStatusCodes('port')).toBe('200-299');
-      expect(getDefaultExpectedStatusCodes('')).toBe('200-299');
-    });
   });
 
   describe('status class helpers', () => {

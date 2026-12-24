@@ -79,6 +79,7 @@ class ComposeTests(unittest.TestCase):
             with self.subTest(file=file):
                 env = {key: value for key, value in os.environ.items()
                        if key != 'COMPOSE_PROFILES'}
+                env['ALLOW_INTERNAL_TARGETS'] = 'true'
                 result = subprocess.run(
                     ['docker', 'compose', '--env-file', '/dev/null', '-f', file,
                      '--profile', 'monitor-control', 'config', '--format', 'json'],
@@ -87,6 +88,8 @@ class ComposeTests(unittest.TestCase):
                 for key in forbidden:
                     self.assertNotIn(key, service['environment'])
                 self.assertEqual(service['environment']['SRE_AUTOMATION_ENABLED'], 'false')
+                # It sends alerts, so it applies the same internal-address rule as the worker.
+                self.assertEqual(service['environment'].get('ALLOW_INTERNAL_TARGETS'), 'true')
                 self.assertTrue(service['read_only'])
                 self.assertEqual(service['cap_drop'], ['ALL'])
 

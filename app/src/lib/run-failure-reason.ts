@@ -26,6 +26,7 @@ const APP_FAILURE_MESSAGES = new Set([
   "Execution cancelled (exit code 137)",
   "Timed out waiting for the test report",
   "No valid test scripts found for the job.",
+  "The tests ended without writing a report. A script that calls process.exit() can cause this.", // worker NO_REPORT_ERROR
   "Failed to validate k6 script",
   "Unable to prepare k6 script for execution",
   "Failed to prepare test scripts",
@@ -38,6 +39,8 @@ const APP_FAILURE_MESSAGES = new Set([
   "The job was deleted while this run was in progress.", // K6_JOB_DELETED_RESULT, worker/src/k6/processors/k6-execution.processor.ts
   "Execution timed out - marked as stalled by automatic recovery", // STALLED_ERROR_MESSAGE, worker/src/execution/services/stalled-job-handler.service.ts
   "Execution capacity was full and the run could not be confirmed as not started, so it was not retried", // EXECUTION_QUOTA_UNCONFIRMED_ERROR, worker/src/common/security/container-executor.service.ts
+  "The execution cluster stopped answering while the test was running", // CLUSTER_LOST_ERROR, worker/src/common/security/container-executor.service.ts
+  "The files this run produced are larger than 100 MB, so its report could not be saved", // EXECUTION_OUTPUT_TOO_LARGE_ERROR, worker/src/common/security/container-executor.service.ts
   "k6 execution timed out before completion.", // worker/src/k6/processors/k6-execution.processor.ts
   "Interrupted by worker restart", // WORKER_INTERRUPTED_ERROR, worker/src/common/security/container-executor.service.ts
   "Execution capacity stayed full for 30 minutes; the run was not started", // worker/src/common/capacity-deferral.ts
@@ -57,6 +60,8 @@ const APP_FAILURE_MESSAGES = new Set([
   "The k6/browser module is not supported. Use Playwright tests for browser automation.",
 ]);
 const APP_FAILURE_PATTERNS = [
+  // Written when a job's script holds no test; carries the tests' own names (testsNotRunError, worker/src/execution/services/execution.service.ts).
+  /^No test found in the script of: .+$/,
   // Run timeout with its number only (worker/src/common/security/container-executor.service.ts).
   /^Execution timed out after \d+ms$/,
   // Worker variable resolution: keys only, never values (worker/src/common/services/variable-resolver.service.ts).

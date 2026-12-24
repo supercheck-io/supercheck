@@ -752,6 +752,25 @@ describe('NotificationService', () => {
       );
     });
 
+    it('sends to a Telegram channel whose chat ID was saved as a number', async () => {
+      const numeric: NotificationProvider = {
+        id: 'p-tg-number',
+        type: 'telegram',
+        config: {
+          botToken: '123456:ABC-def',
+          chatId: -1001234567890 as unknown as string,
+        },
+      };
+      const result = await service.sendNotificationToMultipleProviders(
+        [numeric],
+        basePayload,
+      );
+      expect(result.success).toBe(1);
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body).chat_id).toBe(
+        '-1001234567890',
+      );
+    });
+
     it('rejects a Telegram bot token that could alter the URL path', async () => {
       const bad: NotificationProvider = {
         id: 'p-bad-tg',

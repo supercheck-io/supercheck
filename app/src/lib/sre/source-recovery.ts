@@ -23,6 +23,9 @@ export const isMultiLocationMonitor = sql<boolean>`(coalesce(${monitors}.config-
           and g.execution_group_id = (select r.execution_group_id from ${monitorResults} r
             where r.monitor_id = ${monitors}.id order by r.checked_at desc limit 1))) > 1)`;
 
+/** The worker marks a check that never decided the monitor's status, because a newer one was judged first; it carries no valid counters. */
+export const notSuperseded = (alias: "r" | "g") => sql.raw(`${alias}.details -> 'superseded' is distinct from 'true'::jsonb`);
+
 /**
  * In a query on monitors that are up: how many times in a row the monitor has passed, by the worker's own counter.
  * A multi-location monitor's stored count can predate this recovery (kept across a switch to one location and back), so
@@ -31,9 +34,9 @@ export const isMultiLocationMonitor = sql<boolean>`(coalesce(${monitors}.config-
 export const monitorPassCount = sql<number>`(case when ${isMultiLocationMonitor}
     then least(coalesce((${monitors}.config->'aggregatedAlertState'->>'consecutiveSuccessCount')::float, 0),
       (select count(distinct coalesce(g.execution_group_id, g.id::text)) from ${monitorResults} g
-        where g.monitor_id = ${monitors}.id and g.checked_at >= ${monitors}.last_status_change_at))
+        where g.monitor_id = ${monitors}.id and g.checked_at >= ${monitors}.last_status_change_at and ${notSuperseded("g")}))
     else coalesce((select r.consecutive_success_count from ${monitorResults} r
-      where r.monitor_id = ${monitors}.id order by r.checked_at desc limit 1), 0) end)::float`;
+      where r.monitor_id = ${monitors}.id and ${notSuperseded("r")} order by r.checked_at desc limit 1), 0) end)::float`;
 
 /**
  * When the source is already back up after this failure fired, the time it recovered.

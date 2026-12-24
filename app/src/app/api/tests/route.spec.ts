@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: async () => null }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn(),
@@ -113,6 +114,18 @@ describe("test priority validation", () => {
       }),
     );
     expect(response.status).toBe(400);
+  });
+
+  it.each(["   ", "\t\n"])("POST rejects a title of white space only (%j)", async (title) => {
+    const response = await POST(
+      new NextRequest("http://localhost/api/tests", {
+        method: "POST",
+        body: JSON.stringify({ title }),
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe("Test title is required");
   });
 
   it("POST rejects a title over 255 characters with 400 instead of a DB error", async () => {

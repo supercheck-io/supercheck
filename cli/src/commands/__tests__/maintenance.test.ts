@@ -75,6 +75,12 @@ describe('maintenance CLI', () => {
     expect(mockOutputDetail).toHaveBeenCalledWith({ id: id(9), overlapsWith: [{ id: id(8), title: 'Deploy' }, { id: id(7), title: 'Rotate keys' }] })
   })
 
+  it('takes --until none as no end date on create, as update does', async () => {
+    mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
+    await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'daily', '--until', 'none')
+    expect(mockPost.mock.calls[0]![1]).not.toHaveProperty('endsOn')
+  })
+
   it('creates weekly and monthly series and a published one-off', async () => {
     mockPost.mockResolvedValue({ data: { window: { id: id(9) } } })
     await run('create', '--title', 'Nightly', '--project', '--start', '2026-11-20 02:00', '--duration', '30', '--timezone', 'UTC', '--repeat', 'weekly', '--days', 'mon,thu', '--until', '2027-03-01')
@@ -92,6 +98,7 @@ describe('maintenance CLI', () => {
     [['--repeat', 'daily', '--days', 'mon'], '--days needs --repeat weekly'],
     [['--repeat', 'weekly', '--days', 'mon', '--day', '3'], '--day needs --repeat monthly'],
     [['--until', '2027-01-31'], '--until needs --repeat'],
+    [['--repeat', 'daily', '--until', ''], '--until needs a date'],
     [['--duration', '4m'], '--duration must be between 5 minutes and 7 days'],
     [['--duration', '8d'], '--duration must be between 5 minutes and 7 days'],
   ])('refuses %j instead of ignoring it', async (args, message) => {
@@ -99,9 +106,14 @@ describe('maintenance CLI', () => {
     expect(mockPost).not.toHaveBeenCalled()
   })
 
+  it('refuses an empty --until on update instead of ignoring it', async () => {
+    await expect(run('update', id(1), '--title', 'Nightly', '--until', '')).rejects.toThrow('--until needs a date')
+    expect(mockPatch).not.toHaveBeenCalled()
+  })
+
   it('refuses an update whose --repeat does not use --days, --day or --until, and a zero extension', async () => {
     await expect(run('update', id(1), '--repeat', 'once', '--until', '2027-01-31')).rejects.toThrow('--until needs --repeat')
-    await expect(run('extend', id(1), '--by', '0m')).rejects.toThrow('--by must be at least 1 minute')
+    for (const by of ['0m', '8d', '10081']) await expect(run('extend', id(1), '--by', by)).rejects.toThrow('--by must be between 1 minute and 7 days')
     expect(mockPatch).not.toHaveBeenCalled()
     expect(mockPost).not.toHaveBeenCalled()
   })

@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { liveJob } from "@/lib/deletion/visibility";
 import { duplicateNameError } from "@/lib/name-conflict";
 import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
@@ -673,6 +674,16 @@ export async function POST(request: NextRequest) {
       }
 
     }).catch(rethrowNameConflict("job", jobData.name));
+
+    await logAuditEvent({
+      userId,
+      organizationId,
+      action: "job_created",
+      resource: "job",
+      resourceId: jobId,
+      metadata: { jobName: jobData.name, projectId: project.id, projectName: project.name, testsCount: jobData.tests?.length ?? 0, cronSchedule: jobData.cronSchedule },
+      success: true,
+    });
 
     // If a cronSchedule is provided, set up the job scheduler
     let scheduledJobId = null;

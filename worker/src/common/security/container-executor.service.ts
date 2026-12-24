@@ -24,6 +24,7 @@ import * as tar from 'tar';
 import type * as k8s from '@kubernetes/client-node';
 import { PassThrough, Readable, Writable } from 'stream';
 import { finished } from 'stream/promises';
+import { StringDecoder } from 'string_decoder';
 import { CancellationService } from '../services/cancellation.service';
 import { inFlightCount, stopIntake, trackInFlight } from '../shutdown-intake';
 import {
@@ -35,6 +36,7 @@ import { EGRESS_GUARD_MAX_WAIT_MS, EGRESS_GUARD_SCRIPT } from './egress-guard';
 import { TIMEOUTS } from '../constants/timeouts.constants';
 import { EXECUTION_QUOTA_ERROR } from '../capacity-deferral';
 import { networkErrorCodes } from '../utils/network-error';
+import { getErrorMessage } from '../validation/data-sanitizer';
 import { parsePositiveIntEnv } from '../utils/positive-int-env';
 
 /** Recorded for a run whose execution Job the shutdown drain deleted. */
@@ -53,20 +55,72 @@ export const EXECUTION_QUOTA_UNCONFIRMED_ERROR =
 export const CLUSTER_UNAVAILABLE_ERROR =
   'The execution cluster could not be reached: the run did not start and waits to retry';
 
+/** One-off calls during a run are repeated for about 20 seconds, the time an API server restart takes. */
+const CLUSTER_CALL_ATTEMPTS = 8;
+const CLUSTER_CALL_RETRY_MS = 3000;
+/** Rejection of ContainerExecutorService.bounded. */
+const REQUEST_TIMED_OUT = 'Kubernetes request timed out';
+
+/** What users see when Kubernetes fails after the Job was created; the raw text names internal addresses. */
+export const CLUSTER_LOST_ERROR =
+  'The execution cluster stopped answering while the test was running';
+
+/** The files a run left behind exceed MAX_ARTIFACT_ARCHIVE_BYTES. */
+export const EXECUTION_OUTPUT_TOO_LARGE_ERROR =
+  'The files this run produced are larger than 100 MB, so its report could not be saved';
+/** The run's own files were refused: caused by the test, unlike a cluster fault. */
+export class ExecutionOutputError extends Error {}
+
 const CLUSTER_NETWORK_ERROR =
   /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ENOTFOUND)\b|socket hang up/i;
 
 /** A Kubernetes API call failed for a reason that is the cluster's, not the run's. */
 export function isClusterUnavailable(error: unknown): boolean {
-  const { code, message } = (error ?? {}) as {
+  const { code, message, name } = (error ?? {}) as {
     code?: unknown;
     message?: unknown;
+    name?: unknown;
   };
+  // KUBERNETES_REQUEST_TIMEOUT_MS ended the request.
+  if (name === 'AbortError') return true;
   if (typeof code === 'number') return code === 401 || code >= 500;
   // Codes on the error and its cause chain: undici throws `TypeError: fetch failed` with the code on `cause`.
   if (networkErrorCodes(error).some((c) => CLUSTER_NETWORK_ERROR.test(c)))
     return true;
   return typeof message === 'string' && CLUSTER_NETWORK_ERROR.test(message);
+}
+
+/** The connection to a pod ended before its command did, so what arrived may be incomplete. */
+class ExecCutError extends Error {}
+
+/** The Kubernetes client rejects a failed exec with a WebSocket event: its error, with the network code, is inside. */
+function execError(rejection: unknown): unknown {
+  const { error, message } = (rejection ?? {}) as {
+    error?: unknown;
+    message?: unknown;
+  };
+  if (rejection instanceof Error) return rejection;
+  if (error instanceof Error) return error;
+  return typeof message === 'string' && message
+    ? new Error(message)
+    : rejection;
+}
+
+/** The API server is restarting, changing leader or shedding load: the same call can succeed a moment later. */
+function isTransientClusterError(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  return (
+    error instanceof ExecCutError ||
+    isClusterUnavailable(error) ||
+    code === 429 ||
+    // A refused exec carries its HTTP status only in the message.
+    (typeof message === 'string' &&
+      (message === REQUEST_TIMED_OUT ||
+        /Unexpected server response: (429|5\d\d)/.test(message)))
+  );
 }
 
 /** KUBECONFIG points at nothing usable (Docker bind-mounts a missing host file as a directory). */
@@ -191,6 +245,8 @@ export interface ContainerExecutionResult {
   success: boolean;
   exitCode: number;
   stdout: string;
+  /** The size limit cut `stdout`. The caller masks secrets in it and adds the note, see redactConsoleText. */
+  stdoutTruncated?: boolean;
   stderr: string;
   duration: number;
   /**
@@ -211,13 +267,25 @@ export interface ContainerExecutionResult {
   capacityExhausted?: boolean;
   /** The Kubernetes API was unreachable before the execution Job existed, so the run never started and can be re-queued. */
   clusterUnavailable?: boolean;
+  /**
+   * The failure is not a verdict on the test or its target: `cluster` when the runner or Kubernetes failed,
+   * `output` when the files the test produced could not be accepted.
+   */
+  runnerFault?: 'cluster' | 'output';
   error?: string;
 }
+
+type CollectedOutput = Pick<
+  ContainerExecutionResult,
+  'stdout' | 'stdoutTruncated'
+>;
 
 /** Last container-start evidence observed while polling an execution pod. */
 interface ContainerStartEvidence {
   startedAtMs: number | null;
   finishedAtMs: number | null;
+  /** Time the Kubernetes API could not be read. A finished script waits for us meanwhile, so it is not billed. */
+  outageMs?: number;
 }
 
 /** Billable time for a container: zero unless Kubernetes reported it started. */
@@ -229,6 +297,10 @@ export const EXECUTION_POD_WAIT_MS = 120_000;
 /** Job activeDeadline is the timeout plus 120s; allow the same grace here. */
 const BILLABLE_DEADLINE_GRACE_MS = 150_000;
 const CANCELLATION_LOOKUP_TIMEOUT_MS = 5_000;
+/** The client sets no limit, so a half-open connection would hold the worker's only execution slot for good. */
+const KUBERNETES_REQUEST_TIMEOUT_MS = 30_000;
+/** Longest unbroken failure to read a pod before the run is given up (an API restart or failover is shorter). */
+const POD_READ_OUTAGE_MS = 120_000;
 
 function hasStartEvidence(evidence: ContainerStartEvidence): boolean {
   return (
@@ -248,7 +320,10 @@ export function computeBillableMs(
     return 0;
   }
   const end = evidence.finishedAtMs ?? Date.now();
-  const elapsed = Math.max(0, end - evidence.startedAtMs);
+  const elapsed = Math.max(
+    0,
+    end - evidence.startedAtMs - (evidence.outageMs ?? 0),
+  );
   // A container cannot outlive its Job's deadline, so never bill past it
   // (guards against clock skew or malformed timestamps).
   return timeoutMs === undefined
@@ -316,6 +391,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private static readonly MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
   private static readonly LOG_SNAPSHOT_HEADROOM_BYTES = 64 * 1024;
   private static readonly EXEC_SOCKET_TIMEOUT_MS = 30_000;
+  private static readonly EXEC_TEXT_MAX_BYTES = 4096;
   private static readonly DEFAULT_ARTIFACT_SOCKET_TIMEOUT_MS = 5 * 60_000;
   private static readonly PAYLOAD_CHUNK_BYTES = 700 * 1024;
 
@@ -617,19 +693,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     if (this.runningJobs.has(runId)) return true;
 
     try {
-      await this.ensureKubernetesClients();
-      const jobs = await this.batchApi!.listNamespacedJob({
-        namespace: this.executionNamespace,
-        labelSelector: `supercheck.io/run-id=${this.buildLabelValue(runId)}`,
-      });
+      const jobs = await this.listLiveJobs(runId);
       this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
-      return jobs.items.some(
-        (job) =>
-          (job.status?.succeeded ?? 0) === 0 &&
-          !job.status?.completionTime &&
-          (job.status?.failed ?? 0) === 0,
-      );
+      // Its worker died, so nobody else watches for the cancellation. The caller looks again until the Job is gone.
+      if (jobs.length > 0 && (await this.cancellationRequested(runId)))
+        for (const job of jobs)
+          await this.deleteExecutionJob(job.metadata?.name ?? '');
+      return jobs.length > 0;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       this.logger.warn(
@@ -668,6 +739,28 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       // Fail safe: uncertainty must not cause a live run to be marked terminal.
       return true;
     }
+  }
+
+  /** Bounded: with Redis down the lookup waits for it instead of failing, and would hold the caller. */
+  private cancellationRequested(runId: string): Promise<boolean> {
+    return Promise.race([
+      this.cancellationService.isCancelled(runId).catch(() => false),
+      this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
+    ]);
+  }
+
+  private async listLiveJobs(runId: string): Promise<k8s.V1Job[]> {
+    await this.ensureKubernetesClients();
+    const jobs = await this.batchApi!.listNamespacedJob({
+      namespace: this.executionNamespace,
+      labelSelector: `supercheck.io/run-id=${this.buildLabelValue(runId)}`,
+    });
+    return jobs.items.filter(
+      (job) =>
+        (job.status?.succeeded ?? 0) === 0 &&
+        !job.status?.completionTime &&
+        (job.status?.failed ?? 0) === 0,
+    );
   }
 
   // =====================================================================
@@ -962,9 +1055,28 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const kubeConfig = new k8sModule.KubeConfig();
     kubeConfig.loadFromDefault();
 
+    const cluster = kubeConfig.getCurrentCluster();
+    if (!cluster) throw new Error('No active Kubernetes cluster');
+    // As kubeConfig.makeApiClient does, plus the time limit.
+    const configuration = k8sModule.createConfiguration({
+      baseServer: new k8sModule.ServerConfiguration(cluster.server, {}),
+      authMethods: { default: kubeConfig },
+      promiseMiddleware: [
+        {
+          pre: (context) => {
+            context.setSignal(
+              AbortSignal.timeout(KUBERNETES_REQUEST_TIMEOUT_MS),
+            );
+            return Promise.resolve(context);
+          },
+          post: (context) => Promise.resolve(context),
+        },
+      ],
+    });
+
     this.kubeConfig = kubeConfig;
-    this.batchApi = kubeConfig.makeApiClient(k8sModule.BatchV1Api);
-    this.coreApi = kubeConfig.makeApiClient(k8sModule.CoreV1Api);
+    this.batchApi = new k8sModule.BatchV1Api(configuration);
+    this.coreApi = new k8sModule.CoreV1Api(configuration);
     this.logClient = new k8sModule.Log(kubeConfig);
     this.execClient = new k8sModule.Exec(kubeConfig);
   }
@@ -1058,7 +1170,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let cancellationInterval: NodeJS.Timeout | null = null;
     let killed = false;
     let timedOut = false;
-    let combinedLogs = '';
     let podStartupDurationMs = 0;
     let artifactExtractionDurationMs = 0;
     let artifactsExtracted = false;
@@ -1211,20 +1322,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               throw extractError;
             }
           }
-
-          if (podName) {
-            await this.signalExecutionExit(podName, workspace).catch(
-              (signalError) => {
-                this.logger.debug(
-                  `Failed to signal execution pod exit for ${podName}: ${
-                    signalError instanceof Error
-                      ? signalError.message
-                      : String(signalError)
-                  }`,
-                );
-              },
-            );
-          }
         },
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
@@ -1245,13 +1342,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const podLost = outcome.podLost && !stoppedByDeadline;
       // A cancellation may be requested just before the poller's next look.
       if (podLost && !killed && !deletedByShutdown && options.runId) {
-        // Bounded: with Redis down the lookup waits for it instead of failing, and would hold the run open.
-        const requested = await Promise.race([
-          this.cancellationService
-            .isCancelled(options.runId)
-            .catch(() => false),
-          this.sleep(CANCELLATION_LOOKUP_TIMEOUT_MS).then(() => false),
-        ]);
+        const requested = await this.cancellationRequested(options.runId);
         killed = killed || requested;
       }
       // A pod nobody cancelled was lost with its node, or deleted by shutdown (seen gone or killed first).
@@ -1315,9 +1406,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         logAbort.abort();
       }
 
-      combinedLogs = logCollector.getOutput();
-      combinedLogs = await this.fetchPodLogsSnapshot(podName).catch(
-        () => combinedLogs,
+      const collected = logCollector.getOutput();
+      const output = await this.fetchPodLogsSnapshot(podName).catch(
+        () => collected,
       );
 
       const duration = Date.now() - startTime;
@@ -1331,7 +1422,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       return {
         success: exitCode === 0 && !timedOut && !killed,
         exitCode,
-        stdout: combinedLogs,
+        ...output,
         stderr: '',
         duration,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
@@ -1340,6 +1431,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         started: hasStartEvidence(startEvidence) || interrupted,
         cancelled: killed,
         ...(interrupted ? { interrupted: true } : {}),
+        // The script never ran: the guard refused it, the runtime could not start it, or it was not up in time.
+        ...(!killed &&
+        !interrupted &&
+        exitCode !== 0 &&
+        !hasStartEvidence(startEvidence)
+          ? { runnerFault: 'cluster' as const }
+          : {}),
         error: timedOut
           ? `Execution timed out after ${limits.timeoutMs}ms`
           : interrupted
@@ -1359,7 +1457,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         return {
           success: false,
           exitCode: 137,
-          stdout: podName ? logCollector.getOutput() : '',
+          ...(podName ? logCollector.getOutput() : { stdout: '' }),
           stderr: '',
           duration: Date.now() - startTime,
           billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
@@ -1411,26 +1509,39 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           billableMs: 0,
           timedOut,
           started: !unstarted,
-          ...(unstarted ? { capacityExhausted: true } : {}),
+          ...(unstarted
+            ? { capacityExhausted: true }
+            : { runnerFault: 'cluster' as const }),
           error: unstarted
             ? EXECUTION_QUOTA_ERROR
             : EXECUTION_QUOTA_UNCONFIRMED_ERROR,
         };
       }
+      const outputFault = error instanceof ExecutionOutputError;
+      const clusterLost = !outputFault && isTransientClusterError(error);
+      let reason = message;
+      if (clusterLost && !deletedByShutdown) {
+        this.logger.error(
+          `[cluster-unavailable] [${jobName}] Kubernetes API lost during the run: ${message.slice(0, 500)}`,
+        );
+        reason = CLUSTER_LOST_ERROR;
+      }
       return {
         success: false,
         exitCode: 1,
-        stdout: logCollector.getOutput(),
-        stderr: deletedByShutdown ? '' : message,
+        ...logCollector.getOutput(),
+        stderr: deletedByShutdown ? '' : reason,
         duration: Date.now() - startTime,
         billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
         timedOut,
         // After the Secrets exist an unobserved start cannot be ruled out, so it is not deferred.
         started:
           hasStartEvidence(startEvidence) ||
-          (deletedByShutdown && secretsReady),
-        ...(deletedByShutdown ? { interrupted: true } : {}),
-        error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : message,
+          ((deletedByShutdown || clusterLost) && secretsReady),
+        ...(deletedByShutdown
+          ? { interrupted: true }
+          : { runnerFault: outputFault ? 'output' : 'cluster' }),
+        error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : reason,
       };
     } finally {
       if (logAbort) {
@@ -1850,34 +1961,64 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     jobUid: string,
   ): Promise<void> {
-    await this.coreApi!.createNamespacedSecret({
-      namespace: this.executionNamespace,
-      body: {
-        apiVersion: 'v1',
-        kind: 'Secret',
-        type: 'Opaque',
-        immutable: true,
-        metadata: {
-          name,
-          namespace: this.executionNamespace,
-          labels: {
-            'app.kubernetes.io/managed-by': 'supercheck-worker',
-            'app.kubernetes.io/component': 'execution-payload',
-          },
-          ownerReferences: [
-            {
-              apiVersion: 'batch/v1',
-              kind: 'Job',
-              name: jobName,
-              uid: jobUid,
-              controller: false,
-              blockOwnerDeletion: true,
-            },
-          ],
+    const body: k8s.V1Secret = {
+      apiVersion: 'v1',
+      kind: 'Secret',
+      type: 'Opaque',
+      immutable: true,
+      metadata: {
+        name,
+        namespace: this.executionNamespace,
+        labels: {
+          'app.kubernetes.io/managed-by': 'supercheck-worker',
+          'app.kubernetes.io/component': 'execution-payload',
         },
-        data,
+        ownerReferences: [
+          {
+            apiVersion: 'batch/v1',
+            kind: 'Job',
+            name: jobName,
+            uid: jobUid,
+            controller: false,
+            blockOwnerDeletion: true,
+          },
+        ],
       },
+      data,
+    };
+    await this.retryClusterCall(async (attempt) => {
+      try {
+        await this.coreApi!.createNamespacedSecret({
+          namespace: this.executionNamespace,
+          body,
+        });
+      } catch (error) {
+        // The attempt before reached the cluster and only its answer was lost.
+        if (attempt > 1 && (error as { code?: unknown })?.code === 409) return;
+        throw error;
+      }
     });
+  }
+
+  /** Repeats a call through a short outage of the Kubernetes API. */
+  private async retryClusterCall<T>(
+    call: (attempt: number) => Promise<T>,
+  ): Promise<T> {
+    const startedAt = Date.now();
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await call(attempt);
+      } catch (error) {
+        if (
+          !isTransientClusterError(error) ||
+          attempt >= CLUSTER_CALL_ATTEMPTS ||
+          // Each request can itself take KUBERNETES_REQUEST_TIMEOUT_MS to fail.
+          Date.now() - startedAt >= POD_READ_OUTAGE_MS
+        )
+          throw error;
+        await this.sleep(CLUSTER_CALL_RETRY_MS);
+      }
+    }
   }
 
   private buildKubernetesEnv(
@@ -1937,6 +2078,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const labelSelector = `job-name=${jobName}`;
     let lastEventCheck = 0;
     let quotaBlocked = false;
+    let listError: Error | undefined;
 
     while (Date.now() < timeoutAt) {
       // Shutdown deleted the Job before its pod was listed: no pod will ever appear.
@@ -1945,10 +2087,23 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       }
       // A cancel while the quota holds the pod should land now, not after the 120s wait.
       if (isCancelled?.()) throw new Error('Execution cancelled by user');
-      const pods = await this.coreApi!.listNamespacedPod({
-        namespace: this.executionNamespace,
-        labelSelector,
-      });
+      let pods: k8s.V1PodList;
+      try {
+        pods = await this.coreApi!.listNamespacedPod({
+          namespace: this.executionNamespace,
+          labelSelector,
+        });
+        listError = undefined;
+      } catch (error) {
+        // The Job exists and its pod may be running: a short API outage must not end the run.
+        if (!listError)
+          this.logger.warn(
+            `[${jobName}] Kubernetes API unavailable while waiting for the pod; still waiting: ${getErrorMessage(error)}`,
+          );
+        listError = error as Error;
+        await this.sleep(1000);
+        continue;
+      }
       const pod = pods.items[0];
       if (pod?.metadata?.name) {
         // Return as soon as the pod exists (even in Pending phase).
@@ -1974,6 +2129,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         `Execution pod for job ${jobName} was held back by the execution quota for 120s`,
       );
     }
+    if (listError) throw listError;
     throw new Error(
       `Execution pod for job ${jobName} did not appear within 120s`,
     );
@@ -1995,21 +2151,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         namespace: this.executionNamespace,
         fieldSelector: `involvedObject.name=${jobName},reason=FailedCreate`,
       });
-      request.catch(() => undefined);
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        ({ items } = await Promise.race([
-          request,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error('events request timed out')),
-              ContainerExecutorService.POD_EVENT_CHECK_MS,
-            );
-          }),
-        ]));
-      } finally {
-        clearTimeout(timer);
-      }
+      ({ items } = await this.bounded(request));
     } catch (error) {
       if (!this.podEventsUnavailableLogged) {
         this.podEventsUnavailableLogged = true;
@@ -2104,23 +2246,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     finishedAtMs?: number;
   }> {
     let observed: { startedAtMs: number; finishedAtMs?: number } | undefined;
-    const bounded = <T>(request: Promise<T>): Promise<T> => {
-      request.catch(() => undefined);
-      let timer: NodeJS.Timeout | undefined;
-      return Promise.race([
-        request,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('Kubernetes request timed out')),
-            ContainerExecutorService.POD_EVENT_CHECK_MS,
-          );
-        }),
-      ]).finally(() => clearTimeout(timer));
-    };
     /** The pod, or null when it is gone. */
     const readPod = async (): Promise<k8s.V1Pod | null> => {
       try {
-        return await bounded(
+        return await this.bounded(
           this.coreApi!.readNamespacedPod({
             name: podName,
             namespace: this.executionNamespace,
@@ -2171,7 +2300,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     try {
       const before = await readPod();
       if (!before || !unstarted(before)) return result(false);
-      await bounded(
+      await this.bounded(
         this.batchApi!.deleteNamespacedJob({
           name: jobName,
           namespace: this.executionNamespace,
@@ -2201,17 +2330,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       suppressLiveForwarding: () => void;
       resumeLiveForwarding: () => void;
     };
-    getOutput: () => string;
+    getOutput: () => CollectedOutput;
     suppressLiveForwarding: () => void;
     resumeLiveForwarding: () => void;
   } {
     let output = '';
     let suppressLive = false;
     let truncated = false;
+    // A chunk can end inside a character. Decoded alone, both halves are lost, and a secret with that character shows.
+    const decoder = new StringDecoder('utf8');
     const stream = new Writable({
       write: (chunk, _encoding, callback) => {
         const text = Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
+          ? decoder.write(chunk)
           : String(chunk);
         if (output.length < ContainerExecutorService.MAX_OUTPUT_BYTES) {
           const remaining =
@@ -2245,10 +2376,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     return {
       stream: streamWithControls,
-      getOutput: () =>
-        truncated
-          ? `${output}\n[Supercheck output truncated at 10 MiB]\n`
-          : output,
+      getOutput: () => ({ stdout: output, stdoutTruncated: truncated }),
       suppressLiveForwarding: streamWithControls.suppressLiveForwarding,
       resumeLiveForwarding: streamWithControls.resumeLiveForwarding,
     };
@@ -2474,7 +2602,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return controller;
   }
 
-  private async fetchPodLogsSnapshot(podName: string): Promise<string> {
+  private async fetchPodLogsSnapshot(
+    podName: string,
+  ): Promise<CollectedOutput> {
     const chunks: Buffer[] = [];
     let bytes = 0;
     let truncated = false;
@@ -2495,7 +2625,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    await this.logClient!.log(
+    const request = this.logClient!.log(
       this.executionNamespace,
       podName,
       'execution',
@@ -2510,12 +2640,24 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           ContainerExecutorService.LOG_SNAPSHOT_HEADROOM_BYTES,
       },
     );
-    await finished(sink);
+    try {
+      // The client never ends the sink when the connection drops mid-stream.
+      await this.bounded(
+        request.then(() => finished(sink)),
+        KUBERNETES_REQUEST_TIMEOUT_MS,
+      );
+    } catch (error) {
+      void request.then(
+        (controller) => controller.abort(),
+        () => undefined,
+      );
+      throw error;
+    }
 
-    const output = Buffer.concat(chunks, bytes).toString('utf8');
-    return truncated
-      ? `${output}\n[Supercheck output truncated at 10 MiB]`
-      : output;
+    return {
+      stdout: Buffer.concat(chunks, bytes).toString('utf8'),
+      stdoutTruncated: truncated,
+    };
   }
 
   private async waitForExecutionOutcome(
@@ -2537,31 +2679,36 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // starts, the script gets exactly timeoutMs from its own start.
     let timeoutAt = startedAt + timeoutMs + startAllowanceMs;
     let executionDeadlineSet = false;
+    const latestTimeoutAt = timeoutAt + 90_000;
     const exitCodeFile = this.getWorkspaceExitCodeFile(workspace);
     let artifactsCollected = false;
+    let exitSignalled = false;
 
     // One extra pass after the deadline: a script that finished just before it
     // waits for our exit signal, so only the marker check can see it completed.
     let finalPass = false;
+    let readFailingSince: number | undefined;
+    let markerUnreadable = false;
     for (;;) {
       if (Date.now() >= timeoutAt) {
         if (finalPass) break;
         finalPass = true;
       }
       let pod: k8s.V1Pod;
+      const readAt = Date.now();
       try {
         pod = await this.coreApi!.readNamespacedPod({
           name: podName,
           namespace: this.executionNamespace,
         });
+        if (readFailingSince !== undefined) {
+          startEvidence.outageMs =
+            (startEvidence.outageMs ?? 0) + Date.now() - readFailingSince;
+          readFailingSince = undefined;
+        }
       } catch (podError) {
-        const msg =
-          podError instanceof Error ? podError.message : String(podError);
-        if (
-          msg.includes('404') ||
-          msg.includes('NotFound') ||
-          msg.includes('not found')
-        ) {
+        // The code only: a pod name or another error's text can hold "404" too.
+        if ((podError as { code?: unknown })?.code === 404) {
           // Deleted by the cancellation poller, by shutdown, or by the cluster (a failed or
           // drained node). The caller knows which.
           this.logger.warn(`Pod ${podName} no longer exists`);
@@ -2577,7 +2724,21 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             message: 'Pod deleted during execution',
           };
         }
-        throw podError;
+        // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
+        // only a successful read tells a finished script from a timed-out one.
+        if (readFailingSince === undefined)
+          this.logger.warn(
+            `Kubernetes API unavailable while pod ${podName} runs; still waiting: ${getErrorMessage(podError)}`,
+          );
+        readFailingSince ??= readAt;
+        if (Date.now() - readFailingSince >= POD_READ_OUTAGE_MS) {
+          // Not billed for the outage.
+          startEvidence.finishedAtMs ??= readFailingSince;
+          throw podError;
+        }
+        finalPass = false;
+        await this.sleep(ContainerExecutorService.OUTCOME_POLL_MEDIUM_MS);
+        continue;
       }
 
       const executionState = pod.status?.containerStatuses?.find(
@@ -2619,7 +2780,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // inside the Job's activeDeadlineSeconds (timeout + 120s from Job start).
         timeoutAt = Math.min(
           Math.max(startEvidence.startedAtMs, startedAt) + timeoutMs,
-          startedAt + startAllowanceMs + timeoutMs + 90_000,
+          latestTimeoutAt,
         );
       }
       if (terminated) {
@@ -2641,31 +2802,45 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             pod.status?.conditions?.some(
               (c) => c.type === 'DisruptionTarget' && c.status === 'True',
             ) === true,
+          // A script that ran can write its own termination message, so only a container that did not run has one.
           message:
-            terminated.message ||
-            (terminated.reason === 'Error' ? undefined : terminated.reason),
+            terminated.reason === 'Error'
+              ? undefined
+              : terminated.reason === 'OOMKilled'
+                ? terminated.reason
+                : terminated.message || terminated.reason,
         };
       }
 
       // The tenant-writable marker only signals artifact readiness. Kubernetes
       // termination status above is the sole source of the execution exit code.
-      if (
-        !artifactsCollected &&
-        (await this.readExecutionExitCode(podName, exitCodeFile)) !== null
-      ) {
+      const marker = artifactsCollected
+        ? null
+        : await this.readExecutionExitCode(podName, exitCodeFile);
+      markerUnreadable = marker === undefined;
+      if (marker != null) {
         artifactsCollected = true;
         const extractionStartedAt = Date.now();
         await collectArtifacts();
-        // Artifact transfer has its own socket bound. Allow the wrapper's exit
-        // signal to reach kubelet without charging that transfer to script time.
-        // Never extend past the Job's activeDeadlineSeconds (timeout + 120s), or
-        // Kubernetes deletes the pod and the run is misreported as cancelled.
+        // Artifact transfer has its own socket bound: do not charge it to script time.
+        timeoutAt += Date.now() - extractionStartedAt;
+      }
+      // The pod waits for this signal, so repeat one that an API restart swallowed.
+      if (artifactsCollected && !exitSignalled) {
+        exitSignalled = await this.signalExecutionExit(podName, workspace).then(
+          () => true,
+          (error) => {
+            this.logger.debug(
+              `Failed to signal execution pod exit for ${podName}: ${getErrorMessage(error)}`,
+            );
+            return false;
+          },
+        );
+        // Allow the signal to reach kubelet. Never extend past the Job's activeDeadlineSeconds
+        // (timeout + 120s), or Kubernetes deletes the pod and the run is misreported as cancelled.
         timeoutAt = Math.min(
-          Math.max(
-            timeoutAt + Date.now() - extractionStartedAt,
-            Date.now() + 30_000,
-          ),
-          startedAt + startAllowanceMs + timeoutMs + 90_000,
+          Math.max(timeoutAt, Date.now() + 30_000),
+          latestTimeoutAt,
         );
       }
 
@@ -2674,6 +2849,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         this.getExecutionOutcomePollIntervalMs(startedAt, timeoutAt),
       );
     }
+
+    // The script may have finished and be waiting for us: no exec got through to see it, or to let its pod exit.
+    if (
+      startEvidence.startedAtMs !== null &&
+      (artifactsCollected ? !exitSignalled : markerUnreadable)
+    )
+      throw new Error(CLUSTER_LOST_ERROR);
 
     return {
       exitCode: 124,
@@ -2702,20 +2884,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return Math.min(intervalMs, remainingMs);
   }
 
+  /** Null while the script runs; undefined when the exec itself failed, which says nothing about the script. */
   private async readExecutionExitCode(
     podName: string,
     exitCodeFile: string,
-  ): Promise<number | null> {
+  ): Promise<number | null | undefined> {
     const command = [
       '/bin/sh',
       '-c',
-      `if [ -f ${this.escapeShellArg(exitCodeFile)} ]; then cat ${this.escapeShellArg(exitCodeFile)}; fi`,
+      `if [ -f ${this.escapeShellArg(exitCodeFile)} ]; then head -c 16 ${this.escapeShellArg(exitCodeFile)}; fi`,
     ];
     const stdout = await this.execInPod(podName, command).catch((err) => {
-      // The Kubernetes client rejects with a WebSocket ErrorEvent, which is not an Error but has a message.
-      const { message } = (err ?? {}) as { message?: unknown };
-      const msg =
-        typeof message === 'string' && message ? message : String(err);
+      const msg = getErrorMessage(err);
       // Log exec failures at warn level on first occurrence so RBAC / connectivity
       // problems are immediately visible in production instead of being silently
       // swallowed at debug level for the entire timeout window.
@@ -2727,8 +2907,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       } else {
         this.logger.debug(`Exit code read failed for ${podName}: ${msg}`);
       }
-      return '';
+      return undefined;
     });
+    if (stdout === undefined) return undefined;
     const trimmed = stdout.trim();
     if (!trimmed) {
       return null;
@@ -2741,24 +2922,56 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private async execInPod(podName: string, command: string[]): Promise<string> {
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    const stdout = new Writable({
-      write: (chunk, _encoding, callback) => {
-        stdoutChunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-        callback();
-      },
-    });
-    const stderr = new Writable({
-      write: (chunk, _encoding, callback) => {
-        stderrChunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-        callback();
-      },
-    });
+    const stdout = this.execTextSink(stdoutChunks);
+    const stderr = this.execTextSink(stderrChunks);
 
-    const socket = (await this.execClient!.exec(
+    let succeeded: boolean | undefined;
+    const socket = await this.openExecSocket(
+      podName,
+      command,
+      stdout,
+      stderr,
+      (ok) => (succeeded = ok),
+    );
+
+    await this.waitForExecSocket(socket, `exec in pod ${podName}`);
+    if (succeeded === undefined)
+      throw new ExecCutError(
+        `Connection to pod ${podName} closed before its command ended`,
+      );
+    // It failed: no output then does not mean there is nothing to report.
+    if (!succeeded) throw new Error(`Command in pod ${podName} failed`);
+
+    const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
+    if (stderrText) {
+      this.logger.debug(`exec stderr from ${podName}: ${stderrText}`);
+    }
+
+    return Buffer.concat(stdoutChunks).toString('utf8');
+  }
+
+  /** Keeps the start of an exec's text output; the pod that sends it is not trusted. */
+  private execTextSink(chunks: Buffer[]): Writable {
+    let room = ContainerExecutorService.EXEC_TEXT_MAX_BYTES;
+    return new Writable({
+      write: (chunk, _encoding, callback) => {
+        const kept = Buffer.from((chunk as Uint8Array).subarray(0, room));
+        room -= kept.length;
+        if (kept.length > 0) chunks.push(kept);
+        callback();
+      },
+    });
+  }
+
+  private async openExecSocket(
+    podName: string,
+    command: string[],
+    stdout: Writable,
+    stderr: Writable,
+    /** Called when the command itself ended, not just the connection. */
+    onExit: (succeeded: boolean) => void,
+  ): Promise<ExecSocket> {
+    const opening = this.execClient!.exec(
       this.executionNamespace,
       podName,
       'execution',
@@ -2767,16 +2980,24 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       stderr,
       null,
       false,
-    )) as unknown as ExecSocket;
-
-    await this.waitForExecSocket(socket, `exec in pod ${podName}`);
-
-    const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
-    if (stderrText) {
-      this.logger.debug(`exec stderr from ${podName}: ${stderrText}`);
+      // Any other failure is the cluster's: the command may not have run, or not to its end.
+      ({ status, reason }) => {
+        if (status === 'Success' || reason === 'NonZeroExitCode')
+          onExit(status === 'Success');
+      },
+    ) as unknown as Promise<ExecSocket>;
+    try {
+      return await this.bounded(
+        opening,
+        ContainerExecutorService.EXEC_SOCKET_TIMEOUT_MS,
+      );
+    } catch (error) {
+      void opening.then(
+        (socket) => socket.close(),
+        () => undefined,
+      );
+      throw execError(error);
     }
-
-    return Buffer.concat(stdoutChunks).toString('utf8');
   }
 
   private async signalExecutionExit(
@@ -2804,7 +3025,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const archive = await this.capturePodTarStream(podName, cleanSource);
+    const archive = await this.retryClusterCall(() =>
+      this.capturePodTarStream(podName, cleanSource),
+    );
     if (archive.length === 0) {
       this.logger.debug(`No artifacts found at ${cleanSource} in ${podName}`);
       return;
@@ -2812,19 +3035,29 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     // The pod runs `tar cf`, which never compresses; tar 8 would gunzip silently (up to 1000x).
     if (archive[0] === 0x1f && archive[1] === 0x8b) {
-      throw new Error('Compressed artifact archives are not accepted');
+      throw new ExecutionOutputError(
+        'Compressed artifact archives are not accepted',
+      );
     }
     await fs.mkdir(destPath, { recursive: true });
     // Load-bearing: tar.x writes entries as it reads, so a bad entry late in the archive would
     // leave earlier ones on disk. This full pass rejects the archive before anything is written.
-    await this.validateTarArchive(archive);
-    await tar.x({
-      input: archive,
-      cwd: destPath,
-      preservePaths: false,
-      strict: true,
-      onEntry: (entry) => this.validateTarEntry(entry.path, entry),
-    });
+    try {
+      await this.validateTarArchive(archive);
+      await tar.x({
+        input: archive,
+        cwd: destPath,
+        preservePaths: false,
+        strict: true,
+        onEntry: (entry) => this.validateTarEntry(entry.path, entry),
+      });
+    } catch (error) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      // Anything else, such as a full disk, is this worker's fault.
+      if (!code || /^(TAR_|EEXIST|ENOTDIR|EISDIR|ENAMETOOLONG)/.test(code))
+        throw new ExecutionOutputError(message);
+      throw error;
+    }
   }
 
   private async capturePodTarStream(
@@ -2833,58 +3066,64 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   ): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
+    let stop = (): void => undefined;
+    const tooLarge = () =>
+      totalBytes > ContainerExecutorService.MAX_ARTIFACT_ARCHIVE_BYTES;
+    // Never fail the write: the Kubernetes client adds no error listener, so that would end the whole worker.
     const stdout = new Writable({
       write: (chunk, _encoding, callback) => {
         const buffer = Buffer.from(chunk as Uint8Array);
         totalBytes += buffer.length;
-        if (totalBytes > ContainerExecutorService.MAX_ARTIFACT_ARCHIVE_BYTES) {
-          callback(
-            new Error(
-              `Artifact archive exceeded ${ContainerExecutorService.MAX_ARTIFACT_ARCHIVE_BYTES} bytes`,
-            ),
-          );
-          return;
+        if (tooLarge()) {
+          chunks.length = 0;
+          stop();
+        } else {
+          chunks.push(buffer);
         }
-        chunks.push(buffer);
         callback();
       },
     });
+    // The first messages give the reason; tar prints one for every file it cannot read.
     const stderrChunks: Buffer[] = [];
-    const stderr = new Writable({
-      write: (chunk, _encoding, callback) => {
-        stderrChunks.push(
-          Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-        );
-        callback();
-      },
-    });
+    const stderr = this.execTextSink(stderrChunks);
 
     const command = [
       '/bin/sh',
       '-c',
       `if [ -e ${this.escapeShellArg(sourcePath)} ]; then tar cf - -C ${this.escapeShellArg(sourcePath)} .; fi`,
     ];
-    const socket = (await this.execClient!.exec(
-      this.executionNamespace,
+    let succeeded: boolean | undefined;
+    const socket = await this.openExecSocket(
       podName,
-      'execution',
       command,
       stdout,
       stderr,
-      null,
-      false,
-    )) as unknown as ExecSocket;
+      (ok) => (succeeded = ok),
+    );
 
+    stop = () => socket.close();
+    // Data can arrive before the socket is handed over.
+    if (tooLarge()) stop();
     await this.waitForExecSocket(
       socket,
       `artifact extraction from pod ${podName}`,
       this.artifactSocketTimeoutMs,
     );
+    if (tooLarge())
+      throw new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR);
+    // Kubernetes reports the command's exit last; without it the archive may be cut short, or look empty.
+    if (succeeded === undefined)
+      throw new ExecCutError(
+        `Connection to pod ${podName} closed before its artifacts were complete`,
+      );
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
-      throw new Error(`tar extraction failed: ${stderrText}`);
+      throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
     }
+    // Shown to the user as the reason, so without the pod's name.
+    if (!succeeded)
+      throw new Error('The report files could not be copied from the runner');
 
     return Buffer.concat(chunks);
   }
@@ -2903,7 +3142,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       path.posix.isAbsolute(normalized) ||
       normalized.split('/').includes('..')
     ) {
-      throw new Error(`Unsafe path in artifact archive: ${entryPath}`);
+      throw new ExecutionOutputError(
+        `Unsafe path in artifact archive: ${entryPath}`,
+      );
     }
 
     // Allowlist, so a type a future tar version adds is refused by the pre-pass.
@@ -2913,7 +3154,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ? (entry as { type?: string }).type
         : undefined;
     if (!entryType || !allowedTypes.has(entryType)) {
-      throw new Error(`Unsupported artifact entry type: ${entryType}`);
+      throw new ExecutionOutputError(
+        `Unsupported artifact entry type: ${entryType}`,
+      );
     }
   }
 
@@ -2965,21 +3208,30 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     jobName: string,
     onCancelled: () => void,
   ): NodeJS.Timeout {
+    let cancelled = false;
+    let deleting = false;
     const interval = setInterval(() => {
       void (async () => {
+        if (deleting) return;
         try {
-          const aborted = this.consumeAbort(runId);
-          const isCancelled =
-            aborted || (await this.cancellationService.isCancelled(runId));
-          if (!isCancelled) {
-            return;
-          }
+          if (!cancelled) {
+            const requested =
+              this.consumeAbort(runId) ||
+              (await this.cancellationService.isCancelled(runId));
+            // A later look may have answered first: never take back what it found.
+            if (!requested || cancelled) return;
+            cancelled = true;
 
-          this.logger.warn(
-            `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
-          );
-          onCancelled();
-          await this.deleteExecutionJob(jobName);
+            this.logger.warn(
+              `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
+            );
+            onCancelled();
+          }
+          deleting = true;
+          // The cluster can be away for a moment: keep trying, or the cancelled run goes on.
+          const deleted = await this.deleteExecutionJob(jobName);
+          deleting = false;
+          if (!deleted) return;
           clearInterval(interval);
           this.activeCancellationIntervals.delete(interval);
         } catch (error) {
@@ -2994,9 +3246,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     return interval;
   }
 
-  private async deleteExecutionJob(jobName: string): Promise<void> {
+  /** False when the Job may still exist. */
+  private async deleteExecutionJob(jobName: string): Promise<boolean> {
     if (!jobName) {
-      return;
+      return true;
     }
 
     try {
@@ -3007,17 +3260,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         gracePeriodSeconds: 0,
         propagationPolicy: 'Background',
       });
+      return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (
-        !message.includes('404') &&
-        !message.includes('NotFound') &&
-        !message.includes('not found')
-      ) {
-        this.logger.warn(
-          `Failed to delete execution job ${jobName}: ${message}`,
-        );
-      }
+      if ((error as { code?: unknown })?.code === 404) return true;
+      this.logger.warn(
+        `Failed to delete execution job ${jobName}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
     }
   }
 
@@ -3036,12 +3285,18 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         else resolve();
       };
       const timeout = setTimeout(() => {
+        // The code marks it as the cluster's fault: the text alone reads like the test's own timeout.
+        finish(
+          Object.assign(
+            new Error(`${operation} timed out after ${timeoutMs}ms`),
+            { code: 'ETIMEDOUT' },
+          ),
+        );
         try {
           socket.close();
         } catch {
           // Socket may already be closing.
         }
-        finish(new Error(`${operation} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
       socket.on('close', () => finish());
@@ -3055,6 +3310,25 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         finish();
       }
     });
+  }
+
+  /**
+   * Stops waiting for a request after `ms`.
+   * shortcut: an exec or log connection that never opens is not cancelled and stays until the peer closes it; give
+   * the client a connect timeout if such sockets pile up.
+   */
+  private bounded<T>(
+    request: Promise<T>,
+    ms = ContainerExecutorService.POD_EVENT_CHECK_MS,
+  ): Promise<T> {
+    request.catch(() => undefined);
+    let timer: NodeJS.Timeout | undefined;
+    return Promise.race([
+      request,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(REQUEST_TIMED_OUT)), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   private async sleep(ms: number): Promise<void> {

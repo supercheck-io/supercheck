@@ -119,13 +119,27 @@ export function capResponseBody(
   });
 }
 
+/** Time each address gets to connect; Node's 250 ms default gives up on a far-away host too early. */
+const CONNECT_ATTEMPT_MS = 2_000;
+
+/** Answers only with the checked addresses. Node asks for all of them and tries the next when one does not connect. */
 export function createAgentPinnedLookup(
-  selected: LookupAddress,
+  addresses: LookupAddress[],
 ): LookupFunction {
   return (_hostname, options, callback) => {
-    if (options.all) callback(null, [selected]);
-    else callback(null, selected.address, selected.family);
+    if (options.all) callback(null, addresses);
+    else callback(null, addresses[0].address, addresses[0].family);
   };
+}
+
+export function createAgentDispatcher(addresses: LookupAddress[]): Agent {
+  return new Agent({
+    connect: {
+      lookup: createAgentPinnedLookup(addresses),
+      autoSelectFamily: true,
+      autoSelectFamilyAttemptTimeout: CONNECT_ATTEMPT_MS,
+    },
+  });
 }
 
 export async function requestPrivateAgentEndpoint<T>(
@@ -162,10 +176,8 @@ export async function requestPrivateAgentEndpoint<T>(
   addresses.forEach(assertAllowedAddress);
 
   // Keep the hostname in the URL for Host, SNI, and certificate validation.
-  // Every DNS answer is checked; the connection uses only the chosen answer.
-  const agent = new Agent({
-    connect: { lookup: createAgentPinnedLookup(addresses[0]) },
-  });
+  // Every DNS answer is checked above; the connection uses only those answers.
+  const agent = createAgentDispatcher(addresses);
   try {
     const response = await fetch(input, {
       ...init,

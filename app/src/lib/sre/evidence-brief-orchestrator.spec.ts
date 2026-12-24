@@ -2,7 +2,7 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { collectNativeEvidence } from "./native-evidence-collector";
-import { runSreEvidenceBriefGeneration } from "./evidence-brief-orchestrator";
+import { runSreEvidenceBriefGeneration, selectBriefEvidence } from "./evidence-brief-orchestrator";
 import { SreOrgConcurrencyError } from "@/sre/lib/run-insert";
 
 const mockWhere = jest.fn();
@@ -56,7 +56,7 @@ describe("evidence brief stored evidence", () => {
     jest.clearAllMocks();
     mockCompleted.mockResolvedValue([{ id: "brief-run" }]);
     jest.mocked(collectNativeEvidence).mockResolvedValue({
-      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "investigating", primaryServiceId: null, createdAt: observedAt },
+      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "investigating", primaryServiceId: null, createdAt: observedAt, reopenedAt: null },
       window: { since: new Date("2026-09-08T08:00:00Z"), until: new Date("2026-09-08T09:10:00Z"), source: "incident.createdAt", confidence: 0.5 },
       evidence: [],
     });
@@ -94,7 +94,7 @@ describe("evidence brief stored evidence", () => {
 
   it("filters private agent jobs by service and window in SQL before the row cap", async () => {
     jest.mocked(collectNativeEvidence).mockResolvedValue({
-      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "investigating", primaryServiceId: "service-a", createdAt: observedAt },
+      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "investigating", primaryServiceId: "service-a", createdAt: observedAt, reopenedAt: null },
       window: { since: new Date("2026-09-08T08:00:00Z"), until: new Date("2026-09-08T09:10:00Z"), source: "incident.createdAt", confidence: 0.5 },
       evidence: [],
     });
@@ -115,7 +115,8 @@ describe("evidence brief stored evidence", () => {
     const incidentCall = mockSet.mock.calls.findIndex(([v]) => "rootCauseSummary" in (v as object));
     expect(mockSet.mock.calls[incidentCall][0]).toMatchObject({ rootCauseSummary: "The checkout job timed out.", confidenceScore: null });
     const q = new PgDialect().sqlToQuery(mockUpdateWhere.mock.calls[incidentCall][0]);
-    expect(q.sql).toMatch(/not exists \(select 1 from "sre_investigation_runs".*'investigation'.*'completed'\)/);
+    // Only one completed since the incident was last reopened counts.
+    expect(q.sql).toMatch(/not exists \(select 1 from "sre_investigation_runs".*'investigation'.*'completed' and "sre_investigation_runs"."completed_at" >= coalesce\("sre_incidents"."reopened_at", "sre_incidents"."created_at"\)\)/);
     expect(q.params).toEqual(expect.arrayContaining(["incident-a", "org-a", "project-a"]));
     // The incident row is locked before the guarded update reads the run status.
     expect(mockLock).toHaveBeenCalledWith("update");
@@ -136,7 +137,7 @@ describe("evidence brief stored evidence", () => {
     mockLimit.mockResolvedValue([]);
     const generateBrief = jest.fn().mockResolvedValue({ provider: "fallback", summary: "Brief", modelId: "test-model", confidenceScore: 0.5, suspectedFailureDomain: "Unknown", citedEvidenceIds: [] });
     jest.mocked(collectNativeEvidence).mockResolvedValue({
-      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "triggered", primaryServiceId: null, createdAt: observedAt },
+      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "triggered", primaryServiceId: null, createdAt: observedAt, reopenedAt: null },
       window: { since: new Date("2026-09-08T08:00:00Z"), until: new Date("2026-09-08T09:10:00Z"), source: "incident.createdAt", confidence: 0.5 },
       evidence: [],
     });
@@ -151,7 +152,7 @@ describe("evidence brief stored evidence", () => {
     mockLimit.mockResolvedValue([]);
     const generateBrief = jest.fn().mockResolvedValue({ provider: "fallback", summary: "Brief", modelId: "test-model", confidenceScore: 0.5, suspectedFailureDomain: "Unknown", citedEvidenceIds: [] });
     jest.mocked(collectNativeEvidence).mockResolvedValue({
-      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "triggered", primaryServiceId: null, createdAt: observedAt },
+      incident: { id: "incident-a", title: "Checkout", severity: "sev2", status: "triggered", primaryServiceId: null, createdAt: observedAt, reopenedAt: null },
       window: { since: new Date("2026-09-08T08:00:00Z"), until: new Date("2026-09-08T09:10:00Z"), source: "incident.createdAt", confidence: 0.5 },
       evidence: [],
     });
@@ -189,5 +190,29 @@ describe("evidence brief stored evidence", () => {
     }
     expect(mockValues.mock.calls.some(([v]) => (v as { eventType?: string }).eventType)).toBe(false);
     expect(logAuditEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("brief evidence selection", () => {
+  const rows = (count: number, sourceType: string) => Array.from({ length: count }, (_, i) => ({ id: `${sourceType}-${i}`, sourceType }));
+  const counts = (picked: Array<{ sourceType: string }>) => [picked.filter((r) => r.sourceType === "native").length, picked.filter((r) => r.sourceType !== "native").length];
+
+  it.each([
+    [24, 5, [15, 5]],
+    [24, 30, [12, 8]],
+    [3, 30, [3, 17]],
+    [30, 0, [20, 0]],
+    [2, 1, [2, 1]],
+  ])("keeps places for connector evidence: %s native and %s connector items", (native, connector, expected) => {
+    expect(counts(selectBriefEvidence([...rows(native, "native"), ...rows(connector, "loki")]))).toEqual(expected);
+  });
+
+  it("removes credentials from rows an older version stored before they reach the AI provider", async () => {
+    mockLimit.mockResolvedValue([{ ...row, title: "Alert: postgres://app:Sup3rS3cret@db:5432/shop", summary: "password=hunter2secret", rawContentExcerpt: `aws AKIA${"ABCD1234".repeat(2)}` }]);
+    const generateBrief = jest.fn().mockResolvedValue({ provider: "ai", summary: "Brief", modelId: "test-model", confidenceScore: null, suspectedFailureDomain: "x", citedEvidenceIds: [] });
+    await runSreEvidenceBriefGeneration({ userId: "user-a", organizationId: "org-a", projectId: "project-a", incidentId: "incident-a", generateBrief });
+    const sent = JSON.stringify(generateBrief.mock.calls[0][0].evidence);
+    expect(sent).toContain("[REDACTED]");
+    for (const secret of ["Sup3rS3cret", "hunter2secret", "AKIAABCD"]) expect(sent).not.toContain(secret);
   });
 });

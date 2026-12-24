@@ -68,6 +68,44 @@ describe("guardProfileUpdate", () => {
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
+  describe("name and password rules", () => {
+    const signUp = (body: Record<string, unknown>) => update({ email: "a@b.co", name: "Ada", password: "Passw0rdX", ...body }, "/sign-up/email");
+
+    it.each(["   ", "a".repeat(3000), "Ada <b>x</b>"])("refuses the name %p on sign-up and profile update", async (name) => {
+      await expect(signUp({ name })).rejects.toMatchObject({ status: "BAD_REQUEST", message: expect.stringMatching(/^Name /) });
+      await expect(update({ name })).rejects.toMatchObject({ status: "BAD_REQUEST", message: expect.stringMatching(/^Name /) });
+    });
+
+    it.each([null, 42, ""])("refuses %p as a new profile name", async (name) => {
+      await expect(update({ name })).rejects.toMatchObject({ status: "BAD_REQUEST" });
+    });
+
+    it("accepts names with letters of any language", async () => {
+      await expect(signUp({ name: "José Müller" })).resolves.toBeUndefined();
+      await expect(update({ name: "李小龍" })).resolves.toBeUndefined();
+    });
+
+    it("lets a name that came from Google or GitHub stay as it is", async () => {
+      mockGetSession.mockResolvedValue({ user: { id: "u1", name: "octo_cat99 ", image: null }, session: { impersonatedBy: null } });
+      await expect(update({ name: "octo_cat99", image: null })).resolves.toBeUndefined();
+      await expect(update({ name: "octo_cat100" })).rejects.toMatchObject({ status: "BAD_REQUEST" });
+    });
+
+    it.each(["short1A", "alllowercase1", "ALLUPPERCASE1", "NoDigitsHere", `Aa1${"x".repeat(126)}`])("refuses the new password %p wherever one is set", async (password) => {
+      const refusal = { status: "BAD_REQUEST", message: expect.stringMatching(/^Password must/) };
+      await expect(signUp({ password })).rejects.toMatchObject(refusal);
+      await expect(update({ newPassword: password, token: "t" }, "/reset-password")).rejects.toMatchObject(refusal);
+      await expect(update({ newPassword: password, currentPassword: "x" }, "/change-password")).rejects.toMatchObject(refusal);
+    });
+
+    it("accepts a good new password, and never checks the password someone signs in with", async () => {
+      await expect(signUp({})).resolves.toBeUndefined();
+      await expect(update({ newPassword: "Passw0rdX", token: "t" }, "/reset-password")).resolves.toBeUndefined();
+      await expect(update({ newPassword: "Passw0rdX", currentPassword: "old" }, "/change-password")).resolves.toBeUndefined();
+      await expect(update({ email: "a@b.co", password: "old" }, "/sign-in/email")).resolves.toBeUndefined();
+    });
+  });
+
   it("treats an undefined image as not changing it", async () => {
     await expect(update({ name: "Ada", image: undefined })).resolves.toBeUndefined();
   });

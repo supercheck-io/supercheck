@@ -225,5 +225,7 @@ describe('monitor update: port and linked test', () => {
     mockGet.mockImplementation(async (path) => ({ data: String(path).startsWith('/api/tests/') ? { id: TEST, title: 'Login' } : { type: 'synthetic_test', config: {} } }))
     await run('update', ID, '--test-id', TEST)
     expect(mockPatch.mock.calls[0]![1]).toEqual({ target: TEST, config: { testId: TEST, testTitle: 'Login' } })
+    // Only the title is used, and a script can be 1 MB.
+    expect(mockGet).toHaveBeenCalledWith(`/api/tests/${TEST}?includeScript=false`)
   })
 })

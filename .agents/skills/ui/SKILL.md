@@ -34,12 +34,13 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 - The title row is `PageHeader` (`components/shared/page-header.tsx`) with `icon` and `tone` set to the page's product area (`automate`, `monitor`, `respond`, `communicate`, `ai`; `slate` for settings and admin).
 - Keep `page.tsx` a Server Component and put interactive parts in a `"use client"` feature component.
 - Route-level loading uses `app/(main)/loading.tsx` (`components/shared/supercheck-loading.tsx`). Tables use `ui/data-table-skeleton.tsx` or `ui/table-skeleton.tsx`; generic placeholders use `ui/skeleton.tsx`.
-- Every list or panel needs explicit loading, empty, and error states. Reference empty state: `components/dashboard/dashboard-empty-state.tsx`. App-level errors: `app/error.tsx`, `not-found.tsx`.
+- Every list or panel needs explicit loading, empty, and error states. Reference empty state: `components/dashboard/dashboard-empty-state.tsx`. App-level errors: `app/error.tsx`, `not-found.tsx`. Its **Try Again** must call `retry`, which loads the server data again; `reset` only renders the same failure once more.
 
 ## Components and patterns
 
 - Tables: TanStack Table with the `ui/data-table-*` pieces (column header, faceted filter, view options). Reference: `components/monitors/data-table.tsx`.
 - Table footers use `ui/data-table-pagination.tsx` (`DataTablePagination`, label `Total {n} {itemName}`); never copy a pagination component into a feature folder.
+- "No results" and loading rows use `TableMessageRow` (`ui/table.tsx`), which keeps the message in view when the table scrolls sideways; never a hand-built `colSpan` cell.
 - Icon chips: `ui/icon-chip.tsx` (`IconChip`), one per page title or card header, never in table rows. Incident sections use `SectionTitle` from `sre/incidents/incident-ui.tsx`.
 - Buttons: `Button` variants only; never recolour a button with `className` (the Run buttons once did and drifted to blue).
 - List tables fit the window: use `useFitPagination` / `useFitPageSize` and `pageSizeOptions` from `hooks/use-fit-page-size.ts` (rows per page follow the viewport; a manual choice overrides). Pass a fixed size for tables embedded in sheets. Pages that must fill the viewport without scrolling put `data-fit-viewport` on their root (the layout reads it).
@@ -67,7 +68,7 @@ Any change to layout, spacing, a form or dialog, a table, a chart, a state (empt
 
 ## Accessibility and responsiveness
 
-- Icon-only buttons need an `aria-label` and usually a `Tooltip`. Keep the visible `focus-visible` rings from `ui/button.tsx`; do not remove outlines.
+- Icon-only buttons need an `aria-label` (`components/icon-button-names.spec.ts` checks it) and usually a `Tooltip`. Keep the visible `focus-visible` rings from `ui/button.tsx`; do not remove outlines.
 - Everything must be keyboard reachable; dialogs trap and restore focus (the primitives already do; do not replace them).
 - Layouts must not overflow at 390px width: wrap stat strips, let tables scroll inside their card, truncate long names with a tooltip.
 

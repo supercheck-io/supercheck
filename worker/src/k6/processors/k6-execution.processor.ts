@@ -21,6 +21,7 @@ import {
   K6ExecutionTask,
 } from '../services/k6-execution.service';
 import { DbService } from '../../execution/services/db.service';
+import { retryWhileDatabaseIsAway } from '../../execution/services/db-retry';
 import { UsageTrackerService } from '../../execution/services/usage-tracker.service';
 import {
   isSpendingLimitBlock,
@@ -351,6 +352,8 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
 
       // Execute k6
       const rawResult = await this.k6ExecutionService.runK6Test(taskData);
+      // Not when it was saved: the save below may wait for the database.
+      const finishedAt = new Date();
       // Meter only container run time evidenced by Kubernetes.
       const billableMs = rawResult.billableMs ?? 0;
       observedBillableMs = billableMs;
@@ -396,180 +399,192 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
             ? 'passed'
             : 'failed';
 
-      await this.usageTrackerService.completeRunWithUsage(
-        {
-          organizationId: taskData.organizationId,
-          runId,
-          eventType: 'k6_execution',
-          durationMs: billableMs,
-          virtualUsers: result.billingVirtualUsers,
-          metadata: {
-            jobId: taskData.jobId,
-            testId,
-            location: taskData.location,
-          },
-        },
-        async (transaction) => {
-          if (
-            !(await canPersistK6Result(
-              transaction,
-              taskData.organizationId,
-              taskData.projectId,
-              taskData.jobId,
-            ))
-          )
-            return;
-          // A replay can arrive after completion committed but before BullMQ
-          // acknowledged it. Reuse the existing performance record for this run.
-          const existingPerformanceRun =
-            await transaction.query.k6PerformanceRuns.findFirst({
-              where: and(
-                eq(schema.k6PerformanceRuns.runId, runId),
-                eq(
-                  schema.k6PerformanceRuns.organizationId,
-                  taskData.organizationId,
-                ),
-              ),
-              columns: { id: true },
-            });
-          if (!existingPerformanceRun) {
-            // The test can be deleted while the run is in flight; the link is then dropped, not the result.
-            // FOR KEY SHARE keeps a concurrent delete from committing between this check and the insert.
-            const [linkedTest] = testId
-              ? await transaction
-                  .select({ id: schema.tests.id })
-                  .from(schema.tests)
-                  .where(
-                    and(
-                      eq(schema.tests.id, testId),
-                      eq(schema.tests.organizationId, taskData.organizationId),
-                    ),
-                  )
-                  .for('key share')
-              : [];
-            await transaction.insert(schema.k6PerformanceRuns).values({
-              testId: linkedTest?.id ?? null,
-              runId,
-              jobId: taskData.jobId ?? null,
+      // The run is over and cannot be repeated, so its result waits for a database that is briefly away. A save that
+      // was committed although the connection broke is found by the checks below.
+      await retryWhileDatabaseIsAway(
+        () =>
+          this.usageTrackerService.completeRunWithUsage(
+            {
               organizationId: taskData.organizationId,
-              projectId: taskData.projectId,
-              location:
-                effectiveJobLocation as (typeof schema.k6PerformanceRuns.$inferInsert)['location'], // Use the task's requested/resolved location
-              status: k6PerformanceStatus,
-              startedAt: new Date(Date.now() - result.durationMs),
-              completedAt: new Date(),
-              durationMs: result.durationMs,
-              summaryJson: result.summary,
-              thresholdsPassed: result.thresholdsPassed,
-              totalRequests,
-              failedRequests,
-              requestRate: requestRateScaled,
-              avgResponseTimeMs: avgDurationMs,
-              p95ResponseTimeMs: p95DurationMs,
-              p99ResponseTimeMs: p99DurationMs,
-              vusMax: metrics.maxVUs, // Denormalized for fast dashboard queries
-              reportS3Url: result.reportUrl,
-              summaryS3Url: result.summaryUrl ?? null,
-              consoleS3Url: result.consoleUrl ?? null,
-              // The run row keeps the cancellation marker (admission and recovery compare against it); the result says why.
-              errorDetails: jobDeleting
-                ? K6_JOB_DELETED_RESULT
-                : wasCancelled
-                  ? RUN_CANCELLATION_MARKER
-                  : result.error,
-              consoleOutput: result.consoleOutput
-                ? truncateConsoleOutput(result.consoleOutput)
-                : null,
-            });
-          }
+              runId,
+              eventType: 'k6_execution',
+              durationMs: billableMs,
+              virtualUsers: result.billingVirtualUsers,
+              metadata: {
+                jobId: taskData.jobId,
+                testId,
+                location: taskData.location,
+              },
+            },
+            async (transaction) => {
+              if (
+                !(await canPersistK6Result(
+                  transaction,
+                  taskData.organizationId,
+                  taskData.projectId,
+                  taskData.jobId,
+                ))
+              )
+                return;
+              // A replay can arrive after completion committed but before BullMQ
+              // acknowledged it. Reuse the existing performance record for this run.
+              const existingPerformanceRun =
+                await transaction.query.k6PerformanceRuns.findFirst({
+                  where: and(
+                    eq(schema.k6PerformanceRuns.runId, runId),
+                    eq(
+                      schema.k6PerformanceRuns.organizationId,
+                      taskData.organizationId,
+                    ),
+                  ),
+                  columns: { id: true },
+                });
+              if (!existingPerformanceRun) {
+                // The test can be deleted while the run is in flight; the link is then dropped, not the result.
+                // FOR KEY SHARE keeps a concurrent delete from committing between this check and the insert.
+                const [linkedTest] = testId
+                  ? await transaction
+                      .select({ id: schema.tests.id })
+                      .from(schema.tests)
+                      .where(
+                        and(
+                          eq(schema.tests.id, testId),
+                          eq(
+                            schema.tests.organizationId,
+                            taskData.organizationId,
+                          ),
+                        ),
+                      )
+                      .for('key share')
+                  : [];
+                await transaction.insert(schema.k6PerformanceRuns).values({
+                  testId: linkedTest?.id ?? null,
+                  runId,
+                  jobId: taskData.jobId ?? null,
+                  organizationId: taskData.organizationId,
+                  projectId: taskData.projectId,
+                  location:
+                    effectiveJobLocation as (typeof schema.k6PerformanceRuns.$inferInsert)['location'], // Use the task's requested/resolved location
+                  status: k6PerformanceStatus,
+                  startedAt: new Date(finishedAt.getTime() - result.durationMs),
+                  completedAt: finishedAt,
+                  durationMs: result.durationMs,
+                  summaryJson: result.summary,
+                  thresholdsPassed: result.thresholdsPassed,
+                  totalRequests,
+                  failedRequests,
+                  requestRate: requestRateScaled,
+                  avgResponseTimeMs: avgDurationMs,
+                  p95ResponseTimeMs: p95DurationMs,
+                  p99ResponseTimeMs: p99DurationMs,
+                  vusMax: metrics.maxVUs, // Denormalized for fast dashboard queries
+                  reportS3Url: result.reportUrl,
+                  summaryS3Url: result.summaryUrl ?? null,
+                  consoleS3Url: result.consoleUrl ?? null,
+                  // The run row keeps the cancellation marker (admission and recovery compare against it); the result says why.
+                  errorDetails: jobDeleting
+                    ? K6_JOB_DELETED_RESULT
+                    : wasCancelled
+                      ? RUN_CANCELLATION_MARKER
+                      : result.error,
+                  consoleOutput: result.consoleOutput
+                    ? truncateConsoleOutput(result.consoleOutput)
+                    : null,
+                });
+              }
 
-          // Update run with final status and artifacts
-          const _durationSeconds = Math.max(
-            0,
-            Math.round(result.durationMs / 1000),
-          );
-          // Use the wasCancelled and isExecutionError checks from above
-          // - 'error': cancelled, timed out, or execution error (Docker not available, etc.)
-          // - 'failed': test ran but thresholds breached or checks failed
-          const runStatus: 'passed' | 'failed' | 'error' =
-            wasCancelled || isExecutionError
-              ? 'error'
-              : result.success
-                ? 'passed'
-                : 'failed';
-          const runUpdate: Record<string, unknown> = {
-            status: runStatus,
-            completedAt: new Date(),
-            durationMs: result.durationMs,
-            reportS3Url: result.reportUrl,
-            logsS3Url: result.logsUrl ?? null,
-          };
+              // Update run with final status and artifacts
+              const _durationSeconds = Math.max(
+                0,
+                Math.round(result.durationMs / 1000),
+              );
+              // Use the wasCancelled and isExecutionError checks from above
+              // - 'error': cancelled, timed out, or execution error (Docker not available, etc.)
+              // - 'failed': test ran but thresholds breached or checks failed
+              const runStatus: 'passed' | 'failed' | 'error' =
+                wasCancelled || isExecutionError
+                  ? 'error'
+                  : result.success
+                    ? 'passed'
+                    : 'failed';
+              const runUpdate: Record<string, unknown> = {
+                status: runStatus,
+                completedAt: finishedAt,
+                durationMs: result.durationMs,
+                reportS3Url: result.reportUrl,
+                logsS3Url: result.logsUrl ?? null,
+              };
 
-          let metadataExpression: SQL | undefined;
-          if ((result.summary as Record<string, unknown>)?.runId) {
-            metadataExpression = sql`
+              let metadataExpression: SQL | undefined;
+              if ((result.summary as Record<string, unknown>)?.runId) {
+                metadataExpression = sql`
           jsonb_set(
             coalesce(metadata, '{}'::jsonb),
             '{k6RunId}',
             to_jsonb(${String((result.summary as Record<string, unknown>).runId)})
           )
         `;
-          }
+              }
 
-          if (wasCancelled) {
-            runUpdate.errorDetails = RUN_CANCELLATION_MARKER;
-          } else if (result.timedOut) {
-            const baseExpression =
-              metadataExpression ?? sql`coalesce(metadata, '{}'::jsonb)`;
-            metadataExpression = sql`
+              if (wasCancelled) {
+                runUpdate.errorDetails = RUN_CANCELLATION_MARKER;
+              } else if (result.timedOut) {
+                const baseExpression =
+                  metadataExpression ?? sql`coalesce(metadata, '{}'::jsonb)`;
+                metadataExpression = sql`
           jsonb_set(
             ${baseExpression},
             '{timedOut}',
             to_jsonb(true)
           )
         `;
-            runUpdate.errorDetails =
-              result.error ?? 'k6 execution timed out before completion.';
-          } else if (result.error) {
-            runUpdate.errorDetails = result.error;
-          } else if (runStatus === 'passed' || runStatus === 'failed') {
-            // Completion wins a late-cancel race: drop a stale cancellation marker, and only that marker.
-            runUpdate.errorDetails = sql`CASE WHEN ${schema.runs.errorDetails} = ${RUN_CANCELLATION_MARKER} THEN NULL ELSE ${schema.runs.errorDetails} END`;
-          }
+                runUpdate.errorDetails =
+                  result.error ?? 'k6 execution timed out before completion.';
+              } else if (result.error) {
+                runUpdate.errorDetails = result.error;
+              } else if (runStatus === 'passed' || runStatus === 'failed') {
+                // Completion wins a late-cancel race: drop a stale cancellation marker, and only that marker.
+                runUpdate.errorDetails = sql`CASE WHEN ${schema.runs.errorDetails} = ${RUN_CANCELLATION_MARKER} THEN NULL ELSE ${schema.runs.errorDetails} END`;
+              }
 
-          // Saved with the final status, so a crash before the alert below is sent cannot lose it.
-          if (taskData.jobId && !wasCancelled && !wasInterrupted) {
-            metadataExpression = withPendingJobAlert(
-              metadataExpression ?? schema.runs.metadata,
-              {
-                finalStatus: result.timedOut ? 'timeout' : runStatus,
-                durationSeconds: Math.round(
-                  (Date.now() - processStartTime) / 1000,
-                ),
-                totalTests: 1,
-                passedTests: result.success ? 1 : 0,
-                jobType: taskData.jobType ?? 'k6',
-                location: taskData.location ?? null,
-                withReason: Boolean(result.error),
-                hasReport: Boolean(result.reportUrl),
-              },
-            );
-          }
+              // Saved with the final status, so a crash before the alert below is sent cannot lose it.
+              if (taskData.jobId && !wasCancelled && !wasInterrupted) {
+                metadataExpression = withPendingJobAlert(
+                  metadataExpression ?? schema.runs.metadata,
+                  {
+                    finalStatus: result.timedOut ? 'timeout' : runStatus,
+                    durationSeconds: Math.round(
+                      (finishedAt.getTime() - processStartTime) / 1000,
+                    ),
+                    totalTests: 1,
+                    passedTests: result.success ? 1 : 0,
+                    jobType: taskData.jobType ?? 'k6',
+                    location: taskData.location ?? null,
+                    withReason: Boolean(result.error),
+                    hasReport: Boolean(result.reportUrl),
+                  },
+                );
+              }
 
-          if (metadataExpression) {
-            runUpdate.metadata = metadataExpression;
-          }
+              if (metadataExpression) {
+                runUpdate.metadata = metadataExpression;
+              }
 
-          await transaction
-            .update(schema.runs)
-            .set(runUpdate)
-            .where(
-              and(
-                eq(schema.runs.id, runId),
-                inArray(schema.runs.status, ['queued', 'running']),
-              ),
-            );
-        },
+              await transaction
+                .update(schema.runs)
+                .set(runUpdate)
+                .where(
+                  and(
+                    eq(schema.runs.id, runId),
+                    inArray(schema.runs.status, ['queued', 'running']),
+                  ),
+                );
+            },
+          ),
+        (error, attempt) =>
+          this.logger.warn(
+            `[${runId}] Saving result failed (attempt ${attempt}): ${getErrorMessage(error)}`,
+          ),
       );
       usagePersisted = true;
 
@@ -648,7 +663,9 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
             result.timedOut && !wasCancelled ? 'timeout' : finalStatus,
           // A restart-interrupted run is neither a failure to alert on nor part of a streak.
           cancelled: wasCancelled || wasInterrupted,
-          durationSeconds: Math.round((Date.now() - processStartTime) / 1000),
+          durationSeconds: Math.round(
+            (finishedAt.getTime() - processStartTime) / 1000,
+          ),
           results: [{ success: result.success }],
           jobType: taskData.jobType ?? 'k6',
           location: taskData.location ?? null,

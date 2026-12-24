@@ -62,7 +62,7 @@ export function PrivateAgentFormDialog({
         region,
         networkLabel,
         projectScoped,
-      });
+      }).catch(() => ({ success: false as const, error: "Could not confirm that the Private Agent was registered. Check the list before you try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);

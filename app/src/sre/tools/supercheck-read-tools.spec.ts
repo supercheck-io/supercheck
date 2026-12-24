@@ -6,10 +6,11 @@ jest.mock("@/lib/mcp/tools", () => ({
   registerMcpTools: (server: { registerTool: (...args: unknown[]) => void }, ctx: Record<string, unknown>) => {
     mockContext = ctx;
     for (const entry of mockRegistered) {
-      server.registerTool(entry.name, { description: entry.name, inputSchema: {}, annotations: { readOnlyHint: entry.readOnly } }, entry.handler);
+      server.registerTool(entry.name, { description: entry.name, inputSchema: mockSchema, annotations: { readOnlyHint: entry.readOnly } }, entry.handler);
     }
   },
 }));
+const mockSchema = jest.requireActual<typeof import("zod")>("zod").z.strictObject({});
 const mockCheck = jest.fn(() => true);
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => mockCheck() }));
 jest.mock("./project-status-tools", () => ({

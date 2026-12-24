@@ -6,9 +6,9 @@ import { join, relative, sep } from "node:path";
  * New code uses tokens (text-success, bg-ai/10, TableBadge tones). When you remove raw colours, lower
  * BASELINE to the new count printed by the failure message, never raise it.
  */
-const BASELINE = 559;
+const BASELINE = 529;
 /** Raw neutral greys (text-gray-500, bg-zinc-100, ...) have their own ratchet; use muted-foreground, border, muted, accent. */
-const NEUTRAL_BASELINE = 184;
+const NEUTRAL_BASELINE = 183;
 
 const SRC = join(__dirname, "..");
 const UTILITIES = "text|bg|border|ring|fill|stroke|from|via|to|outline|divide|accent|caret|decoration";
@@ -58,6 +58,12 @@ it("does not add raw palette colours outside the DESIGN.md exemptions", () => {
 
 it("does not add raw neutral greys outside the DESIGN.md exemptions", () => {
   expectWithinBaseline("Raw neutral greys", RAW_NEUTRAL, NEUTRAL_BASELINE);
+});
+
+it("shows error text in the readable destructive colour, never a raw red", () => {
+  const rawRedText = /<p\b[^>]*\btext-red-\d{2,3}\b/;
+  const files = sourceFiles(SRC).filter((file) => !/\.spec\.tsx?$/.test(file) && rawRedText.test(readFileSync(file, "utf8")));
+  expect(files.map((file) => relative(SRC, file))).toEqual([]);
 });
 
 function expectWithinBaseline(label: string, pattern: RegExp, baseline: number) {

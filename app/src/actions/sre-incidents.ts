@@ -22,6 +22,7 @@ import { isActionableAlertForIncident } from "@/lib/alert-escalation";
 import type { SrePostmortem } from "@/db/schema";
 import { z } from "zod";
 import { supportedLiveConnectorTypes } from "@/sre/tools/connector-tools";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 
 import {
   alertHistory,
@@ -39,13 +40,14 @@ import {
   sreInvestigationReports,
   sreInvestigationToolCalls,
   sreServiceDependencies,
-  sreServiceResources,
   sreServices,
   user,
 } from "@/db/schema";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { alertIncidentTitle } from "@/lib/sre/alert-labels";
 import { alertSeverity } from "@/lib/sre/alert-severity";
+import { findServiceForSource } from "@/lib/sre/source-service";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { createLogger } from "@/lib/logger/index";
 import {
   ALERT_CORRELATION_LIMITS,
@@ -82,7 +84,8 @@ import { editIncident } from "@/lib/sre/incident-edit";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { checkSreIncidentUpdateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { isWatchingIncident, watchIncident } from "@/lib/sre/incident-watchers";
-import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { maybeAutoInvestigateOnOpen, type AutoInvestigateResult } from "@/sre/lib/auto-investigate";
+import { getTriageSkippedReason, recordAutoInvestigationRefused } from "@/sre/lib/triage-skipped";
 import { lapsedWriteBlock } from "@/lib/sre/lapsed-org-gate";
 import { createManualIncident, type ManualIncidentInput } from "@/lib/sre/manual-incident";
 import { listIncidentResources, type IncidentResourceView } from "@/lib/sre/incident-resources";
@@ -257,8 +260,12 @@ export type SreIncidentDetail = {
     firedAt: Date;
   }>;
   currentUserId: string;
-  /** The automatic triage finding, shown when no full investigation exists yet. */
+  /** The automatic triage finding, shown when no full investigation exists yet (or only one from before a reopen). */
   triageSummary?: string | null;
+  /** The triage finding is from before the incident was last reopened. */
+  triageBeforeReopen?: boolean;
+  /** Why no AI run started by itself in the current open period, when nothing was analysed yet. */
+  aiSkippedReason?: string | null;
   latestBrief: {
     id: string;
     modelId: string;
@@ -991,12 +998,14 @@ export async function getSreIncidentDetails(
       .orderBy(desc(sreInvestigationRuns.createdAt))
       .limit(1);
 
-    const [triageRun] = latestInvestigation
+    // After a reopen, an earlier investigation does not hide a triage of the new outage.
+    const [triageRun] = latestInvestigation && !beforeReopen(incident, latestInvestigation)
       ? []
       : await db
           .select({
             rootCauseHypothesis: sreInvestigationRuns.rootCauseHypothesis,
             agentStateSnapshot: sreInvestigationRuns.agentStateSnapshot,
+            completedAt: sreInvestigationRuns.completedAt,
           })
           .from(sreIncidents)
           .innerJoin(sreInvestigationRuns, eq(sreInvestigationRuns.id, sreIncidents.triageInvestigationRunId))
@@ -1009,10 +1018,17 @@ export async function getSreIncidentDetails(
             ),
           )
           .limit(1);
+    const triageBeforeReopen = beforeReopen(incident, triageRun);
     const triageSummary =
-      typeof triageRun?.agentStateSnapshot?.summary === "string"
-        ? triageRun.agentStateSnapshot.summary
-        : (triageRun?.rootCauseHypothesis ?? null);
+      latestInvestigation && triageBeforeReopen
+        ? null
+        : typeof triageRun?.agentStateSnapshot?.summary === "string"
+          ? triageRun.agentStateSnapshot.summary
+          : (triageRun?.rootCauseHypothesis ?? null);
+
+    // A failed investigation may be from before the incident was reopened; getTriageSkippedReason looks only at runs since.
+    const analysed = triageSummary || latestInvestigation?.status === "running" || latestInvestigation?.status === "completed";
+    const aiSkippedReason = analysed ? null : await getTriageSkippedReason(incident);
 
     const myFeedback = latestInvestigation
       ? await listMyFeedbackForRun({ userId, organizationId, projectId: project.id }, latestInvestigation.id)
@@ -1192,6 +1208,8 @@ export async function getSreIncidentDetails(
           latestInvestigationCreatedAt: latestInvestigation?.createdAt ?? null,
         },
         triageSummary,
+        triageBeforeReopen,
+        aiSkippedReason,
         latestBrief: latestBrief ?? null,
         latestInvestigation: latestInvestigation
           ? {
@@ -1215,7 +1233,7 @@ export async function getSreIncidentDetails(
             }
           : null,
         latestReportSnapshot: latestReportSnapshot ?? null,
-        evidence,
+        evidence: evidence.map(redactStoredEvidence),
         chatHistory,
         chatHistories,
         toolMetrics: {
@@ -1413,25 +1431,9 @@ export async function createSreIncidentFromAlert(
         sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
       );
 
-      const [mappedService] = sourceId
-        ? await tx
-            .select({ id: sreServices.id })
-            .from(sreServiceResources)
-            .innerJoin(
-              sreServices,
-              eq(sreServiceResources.serviceId, sreServices.id),
-            )
-            .where(
-              and(
-                eq(sreServiceResources.resourceType, sourceType),
-                eq(sreServiceResources.resourceId, sourceId),
-                eq(sreServices.organizationId, organizationId),
-                eq(sreServices.projectId, project.id),
-                eq(sreServices.status, "active"),
-              ),
-            )
-            .limit(1)
-        : [];
+      const mappedService = sourceId
+        ? await findServiceForSource(tx, { organizationId, projectId: project.id, sourceType, sourceId })
+        : undefined;
 
       const [existingAlertEvent] = await tx
         .select({ id: sreAlertEvents.id })
@@ -1839,7 +1841,7 @@ export async function createSreIncidentFromAlert(
     }
 
     // The project's opt-in runs first (as in the background path): SEV1-2 get a full investigation instead of triage.
-    const auto =
+    const auto: AutoInvestigateResult =
       !result.existing && alertStatus !== "resolved"
         ? await maybeAutoInvestigateOnOpen({ organizationId, projectId: project.id, incidentId: result.incident.id, userId }).catch(() => ({ handled: false }))
         : { handled: false };
@@ -1856,6 +1858,17 @@ export async function createSreIncidentFromAlert(
       existingIncident: result.existing,
       alertStatus,
     });
+    // Leave the reason on the incident when neither of them started an AI run.
+    if (triage.attempted) {
+      if (!triage.success) {
+        await recordAutoInvestigationRefused(
+          result.incident.id,
+          triage.status === 402 ? { reason: "billing", message: triage.error } : { reason: triage.reason },
+        );
+      }
+    } else if (!auto.handled) {
+      await recordAutoInvestigationRefused(result.incident.id, triage.reason === "ai_not_configured" ? triage : auto);
+    }
 
     revalidatePath("/incidents");
     revalidatePath(`/incidents/${result.incident.id}`);

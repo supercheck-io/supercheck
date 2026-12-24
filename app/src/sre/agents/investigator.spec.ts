@@ -140,4 +140,28 @@ describe("SRE investigation prompt", () => {
     expect(prompt).not.toContain("Incident opened at");
     expect(prompt).toContain("Omit endAt in live searches");
   });
+
+  it("fits the investigation's prompt budget when every part is at its cap", () => {
+    const long = "x".repeat(2000);
+    const prompt = buildSreInvestigationPrompt({
+      incidentTitle: long,
+      severity: "sev1",
+      status: "investigating",
+      serviceName: "x".repeat(255),
+      serviceId: "018f0000-0000-7000-8000-000000000001",
+      serviceOtelName: long,
+      incidentStartedAt: new Date(),
+      evidenceCount: 500,
+      connectorEvidenceCount: 400,
+      liveConnectorToolsEnabled: true,
+      liveConnectorLines: Array(25).fill(long),
+      storedEvidenceContext: Array(16).fill(long),
+      pastIncidentLines: Array(3).fill(long),
+      feedbackHintLines: Array(3).fill(long),
+      userGuidanceLines: Array(4).fill(long),
+    });
+    const length = `${buildSreInvestigationSystemPrompt()}\n\n${prompt}`.length;
+    expect(length).toBeGreaterThan(40_000);
+    expect(length).toBeLessThan(64_000);
+  });
 });

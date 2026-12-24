@@ -27,8 +27,11 @@ jest.mock("@/components/alerts/notification-provider-form", () => ({
   },
 }));
 jest.mock("@/components/alerts/notification-channels-component", () => ({
-  NotificationChannelsComponent: ({ onEditChannel, providersData }: { onEditChannel: (c: unknown) => void; providersData: unknown[] }) => (
-    <button type="button" onClick={() => onEditChannel(providersData[0])}>edit-first</button>
+  NotificationChannelsComponent: ({ onEditChannel, onDeleteChannel, providersData }: { onEditChannel: (c: unknown) => void; onDeleteChannel: (c: unknown) => void; providersData: unknown[] }) => (
+    <>
+      <button type="button" onClick={() => onEditChannel(providersData[0])}>edit-first</button>
+      <button type="button" onClick={() => onDeleteChannel(providersData[0])}>delete-first</button>
+    </>
   ),
 }));
 
@@ -63,4 +66,13 @@ it("edits with the fetched provider, so hidden secrets keep their maskedFields",
   fireEvent.click(screen.getByRole("button", { name: "edit-first" }));
   const edit = mockFormProps.mock.calls.map(([props]) => props as { initialData?: { maskedFields?: string[] } }).find((props) => props.initialData);
   expect(edit?.initialData?.maskedFields).toEqual(["url", "headers"]);
+});
+
+it("names the channel by its current name in the delete dialog", () => {
+  const provider = { id: "p1", name: "Renamed by API", type: "email", isEnabled: true, createdAt: "2026-11-18T00:00:00Z", config: { name: "Old name" } };
+  useProvidersMock.mockReturnValue({ providers: [provider], isLoading: false, error: null, refetch: jest.fn() });
+  render(<NotificationsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "delete-first" }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Renamed by API");
+  expect(screen.getByRole("alertdialog")).not.toHaveTextContent("Old name");
 });

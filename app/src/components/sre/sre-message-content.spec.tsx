@@ -34,6 +34,11 @@ jest.mock("recharts", () => {
 });
 
 describe("SreMessageContent", () => {
+  it("wraps a long unbroken word inside the message", () => {
+    const { container } = render(<SreMessageContent content={"x".repeat(400)} />);
+    expect(container.firstElementChild).toHaveClass("break-words");
+  });
+
   it("renders common Copilot markdown without exposing raw markers", () => {
     render(
       <SreMessageContent

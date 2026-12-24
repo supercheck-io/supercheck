@@ -17,6 +17,7 @@ import { TestForm } from "./test-form";
 import { ValidationError } from "./validation-error";
 import { Bot, Loader2Icon, ZapIcon, Text, Code2, X } from "lucide-react";
 import { typeText } from "@/lib/type-tones";
+import { isCancellationError } from "@/lib/run-cancellation-marker";
 import * as z from "zod";
 import {
   Tooltip,
@@ -978,13 +979,9 @@ const Playground: React.FC<PlaygroundProps> = ({
                   : null;
 
               // Cancellations are now stored as 'error' status with cancellation info in errorDetails
-              // Check both explicit error field and errorDetails for cancellation keywords
-              const errorDetailsCheck = typeof data.errorDetails === 'string'
-                ? data.errorDetails.toLowerCase()
-                : '';
               const isCancelled =
-                errorDetailsCheck.includes('cancellation') ||
-                errorDetailsCheck.includes('cancelled');
+                typeof data.errorDetails === 'string' &&
+                isCancellationError(data.errorDetails);
 
               const isTerminalStatus =
                 normalizedStatus === "completed" ||
@@ -1573,6 +1570,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                           <Tooltip delayDuration={200}>
                             <TooltipTrigger asChild>
                               <Button
+                                aria-label="Cancel run"
                                 onClick={handleCancelClick}
                                 size="sm"
                                 variant="ghost"

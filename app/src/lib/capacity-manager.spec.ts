@@ -1435,6 +1435,19 @@ describe('Unserved-queue sweep', () => {
   });
   afterEach(() => release.mockRestore());
 
+  it('leaves waiting runs alone in a pass that only confirms the counters', async () => {
+    const { reconcileCapacityCounters } = jest.requireActual('./capacity-manager') as typeof import('./capacity-manager');
+    const job = makeJob();
+    where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1', jobId: 'parent-job' }]) });
+    const queue = makeQueue('k6-just-restarted', { j1: job });
+    const queues = { playwrightQueues: {}, k6Queues: { local: queue } };
+    await reconcileCapacityCounters(queues, true);
+    await reconcileCapacityCounters(queues, true, false);
+    expect(job.remove).not.toHaveBeenCalled();
+    await reconcileCapacityCounters(queues, true);
+    expect(job.remove).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for a second pass before touching a queue with no worker', async () => {
     const job = makeJob();
     where.mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'run-1', jobId: 'parent-job' }]) });

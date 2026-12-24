@@ -14,6 +14,8 @@ const {
   acquireMigrationLock,
   releaseMigrationLock,
   withMigrationTimeouts,
+  LOCK_NOT_AVAILABLE,
+  rethrowLockTimeout,
 } = require("./migration-lock.js");
 const { validatePendingConstraints } = require("./validate-constraints.js");
 const { encryptLegacyWebhookSecrets } = require("./legacy-webhook-secrets.js");
@@ -23,6 +25,11 @@ const MAX_RETRIES = 20;
 const RETRY_DELAY = 2000;
 const MIGRATION_LOCK_NAME = "supercheck-db-migrate-v1";
 const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
+// A schema change that waits for a lock makes every later query on that table wait behind it, so a backup or
+// another long transaction would stall the app that is still running. Give up quickly, let those queries through
+// and try the whole transaction again.
+const TABLE_LOCK_TIMEOUT = "5s";
+const TABLE_LOCK_RETRY_DELAY_MS = 5_000;
 
 // Environment variables with defaults
 const DB_HOST = process.env.DB_HOST || "localhost";
@@ -582,6 +589,7 @@ async function runMigrations(client) {
 
         logSuccess(`Migration ${migrationFile} applied successfully`);
       } catch (err) {
+        rethrowLockTimeout(err);
         logError(`Failed to apply migration ${migrationFile}: ${err.message}`);
         const hint = migrationFailureHint(err);
         if (hint) logError(hint);
@@ -592,6 +600,7 @@ async function runMigrations(client) {
     logSuccess("All migrations completed successfully");
     return true;
   } catch (err) {
+    rethrowLockTimeout(err);
     logError(`Migration error: ${err.message}`);
     return false;
   }
@@ -650,6 +659,7 @@ async function ensurePolarColumns(client) {
           );
           logSuccess(`Added ${column.name} column`);
         } catch (err) {
+          rethrowLockTimeout(err);
           logError(`Failed to add ${column.name}: ${err.message}`);
           return false;
         }
@@ -661,6 +671,7 @@ async function ensurePolarColumns(client) {
     logSuccess("All Polar billing columns verified");
     return true;
   } catch (err) {
+    rethrowLockTimeout(err);
     logError(`Polar column check error: ${err.message}`);
     return false;
   }
@@ -683,16 +694,21 @@ async function ensureBetterAuthApiKeyColumns(client) {
       return true;
     }
 
-    const configIdColumnExists = await client`
-      SELECT EXISTS (
-        SELECT FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'apikey'
-          AND column_name = 'config_id'
-      );
-    `.then((result) => result[0]?.exists);
+    const [configId] = await client`
+      SELECT column_default, is_nullable, to_regclass('public.apikey_config_id_idx') IS NOT NULL AS indexed
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'apikey'
+        AND column_name = 'config_id'
+    `;
 
-    if (!configIdColumnExists) {
+    // This runs on every start. The statements below lock the table even when they change nothing.
+    if (configId?.indexed && configId.is_nullable === "NO" && configId.column_default?.startsWith("'default'")) {
+      logSuccess("Better Auth API key columns verified");
+      return true;
+    }
+
+    if (!configId) {
       log("Adding missing config_id column to apikey table");
       await client`
         ALTER TABLE "apikey"
@@ -726,6 +742,7 @@ async function ensureBetterAuthApiKeyColumns(client) {
     logSuccess("Better Auth API key columns verified");
     return true;
   } catch (err) {
+    rethrowLockTimeout(err);
     logError(`Better Auth API key column check error: ${err.message}`);
     return false;
   }
@@ -788,6 +805,7 @@ async function runSeeds(client) {
     logSuccess("Database seeds completed successfully");
     return true;
   } catch (err) {
+    rethrowLockTimeout(err);
     logError(`Seeding error: ${err.message}`);
     return false;
   }
@@ -838,6 +856,45 @@ async function verifyPlanLimitsSeeded(client) {
     logError(`Plan limits verification error: ${err.message}`);
     return false;
   }
+}
+
+// The critical schema/seed sequence, serialized across all app Pods by the advisory lock that `client` holds.
+// Do not move individual calls out of this lock without proving they are read-only and safe during a
+// concurrent rollout. Throws on a table lock timeout, so the caller can roll back and try again.
+async function applySchemaAndSeeds(client) {
+  // An operator's own limit on the connection wins.
+  await client`
+    SELECT set_config('lock_timeout', ${TABLE_LOCK_TIMEOUT}, true) WHERE current_setting('lock_timeout') = '0'
+  `;
+
+  if (!(await runMigrations(client))) return false;
+
+  // Ensure Better Auth v1.6 api-key schema drift is repaired
+  if (!(await ensureBetterAuthApiKeyColumns(client))) {
+    logError("Failed to ensure Better Auth API key columns exist");
+    return false;
+  }
+
+  if (!(await verifyMigrations(client))) return false;
+
+  // Ensure Polar columns exist (critical for subscription flow)
+  if (!(await ensurePolarColumns(client))) {
+    logError("Failed to ensure Polar columns exist");
+    return false;
+  }
+
+  // Seeds are idempotent - safe to run multiple times
+  if (!(await runSeeds(client))) {
+    logError("CRITICAL: Database seeding failed.");
+    return false;
+  }
+
+  // Verify plan_limits are seeded (CRITICAL - app cannot function without this)
+  if (!(await verifyPlanLimitsSeeded(client))) {
+    logError("CRITICAL: plan_limits table is empty after seeding.");
+    return false;
+  }
+  return true;
 }
 
 // Main function
@@ -913,69 +970,49 @@ async function main() {
       }
     }
 
-    migrationLockClient = await acquireMigrationLock(
-      postgres,
-      TARGET_DATABASE_URL,
-      {
-        lockName: MIGRATION_LOCK_NAME,
-        timeoutMs: MIGRATION_LOCK_TIMEOUT_MS,
-        log,
-        logSuccess,
-        logError,
-        onnotice: onNotice,
-      },
-    );
-    if (!migrationLockClient) {
-      process.exitCode = 1;
-      return;
+    const deadline = Date.now() + MIGRATION_LOCK_TIMEOUT_MS;
+    let retrying = false;
+    while (!migrationCompleted) {
+      deferredMigrations.length = 0;
+      migrationWarnings.length = 0;
+      migrationLockClient = await acquireMigrationLock(
+        postgres,
+        TARGET_DATABASE_URL,
+        {
+          lockName: MIGRATION_LOCK_NAME,
+          timeoutMs: MIGRATION_LOCK_TIMEOUT_MS,
+          log,
+          logSuccess,
+          logError,
+          onnotice: onNotice,
+        },
+      );
+      if (!migrationLockClient) {
+        process.exitCode = 1;
+        return;
+      }
+
+      try {
+        // Pause while holding the advisory lock: other starting apps would otherwise take turns blocking the table.
+        if (retrying) await new Promise((resolve) => setTimeout(resolve, TABLE_LOCK_RETRY_DELAY_MS));
+        if (!(await applySchemaAndSeeds(migrationLockClient))) {
+          process.exitCode = 1;
+          return;
+        }
+        migrationCompleted = true;
+      } catch (err) {
+        if (err?.code !== LOCK_NOT_AVAILABLE) throw err;
+        if (Date.now() + TABLE_LOCK_RETRY_DELAY_MS > deadline) {
+          logError("A table stayed in use by another transaction, for example a backup. Nothing was changed; start the app again when it has finished.");
+          throw err;
+        }
+        logWarning(`A table is in use by another transaction, for example a backup. Nothing was changed; trying again in ${TABLE_LOCK_RETRY_DELAY_MS / 1000} seconds.`);
+        await releaseMigrationLock(migrationLockClient, { logSuccess });
+        migrationLockClient = undefined;
+        retrying = true;
+      }
     }
 
-    // The critical schema/seed sequence is serialized across all app Pods.
-    // Do not move individual calls out of this lock without proving they are
-    // read-only and safe during a concurrent rollout.
-    // Step 3: Run migrations
-    if (!(await runMigrations(migrationLockClient))) {
-      process.exitCode = 1;
-      return;
-    }
-
-    // Step 3.5: Ensure Better Auth v1.6 api-key schema drift is repaired
-    if (!(await ensureBetterAuthApiKeyColumns(migrationLockClient))) {
-      logError("Failed to ensure Better Auth API key columns exist");
-      process.exitCode = 1;
-      return;
-    }
-
-    // Step 4: Verify migrations
-    if (!(await verifyMigrations(migrationLockClient))) {
-      process.exitCode = 1;
-      return;
-    }
-
-    // Step 4.5: Ensure Polar columns exist (critical for subscription flow)
-    if (!(await ensurePolarColumns(migrationLockClient))) {
-      logError("Failed to ensure Polar columns exist");
-      process.exitCode = 1;
-      return;
-    }
-
-    // Step 5: Run database seeds (idempotent - safe to run multiple times)
-    log("Running database seeds...");
-    if (!(await runSeeds(migrationLockClient))) {
-      logError("CRITICAL: Database seeding failed.");
-      process.exitCode = 1;
-      return;
-    }
-
-    // Step 6: Verify plan_limits are seeded (CRITICAL - app cannot function without this)
-    log("Verifying plan_limits seeding...");
-    if (!(await verifyPlanLimitsSeeded(migrationLockClient))) {
-      logError("CRITICAL: plan_limits table is empty after seeding.");
-      process.exitCode = 1;
-      return;
-    }
-
-    migrationCompleted = true;
     logSuccess("Database migration process completed successfully");
   } catch (err) {
     logError(`Unexpected error: ${err.message}`);

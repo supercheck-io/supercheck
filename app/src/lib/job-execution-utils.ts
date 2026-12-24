@@ -127,12 +127,7 @@ export async function prepareJobTestScripts(
       continue;
     }
 
-    if (!test.script) {
-      console.error(`${prefix} No script found for test ${test.id}, skipping.`);
-      continue;
-    }
-
-    // Decode the base64 script
+    // A test without a script is sent too: the worker reports it as not run instead of the job passing without it.
     const decodedScript = await decodeTestScript(test.script);
     const testName = test.title || `Test ${test.id}`;
     
@@ -144,7 +139,7 @@ export async function prepareJobTestScripts(
     });
   }
 
-  if (testScripts.length === 0) {
+  if (!testScripts.some((test) => test.script)) {
     throw new Error("No valid test scripts found after processing");
   }
 

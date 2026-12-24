@@ -15,6 +15,7 @@ import { hashApiKey } from "@/lib/security/api-key-hash";
 import { db } from "@/utils/db";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { requeueInterruptedJobs } from "@/lib/sre/private-agent-job-requeue";
 const privateAgentInputSchema = z.object({
   name: z.string().trim().min(1, "Title is required").max(100),
   region: z.string().trim().max(50).optional().nullable(),
@@ -280,6 +281,13 @@ export async function rotatePrivateAgentToken(input: z.infer<typeof privateAgent
         .update(privateAgentCredentials)
         .set({ revokedAt: now, revocationReason: "rotated", revokedByUserId: context.userId })
         .where(and(eq(privateAgentCredentials.privateAgentId, current.id), isNull(privateAgentCredentials.revokedAt)));
+
+      // The old agent can no longer return these results; the new one takes the jobs instead of waiting for the lease to end.
+      await requeueInterruptedJobs(
+        tx,
+        and(eq(privateAgentJobs.privateAgentId, current.id), inArray(privateAgentJobs.status, ["leased", "running"])),
+        now,
+      );
 
       return updated;
     });

@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 
 const mockDuplicateNameError = jest.fn();
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/name-conflict", () => ({ duplicateNameError: (...a: unknown[]) => mockDuplicateNameError(...a) }));
 jest.mock("@/utils/db", () => ({
   db: {
@@ -47,6 +48,7 @@ jest.mock("@/lib/server-actions/update-job", () => {
 import { updateJob } from "@/lib/server-actions/update-job";
 import { CLOUD_RUN_FAILURE_REASON } from "@/lib/run-failure-reason";
 import { GET, POST, PUT } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 
 const { db: mockDb } = jest.requireMock("@/utils/db") as {
   db: {
@@ -479,6 +481,27 @@ describe("Jobs route regressions", () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error).toContain("exactly one");
     expect(mockDb.transaction).not.toHaveBeenCalled();
+  });
+
+  it("POST /api/jobs records who created the job", async () => {
+    const chain: Record<string, unknown> = {};
+    for (const method of ["from", "where", "orderBy", "limit"]) chain[method] = () => chain;
+    chain.then = (resolve: (v: unknown[]) => unknown) => Promise.resolve([{ id: TEST_ID, type: "browser" }]).then(resolve);
+    mockDb.select.mockReturnValue(chain);
+    mockDb.transaction.mockResolvedValue(undefined);
+
+    const response = await POST(new NextRequest("http://localhost/api/jobs", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Nightly", tests: [{ id: TEST_ID }] }),
+    }));
+
+    expect(response.status).toBe(200);
+    const { job } = await response.json();
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
+      userId: "user-1", organizationId: "org-1", action: "job_created", resourceId: job.id,
+      metadata: expect.objectContaining({ jobName: "Nightly", testsCount: 1 }),
+    }));
   });
 
   describe("POST /api/jobs input rules", () => {

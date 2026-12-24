@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -116,6 +116,16 @@ type SettingsTabProps = {
   canUpdate: boolean;
   statusPageDomain?: string;
   statusPageCnameTarget?: string;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+// What "Reset" stores, and what a page without own colors shows.
+const DEFAULT_COLORS = {
+  cssGreens: "#2ecc71",
+  cssYellows: "#f1c40f",
+  cssOranges: "#e67e22",
+  cssBlues: "#3498db",
+  cssReds: "#e74c3c",
 };
 
 // #rgb or #rrggbb; saved as the 6-digit form.
@@ -164,6 +174,26 @@ const settingsSchema = z.object({
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
 
+const toFormValues = (page: StatusPage): SettingsFormValues => ({
+  name: page.name,
+  headline: page.headline || "",
+  pageDescription: page.pageDescription || "",
+  supportUrl: getStatusPageSupportContactInputValue(page.supportUrl),
+  customDomain: page.customDomain || "",
+  allowPageSubscribers: page.allowPageSubscribers ?? true,
+  allowEmailSubscribers: page.allowEmailSubscribers ?? true,
+  allowWebhookSubscribers: page.allowWebhookSubscribers ?? true,
+  allowSlackSubscribers: page.allowSlackSubscribers ?? true,
+  allowIncidentSubscribers: page.allowIncidentSubscribers ?? true,
+  allowRssFeed: page.allowRssFeed ?? true,
+  cssGreens: page.cssGreens || DEFAULT_COLORS.cssGreens,
+  cssYellows: page.cssYellows || DEFAULT_COLORS.cssYellows,
+  cssOranges: page.cssOranges || DEFAULT_COLORS.cssOranges,
+  cssBlues: page.cssBlues || DEFAULT_COLORS.cssBlues,
+  cssReds: page.cssReds || DEFAULT_COLORS.cssReds,
+  language: page.language || "en",
+});
+
 const normalizeHostname = (value: string): string => {
   return value.trim().toLowerCase().replace(/\.$/, "");
 };
@@ -208,6 +238,7 @@ export function SettingsTab({
   canUpdate,
   statusPageDomain,
   statusPageCnameTarget,
+  onDirtyChange,
 }: SettingsTabProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -238,29 +269,32 @@ export function SettingsTab({
     resetField,
     reset,
     setError,
-    formState: { isSubmitting, isDirty, errors },
+    formState: { isSubmitting, isDirty, dirtyFields, errors },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
-    defaultValues: {
-      name: statusPage.name,
-      headline: statusPage.headline || "",
-      pageDescription: statusPage.pageDescription || "",
-      supportUrl: getStatusPageSupportContactInputValue(statusPage.supportUrl),
-      customDomain: statusPage.customDomain || "",
-      allowPageSubscribers: statusPage.allowPageSubscribers ?? true,
-      allowEmailSubscribers: statusPage.allowEmailSubscribers ?? true,
-      allowWebhookSubscribers: statusPage.allowWebhookSubscribers ?? true,
-      allowSlackSubscribers: statusPage.allowSlackSubscribers ?? true,
-      allowIncidentSubscribers: statusPage.allowIncidentSubscribers ?? true,
-      allowRssFeed: statusPage.allowRssFeed ?? true,
-      cssGreens: statusPage.cssGreens || "#2ecc71",
-      cssYellows: statusPage.cssYellows || "#f1c40f",
-      cssOranges: statusPage.cssOranges || "#e67e22",
-      cssBlues: statusPage.cssBlues || "#3498db",
-      cssReds: statusPage.cssReds || "#e74c3c",
-      language: statusPage.language || "en",
-    },
+    defaultValues: toFormValues(statusPage),
   });
+
+  // The stored values the form shows. A save sends them for its fields, so a newer value is not overwritten unseen.
+  const loaded = useRef(statusPage);
+  const storeSaved = (saved: Partial<StatusPage>) => {
+    loaded.current = { ...loaded.current, ...saved };
+    queryClient.setQueryData<StatusPageDetailResponse>(
+      ["statusPage", statusPage.id, "detail"],
+      (current) =>
+        current && {
+          ...current,
+          statusPage: { ...current.statusPage, ...saved },
+        },
+    );
+  };
+  // While nothing is typed the form follows the stored page: the first render can come from an old cache.
+  useEffect(() => {
+    if (isDirty || loaded.current === statusPage) return;
+    loaded.current = statusPage;
+    reset(toFormValues(statusPage));
+  }, [isDirty, statusPage, reset]);
+  useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange]);
 
   const customDomainValue = watch("customDomain");
   const domainOwnership = getStatusPageDomainOwnershipRecord(
@@ -285,12 +319,10 @@ export function SettingsTab({
 
   const onSubmit = async (data: SettingsFormValues) => {
     try {
-      const submittedHeadline = data.headline?.trim() ?? "";
-      const submittedDescription = data.pageDescription?.trim() ?? "";
-      const submittedSupportUrl = data.supportUrl?.trim() ?? "";
       const submittedCustomDomain = data.customDomain?.trim().toLowerCase() ?? "";
       const submittedDomainChanged =
-        (submittedCustomDomain || null) !== (statusPage.customDomain || null);
+        !!dirtyFields.customDomain &&
+        (submittedCustomDomain || null) !== (loaded.current.customDomain || null);
 
       // A full hostname is checked only when the domain changes, so an older one-word value never blocks other saves.
       if (submittedDomainChanged && submittedCustomDomain && !submittedCustomDomain.includes(".")) {
@@ -308,49 +340,30 @@ export function SettingsTab({
         return;
       }
 
+      // Only what was changed here, so a save never puts back older values of the other fields.
+      const changed = (Object.keys(dirtyFields) as (keyof SettingsFormValues)[]).filter(
+        (key) => dirtyFields[key] && (key !== "customDomain" || submittedDomainChanged),
+      );
+      const pickChanged = <T extends object>(values: T) =>
+        Object.fromEntries(changed.map((key) => [key, values[key as keyof T]])) as Partial<T>;
+
       const result = await updateStatusPageSettings({
         statusPageId: statusPage.id,
-        ...data,
-        headline: submittedHeadline,
-        pageDescription: submittedDescription,
-        supportUrl: submittedSupportUrl,
-        customDomain: submittedDomainChanged ? submittedCustomDomain : undefined,
-        language: data.language,
+        ...pickChanged(data),
+        expected: pickChanged(loaded.current),
       }, openedProjectId);
 
       if (result.success) {
-        const normalizedLanguage = data.language || "en";
-        const normalizedHeadline = submittedHeadline || null;
-        const normalizedDescription = submittedDescription || null;
-        const normalizedSupportUrl =
-          normalizeStatusPageSupportContact(submittedSupportUrl);
-        const supportUrlInputValue =
-          getStatusPageSupportContactInputValue(normalizedSupportUrl);
-        const normalizedCustomDomain = submittedCustomDomain || null;
-
-        queryClient.setQueryData<StatusPageDetailResponse>(
-          ["statusPage", statusPage.id, "detail"],
-          (current) => {
-            if (!current) return current;
-
-            const domainChanged =
-              normalizedCustomDomain !== current.statusPage.customDomain;
-
-            return {
-              ...current,
-              statusPage: {
-                ...current.statusPage,
-                name: data.name,
-                headline: normalizedHeadline,
-                pageDescription: normalizedDescription,
-                language: normalizedLanguage,
-                supportUrl: normalizedSupportUrl,
-                customDomain: normalizedCustomDomain,
-                ...(domainChanged ? { customDomainVerified: false } : {}),
-              },
-            };
-          },
-        );
+        storeSaved({
+          ...pickChanged({
+            ...data,
+            headline: data.headline || null,
+            pageDescription: data.pageDescription || null,
+            supportUrl: normalizeStatusPageSupportContact(data.supportUrl ?? ""),
+            customDomain: submittedCustomDomain || null,
+          }),
+          ...(submittedDomainChanged ? { customDomainVerified: false } : {}),
+        });
 
         await queryClient.invalidateQueries({
           queryKey: ["statusPage", statusPage.id, "detail"],
@@ -361,14 +374,7 @@ export function SettingsTab({
         if (submittedDomainChanged) {
           setDnsOpen(Boolean(submittedCustomDomain));
         }
-        reset({
-          ...data,
-          headline: normalizedHeadline ?? "",
-          pageDescription: normalizedDescription ?? "",
-          supportUrl: supportUrlInputValue,
-          customDomain: normalizedCustomDomain ?? "",
-          language: normalizedLanguage,
-        });
+        reset(toFormValues(loaded.current));
         router.refresh();
       } else {
         // A held hostname is claimed by adding the TXT record first: show the records and say so.
@@ -420,11 +426,8 @@ export function SettingsTab({
         toast.success("Branding reset to defaults");
         // The reset persists immediately, so update each color's baseline
         // without clearing unsaved edits in other fields.
-        resetField("cssGreens", { defaultValue: "#2ecc71" });
-        resetField("cssYellows", { defaultValue: "#f1c40f" });
-        resetField("cssOranges", { defaultValue: "#e67e22" });
-        resetField("cssBlues", { defaultValue: "#3498db" });
-        resetField("cssReds", { defaultValue: "#e74c3c" });
+        storeSaved({ ...DEFAULT_COLORS, faviconLogo: null, transactionalLogo: null });
+        for (const { name } of brandColors) resetField(name, { defaultValue: DEFAULT_COLORS[name] });
 
         // Reset logo and favicon URLs
         setLogoUrl(null);
@@ -468,8 +471,10 @@ export function SettingsTab({
 
         if (type === "logo") {
           setLogoUrl(result.url);
+          storeSaved({ transactionalLogo: result.url });
         } else {
           setFaviconUrl(result.url);
+          storeSaved({ faviconLogo: result.url });
         }
 
         router.refresh();

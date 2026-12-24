@@ -12,7 +12,7 @@ import {
   buildSreInvestigationPrompt,
   buildSreInvestigationSystemPrompt,
 } from "@/sre/agents/investigator";
-import { runSreAgent, SreAgentEmptyResponseError, SreAgentIncompleteResponseError } from "@/sre/lib/agent-runner";
+import { runSreAgent, SreAgentEmptyResponseError, SreAgentIncompleteResponseError, type SreAgentUsage } from "@/sre/lib/agent-runner";
 import {
   confidenceNotificationDetail,
   findingEmailDetail,
@@ -58,6 +58,13 @@ import { logAuditEvent } from "@/lib/audit-logger";
 const NATIVE_EVIDENCE_TIMEOUT_MS = 15_000;
 const NATIVE_EVIDENCE_FRESH_MS = 10 * 60 * 1000;
 
+/** The model answered with JSON that is not a valid report. */
+class UnreadableInvestigationError extends Error {
+  constructor(readonly usage?: SreAgentUsage) {
+    super("Investigation output failed validation");
+  }
+}
+
 const investigationLogger = createLogger({
   module: "sre-investigation-runner",
 }) as {
@@ -94,7 +101,7 @@ export type RunSreIncidentInvestigationResult =
 /** The incident row startSreIncidentInvestigation loads (with evidence counts) and hands to the executor. */
 export type InvestigationIncident = Pick<
   typeof sreIncidents.$inferSelect,
-  "id" | "title" | "severity" | "status" | "primaryServiceId" | "createdAt"
+  "id" | "title" | "severity" | "status" | "primaryServiceId" | "createdAt" | "reopenedAt"
 > & {
   primaryServiceName: string | null;
   evidenceCount: number;
@@ -127,6 +134,7 @@ export async function startSreIncidentInvestigation(
       status: sreIncidents.status,
       primaryServiceId: sreIncidents.primaryServiceId,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
       primaryServiceName: sreServices.name,
       evidenceCount: sql<number>`count(${sreEvidenceItems.id})::int`,
       connectorEvidenceCount: sql<number>`count(${sreEvidenceItems.id}) filter (where ${sreEvidenceItems.sourceType} != 'native')::int`,
@@ -151,6 +159,7 @@ export async function startSreIncidentInvestigation(
       sreIncidents.status,
       sreIncidents.primaryServiceId,
       sreIncidents.createdAt,
+      sreIncidents.reopenedAt,
       sreServices.name,
     )
     .limit(1);
@@ -356,7 +365,8 @@ export async function executeSreIncidentInvestigation(
         status: incident.status,
         serviceName: incident.primaryServiceName,
         serviceId: incident.primaryServiceId,
-        incidentStartedAt: incident.createdAt,
+        // A reopened incident is a new outage: live searches must not go back to the first one.
+        incidentStartedAt: incident.reopenedAt ?? incident.createdAt,
         serviceOtelName: liveConnectors?.primaryService?.otelServiceName,
         liveConnectorLines: liveConnectors?.connectors
           .filter((connector) => connector.type !== "mcp")
@@ -379,6 +389,8 @@ export async function executeSreIncidentInvestigation(
       budget: {
         maxSteps: liveConnectorsEnabled ? 8 : 5,
         maxOutputTokens: 3000,
+        // Every part of the prompt has its own cap; together they stay below this, so a full incident never fails here.
+        maxPromptChars: 64_000,
         timeoutMs: 90_000,
       },
       finalStepWithoutTools: true,
@@ -415,16 +427,14 @@ export async function executeSreIncidentInvestigation(
     const parsed = parseInvestigationOutput(result.text, new Set(evidenceRows.map((row) => row.id)));
     // Schema failure degrades to the plain report: no hypotheses, no confidence.
     const structured = parsed.ok ? parsed.output : null;
-    // A JSON answer that failed validation must not be shown to responders as if it were a report.
-    const unreadable = !structured && /^\s*(```(?:json)?\s*)?\{/.test(result.text);
+    // A JSON answer that failed validation is not a report: the run fails, so it is not billed and can be retried.
+    if (!structured && /^\s*(```(?:json)?\s*)?\{/.test(result.text)) throw new UnreadableInvestigationError(result.usage);
     // A capped run answered from partial evidence: say so, and never let it set the incident's cause or confidence.
     const partial = result.stepLimitReached === true;
     const partialPrefix = partial ? "Partial: step limit reached. " : "";
     const reportText = partialPrefix + (structured
       ? formatInvestigationMarkdown(structured)
-      : unreadable
-        ? "The investigation finished, but its result could not be validated. Run it again for a structured report."
-        : result.text);
+      : result.text);
     const headline = (structured?.conclusion ? partialPrefix + structured.conclusion : reportText).slice(0, 2000);
     const confidence = structured && !partial ? structured.confidence.toFixed(4) : null;
 
@@ -473,8 +483,8 @@ export async function executeSreIncidentInvestigation(
       await tx
         .update(sreIncidents)
         .set({
-          // Keep the last readable conclusion when this run's output was unreadable.
-          ...(unreadable || partial ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
+          // A partial run never replaces the last full conclusion.
+          ...(partial ? {} : { rootCauseSummary: headline, confidenceScore: confidence }),
           updatedAt: new Date(),
         })
         .where(
@@ -532,6 +542,7 @@ export async function executeSreIncidentInvestigation(
       : finishReason === "content-filter" ? "content_filter"
       : error instanceof SreDailyTokenLimitError ? (error.unavailable ? "limit_unavailable" : "daily_limit")
       : error instanceof SreAgentEmptyResponseError ? "empty_response"
+      : error instanceof UnreadableInvestigationError ? "invalid_output"
       : error !== null && typeof error === "object" && "name" in error && error.name === "TimeoutError" ? "timed_out"
       : "provider_error";
     const errorMessage = errorCode === "step_limit_exceeded"
@@ -542,6 +553,8 @@ export async function executeSreIncidentInvestigation(
           ? "The AI provider filtered the investigation response. Review the evidence before trying again."
           : errorCode === "empty_response"
             ? "The AI provider returned no investigation report. Try again."
+          : errorCode === "invalid_output"
+            ? "The AI result could not be read as a report. Try again."
             : errorCode === "limit_unavailable"
               ? "AI usage limit check is temporarily unavailable. Please try again shortly."
             : errorCode === "daily_limit"
@@ -555,7 +568,7 @@ export async function executeSreIncidentInvestigation(
         .set({
           status: "failed",
           // A run that hit its token or step limit still used tokens; the agent error carries them.
-          ...(error instanceof SreAgentIncompleteResponseError || error instanceof SreAgentEmptyResponseError
+          ...(error instanceof SreAgentIncompleteResponseError || error instanceof SreAgentEmptyResponseError || error instanceof UnreadableInvestigationError
             ? {
                 promptTokens: error.usage?.inputTokens ?? null,
                 completionTokens: error.usage?.outputTokens ?? null,

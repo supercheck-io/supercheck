@@ -7,7 +7,7 @@ import { tests, runs } from "@/db/schema";
 import { publicRunFailureReason } from "@/lib/run-failure-reason";
 import { runHasReport } from "@/lib/run-report";
 import { getQueueEventHub, NormalizedQueueEvent } from "@/lib/queue-event-hub";
-import { AuthError, requireAuthContext } from "@/lib/auth-context";
+import { authErrorStatus, requireAuthContext } from "@/lib/auth-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import {
   fetchEventStatusReport,
@@ -78,7 +78,7 @@ export async function GET(request: Request) {
     projectContext = await requireAuthContext();
   } catch (error) {
     // 401 when unauthenticated, 403 when signed in but not permitted.
-    const forbidden = error instanceof AuthError && error.status === 403;
+    const forbidden = authErrorStatus(error) === 403;
     return NextResponse.json(
       { error: forbidden ? "Forbidden" : "Unauthorized" },
       { status: forbidden ? 403 : 401 }

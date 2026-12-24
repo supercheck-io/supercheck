@@ -260,3 +260,53 @@ it("names the priority select", () => {
   expect(screen.getByRole("combobox", { name: "Priority" })).toBeInTheDocument();
   client.clear();
 });
+
+it("sends the loaded version and shows a refusal; after its own save it sends that save's version", async () => {
+  mockUserRole = "project_editor";
+  toastError.mockClear();
+  (updateRequirement as jest.Mock).mockReset();
+  (getLinkedTests as jest.Mock).mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RequirementForm mode="edit" updatedAt={new Date("2026-01-01T00:00:00.000Z")} defaultValues={{ id: "req-1", title: "Login works", priority: "medium" }} />
+    </QueryClientProvider>,
+  );
+  const save = async () => {
+    const button = await screen.findByRole("button", { name: /save changes/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+  };
+  const sent = (call: number) => (updateRequirement as jest.Mock).mock.calls[call][0].expectedUpdatedAt;
+
+  (updateRequirement as jest.Mock).mockResolvedValueOnce({ success: false, error: "Requirement changed since you opened it — reload" });
+  await save();
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith("Failed to save requirement", { description: "Requirement changed since you opened it — reload" }));
+  expect(sent(0)).toBe("2026-01-01T00:00:00.000Z");
+
+  // The requirement is saved, its tags are not: the form stays open for a retry.
+  (updateRequirement as jest.Mock).mockResolvedValue({ success: true, updatedAt: "2026-01-02T00:00:00.000Z" });
+  mockSaveRequirementTags.mockRejectedValueOnce(new Error("tags failed"));
+  fireEvent.click(screen.getByRole("button", { name: "Select tag" }));
+  await save();
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith("Requirement saved, but its tags could not be saved", expect.anything()));
+  await save();
+  await waitFor(() => expect(updateRequirement).toHaveBeenCalledTimes(3));
+  expect(sent(2)).toBe("2026-01-02T00:00:00.000Z");
+  client.clear();
+});
+
+it.each(["create", "edit"] as const)("keeps the %s button off for a viewer and says why", async (mode) => {
+  mockUserRole = "project_viewer";
+  (getLinkedTests as jest.Mock).mockResolvedValue([]);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RequirementForm mode={mode} defaultValues={mode === "edit" ? { id: "req-1", title: "Login works", priority: "medium" } : undefined} />
+    </QueryClientProvider>,
+  );
+  const button = await screen.findByRole("button", { name: mode === "create" ? "Create Requirement" : "Save Changes" });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("title", `Insufficient permissions to ${mode} requirements`);
+  client.clear();
+});
