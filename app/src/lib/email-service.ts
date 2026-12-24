@@ -83,7 +83,8 @@ const isServerFailure = (error: unknown) => CONNECTION_ERROR_CODES.has((error as
 function wasNotDelivered(error: unknown): boolean {
   const { responseCode, code, message } = (error ?? {}) as { responseCode?: number; code?: string; message?: string };
   if (typeof responseCode === "number" && responseCode >= 400) return true;
-  if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "ETLS"].includes(code ?? "")) return true;
+  // EMESSAGE: refused by the server, or before sending for its size.
+  if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "EMESSAGE", "ETLS"].includes(code ?? "")) return true;
   // The last one is nodemailer's pool giving up on a message it never handed over.
   return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed/.test(message ?? "");
 }

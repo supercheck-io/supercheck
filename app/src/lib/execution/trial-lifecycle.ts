@@ -698,41 +698,40 @@ export async function sendTrialReminders(options: {
         );
 
     for (const entry of due) {
-      // A subscriber does not need trial reminders; record it so it is not reconsidered.
-      if (hasPaidAccess(entry, now)) {
-        await markSent(entry.organizationId);
-        continue;
-      }
-      const owners = await database
-        .select({
-          id: user.id,
-          email: user.email,
-          role: member.role,
-          optedOut: sql<boolean>`EXISTS (SELECT 1 FROM ${emailOptOuts} WHERE ${emailOptOuts.userId} = ${user.id})`,
-        })
-        .from(member)
-        .innerJoin(user, eq(user.id, member.userId))
-        .where(
-          and(
-            eq(member.organizationId, entry.organizationId),
-            inArray(member.role, ["org_owner", "org_admin"]),
-            eq(user.emailVerified, true),
-            or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
-          ),
-        );
-      // Owners first; when none has a verified address, the admins hear about the trial instead.
-      const owned = owners.filter((owner) => owner.role === "org_owner");
-      // The tip honours the opt-out; emails about the trial and usage do not. Applied after choosing owners or
-      // admins, so an owner's opt-out does not pass the tip on to the admins.
-      const chosen = (owned.length ? owned : owners).filter((owner) => kind !== "day3Tip" || !owner.optedOut);
-      const recipients = [...new Set(chosen.map((owner) => owner.email))];
-      if (recipients.length === 0) {
-        await markSent(entry.organizationId);
-        continue;
-      }
-      let delivered = false;
       try {
-        delivered = await options.deliver({
+        // A subscriber does not need trial reminders; record it so it is not reconsidered.
+        if (hasPaidAccess(entry, now)) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const owners = await database
+          .select({
+            id: user.id,
+            email: user.email,
+            role: member.role,
+            optedOut: sql<boolean>`EXISTS (SELECT 1 FROM ${emailOptOuts} WHERE ${emailOptOuts.userId} = ${user.id})`,
+          })
+          .from(member)
+          .innerJoin(user, eq(user.id, member.userId))
+          .where(
+            and(
+              eq(member.organizationId, entry.organizationId),
+              inArray(member.role, ["org_owner", "org_admin"]),
+              eq(user.emailVerified, true),
+              or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
+            ),
+          );
+        // Owners first; when none has a verified address, the admins hear about the trial instead.
+        const owned = owners.filter((owner) => owner.role === "org_owner");
+        // The tip honours the opt-out; emails about the trial and usage do not. Applied after choosing owners or
+        // admins, so an owner's opt-out does not pass the tip on to the admins.
+        const chosen = (owned.length ? owned : owners).filter((owner) => kind !== "day3Tip" || !owner.optedOut);
+        const recipients = [...new Set(chosen.map((owner) => owner.email))];
+        if (recipients.length === 0) {
+          await markSent(entry.organizationId);
+          continue;
+        }
+        const delivered = await options.deliver({
           kind,
           organizationId: entry.organizationId,
           organizationName: entry.name,
@@ -749,13 +748,13 @@ export async function sendTrialReminders(options: {
             ? { optOutUserIds: Object.fromEntries(owners.map((owner) => [owner.email, owner.id])) }
             : {}),
         });
+        if (!delivered) continue;
+        await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
+        result[kind] += 1;
       } catch (error) {
         // One account's failure must not hold up everyone else's emails.
         console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");
       }
-      if (!delivered) continue;
-      await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
-      result[kind] += 1;
     }
   }
 

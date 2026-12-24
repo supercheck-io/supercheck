@@ -631,6 +631,25 @@ describe("sendTrialReminders", () => {
     log.mockRestore();
   });
 
+  it("still emails the others when one account's owners cannot be read", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { database, sets } = build({ welcome: [entry({ organizationId: "bad" }), entry()], ended: [entry()] });
+    const select = (database as unknown as { select: jest.Mock }).select;
+    const read = select.getMockImplementation()!;
+    let failed = false;
+    select.mockImplementation((fields: Record<string, unknown>) => {
+      if (!failed && "role" in fields) {
+        failed = true;
+        throw new Error("db down");
+      }
+      return read(fields);
+    });
+    const deliver = jest.fn().mockResolvedValue(true);
+    await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome: 1, ended: 1 });
+    expect(sets).toHaveLength(2);
+    log.mockRestore();
+  });
+
   it("keeps a reminder due when it could not be delivered, so the next run retries it", async () => {
     const { database, sets } = build({ welcome: [entry()] });
     const deliver = jest.fn().mockResolvedValue(false);
