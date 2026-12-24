@@ -689,10 +689,21 @@ describe("updates", () => {
     const series = await createMaintenanceWindow(actor, { ...oneOff(-2), recurrence: "daily" }, "api");
     if (!series.ok) throw new Error(series.error);
     const later = oneOff(offset);
-    const refused = "This window is in progress. End it before moving its start.";
+    const refused = "This window is in progress. End it before changing its schedule.";
     expect(await updateMaintenanceWindow(actor, series.window.id, { startsOn: later.startsOn, localStartTime: later.localStartTime, ...extra }))
       .toEqual({ ok: false, code: "invalid", error: refused, fieldErrors: { startsOn: refused } });
     expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { recurrence: "daily", state: "scheduled" } });
+    expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
+  });
+
+  it.each([
+    ["renamed", () => ({ title: "Renamed" })],
+    ["moved to a start that has passed", () => ({ localStartTime: oneOff(-30).localStartTime, startsOn: oneOff(-30).startsOn })],
+  ])("keeps an ended occurrence over when its series is %s", async (_name, edit) => {
+    const series = await createMaintenanceWindow(actor, { ...oneOff(-60), durationMinutes: 120, recurrence: "daily" }, "api");
+    if (!series.ok) throw new Error(series.error);
+    expect(await endMaintenanceWindow(actor, series.window.id)).toMatchObject({ ok: true, window: { state: "scheduled" } });
+    expect(await updateMaintenanceWindow(actor, series.window.id, edit())).toMatchObject({ ok: true, window: { state: "scheduled" } });
     expect(await isMonitorInMaintenance(monA, new Date(Date.now() + MIN))).toBe(false);
   });
 

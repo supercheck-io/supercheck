@@ -165,7 +165,7 @@ function audit(actor: StatusPageIncidentActor, action: string, windowId: string,
 /** A start this recent counts as "now": `--start now` and scripts send the current minute, which has already begun. */
 const START_NOW_GRACE_MS = 5 * MINUTE;
 export const PAST_START = "The start must be in the future.";
-const MOVED_WHILE_RUNNING = "This window is in progress. End it before moving its start.";
+const MOVED_WHILE_RUNNING = "This window is in progress. End it before changing its schedule.";
 
 /** A one-off whose start has passed would mute alerts, and post to status pages, from a time nobody chose. */
 export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrence: Occurrence | null, now: Date) {
@@ -601,10 +601,11 @@ export async function updateMaintenanceWindow(
   const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
-  // Edits apply to future occurrences only: an active occurrence keeps its times.
+  // Edits apply to future occurrences only: an active occurrence keeps its times, and a series that is not running
+  // never picks one that has begun, which may be the one just ended.
   const occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
-    : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+    : nextOccurrence(merged, now, merged.recurrence !== "once" ? now : row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
   // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
   // starts again before this one ends, ending the window would leave its alerts muted.
   if (state === "active" && scheduleEdit) {
