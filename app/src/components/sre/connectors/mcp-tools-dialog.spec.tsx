@@ -48,7 +48,7 @@ describe("McpToolsDialog", () => {
   it("says so when the saved tools cannot be loaded", async () => {
     mockGet.mockRejectedValue(new Error("offline"));
     render(<McpToolsDialog connector={connector} open onOpenChange={jest.fn()} />);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not load the tools. Try again."));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not load the tools. Try again, or reload the page."));
   });
 
   it("saves only the ticked tools", async () => {
