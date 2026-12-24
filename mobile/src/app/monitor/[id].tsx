@@ -100,7 +100,7 @@ export default function MonitorScreen() {
                     title={result.isUp ? "Passed" : "Failed"}
                     detail={[result.isUp ? "" : (result.details?.errorMessage ?? ""), heartbeat ? "" : place(result.location), result.isUp && result.responseTimeMs != null ? milliseconds(result.responseTimeMs) : ""].filter(Boolean).join(", ")}
                     left={<Dot color={result.isUp ? "success" : "failure"} />}
-                    right={<Txt kind="small" color="mutedText">{moment(result.checkedAt)}</Txt>}
+                    badge={<Txt kind="small" color="mutedText">{moment(result.checkedAt)}</Txt>}
                   />
                 ))}
               </List>

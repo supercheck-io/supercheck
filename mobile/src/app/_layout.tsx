@@ -17,7 +17,7 @@ import { FONT, useColors } from "@/lib/theme";
 export { ErrorScreen as ErrorBoundary } from "@/components/error-screen";
 
 /** A detail opened from a notification still has the tabs to go back to. */
-export const unstable_settings = { initialRouteName: "(tabs)" };
+export const unstable_settings = { anchor: "(tabs)" };
 
 const openedNotifications = new Set<string>();
 

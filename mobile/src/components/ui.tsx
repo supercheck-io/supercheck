@@ -27,6 +27,8 @@ export type RowProps = {
   detail?: string;
   left?: ReactNode;
   right?: ReactNode;
+  /** Shown on the right, or below the words when the text is large, so that they keep their width. */
+  badge?: ReactNode;
   onPress?: () => void;
   first?: boolean;
   danger?: boolean;
@@ -38,18 +40,21 @@ export type RowProps = {
   label?: string;
 };
 
-export function Row({ title, detail, left, right, onPress, first, danger, disabled, selected, lines = 2, label }: RowProps) {
+export function Row({ title, detail, left, right, badge, onPress, first, danger, disabled, selected, lines = 2, label }: RowProps) {
   const colors = useColors();
   // Large text needs more lines for the same words.
-  const extra = useWindowDimensions().fontScale > 1.3 ? 2 : 0;
+  const large = useWindowDimensions().fontScale > 1.3;
+  const extra = large ? 2 : 0;
   const content = (
     <>
       {left ? <View style={styles.rowIcon}>{left}</View> : null}
       <View style={styles.fill}>
         <Txt kind="strong" numberOfLines={2 + extra} color={danger ? "failureText" : "text"}>{title}</Txt>
         {detail ? <Txt kind="small" color="mutedText" numberOfLines={lines + extra}>{detail}</Txt> : null}
+        {large && badge ? <View style={styles.badgeBelow}>{badge}</View> : null}
       </View>
-      {right === undefined && onPress ? <ChevronRight size={18} color={colors.mutedText} /> : right}
+      {large ? null : badge}
+      {right === undefined && !badge && onPress ? <ChevronRight size={18} color={colors.mutedText} /> : right}
     </>
   );
   const line = first ? null : { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border };
@@ -221,6 +226,7 @@ export const styles = StyleSheet.create({
   segments: { flexDirection: "row", flexWrap: "wrap", borderRadius: 10, padding: 3 },
   segment: { flexGrow: 1, flexShrink: 1, minHeight: TOUCH - 6, borderRadius: 8, alignItems: "center", justifyContent: "center", paddingHorizontal: 1 },
   badge: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 3, flexShrink: 0 },
+  badgeBelow: { alignSelf: "flex-start", marginTop: 6 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   facts: { marginTop: 16 },
   fact: { flexDirection: "row", justifyContent: "space-between", gap: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },

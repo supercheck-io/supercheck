@@ -25,7 +25,8 @@ export function MonitorRow({ id, name, type, state, changedAt, first }: { id: st
       detail={detail}
       label={[name, kind.label, state === "down" ? detail : MONITOR_STATE[state].label].join(", ")}
       left={<TypeIcon size={20} color={colors[kind.color]} />}
-      right={state === "up" ? <Dot color="success" /> : <Badge {...MONITOR_STATE[state]} />}
+      right={state === "up" ? <Dot color="success" /> : undefined}
+      badge={state === "up" ? undefined : <Badge {...MONITOR_STATE[state]} />}
       onPress={() => router.push({ pathname: "/monitor/[id]", params: { id } })}
     />
   );
@@ -44,7 +45,7 @@ export function IncidentRow({ incident, first }: { incident: Incident; first?: b
       title={incident.title}
       detail={detail}
       label={`${incident.title}, ${status.label}, ${detail}`}
-      right={resolved ? undefined : <Badge {...status} />}
+      badge={resolved ? undefined : <Badge {...status} />}
       onPress={() => router.push({ pathname: "/incident/[id]", params: { id: incident.id } })}
     />
   );

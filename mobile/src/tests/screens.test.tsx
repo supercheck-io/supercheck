@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { useEffect, type ReactElement, type ReactNode } from "react";
+import { Dimensions } from "react-native";
 
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import IncidentScreen from "@/app/incident/[id]";
@@ -11,6 +12,7 @@ import MonitorScreen from "@/app/monitor/[id]";
 import RunScreen from "@/app/run/[id]";
 import { ErrorScreen } from "@/components/error-screen";
 import { stepTime } from "@/components/quiet-hours-sheet";
+import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { alertHealth } from "@/lib/phone";
 import { startSession } from "@/lib/session";
@@ -223,6 +225,20 @@ it("limits how far text grows, so words do not break in the middle at the larges
   serve(ALL, { "/api/mobile/incidents/i1": incident() });
   await show(<IncidentScreen />);
   expect((await screen.findByText("Checkout fails")).props.maxFontSizeMultiplier).toBe(2);
+});
+
+it.each([[1, false], [2, true]])("shows a row's status once, and below the words only when the text is large (%s)", async (fontScale, below) => {
+  const window = Dimensions.get("window");
+  Dimensions.set({ window: { ...window, fontScale } });
+  try {
+    await show(<IncidentRow incident={row} />);
+
+    const words = screen.getByText("Checkout fails").parent!;
+    expect(screen.getAllByText("Triggered")).toHaveLength(1);
+    expect(within(words).queryAllByText("Triggered")).toHaveLength(below ? 1 : 0);
+  } finally {
+    await act(async () => Dimensions.set({ window }));
+  }
 });
 
 describe("Monitor", () => {
