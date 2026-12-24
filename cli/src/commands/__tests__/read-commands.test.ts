@@ -1062,6 +1062,8 @@ describe('read-only and operational commands', () => {
       mockLoadConfig.mockResolvedValueOnce({ config, configPath: '/repo/supercheck.config.ts' })
       mockBuildLocalResources.mockReturnValueOnce([
         { id, type: 'monitor', name: 'Site', definition: { type: 'website', target: 'http://example.com', config: { enableSslCheck: true } } },
+        { id, type: 'monitor', name: 'Slow', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 60, config: { timeoutSeconds: 900 } } },
+        { id, type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 443 } } },
         { id, type: 'notificationProvider', name: 'Mail', definition: { type: 'email', config: { emails: 'ops@localhost' } } },
         { id, type: 'notificationProvider', name: 'Slack', definition: { type: 'slack', config: {} } },
         { id, type: 'job', name: 'Load', definition: { jobType: 'k6', tests: [`a.${id}.k6.ts`, `b.${id}.k6.ts`] } },
@@ -1071,7 +1073,10 @@ describe('read-only and operational commands', () => {
       await validateCommand.parseAsync(['node', 'validate'])
       expect(mockWarn.mock.calls.map(([text]) => text)).toEqual([
         'monitor/Site: config.enableSslCheck needs an https:// target',
+        'monitor/Slow: config.timeoutSeconds (900s) must be at most 300 seconds',
+        'monitor/Port: config.protocol must be tcp or udp',
         'notificationProvider/Mail: config.emails must be valid email addresses',
+        `job/Load: test "b.${id}.k6.ts" is listed twice`,
         'job/Load: a k6 job runs exactly one test',
       ])
     })
@@ -1115,7 +1120,7 @@ describe('read-only and operational commands', () => {
         { type: 'monitor', name: 'Good', definition: { type: 'http_request', target: 'https://example.com', frequencyMinutes: 5, config: { method: 'GET', timeoutSeconds: 30, expectedStatusCodes: '200-299' } } },
         { type: 'monitor', name: 'Bad URL', definition: { type: 'website', target: 'ftp://example.com' } },
         { type: 'monitor', name: 'Slow', definition: { type: 'ping_host', target: 'example.com', frequencyMinutes: 1, config: { timeoutSeconds: 120, locationConfig: { strategy: 'most' } } } },
-        { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000 } } },
+        { type: 'monitor', name: 'Port', definition: { type: 'port_check', target: 'example.com', config: { port: 70000, protocol: 'tcp' } } },
         { type: 'monitor', name: 'Status', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '300-200' } } },
         { type: 'monitor', name: 'Named', definition: { type: 'http_request', target: 'https://example.com', config: { expectedStatusCodes: '' }, alertConfig: { notificationProviders: ['Slack'] } } },
       ])

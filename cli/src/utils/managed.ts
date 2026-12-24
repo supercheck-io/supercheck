@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, linkSync } from 'node:fs'
-import { dirname, resolve, posix } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { constants as osConstants, hostname } from 'node:os'
 import { z } from 'zod'
@@ -7,7 +7,7 @@ import type { ApiClient } from '../api/client.js'
 import type { SupercheckConfig } from '../config/schema.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import { CLIError, ExitCode } from './errors.js'
-import { extractUuidFromFilename } from './slug.js'
+import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 
 const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().guid())) }).strict()
 export type ProjectContext = {
@@ -90,8 +90,7 @@ export function deploymentLock(configPath?: string | null): () => void {
   return release
 }
 const statePath = (configPath?: string | null) => resolve(dirname(configPath ?? resolve('supercheck.config.ts')), 'supercheck.state.json')
-const normalizeRef = (type: string, name: string) => type === 'test' ? posix.normalize(name.replace(/\\/g, '/')).replace(/^_supercheck_\//, '') : name
-const key = (type: string, name: string) => `${type}:${normalizeRef(type, name)}`
+const key = (type: string, name: string) => `${type}:${type === 'test' ? normalizeTestRef(name) : name}`
 
 /** Tells offline which resources are deployed already: those with an `id`, and those the state file has for any project. */
 export function deployedResources(configPath?: string | null): (item: Pick<LocalResource, 'id' | 'type' | 'name'>) => boolean {

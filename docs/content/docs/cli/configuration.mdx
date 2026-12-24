@@ -243,7 +243,7 @@ Omitting `description`, `cronSchedule` or `alertConfig` leaves the remote value 
 | `target` | `string` | URL or host to monitor. Omit for `heartbeat` |
 | `frequencyMinutes` | `number` | Check interval in minutes; for `heartbeat`, the expected ping interval (1 to 44640, 31 days) |
 | `enabled` | `boolean` | Whether the monitor is active |
-| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds`, `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
+| `config` | `object` | Monitor-specific config (`method`, `timeoutSeconds` (at most 300), `expectedStatusCodes`, `locationConfig`, `auth`, `aiEndpoint`, `mcp`; `port` and `protocol` (`tcp` or `udp`) for port checks, both required; `heartbeat.graceMinutes`, `heartbeat.cron` and `heartbeat.timezone` for heartbeat monitors) |
 | `alertConfig` | `object` | Alert config with `notificationProviders` (UUIDs), `alertOnFailure`, `alertOnRecovery`, `alertOnTimeout`, `alertOnSslExpiration`, `failureThreshold`, `recoveryThreshold` (positive integers), `customMessage` (replaces the text of failure and SSL expiry alerts), `warnings`. Incident fields: `incidentEnabled`, `incidentSeverity`, `autoResolveIncident` (see below) |
 | `tags` | `string[]` | Tag names assigned to the monitor (max 10). Omit to leave remote tags unchanged; names compare case-insensitively and must exist in the project or under `tags[]` |
 

@@ -4,9 +4,9 @@ import { cronProblem, jobCronWarning } from './cron.js'
 import { CLIError, ExitCode } from './errors.js'
 import { logger } from './logger.js'
 import { unknownLocationsMessage } from './locations.js'
-import { alertThresholdProblems, monitorDefinitionProblems, SSL_NEEDS_HTTPS } from './monitor-definition.js'
+import { alertThresholdProblems, mayBeStored, monitorDefinitionProblems } from './monitor-definition.js'
 import { routingKeyFromEnv } from './pagerduty.js'
-import { extractUuidFromFilename } from './slug.js'
+import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 import { tagNameError } from './tag-validation.js'
 
 type Definition = Record<string, unknown>
@@ -31,7 +31,8 @@ function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, 
   if ((type === 'monitor' && isRecord(definition.alertConfig) ? definition.alertConfig : alert).enabled !== true) return []
   // A monitor can alert through incidents alone.
   if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
-  // Omitted, alertOnFailure is on.
+  // Omitted, alertOnFailure and alertOnRecovery are on. The stored warnings are not known here, so an update is left to the server.
+  if (type === 'monitor' && !stored && alert.alertOnFailure === false && alert.alertOnRecovery === false && !alert.alertOnSslExpiration && !Object.values(isRecord(alert.warnings) ? alert.warnings : {}).includes(true)) return ['alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning when alerts are on']
   if (type === 'job' && alert.alertOnFailure === false && !alert.alertOnSuccess && !alert.alertOnTimeout) return ['alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout when alerts are on']
   return []
 }
@@ -40,7 +41,11 @@ function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, 
 function jobProblems(definition: Definition, jobType: JobType, testTypeOf: TestTypeOf): string[] {
   const problems = alertThresholdProblems(definition.alertConfig)
   const tests = Array.isArray(definition.tests) ? definition.tests.map(String) : []
+  const seen = new Set<string>()
   for (const ref of tests) {
+    const identity = extractUuidFromFilename(ref)?.toLowerCase() ?? normalizeTestRef(ref)
+    if (seen.has(identity)) problems.push(`test "${ref}" is listed twice`)
+    seen.add(identity)
     const testType = testTypeOf(ref)
     if (testType && testType !== jobType) problems.push(`test "${ref}" is a ${testType} test, but the job's jobType is ${jobType}`)
   }
@@ -99,8 +104,8 @@ export function offlineProblems({ type, name, definition }: Pick<LocalResource, 
   const report = (found: string[]) => (deployed ? warnings : problems).push(...found.map(label))
   if (type === 'monitor') {
     const found = monitorDefinitionProblems(definition)
-    problems.push(...found.filter((problem) => problem !== SSL_NEEDS_HTTPS).map(label))
-    report(found.filter((problem) => problem === SSL_NEEDS_HTTPS))
+    problems.push(...found.filter((problem) => !mayBeStored(problem)).map(label))
+    report(found.filter(mayBeStored))
   }
   if (type === 'notificationProvider') report(providerProblems(definition))
   if ((type === 'monitor' || type === 'job') && !deployed) report(alertProblems(type, undefined, definition))
@@ -131,7 +136,7 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
   const remoteTests = new Map(remote.filter((item) => item.type === 'test').map((item) => [item.id, item]))
   const testTypeOf: TestTypeOf = (ref) => {
     const id = extractUuidFromFilename(ref)
-    const local = locals.find((test) => (id ? test.id === id : test.name === ref.replace(/^_supercheck_\//, '')))
+    const local = locals.find((test) => (id ? test.id === id : normalizeTestRef(test.name) === normalizeTestRef(ref)))
     const known = local?.local ?? remoteTests.get(id ?? '')
     if (!known) return testTypeFromPath(ref)
     return ('definition' in known ? known.definition : known.raw).testType === 'k6' ? 'k6' : 'playwright'

@@ -9,13 +9,17 @@ const MIN_FREQUENCY_MINUTES = 1
 const MAX_FREQUENCY_MINUTES = 1440
 const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640
 const HEARTBEAT_MAX_GRACE_MINUTES = 1440
+const MAX_TIMEOUT_SECONDS = 300
 // What the API's sanitizer removes from a name (app/src/lib/input-sanitizer.ts); it refuses such a name and keeps any other "<...>".
 const UNSAFE_NAME = /<(script|iframe|object|embed|form|input|svg|math|link|style|base|meta|applet)\b[^>]*>|\$\{[^}]*\}/i
 
 const isRecord = (value: unknown): value is Definition => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** The server keeps a monitor that was saved this way before the rule existed. */
-export const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
+const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
+const PORT_NEEDS_PROTOCOL = 'config.protocol must be tcp or udp'
+const TIMEOUT_LIMIT = `must be at most ${MAX_TIMEOUT_SECONDS} seconds`
+/** Rules that a monitor saved before they existed may break: the server keeps it as it is. */
+export const mayBeStored = (problem: string): boolean => problem === SSL_NEEDS_HTTPS || problem === PORT_NEEDS_PROTOCOL || problem.endsWith(TIMEOUT_LIMIT)
 
 /** Alert thresholds of a monitor or a job. */
 export function alertThresholdProblems(alertConfig: unknown): string[] {
@@ -26,15 +30,13 @@ export function alertThresholdProblems(alertConfig: unknown): string[] {
   }).map((key) => `alertConfig.${key} must be an integer from 1 to 100`)
 }
 
+const timeoutOf = (def: Definition | undefined): number => (isRecord(def?.config) && typeof def.config.timeoutSeconds === 'number' ? def.config.timeoutSeconds : 0)
 /** Seconds by which a check may outlast its interval. */
-const timeoutExcess = (def: Definition | undefined): number => {
-  const timeout = isRecord(def?.config) ? def.config.timeoutSeconds : undefined
-  return typeof timeout === 'number' && typeof def?.frequencyMinutes === 'number' ? timeout - def.frequencyMinutes * 60 : 0
-}
+const timeoutExcess = (def: Definition | undefined): number => (typeof def?.frequencyMinutes === 'number' ? timeoutOf(def) - def.frequencyMinutes * 60 : 0)
 
 /**
  * Offline checks of a monitor from `supercheck.config.ts`: the rules the API enforces that need no network. `stored` is
- * the deployed monitor, whose timeout may already exceed its interval. Returns one message per problem. A rule here must
+ * the deployed monitor, whose timeout may already be over a limit. Returns one message per problem. A rule here must
  * never be stricter than the API's (app/src/lib/monitor-validation.ts and monitor-write.ts): it would block a deploy that works.
  */
 export function monitorDefinitionProblems(def: Definition, stored?: Definition): string[] {
@@ -61,13 +63,15 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
   if (type === 'port_check') {
     const port = config.port
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) problems.push('config.port must be an integer from 1 to 65535')
+    if (config.protocol !== 'tcp' && config.protocol !== 'udp') problems.push(PORT_NEEDS_PROTOCOL)
   }
   const frequency = def.frequencyMinutes
   const maxFrequency = type === 'heartbeat' ? HEARTBEAT_MAX_INTERVAL_MINUTES : MAX_FREQUENCY_MINUTES
   if (frequency !== undefined && (typeof frequency !== 'number' || !Number.isInteger(frequency) || frequency < MIN_FREQUENCY_MINUTES || frequency > maxFrequency)) {
     problems.push(`frequencyMinutes must be an integer from ${MIN_FREQUENCY_MINUTES} to ${maxFrequency} minutes`)
   } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(`synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`)
-  if (timeoutExcess(def) > Math.max(0, timeoutExcess(stored))) {
+  if (timeoutOf(def) > Math.max(MAX_TIMEOUT_SECONDS, timeoutOf(stored))) problems.push(`config.timeoutSeconds (${timeoutOf(def)}s) ${TIMEOUT_LIMIT}`)
+  else if (timeoutExcess(def) > Math.max(0, timeoutExcess(stored))) {
     problems.push(`config.timeoutSeconds (${String(config.timeoutSeconds)}s) must not exceed the check interval (${Number(frequency) * 60}s)`)
   }
   if (type === 'http_request' || type === 'website') {

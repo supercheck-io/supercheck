@@ -1,7 +1,6 @@
 import { managedState, verifyContext, describeTarget, deploymentLock, rejectAmbiguousCreates } from '../utils/managed.js'
 import { getOutputFormat } from '../output/formatter.js'
 import { Command } from 'commander'
-import { posix } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { loadConfig } from '../config/loader.js'
 import { logger } from '../utils/logger.js'
@@ -24,6 +23,7 @@ import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { normalizeTestTypeForApi, rejectGlobTestRefs, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
 import { encodeStoredTestScript } from '../utils/script.js'
+import { normalizeTestRef } from '../utils/slug.js'
 import pc from '../utils/colors.js'
 import { waitForRun } from '../utils/wait.js'
 import { parseIntStrict } from '../utils/number.js'
@@ -99,8 +99,6 @@ export function prepareBodyForApi(type: string, body: Record<string, unknown>, a
 
   return payload
 }
-
-const normalizeTestRef = (ref: string) => posix.normalize(ref.replace(/\\/g, '/')).replace(/^_supercheck_\//, '')
 
 /**
  * Check every reference a create/update will resolve before the first write, so a typo cannot leave a half-applied

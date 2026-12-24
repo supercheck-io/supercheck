@@ -61,6 +61,11 @@ describe('a config the API would refuse', () => {
     ['job alerts without a channel', job({ alertConfig: { enabled: true, notificationProviders: [] } }), 'job/J: alertConfig needs a notification provider'],
     ['job alerts with no alert type', job({ alertConfig: { enabled: true, notificationProviders: ['P'], alertOnFailure: false } }), 'job/J: alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout'],
     ['monitor alerts with neither a channel nor incidents', monitor({ alertConfig: { enabled: true, incidentEnabled: false } }), 'monitor/M: alertConfig needs a notification provider'],
+    ['monitor alerts with no alert type', monitor({ alertConfig: { enabled: true, notificationProviders: ['P'], alertOnFailure: false, alertOnRecovery: false } }), 'monitor/M: alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning'],
+    ['port check without a protocol', monitor({ type: 'port_check', target: 'example.com', config: { port: 443 } }), 'monitor/M: config.protocol must be tcp or udp'],
+    ['timeout over the limit', monitor({ frequencyMinutes: 60, config: { timeoutSeconds: 301 } }), 'monitor/M: config.timeoutSeconds (301s) must be at most 300 seconds'],
+    ['same test twice in a job', job({ tests: ['playwright/home.pw.ts', '_supercheck_/playwright/home.pw.ts'] }), 'job/J: test "_supercheck_/playwright/home.pw.ts" is listed twice'],
+    ['same test ID twice in a job', job({ tests: [GONE, `home.${GONE.toUpperCase()}.pw.ts`] }), 'is listed twice'],
     ['synthetic test path', monitor({ type: 'synthetic_test', target: undefined, config: { testId: '_supercheck_/playwright/hme.pw.ts' } }), 'monitor/M: Unresolved test reference'],
   ])('%s: diff, dry run and deploy all stop before any write', async (_name, item, message) => {
     local = [test, item]
@@ -137,6 +142,18 @@ describe('a config the API accepts', () => {
     local = [{ id: R1, ...monitor(change) }]
     await deploy('--force')
     expect(write).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets a monitor alert on a warning alone, and leaves an update of the alert types to the server', async () => {
+    const off = { alertOnFailure: false, alertOnRecovery: false }
+    remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }, { id: R1, type: 'monitor', name: 'Old', raw: { name: 'Old', type: 'http_request', target: 'https://example.com', alertConfig: { enabled: true, notificationProviders: [N1] } } }]
+    local = [
+      monitor({ alertConfig: { enabled: true, notificationProviders: [N1], ...off, warnings: { location_stale: true } } }),
+      // A warning that is stored at its default counts, but the CLI does not see it.
+      { id: R1, ...monitor({ name: 'Old', alertConfig: { enabled: true, ...off } }), name: 'Old' },
+    ]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ summary: { create: 1, update: 1 } })
   })
 
   it('checks a stored timeout against a new interval', async () => {
