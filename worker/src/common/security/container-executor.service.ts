@@ -642,6 +642,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const jobs = await this.listLiveJobs(runId);
       this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
+      // Its worker died, so nobody else watches for the cancellation. The caller looks again until the Job is gone.
+      if (
+        jobs.length > 0 &&
+        (await this.cancellationService.isCancelled(runId))
+      )
+        for (const job of jobs)
+          await this.deleteExecutionJob(job.metadata?.name ?? '');
       return jobs.length > 0;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -695,12 +702,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !job.status?.completionTime &&
         (job.status?.failed ?? 0) === 0,
     );
-  }
-
-  /** Stops a cancelled run whose worker died: nobody else watches for its cancellation any more. */
-  async stopExecution(runId: string): Promise<void> {
-    for (const job of await this.listLiveJobs(runId))
-      await this.deleteExecutionJob(job.metadata?.name ?? '');
   }
 
   // =====================================================================
@@ -2998,13 +2999,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       '-c',
       `if [ -e ${this.escapeShellArg(sourcePath)} ]; then tar cf - -C ${this.escapeShellArg(sourcePath)} .; fi`,
     ];
-    let answered = false;
+    let result: string | undefined;
     const socket = await this.openExecSocket(
       podName,
       command,
       stdout,
       stderr,
-      () => (answered = true),
+      ({ status }) => (result = status),
     );
 
     stop = () => socket.close();
@@ -3018,12 +3019,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     if (tooLarge())
       throw new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR);
     // Part of an archive is the cluster's fault, not the test's.
-    if (!answered) throw new Error(CLUSTER_LOST_ERROR);
+    if (!result) throw new Error(CLUSTER_LOST_ERROR);
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
       throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
     }
+    if (result !== 'Success')
+      throw new Error(
+        `artifact extraction from pod ${podName} ended with ${result}`,
+      );
 
     return Buffer.concat(chunks);
   }
