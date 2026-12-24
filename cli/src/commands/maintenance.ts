@@ -238,12 +238,13 @@ maintenanceCommand.command('end <id>').description('End an active window now; al
 
 maintenanceCommand.command('extend <id>')
   .description('Extend an active window')
-  .option('--by <duration>', 'How much longer: minutes, or 30m, 1h')
+  .option('--by <duration>', 'How much longer: minutes, or 30m, 1h (1 minute to 7 days)')
   .option('--to <time>', 'New end, later than the current one: an ISO 8601 date-time such as 2026-11-20T04:00 (local time) or 2026-11-20T04:00:00Z')
   .action((id: string, options: { by?: string; to?: string }) => {
     if (Boolean(options.by) === Boolean(options.to)) throw new CLIError('Pass exactly one of --by or --to.', ExitCode.ConfigError)
-    if (options.by && parseDuration(options.by) < 1) throw new CLIError('--by must be at least 1 minute.', ExitCode.ConfigError)
-    return lifecycle(id, 'extend', options.by ? { byMinutes: parseDuration(options.by) } : { until: parseInstant(options.to!) }, 'Maintenance window extended')
+    const byMinutes = options.by ? parseDuration(options.by) : undefined
+    if (byMinutes !== undefined && (byMinutes < 1 || byMinutes > 10080)) throw new CLIError('--by must be between 1 minute and 7 days.', ExitCode.ConfigError)
+    return lifecycle(id, 'extend', byMinutes !== undefined ? { byMinutes } : { until: parseInstant(options.to!) }, 'Maintenance window extended')
   })
 
 maintenanceCommand.command('cancel <id>').description('Cancel a scheduled window, or the rest of a recurring one').action((id: string) => lifecycle(id, 'cancel', {}, 'Maintenance window cancelled'))

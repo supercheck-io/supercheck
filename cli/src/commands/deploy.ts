@@ -8,9 +8,13 @@ import { logger } from '../utils/logger.js'
 import { PING_URL_HIDDEN } from '../utils/redact.js'
 import {
   reconcile,
+  changeSummary,
   formatChangePlan, formatKeptRemote,
+  type RemoteResource,
   type ResourceChange,
 } from '../utils/reconcile.js'
+import { changeProblems, failOnProblems, linksOf, missingValue, selectedLocations, type RefType } from '../utils/definition-problems.js'
+import { fetchLocationCodes } from '../utils/locations.js'
 import { ApiRequestError, CLIError, ExitCode } from '../utils/errors.js'
 import { resolveTagIds, setAssignedTags } from '../utils/tag-assignment.js'
 import { compactLocationConfig } from '../utils/location-config.js'
@@ -104,24 +108,24 @@ const normalizeTestRef = (ref: string) => posix.normalize(ref.replace(/\\/g, '/'
 export function assertReferencesResolvable(
   actionable: ResourceChange[],
   state: Pick<ReturnType<typeof managedState>, 'resolve'>,
-  remoteIds?: Record<'test' | 'monitor', Set<string>>,
+  remoteIds?: Partial<Record<RefType, Set<string>>>,
 ): void {
   const creates = (type: string) => actionable.filter((c) => c.type === type && c.action === 'create')
   const created = (type: string) => new Set(creates(type).map((c) => (type === 'test' ? normalizeTestRef(c.name) : c.name)))
-  const createdTests = created('test')
-  const createdMonitors = created('monitor')
+  const pendingNames = { test: created('test'), monitor: created('monitor'), notificationProvider: created('notificationProvider') }
   const createdIds = new Set(actionable.filter((c) => c.action === 'create' && c.id).map((c) => `${c.type}:${c.id}`))
   // deploy --delete runs deletes last; a link to a resource it deletes would vanish with it.
   const deletingIds = new Set(actionable.filter((c) => c.action === 'delete' && c.id).map((c) => `${c.type}:${c.id}`))
-  const check = (owner: string, type: 'test' | 'monitor', ref: string) => {
-    const pending = () => (type === 'test' ? createdTests.has(normalizeTestRef(ref)) : createdMonitors.has(ref))
+  const check = (owner: string, type: RefType, ref: string, stored?: Set<string>) => {
+    const pending = () => pendingNames[type].has(type === 'test' ? normalizeTestRef(ref) : ref)
     let id: string
     try { id = state.resolve(type, ref) } catch (error) {
       if (pending()) return
       throw error instanceof CLIError ? new CLIError(`${owner}: ${error.message}`, error.exitCode) : error
     }
     // A well-formed id can still be a typo or a deleted resource; the server would reject it after earlier writes.
-    if (remoteIds && !remoteIds[type].has(id) && !createdIds.has(`${type}:${id}`) && !pending()) {
+    // The server keeps a link that the stored resource already has.
+    if (remoteIds?.[type] && !remoteIds[type].has(id) && !stored?.has(id) && !createdIds.has(`${type}:${id}`) && !pending()) {
       throw new CLIError(`${owner}: ${type} "${ref}" does not exist in this project.`, ExitCode.ConfigError)
     }
     if (deletingIds.has(`${type}:${id}`)) {
@@ -134,6 +138,8 @@ export function assertReferencesResolvable(
     if ((change.type === 'requirement' || change.type === 'job') && Array.isArray(definition.tests)) {
       for (const ref of definition.tests) check(`${change.type}/${change.name}`, 'test', String(ref))
     }
+    const stored = new Set(linksOf(change.type, change.remote?.raw).map(([, id]) => id))
+    for (const [type, ref] of linksOf(change.type, definition)) check(`${change.type}/${change.name}`, type, ref, stored)
     if (change.type === 'statusPage') {
       validateStatusPageDefinition(definition, change.name, change.remote?.raw ?? null)
       if (Array.isArray(definition.components)) {
@@ -215,6 +221,33 @@ export async function preflightDeploy(
   }
   // Needs an existing monitor to probe; without one, the monitor tag step maps the same error right after the create.
   if (tagged.some((c) => c.type === 'monitor') && remoteMonitorIds[0]) await probe(`/api/monitors/${encodeURIComponent(remoteMonitorIds[0])}/tags`, UPGRADE_MONITOR_TAGS)
+}
+
+/**
+ * Everything about a deploy that can be checked before its first write, so a mistake in the config never leaves it half
+ * applied. `diff` and `deploy --dry-run` (`preview`) run it too; only a real deploy needs every secret value to be set.
+ */
+export async function checkPlan(
+  client: import('../api/client.js').ApiClient,
+  changes: ResourceChange[],
+  remote: RemoteResource[],
+  state: Pick<ReturnType<typeof managedState>, 'resolve'>,
+  { preview }: { preview: boolean },
+): Promise<void> {
+  const actionable = changes.filter((change) => change.action !== 'no-change')
+  if (actionable.length === 0) return
+  const picksLocations = actionable.some((change) => change.type === 'monitor' && change.local && selectedLocations(change.local.definition))
+  const problems = changeProblems(changes, remote, picksLocations ? await fetchLocationCodes(client, '/api/locations/available') : undefined)
+  for (const change of actionable) {
+    const missing = change.action !== 'delete' && change.local ? missingValue(change.local, change.action === 'update') : null
+    if (missing && preview) change.notes = [...(change.notes ?? []), missing]
+    else if (missing) problems.push(`${change.type}/${change.name}: ${missing}`)
+  }
+  failOnProblems(problems)
+  const idsOf = (type: string) => new Set(remote.filter((item) => item.type === type).map((item) => item.id))
+  // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
+  assertReferencesResolvable(changes, state, { test: idsOf('test'), monitor: idsOf('monitor'), notificationProvider: idsOf('notificationProvider') })
+  await preflightDeploy(client, actionable, [...idsOf('monitor')], { dryRun: preview })
 }
 
 async function applyTags(client: import('../api/client.js').ApiClient, resourcePath: string, refs: string[], id: string): Promise<void> {
@@ -365,6 +398,10 @@ async function applyChange(
         })
         if (reset.length > 0) rawBody.alertConfig = { ...alertConfig, warnings: { ...local, ...Object.fromEntries(reset.map((kind) => [kind, warningDefault(kind)])) } }
       }
+      // pull leaves out alertOnFailure when it is on, the default, but the server has no default for a new job.
+      if (change.type === 'job' && change.action === 'create' && rawBody.alertConfig && typeof rawBody.alertConfig === 'object') {
+        rawBody.alertConfig = { ...rawBody.alertConfig, alertOnFailure: (rawBody.alertConfig as Record<string, unknown>).alertOnFailure ?? true }
+      }
       // An unset environment variable evaluates to '' in a pulled config. Never send that as a secret's value: on update
       // it would overwrite the stored secret with an empty one, and on create it would store nothing useful.
       if (change.type === 'variable' && rawBody.isSecret === true && (rawBody.value === undefined || rawBody.value === '')) {
@@ -467,6 +504,23 @@ export async function verifyDeployedTests(
   return out
 }
 
+/**
+ * A stored secret cannot be read back, so a rotated value looks like no change. Its variable is sent again whenever
+ * the config has a value for it; an empty one (an unset environment variable) keeps the stored secret.
+ */
+const unchangedSecrets = (changes: ResourceChange[]): ResourceChange[] =>
+  changes.filter((c) => c.action === 'no-change' && c.type === 'variable' && c.id && c.local?.definition.isSecret === true && Boolean(c.local.definition.value))
+
+async function sendSecretValues(client: import('../api/client.js').ApiClient, secrets: ResourceChange[]): Promise<void> {
+  for (const secret of secrets) {
+    try {
+      await client.put(`${getApiEndpoint('variable')}/${encodeURIComponent(secret.id!)}`, { value: secret.local!.definition.value })
+    } catch (error) {
+      throw new CLIError(`variable/${secret.name}: the secret value was not saved: ${deployErrorMessage(error)}`, ExitCode.GeneralError)
+    }
+  }
+}
+
 export const deployCommand = new Command('deploy')
   .description('Push local config resources to the Supercheck project')
   .option('--config <path>', 'Path to config file')
@@ -499,8 +553,8 @@ export const deployCommand = new Command('deploy')
           const built = buildLocalResources(config, cwd)
           // Before resolveTests: it would pull the UUID out of a glob and bind it to one test.
           rejectGlobTestRefs(built)
-          const local = state.resolveTests(state.apply(built))
           const remote = await fetchRemoteResources(client, { requirements: config.requirements !== undefined })
+          const local = state.resolveTests(state.apply(built, remote))
           return { localResources: local, remoteResources: remote }
         },
         { successText: 'Resources compared' },
@@ -516,25 +570,35 @@ export const deployCommand = new Command('deploy')
       }
 
       const actionable = changes.filter((c) => c.action !== 'no-change')
+      const secrets = unchangedSecrets(changes)
+      const secretNames = secrets.map((c) => c.name)
+      const secretsToSend = secrets.length > 0 ? { secretsToSend: secretNames } : {}
+      const secretsSent = secrets.length > 0 ? { secretsSent: secretNames } : {}
+      const secretsLabel = `the value of ${secrets.length} secret variable(s): ${secretNames.join(', ')}`
 
       if (actionable.length === 0) {
-        if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
-        emit({ status: 'no_change', changes: [] })
         if (getOutputFormat() !== 'json') formatKeptRemote(keptRemote)
+        // Sending a value is a write, so it needs consent; a script without --force keeps getting its successful no-op.
+        const send = secrets.length > 0 && !options.dryRun && (options.force === true || (process.stdin.isTTY && getOutputFormat() !== 'json'))
+        if (send) {
+          if (!options.force) await confirmPrompt(`No config changes. Send ${secretsLabel}?`, { default: false, context })
+          await sendSecretValues(client, secrets)
+        }
+        if (!options.dryRun) for (const change of changes) if (change.id) state.record(change.type, change.name, change.id)
+        emit({ status: 'no_change', changes: [], ...(send ? secretsSent : secretsToSend) })
         logger.success('No config changes to deploy. Remote resources absent from config are preserved.')
+        if (send) logger.success(`Sent ${secretsLabel}`)
+        else if (secrets.length > 0) logger.info(options.dryRun ? `Deploy would send ${secretsLabel}` : `Not sent without --force: ${secretsLabel}`)
         return
       }
 
-      const remoteIdsOf = (type: string) => new Set(remoteResources.filter((r) => r.type === type).map((r) => r.id))
-      // Unchanged definitions are checked too: their links can point at a resource this deploy deletes.
-      assertReferencesResolvable(changes, state, { test: remoteIdsOf('test'), monitor: remoteIdsOf('monitor') })
-      await preflightDeploy(client, actionable, remoteResources.filter((r) => r.type === 'monitor').map((r) => r.id), { dryRun: options.dryRun === true })
+      await checkPlan(client, changes, remoteResources, state, { preview: options.dryRun === true })
       if (getOutputFormat() !== 'json') formatChangePlan(changes, keptRemote)
       const deletions = actionable.filter((change) => change.action === 'delete')
       if (deletions.length > 0) logger.warn(`${deletions.length} remote resource(s) will be deleted, including any created outside this config.`)
 
       if (options.dryRun) {
-        emit({ status: 'preview', changes: changes.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) })
+        emit({ status: 'preview', changes: changes.map(changeSummary), ...secretsToSend })
         logger.info(pc.yellow('Dry run — no changes applied.'))
         return
       }
@@ -574,13 +638,16 @@ export const deployCommand = new Command('deploy')
       }
 
       if (!options.force) {
-        await confirmPrompt('Apply these changes?', { default: false, context, changes: actionable.map(({ action, type, id, name, details }) => ({ action, type, id, name, details })) })
+        await confirmPrompt(secrets.length > 0 ? `Apply these changes and send ${secretsLabel}?` : 'Apply these changes?', { default: false, context, changes: actionable.map(changeSummary) })
       }
 
       // Apply changes
       for (const change of changes) if (change.action === 'no-change' && change.id) state.record(change.type, change.name, change.id)
       logger.info('Applying changes...')
       logger.newline()
+      // First: the tests and monitors below may use them.
+      await sendSecretValues(client, secrets)
+      if (secrets.length > 0) logger.info(pc.gray(`  Sent ${secretsLabel}`))
 
       let succeeded = 0
       let failed = 0
@@ -632,7 +699,7 @@ export const deployCommand = new Command('deploy')
         verification = await verifyDeployedTests(client, ordered, results, verifyTimeoutMs)
         for (const v of verification) logger.info(verificationLine(v))
       }
-      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...(verification ? { verification } : {}) })
+      emit({ status: failed ? 'partial' : 'success', results, succeeded, failed, skipped: ordered.length - results.length, statePath: state.path, ...secretsSent, ...(verification ? { verification } : {}) })
       const unverified = failedVerifications(verification)
       if (unverified.length > 0 && failed === 0) {
         throw new CLIError(verificationFailureMessage(unverified), ExitCode.GeneralError, { verification })

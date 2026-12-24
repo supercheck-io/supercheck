@@ -5,7 +5,7 @@ import { ApiRequestError, CLIError, ExitCode } from './errors.js'
 import { extractUuidFromFilename, headerKind, readScriptMetadata, stripTitleMetadata } from './slug.js'
 import { decodeStoredTestScript, sanitizeTestScript } from './script.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
-import type { SupercheckConfig } from '../config/schema.js'
+import { testPatterns, type SupercheckConfig } from '../config/schema.js'
 import type { PaginatedResponse } from '../api/client.js'
 import { compactLocationConfig } from './location-config.js'
 import { normalizeLocalStatusPage, statusPageToDefinition } from './status-pages.js'
@@ -128,11 +128,7 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
     }
   }
 
-  const patterns = {
-    playwright: config.tests?.playwright?.testMatch,
-    k6: config.tests?.k6?.testMatch,
-  }
-  const files = discoverFiles(cwd, patterns)
+  const files = discoverFiles(cwd, testPatterns(config))
   for (const file of files) {
     const script = readFileContent(file.absolutePath)
     if (script) {
@@ -145,9 +141,9 @@ export function buildLocalResources(config: SupercheckConfig, cwd: string): Loca
       }
 
       // Parse metadata from script content (e.g. // @title My Test Title or * @title My Test Title)
-      const titleMatch = script.match(/@title\s+(.+)$/m)
+      const titleAnnotation = readScriptMetadata(script, 'title') || script.match(/@title[ \t]+(\S.*)$/m)?.[1].trim()
       const stem = file.filename.replace(/\.(pw|k6)\.ts$/, '')
-      const title = titleMatch ? titleMatch[1].trim() : testId ? stem.replace(new RegExp(`(?:^|\\.)${testId}$`, 'i'), '') || 'Test' : stem
+      const title = titleAnnotation || (testId ? stem.replace(new RegExp(`(?:^|\\.)${testId}$`, 'i'), '') || 'Test' : stem)
 
       // Strip @title metadata from script for comparison/deploy.
       // The @title annotation is local-only developer convenience;

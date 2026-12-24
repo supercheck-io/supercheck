@@ -58,6 +58,43 @@ describe('target-bound deployment identity', () => {
     expect(managedState(client, context, path).resolve('monitor', 'Renamed')).toBe(a)
   })
 })
+describe('a renamed test file', () => {
+  const file = (name: string, title: string) => ({ type: 'test' as const, name, definition: { title } })
+  const remote = (id: string, name: string) => ({ id, type: 'test' as const, name, raw: { title: name } })
+  const owned = () => {
+    const path = join(dir, 'supercheck.config.ts')
+    managedState(client, context, path).record('test', 'playwright/login.pw.ts', a)
+    return path
+  }
+  it('keeps its test when the state file owns one with the same title and no file', () => {
+    const path = owned()
+    const state = managedState(client, context, path)
+    const local = state.apply([file('playwright/sign-in.pw.ts', 'Login')], [remote(a, 'Login'), remote(b, 'Other')])
+    expect(local[0].id).toBe(a)
+    expect(() => rejectAmbiguousCreates(local, [remote(a, 'Login')])).not.toThrow()
+    // References follow the new path; the old one is gone.
+    expect(state.resolve('test', '_supercheck_/playwright/sign-in.pw.ts')).toBe(a)
+    expect(() => state.resolve('test', 'playwright/login.pw.ts')).toThrow('Unresolved')
+    state.record('test', 'playwright/sign-in.pw.ts', a)
+    const next = managedState(client, context, path)
+    expect(next.apply([file('playwright/sign-in.pw.ts', 'New title')])[0].id).toBe(a)
+    expect(() => next.resolve('test', 'playwright/login.pw.ts')).toThrow('Unresolved')
+  })
+  it.each([
+    ['the old file still exists', [file('playwright/login.pw.ts', 'Login'), file('playwright/sign-in.pw.ts', 'Login')], [remote(a, 'Login')], 1],
+    ['the title differs', [file('playwright/sign-in.pw.ts', 'Sign in')], [remote(a, 'Login')], 0],
+    ['two new files share the title', [file('playwright/x.pw.ts', 'Login'), file('playwright/y.pw.ts', 'Login')], [remote(a, 'Login')], 0],
+    ['the state file does not own the test', [file('playwright/sign-in.pw.ts', 'Login')], [remote(b, 'Login')], 0],
+  ])('is not guessed when %s', (_name, local, tests, index) => {
+    const state = managedState(client, context, owned())
+    expect(state.apply(local, tests)[index].id).toBeUndefined()
+  })
+  it('is not guessed when the state file owns two such tests', () => {
+    const path = owned()
+    managedState(client, context, path).record('test', 'playwright/login-2.pw.ts', b)
+    expect(managedState(client, context, path).apply([file('playwright/sign-in.pw.ts', 'Login')], [remote(a, 'Login'), remote(b, 'Login')])[0].id).toBeUndefined()
+  })
+})
 describe('deployment lock recovery', () => {
   it('takes over a lock whose owning process is gone and releases idempotently', () => {
     const path = join(dir, 'supercheck.config.ts')

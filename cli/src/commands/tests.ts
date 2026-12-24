@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { loadConfig } from '../config/loader.js'
+import { testPatterns } from '../config/schema.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { logger } from '../utils/logger.js'
 import { canRevealSecrets, redactText } from '../utils/redact.js'
@@ -452,10 +453,7 @@ testCommand
     const cwd = process.cwd()
     const { config } = await loadConfig({ cwd, offline: options.offline, allowMissing: options.offline })
 
-    const patterns = {
-      playwright: config.tests?.playwright?.testMatch,
-      k6: config.tests?.k6?.testMatch,
-    }
+    const patterns = testPatterns(config)
 
     const localTests = collectLocalTests(cwd, patterns, {
       file: options.file,

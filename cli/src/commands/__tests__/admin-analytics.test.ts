@@ -26,6 +26,7 @@ jest.unstable_mockModule('../../utils/spinner.js', () => ({
 jest.unstable_mockModule('../../utils/prompt.js', () => ({ confirmPrompt: mockConfirmPrompt }))
 
 const { setRevealSecrets } = await import('../../utils/redact.js')
+const { ApiRequestError } = await import('../../utils/errors.js')
 const { analyticsCommand } = await import('../analytics.js')
 const { tokenCommand } = await import('../tokens.js')
 const { projectCommand } = await import('../projects.js')
@@ -68,6 +69,33 @@ describe('analytics, token and project commands', () => {
     mockGet.mockResolvedValueOnce({ data })
     await analyticsCommand.parseAsync(['node', 'analytics', 'playwright'])
     expect(mockOutputDetail).toHaveBeenLastCalledWith(data)
+  })
+
+  // The analytics API answers an unknown id with zeros.
+  it('reports an unknown job or run as not found instead of printing zeros', async () => {
+    const job = '11111111-1111-4111-8111-111111111111', run = '22222222-2222-4222-8222-222222222222'
+    mockGet.mockImplementation(async (path: unknown) => {
+      if (path === `/api/jobs/${job}`) throw new ApiRequestError('Job not found', 404)
+      if (path === `/api/runs/${run}`) throw new ApiRequestError('Run not found', 404)
+      return { data: { jobs: [], runs: [], stats: { totalRuns: 0 }, comparison: null } }
+    })
+    await expect(analyticsCommand.parseAsync(['node', 'analytics', 'playwright', '--job', job])).rejects.toMatchObject({ statusCode: 404, exitCode: 4 })
+    reset(analyticsCommand)
+    await expect(analyticsCommand.parseAsync(['node', 'analytics', 'k6', '--left-run', job, '--right-run', run])).rejects.toMatchObject({ message: 'Run not found', exitCode: 4 })
+    expect(mockOutputDetail).not.toHaveBeenCalled()
+  })
+
+  it('names the other command for a job of the other type', async () => {
+    const job = '11111111-1111-4111-8111-111111111111'
+    mockGet.mockImplementation(async (path: unknown) => ({ data: path === `/api/jobs/${job}` ? { id: job, jobType: 'k6' } : { jobs: [] } }))
+    await expect(analyticsCommand.parseAsync(['node', 'analytics', 'playwright', '--job', job])).rejects.toThrow('is not a playwright job. Use `supercheck analytics k6`')
+  })
+
+  it('makes no extra request when the job is known and has no runs yet', async () => {
+    const job = '11111111-1111-4111-8111-111111111111'
+    mockGet.mockResolvedValue({ data: { jobs: [{ id: job }], stats: { totalRuns: 0 } } })
+    await analyticsCommand.parseAsync(['node', 'analytics', 'playwright', '--job', job.toUpperCase()])
+    expect(mockGet).toHaveBeenCalledTimes(1)
   })
 
   it('rejects an unsupported period, a half comparison and a non-UUID job before calling the API', async () => {

@@ -293,6 +293,21 @@ describe('buildLocalResources', () => {
     expect(resources[0]?.type).toBe('job')
     expect(resources[0]?.definition.status).toBeUndefined()
   })
+
+  // Without this, `deploy --delete` planned to remove every remote test.
+  it.each([
+    ['no tests section', {}],
+    ['only a playwright section', { tests: { playwright: {} } }],
+    ['only a k6 section', { tests: { k6: {} } }],
+  ])('finds the scripts in the default folders with %s', (_name, extra) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'supercheck-resources-'))
+    for (const [folder, file] of [['playwright', 'home.pw.ts'], ['k6', 'load.k6.ts']]) {
+      mkdirSync(join(cwd, '_supercheck_', folder), { recursive: true })
+      writeFileSync(join(cwd, '_supercheck_', folder, file), 'export default function () {}\n')
+    }
+    const config = supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'o', project: 'p' }, ...extra })
+    expect(buildLocalResources(config, cwd).map((resource) => resource.name).sort()).toEqual(['k6/load.k6.ts', 'playwright/home.pw.ts'])
+  })
 })
 
 describe('fetchRemoteResources requirement scope', () => {
@@ -315,6 +330,29 @@ describe('fetchRemoteResources requirement scope', () => {
     const resources = await fetchRemoteResources(client, { requirements: false })
     expect(resources.some((resource) => resource.type === 'requirement')).toBe(false)
     expect((client.get as jest.Mock).mock.calls.some(([path]) => String(path).startsWith('/api/requirements'))).toBe(false)
+  })
+})
+
+describe('buildLocalResources @title annotation', () => {
+  const title = (script: string) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'supercheck-title-'))
+    mkdirSync(join(cwd, '_supercheck_', 'playwright'), { recursive: true })
+    writeFileSync(join(cwd, '_supercheck_', 'playwright', 'home.019a0000-0000-7000-8000-000000000001.pw.ts'), script)
+    return buildLocalResources(supercheckConfigSchema.parse({ schemaVersion: '1.0', project: { organization: 'o', project: 'p' } }), cwd)[0]?.definition.title
+  }
+
+  it.each([
+    ["// @title\n\nimport { test } from '@playwright/test'\n"],
+    ["// @title \t\nimport { test } from '@playwright/test'\n"],
+    ["// @title\r\n// @priority high\r\n\r\nimport { test } from '@playwright/test'\r\n"],
+    ["/**\n * @title\n * Signs in.\n */\nimport { test } from '@playwright/test'\n"],
+  ])('uses the file name when the title is empty, never the next line: %j', (script) => {
+    expect(title(script)).toBe('home')
+  })
+
+  it('reads the header first and otherwise the first match in the script', () => {
+    expect(title('// @title Login\n// @tags a\nfoo()\n')).toBe('Login')
+    expect(title('/** docs */\nfoo() // @title Late title\n')).toBe('Late title')
   })
 })
 

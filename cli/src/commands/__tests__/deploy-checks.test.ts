@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
+
+const N1 = '019a0000-0000-7000-8000-0000000000d1'
+const GONE = '019a0000-0000-7000-8000-0000000000d9'
+const R1 = '019a0000-0000-7000-8000-0000000000e1'
+const write = jest.fn<(path: string, body?: unknown) => Promise<{ data: unknown }>>(async () => ({ data: { id: R1 } }))
+const get = jest.fn<(path: string) => Promise<{ data: unknown }>>(async (path) => ({ data: path === '/api/locations/available' ? { success: true, data: { locations: [{ code: 'eu' }, { code: 'us' }] } } : [] }))
+const outputs: string[] = []
+const errors: string[] = []
+type Item = { id?: string; type: string; name: string; definition: Record<string, unknown> }
+let local: Item[] = []
+let remote: Array<{ id: string; type: string; name: string; raw: Record<string, unknown> }> = []
+
+jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ post: write, put: write, delete: write, get, getBaseUrl: () => 'https://app.example.com' }) }))
+jest.unstable_mockModule('../../config/loader.js', () => ({ loadConfig: async () => ({ config: {}, configPath: '/nonexistent/supercheck.config.ts' }) }))
+jest.unstable_mockModule('../../utils/resources.js', () => ({ buildLocalResources: () => local, fetchRemoteResources: async () => remote, getApiEndpoint: (type: string) => `/api/${type}` }))
+jest.unstable_mockModule('../../utils/validation.js', () => ({ normalizeTestTypeForApi: () => 'browser', validateScripts: async () => [], validateScriptTypeMatch: () => null, rejectGlobTestRefs: () => {} }))
+jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_text: string, fn: () => Promise<unknown>) => fn() }))
+jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: (text: string) => { errors.push(text) }, success: jest.fn(), debug: jest.fn(), newline: jest.fn(), header: jest.fn(), output: (text: string) => { outputs.push(text) } } }))
+const actual = await import('../../utils/managed.js')
+jest.unstable_mockModule('../../utils/managed.js', () => ({
+  ...actual,
+  verifyContext: async () => ({ organization: { id: 'org' }, project: { id: 'project' } }),
+  deploymentLock: () => () => undefined,
+  managedState: (...args: Parameters<typeof actual.managedState>) => ({ ...actual.managedState(...args), record: () => undefined }),
+}))
+const { deployCommand } = await import('../deploy.js')
+const { diffCommand } = await import('../diff.js')
+const { setOutputFormat } = await import('../../output/formatter.js')
+
+const test: Item = { type: 'test', name: 'playwright/home.pw.ts', definition: { title: 'Home', script: "test('x')" } }
+const monitor = (definition: Record<string, unknown>): Item => ({ type: 'monitor', name: 'M', definition: { name: 'M', type: 'http_request', target: 'https://example.com', ...definition } })
+const job = (definition: Record<string, unknown>): Item => ({ type: 'job', name: 'J', definition: { name: 'J', tests: ['playwright/home.pw.ts'], ...definition } })
+const provider = (type: string, config: Record<string, unknown>): Item => ({ type: 'notificationProvider', name: 'P', definition: { name: 'P', type, config } })
+const deploy = (...flags: string[]) => deployCommand.parseAsync(['node', 'deploy', ...flags])
+const diff = () => diffCommand.parseAsync(['node', 'diff'])
+
+beforeEach(() => {
+  outputs.length = errors.length = 0
+  write.mockClear(); get.mockClear()
+  local = []; remote = []
+  setOutputFormat('json')
+  for (const option of ['delete', 'dryRun', 'force']) deployCommand.setOptionValue(option, false)
+})
+afterEach(() => { setOutputFormat('table') })
+
+describe('a config the API would refuse', () => {
+  it.each<[string, Item, string]>([
+    ['monitor interval', monitor({ frequencyMinutes: 5000 }), 'frequencyMinutes must be'],
+    ['job cron macro', job({ cronSchedule: '@daily' }), '"@daily" is not a 5-field cron expression'],
+    ['job cron with seconds', job({ cronSchedule: '0 0 0 * * *' }), 'is not a 5-field cron expression'],
+    ['k6 job with a browser test', job({ jobType: 'k6' }), "is a playwright test, but the job's jobType is k6"],
+    ['SSL check without https', monitor({ type: 'website', target: 'http://example.com', config: { enableSslCheck: true } }), 'config.enableSslCheck needs an https:// target'],
+    ['heartbeat cron', monitor({ type: 'heartbeat', target: undefined, config: { heartbeat: { cron: 'bad' } } }), 'config.heartbeat.cron must be'],
+    ['unknown location', monitor({ config: { locationConfig: { locations: ['eu', 'mars'] } } }), 'Unknown location code: mars. Available: eu, us'],
+    ['requirement tag', { type: 'requirement', name: 'R', definition: { title: 'R', tags: ['a b'] } }, 'tag "a b"'],
+    ['Slack webhook', provider('slack', { webhookUrl: 'http://hooks.slack.com/services/T0/B0/secret' }), 'config.webhookUrl must be an https:// URL'],
+    ['email address', provider('email', { emails: 'nobody' }), 'config.emails must be valid email addresses'],
+    ['notification provider name', monitor({ alertConfig: { enabled: true, notificationProviders: ['Slak'] } }), 'monitor/M: Unresolved notificationProvider reference "Slak"'],
+    ['job notification provider ID', job({ alertConfig: { enabled: true, notificationProviders: [GONE] } }), `job/J: notificationProvider "${GONE}" does not exist`],
+    ['job alerts without a channel', job({ alertConfig: { enabled: true, notificationProviders: [] } }), 'job/J: alertConfig needs a notification provider'],
+    ['job alerts with no alert type', job({ alertConfig: { enabled: true, notificationProviders: ['P'], alertOnFailure: false } }), 'job/J: alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout'],
+    ['monitor alerts with neither a channel nor incidents', monitor({ alertConfig: { enabled: true, incidentEnabled: false } }), 'monitor/M: alertConfig needs a notification provider'],
+    ['synthetic test path', monitor({ type: 'synthetic_test', target: undefined, config: { testId: '_supercheck_/playwright/hme.pw.ts' } }), 'monitor/M: Unresolved test reference'],
+  ])('%s: diff, dry run and deploy all stop before any write', async (_name, item, message) => {
+    local = [test, item]
+    for (const run of [diff, () => deploy('--dry-run', '--force'), () => { deployCommand.setOptionValue('dryRun', false); return deploy('--force') }]) {
+      errors.length = 0
+      const error = await run().then(() => undefined, (thrown: unknown) => thrown as { exitCode: number; message: string; details?: { problems?: string[] } })
+      expect(error).toMatchObject({ exitCode: 3 })
+      expect([error!.message, ...(error!.details?.problems ?? [])].join('\n')).toContain(message)
+    }
+    expect(write).not.toHaveBeenCalled()
+    expect(JSON.stringify([errors, outputs])).not.toContain('B0/secret')
+  })
+
+  it('lists every problem at once', async () => {
+    local = [monitor({ frequencyMinutes: 5000 }), job({ cronSchedule: '@daily' }), test]
+    await expect(deploy('--force')).rejects.toMatchObject({ details: { problems: [expect.stringContaining('monitor/M'), expect.stringContaining('job/J')] } })
+  })
+
+  it('refuses a same-name resource it does not own in diff too', async () => {
+    local = [monitor({})]
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: {} }]
+    await expect(diff()).rejects.toThrow('UNMANAGED_RESOURCE')
+  })
+})
+
+describe('a config the API accepts', () => {
+  it('resolves providers and tests created by the same deploy', async () => {
+    local = [
+      test, provider('slack', { webhookUrl: 'https://hooks.slack.com/services/T0/B0/x' }),
+      monitor({ type: 'synthetic_test', target: undefined, config: { testId: '_supercheck_/playwright/home.pw.ts' }, alertConfig: { enabled: true, notificationProviders: ['P'] } }),
+      job({ alertConfig: { enabled: true, notificationProviders: ['P'] } }),
+    ]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ hasChanges: true, summary: { create: 4 } })
+  })
+
+  it('sends the default alert type of a new job, which pull leaves out and the API requires', async () => {
+    remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }, { id: R1, type: 'test', name: 'T', raw: {} }]
+    for (const alertOnFailure of [undefined, false]) {
+      write.mockClear()
+      local = [job({ tests: [R1], alertConfig: { enabled: true, notificationProviders: [N1], alertOnSuccess: true, ...(alertOnFailure === false ? { alertOnFailure } : {}) } })]
+      await deploy('--force')
+      expect(write).toHaveBeenCalledWith('/api/job', expect.objectContaining({ alertConfig: { enabled: true, notificationProviders: [N1], alertOnSuccess: true, alertOnFailure: alertOnFailure ?? true } }))
+    }
+  })
+
+  it('counts the alert settings a stored job keeps when the config omits them', async () => {
+    remote = [{ id: R1, type: 'job', name: 'J', raw: { name: 'J', tests: [R1], alertConfig: { enabled: true, notificationProviders: [N1] } } }, { id: R1, type: 'test', name: 'T', raw: {} }]
+    local = [{ id: R1, ...job({ description: 'new', tests: [R1], alertConfig: { enabled: true, failureThreshold: 2 } }) }]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ summary: { update: 1 } })
+  })
+
+  it('does not hold an old value of the stored resource against an update', async () => {
+    const stored = { name: 'M', type: 'website', target: 'http://example.com', frequencyMinutes: 1, config: { enableSslCheck: true, timeoutSeconds: 90, locationConfig: { enabled: true, locations: ['retired'] } }, alertConfig: { enabled: true, notificationProviders: [GONE] } }
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: stored }]
+    local = [{ id: R1, ...monitor({ ...stored, description: 'new' }) }]
+    await diff()
+    expect(JSON.parse(outputs[0])).toMatchObject({ changes: [{ action: 'update' }] })
+  })
+
+  it('never checks unchanged resources, except for links that --delete would break', async () => {
+    const stored = { name: 'M', type: 'http_request', target: 'https://example.com', frequencyMinutes: 5000, alertConfig: { enabled: true, notificationProviders: [N1] } }
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: stored }, { id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: {} } }]
+    local = [{ id: R1, ...monitor(stored) }]
+    await deploy('--force')
+    expect(JSON.parse(outputs[0])).toMatchObject({ status: 'no_change' })
+    await expect(deploy('--force', '--delete')).rejects.toThrow(`monitor/M: notificationProvider "${N1}" is not in the config, so deploy --delete would delete it`)
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('asks for locations only when a monitor selects some, and lets the server decide when they cannot be read', async () => {
+    local = [monitor({})]
+    await diff()
+    expect(get).not.toHaveBeenCalledWith('/api/locations/available')
+    get.mockRejectedValueOnce(new Error('404'))
+    local = [monitor({ config: { locationConfig: { locations: ['mars'] } } })]
+    await diff()
+    expect(outputs).toHaveLength(2)
+  })
+})
+
+describe('a stored provider whose secret value is not set', () => {
+  it('stops when the config sends an empty one, and keeps the stored one when it is left out', async () => {
+    remote = [{ id: N1, type: 'notificationProvider', name: 'P', raw: { name: 'P', type: 'slack', config: { name: 'P' }, __maskedFields: ['webhookUrl'] } }]
+    local = [{ id: N1, ...provider('slack', { webhookUrl: '' }) }]
+    await diff()
+    expect((JSON.parse(outputs[0]) as { changes: Array<{ notes?: string[] }> }).changes[0].notes?.join()).toContain('config.webhookUrl is empty')
+    await expect(deploy('--force')).rejects.toMatchObject({ exitCode: 3, details: { problems: [expect.stringContaining('config.webhookUrl is empty')] } })
+    expect(write).not.toHaveBeenCalled()
+    local = [{ id: N1, ...provider('slack', { webhookUrl: undefined, channel: '#ops' }) }]
+    await deploy('--force')
+    expect(write).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a new resource whose secret value is not set', () => {
+  it.each<[string, Item, string]>([
+    ['secret variable', { type: 'variable', name: 'API_KEY', definition: { key: 'API_KEY', value: '', isSecret: true } }, 'has no value'],
+    ['PagerDuty provider', provider('webhook', { preset: 'pagerduty' }), 'PAGERDUTY_ROUTING_KEY'],
+    ['Slack provider', provider('slack', { webhookUrl: '' }), 'needs config.webhookUrl'],
+  ])('%s: a preview says so, and only a real deploy stops', async (_name, item, message) => {
+    local = [test, item]
+    await diff()
+    await deploy('--dry-run')
+    for (const text of outputs) expect((JSON.parse(text) as { changes: Array<{ type: string; notes?: string[] }> }).changes.find((change) => change.type === item.type)?.notes?.join()).toContain(message)
+    deployCommand.setOptionValue('dryRun', false)
+    await expect(deploy('--force')).rejects.toMatchObject({ exitCode: 3, details: { problems: [expect.stringContaining(message)] } })
+    expect(write).not.toHaveBeenCalled()
+  })
+})
