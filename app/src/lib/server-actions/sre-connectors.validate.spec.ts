@@ -113,6 +113,18 @@ describe("validateSreConnector with an expired credential", () => {
   });
 });
 
+describe("validateSreConnector with a credential that cannot be decrypted", () => {
+  it("asks for the credential again instead of failing without a reason", async () => {
+    mockSet.mockClear();
+    const { ConnectorCredentialUnreadableError, decryptConnectorCredential } = jest.requireMock("@/lib/sre/connectors");
+    decryptConnectorCredential.mockImplementationOnce(() => { throw new ConnectorCredentialUnreadableError(); });
+    mockFindConnector.mockResolvedValue({ id: "018f0000-0000-7000-8000-000000000004", type: "sentry", status: "valid", privateAgentId: null, config: { endpointUrl: "https://sentry.io" }, outputLimits: {} });
+    const message = "The stored connector credential cannot be read. Enter it again.";
+    await validateSreConnector({ id: "018f0000-0000-7000-8000-000000000004" });
+    expect(mockSet).toHaveBeenCalledWith(expect.objectContaining({ status: "missing_credentials", lastValidationStatus: "invalid_credentials", lastValidationError: message }));
+  });
+});
+
 describe("validateSreConnector DNS failures", () => {
   it("records an unresolvable host as unreachable with a plain message", async () => {
     mockSet.mockClear();

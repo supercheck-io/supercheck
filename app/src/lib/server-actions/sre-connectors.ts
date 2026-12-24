@@ -26,6 +26,7 @@ import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/prov
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
 import {
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
+  ConnectorCredentialUnreadableError,
   decryptConnectorCredential,
   encryptConnectorCredential,
   assertEndpointAllowedForExecution,
@@ -1279,19 +1280,24 @@ export async function validateSreConnector(
         status = policyError instanceof HostResolutionError ? "unreachable" : "policy_blocked";
         outputSummary = policyError instanceof Error ? policyError.message : "Endpoint is not allowed";
       } else if (isDirectValidationConnectorType(row.type)) {
-        const credential = credentialRow
-          ? decryptConnectorCredential(credentialRow.encryptedCredential, {
-              organizationId,
-              projectId: project.id,
-              connectorId: row.id,
-            })
-          : null;
-        const directConnector = createDirectConnector({
-          ...buildConnectorDefinition(row, []),
-          endpointUrl,
-          credential: directConnectorCredential(credential),
+        const validate = async () => {
+          const credential = credentialRow
+            ? decryptConnectorCredential(credentialRow.encryptedCredential, {
+                organizationId,
+                projectId: project.id,
+                connectorId: row.id,
+              })
+            : null;
+          return createDirectConnector({
+            ...buildConnectorDefinition(row, []),
+            endpointUrl,
+            credential: directConnectorCredential(credential),
+          }).validate();
+        };
+        const validation = await validate().catch((error: unknown) => {
+          if (!(error instanceof ConnectorCredentialUnreadableError)) throw error;
+          return { status: "invalid_credentials" as const, message: error.message };
         });
-        const validation = await directConnector.validate();
         status = validation.status;
         outputSummary =
           validation.message ??
@@ -1970,6 +1976,7 @@ function sourceFailureReason(error: unknown): string | null {
 
 /** Policy rejections and faults the source reported get a clear message; anything else stays generic. */
 export function connectorSearchErrorMessage(error: unknown): string {
+  if (error instanceof ConnectorCredentialUnreadableError) return error.message;
   if (error instanceof ConnectorPolicyError) {
     return POLICY_ERROR_MESSAGES[error.decision.code] ?? error.decision.reason;
   }

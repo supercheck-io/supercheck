@@ -4,6 +4,7 @@ const mockInsertValues = jest.fn();
 const mockAudit = jest.fn();
 const mockAssertEndpoint = jest.fn(async () => undefined);
 const mockCredentialRow = jest.fn(async (): Promise<unknown> => undefined);
+const mockDecrypt = jest.fn(() => ({ credentialType: "api_key", apiKey: "Zq81-opaque-source-tok" }));
 const mockConnector: { search: typeof mockSearch; lastSearchTruncated?: boolean } = { search: mockSearch };
 
 const CONNECTOR_ID = "018f0000-0000-7000-8000-000000000004";
@@ -27,7 +28,7 @@ jest.mock("@/lib/sre/sre-rate-limiter", () => ({
 jest.mock("@/lib/sre/connectors", () => ({
   ...jest.requireActual("@/lib/sre/connectors"),
   assertEndpointAllowedForExecution: () => mockAssertEndpoint(),
-  decryptConnectorCredential: () => ({ credentialType: "api_key", apiKey: "Zq81-opaque-source-tok" }),
+  decryptConnectorCredential: () => mockDecrypt(),
   createDirectConnector: () => mockConnector,
 }));
 jest.mock("@/utils/db", () => ({
@@ -58,7 +59,7 @@ jest.mock("@/utils/db", () => ({
 
 import { inspect } from "node:util";
 
-import { HostResolutionError } from "@/lib/sre/connectors";
+import { ConnectorCredentialUnreadableError, HostResolutionError } from "@/lib/sre/connectors";
 import { searchSreConnectorEvidence } from "./sre-connectors";
 
 describe("searchSreConnectorEvidence", () => {
@@ -104,6 +105,14 @@ describe("searchSreConnectorEvidence", () => {
     mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {}, expiresAt: new Date(Date.now() - 1000) });
     expect(await search()).toEqual({ success: false, error: "Connector credential expired. Rotate it and try again." });
     expect(mockSearch).not.toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("asks for the credential again when the stored one cannot be decrypted", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    mockCredentialRow.mockResolvedValueOnce({ encryptedCredential: {} });
+    mockDecrypt.mockImplementationOnce(() => { throw new ConnectorCredentialUnreadableError(); });
+    expect(await search()).toEqual({ success: false, error: "The stored connector credential cannot be read. Enter it again." });
     log.mockRestore();
   });
 

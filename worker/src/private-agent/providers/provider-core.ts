@@ -416,3 +416,97 @@ export function readAccessToken(
       : 3600;
   return { token, expiresIn: expires };
 }
+
+/** A Datadog event filter as the API takes it: `source:x` has its own parameter and `*` is every event. */
+export function datadogEventFilter(query: string): Record<string, string> {
+  const tags: string[] = [];
+  const sources: string[] = [];
+  for (const [match] of query.matchAll(/(?:"[^"]*"|[^\s,"])+/g)) {
+    const token = match.replaceAll('"', '').trim();
+    if (!token || token === '*' || token === 'AND') continue;
+    const source = /^source:(.+)$/i.exec(token)?.[1];
+    if (source) sources.push(source);
+    else tags.push(token);
+  }
+  return {
+    ...(tags.length ? { tags: tags.join(',') } : {}),
+    ...(sources.length ? { sources: sources.join(',') } : {}),
+  };
+}
+
+/** Elasticsearch parameters for newest first. A body in `source` is the only way to skip indexes without the field. */
+export function elasticsearchNewestFirst(timestampField: string) {
+  return {
+    source: JSON.stringify({
+      sort: [{ [timestampField]: { order: 'desc', unmapped_type: 'date' } }],
+    }),
+    source_content_type: 'application/json',
+  };
+}
+
+/** Sources that answer 200 with only part of the data: Elasticsearch shards or time limit, Prometheus, Thanos and Loki warnings. */
+export function isPartialAnswer(payload: unknown): boolean {
+  if (!isRecord(payload)) return false;
+  return (
+    payload.timed_out === true ||
+    (isRecord(payload._shards) && Number(payload._shards.failed) > 0) ||
+    asArray(payload.warnings).length > 0
+  );
+}
+
+/**
+ * Time buckets as one record per series. Buckets come oldest first, so a row cap on them would hide the newest
+ * part and whole series.
+ */
+export function timeSeriesResult(
+  provider: string,
+  buckets: Array<{
+    at: number;
+    labels: Record<string, unknown>;
+    values: Array<[string, number]>;
+  }>,
+  limit: number,
+  common: Pick<ProviderRecord, 'tags' | 'sourceUri'>,
+): ProviderResult {
+  type Point = [at: string, value: number];
+  const series = new Map<
+    string,
+    { name: string; labels: string; points: Point[] }
+  >();
+  for (const { at, labels, values } of [...buckets].sort(
+    (a, b) => a.at - b.at,
+  )) {
+    for (const [name, value] of values) {
+      if (!Number.isFinite(value)) continue;
+      const key = JSON.stringify([name, labels]);
+      const entry = series.get(key) ?? {
+        name,
+        labels: summarizeFields(labels),
+        points: [],
+      };
+      entry.points.push([new Date(at).toISOString(), value]);
+      series.set(key, entry);
+    }
+  }
+  const round = (value: number) => String(Number(value.toPrecision(6)));
+  const records = [...series].slice(0, limit).map(([key, entry]) => {
+    const { name, labels, points } = entry;
+    const peak = points.reduce((a, b) => (b[1] > a[1] ? b : a));
+    const min = points.reduce((a, b) => (b[1] < a[1] ? b : a));
+    const last = points[points.length - 1];
+    const avg = points.reduce((sum, point) => sum + point[1], 0);
+    return {
+      title: `${provider} series: ${name}${labels ? ` (${labels})` : ''}`.slice(
+        0,
+        200,
+      ),
+      summary: `${points.length} time buckets; last=${round(last[1])} min=${round(min[1])} max=${round(peak[1])} (at ${peak[0]}) avg=${round(avg / points.length)}`,
+      rawContent: boundedJson({ newestFirst: [...points].reverse() }),
+      evidenceType: 'metric' as const,
+      observedAt: last[0],
+      hashInput: [key, points],
+      ...common,
+    };
+  });
+  return { records, truncated: series.size > records.length };
+}

@@ -110,3 +110,27 @@ describe("splunk provider", () => {
     await expect(validateSplunk(makeContext(http, {}, endpoint))).rejects.toThrow(/token/);
   });
 });
+
+describe("splunk timechart", () => {
+  const minute = (i: number) => new Date(Date.parse("2026-10-27T11:00:00Z") + i * 60_000).toISOString();
+  const rows = (count: number, row: (i: number) => Record<string, unknown>) =>
+    ndjson(...Array.from({ length: count }, (_, i) => ({ preview: false, result: { _time: minute(i), _span: "60", ...row(i) } })));
+
+  it("summarizes each column over the whole window instead of returning the oldest rows", async () => {
+    const { http, calls } = mockHttp([{ text: rows(60, (i) => ({ web1: i >= 50 ? "900" : "10", OTHER: "1" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart span=1m count by host"));
+    expect(new URLSearchParams(calls[0].body).get("search")).toBe("search index=main | timechart span=1m count by host | head 1001");
+    expect(new URLSearchParams(calls[0].body).get("count")).toBe("1001");
+    expect(result.records.map((r) => [r.title, r.summary])).toEqual([
+      ["Splunk series: web1", "60 time buckets; last=900 min=10 max=900 (at 2026-10-27T11:50:00.000Z) avg=158.333"],
+      ["Splunk series: OTHER", "60 time buckets; last=1 min=1 max=1 (at 2026-10-27T11:00:00.000Z) avg=1"],
+    ]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("returns plain rows when a later command drops the time", async () => {
+    const { http } = mockHttp([{ text: ndjson({ preview: false, result: { peak: "900" } }) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count | stats max(count) as peak"));
+    expect(result.records[0].title).toBe("Splunk result: peak=900");
+  });
+});

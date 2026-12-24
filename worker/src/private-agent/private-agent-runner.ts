@@ -12,7 +12,10 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import { getServiceVersion } from '../common/version';
 import {
+  datadogEventFilter,
   elasticsearchAuthHeaders,
+  elasticsearchNewestFirst,
+  isPartialAnswer,
   sentryWindowQuery,
 } from './providers/provider-core';
 import { requestPrivateAgentEndpoint } from './private-agent-endpoint';
@@ -708,7 +711,14 @@ async function fetchJson(
           `connector request failed with HTTP ${response.status}`,
         );
       }
-      return (await response.json()) as unknown;
+      return (await response.json().catch((error: Error) => {
+        // A sign-in page or a wrong path answers with HTML.
+        if (error.name === 'SyntaxError')
+          throw new Error(
+            'connector did not answer with JSON; check the endpoint URL',
+          );
+        throw error;
+      })) as unknown;
     },
   );
 }
@@ -997,6 +1007,7 @@ async function executePrometheus(
       };
     }),
     spec.budget.maxRows,
+    isPartialAnswer(payload),
   );
 }
 
@@ -1212,8 +1223,8 @@ async function executeDatadog(
     String(Math.floor(new Date(spec.timeWindow.end).getTime() / 1000)),
   );
   url.searchParams.set('unaggregated', 'true');
-  if (spec.query.trim()) {
-    url.searchParams.set('tags', spec.query.trim());
+  for (const [name, value] of Object.entries(datadogEventFilter(spec.query))) {
+    url.searchParams.set(name, value);
   }
 
   const payload = await fetchJson(
@@ -1320,6 +1331,7 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
     ?.resultType;
   const isMetric = resultType === 'matrix' || resultType === 'vector';
   const evidence: EvidenceSummary[] = [];
+  const partial = isPartialAnswer(payload);
 
   for (const stream of streams) {
     const item = stream as {
@@ -1337,12 +1349,34 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
       credentialSecrets(job),
     );
 
-    // Metric samples are oldest-first with Unix-second timestamps: read them newest-first so the cap keeps the latest.
-    const samples = item.value
-      ? [item.value]
-      : isMetric
-        ? [...(item.values ?? [])].reverse()
-        : (item.values ?? []);
+    // One row per statistics series, as for Prometheus: a row per sample would let one series fill the row cap.
+    if (resultType === 'matrix') {
+      const fullUri = `${endpoint}/loki/api/v1/${lokiPath}?query=${encodeURIComponent(spec.query)}`;
+      evidence.push({
+        id: evidenceId(spec.connectorId, fullUri, JSON.stringify(labels)),
+        sourceUri: clip(fullUri, 1000, credentialSecrets(job)),
+        title: `Loki statistic: ${clip(labelSummary || spec.query, 160, credentialSecrets(job))}`,
+        summary: clip(
+          prometheusSeriesSummary(
+            spec.query,
+            labels,
+            item.values as unknown as Array<[number, string]>,
+            credentialSecrets(job),
+          ),
+          2000,
+          credentialSecrets(job),
+        ),
+        evidenceType: 'metric',
+        observedAt: dateFromUnixSeconds(
+          item.values?.at(-1)?.[0],
+          spec.timeWindow.end,
+        ),
+        resultHash: hashPayload(item),
+      });
+      continue;
+    }
+
+    const samples = item.value ? [item.value] : (item.values ?? []);
     for (const [timestampNs, line] of samples) {
       if (evidence.length > limit) {
         return bounded(evidence, limit);
@@ -1381,7 +1415,7 @@ async function executeLoki(job: LeasedJob): Promise<ConnectorExecutionResult> {
     }
   }
 
-  return bounded(evidence, limit);
+  return bounded(evidence, limit, partial);
 }
 
 // A field name only; anything else could rewrite the time-range clause of the query string.
@@ -1420,6 +1454,11 @@ async function executeElasticsearch(
   url.searchParams.set('size', String(limit + 1));
   url.searchParams.set('ignore_unavailable', 'true');
   url.searchParams.set('allow_no_indices', 'true');
+  for (const [name, value] of Object.entries(
+    elasticsearchNewestFirst(timestampField),
+  )) {
+    url.searchParams.set(name, value);
+  }
 
   const payload = await fetchJson(
     url.toString(),
@@ -1495,6 +1534,7 @@ async function executeElasticsearch(
       };
     }),
     limit,
+    isPartialAnswer(payload),
   );
 }
 
@@ -2236,6 +2276,18 @@ export async function exchangeRegistrationToken(
   }
 }
 
+/** The app stops sending searches to an unhealthy agent, so one failed request must not count as that. */
+const MIN_UNHEALTHY_FAILURES = 3;
+
+export function heartbeatState(
+  consecutiveFailures: number,
+  lastError?: string,
+): { status: 'connected' | 'unhealthy'; errorCode?: string } {
+  return consecutiveFailures < MIN_UNHEALTHY_FAILURES
+    ? { status: 'connected' }
+    : { status: 'unhealthy', errorCode: lastError };
+}
+
 async function sendHeartbeat(
   config: PrivateAgentConfig,
   status: 'connected' | 'unhealthy',
@@ -2324,6 +2376,25 @@ export async function leaseJob(
   return { job: payload.job, leaseToken: payload.leaseToken };
 }
 
+/** Waits before each new attempt to deliver a result: long enough for the app to restart, within the job's lease. */
+const RESULT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+
+/** The app accepts the same result twice, so a lost answer or a server error is safe to retry. */
+async function postResult(config: PrivateAgentConfig, payload: unknown) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await postJson(config, '/api/private-agents/jobs/result', payload);
+    } catch (error) {
+      const refused =
+        error instanceof PrivateAgentHttpError && error.status < 500;
+      if (refused || attempt >= RESULT_RETRY_DELAYS_MS.length) throw error;
+      await new Promise((resolve) =>
+        setTimeout(resolve, RESULT_RETRY_DELAYS_MS[attempt]),
+      );
+    }
+  }
+}
+
 async function submitResult(
   config: PrivateAgentConfig,
   leased: { job: LeasedJob; leaseToken: string },
@@ -2341,7 +2412,7 @@ async function submitResult(
     errorCode,
   };
   try {
-    await postJson(config, '/api/private-agents/jobs/result', payload);
+    await postResult(config, payload);
   } catch (error) {
     // 413 is terminal: re-leasing would re-run the same oversized result forever.
     if (
@@ -2349,7 +2420,7 @@ async function submitResult(
       error.status === 413 &&
       status === 'completed'
     ) {
-      await postJson(config, '/api/private-agents/jobs/result', {
+      await postResult(config, {
         jobId: leased.job.id,
         leaseToken: leased.leaseToken,
         status: 'failed',
@@ -2359,9 +2430,7 @@ async function submitResult(
       });
       return;
     }
-    if (error instanceof PrivateAgentHttpError) throw error;
-    // Retry the identical result once when its acknowledgement was lost.
-    await postJson(config, '/api/private-agents/jobs/result', payload);
+    throw error;
   }
 }
 
@@ -2406,6 +2475,7 @@ export async function processLeasedJob(
 export async function startPrivateAgentRunner(): Promise<void> {
   const config = await exchangeRegistrationToken(readConfig());
   let activeJobCount = 0;
+  let consecutiveFailures = 0;
   let lastError: string | undefined;
 
   console.log(
@@ -2413,16 +2483,17 @@ export async function startPrivateAgentRunner(): Promise<void> {
   );
   await sendHeartbeat(config, 'connected', activeJobCount);
   setInterval(() => {
-    void sendHeartbeat(
-      config,
-      lastError ? 'unhealthy' : 'connected',
-      activeJobCount,
+    const { status, errorCode } = heartbeatState(
+      consecutiveFailures,
       lastError,
-    ).catch((error) => {
-      console.warn(
-        `Private Agent heartbeat failed: ${redactMcpText(error instanceof Error ? error.message : String(error))}`,
-      );
-    });
+    );
+    void sendHeartbeat(config, status, activeJobCount, errorCode).catch(
+      (error) => {
+        console.warn(
+          `Private Agent heartbeat failed: ${redactMcpText(error instanceof Error ? error.message : String(error))}`,
+        );
+      },
+    );
   }, config.heartbeatIntervalMs);
 
   let authState: AuthFailureState = { count: 0, firstAt: null };
@@ -2431,7 +2502,7 @@ export async function startPrivateAgentRunner(): Promise<void> {
       const leased = await leaseJob(config);
       // A successful long-poll proves the control-plane connection recovered,
       // even when there is no queued job to execute.
-      lastError = undefined;
+      consecutiveFailures = 0;
       authState = { count: 0, firstAt: null };
       if (!leased) {
         if (config.leaseWaitMs <= 0) {
@@ -2445,9 +2516,9 @@ export async function startPrivateAgentRunner(): Promise<void> {
       activeJobCount = 1;
       await processLeasedJob(config, leased);
       activeJobCount = 0;
-      lastError = undefined;
     } catch (error) {
       activeJobCount = 0;
+      consecutiveFailures += 1;
       lastError =
         error instanceof Error
           ? redactMcpText(error.message).slice(0, 100)

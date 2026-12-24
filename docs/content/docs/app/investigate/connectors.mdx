@@ -161,6 +161,7 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 |---|---|
 | **GitLab** | `project:acme/checkout deploy` |
 | **PagerDuty** | `status:triggered service:checkout` |
+| **Datadog** | Event tags, such as `service:checkout env:prod`, `-env:dev` to leave a tag out, or `source:alert` for monitor alerts. `*` returns every event |
 | **Prometheus** | PromQL, such as `sum(rate(http_requests_total{status=~"5.."}[5m]))` |
 | **Loki** | LogQL with a stream selector, such as `{service="checkout"} \|= "error"` |
 | **Kubernetes** | `*` or a verified label selector, with an explicit namespace |
@@ -170,11 +171,13 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 | **Google Cloud** | `logs: severity>=ERROR AND resource.labels.service_name="checkout"` or `metrics: metric.type="run.googleapis.com/request_count"` |
 | **Azure Monitor** | KQL, such as `AppExceptions \| summarize count() by ProblemId`, or `metrics: resource=<resource ID> names="Http5xx" agg=Total` |
 
-Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the connector's row, size and time limits, and truncation is marked.
+Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the connector's row, size and time limits, and truncation is marked. So is an answer that the source could only give in part, for example while one of its servers is down.
+
+Statistics over time (Prometheus, Loki, New Relic `TIMESERIES` and Splunk `timechart`) return one result per series, with its last, lowest, highest and average value in the window.
 
 Queries are read-only. Rejected: Splunk commands that write, notify, run scripts or fan out (`delete`, `outputlookup`, `collect`, `sendemail`, `rest`, `map`, and similar), NRQL that isn't a single `SELECT`/`FROM`/`SHOW`, and Azure KQL control commands starting with `.`.
 
-Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only.
+Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only. Pod annotations are left out of the evidence, because they can contain secrets.
 
 </Accordion>
 <Accordion title="How log evidence is grouped" id="log-grouping">

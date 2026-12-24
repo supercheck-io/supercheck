@@ -281,6 +281,12 @@ export async function rotatePrivateAgentToken(input: z.infer<typeof privateAgent
         .set({ revokedAt: now, revocationReason: "rotated", revokedByUserId: context.userId })
         .where(and(eq(privateAgentCredentials.privateAgentId, current.id), isNull(privateAgentCredentials.revokedAt)));
 
+      // The old agent can no longer return these results; the new one takes the jobs instead of waiting for the lease to end.
+      await tx
+        .update(privateAgentJobs)
+        .set({ status: "queued", leaseTokenHash: null, leaseExpiresAt: null, startedAt: null })
+        .where(and(eq(privateAgentJobs.privateAgentId, current.id), inArray(privateAgentJobs.status, ["leased", "running"])));
+
       return updated;
     });
 

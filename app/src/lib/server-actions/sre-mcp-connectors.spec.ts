@@ -65,6 +65,7 @@ jest.mock("@/lib/sre/private-agent-job-waiter", () => ({
 }));
 
 import { PgDialect } from "drizzle-orm/pg-core";
+import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import {
   discoverSreMcpTools,
   getSreMcpToolState,
@@ -176,6 +177,14 @@ describe("MCP connector actions", () => {
     mockWait.mockRejectedValueOnce(new Error("db down"));
     expect(await discoverSreMcpTools({ id })).toMatchObject({ success: false });
     expect(mockRelease).toHaveBeenCalledWith(expect.objectContaining({ jobId: "job-1" }));
+  });
+
+  it("says how to fix a discovery that an offline agent or an unreadable credential stopped", async () => {
+    mockQueue.mockRejectedValueOnce(new PrivateAgentUnavailableError());
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The connector's Private Agent is not connected. Check that it is running, then try again." });
+    mockQueue.mockResolvedValue({ jobId: "job-1", privateAgentId: "agent-1", route: {} });
+    mockWait.mockResolvedValue({ state: "failed", job: { errorCode: "connector_credential_unreadable" } });
+    expect(await discoverSreMcpTools({ id })).toEqual({ success: false, error: "The stored connector credential cannot be read. Enter it again." });
   });
 
   it("saves only discovered, supported tools", async () => {

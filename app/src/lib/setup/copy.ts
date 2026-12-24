@@ -17,7 +17,7 @@ import {
   isPrivateAgentConnectorType,
   type SreConnectorType,
 } from "@/lib/sre/connectors";
-import { decryptConnectorCredential, encryptConnectorCredential, type ConnectorCredentialValue } from "@/lib/sre/connectors/credential-vault";
+import { ConnectorCredentialUnreadableError, decryptConnectorCredential, encryptConnectorCredential, type ConnectorCredentialValue } from "@/lib/sre/connectors/credential-vault";
 import { providerEndpointRequirementError } from "@/lib/sre/connectors/providers/provider-credentials";
 
 export type CopyStatus = "copied" | "adopted" | "failed";
@@ -38,7 +38,8 @@ async function runItem(sourceId: string, work: () => Promise<Omit<CopyItemResult
     return { sourceId, ...(await work()) };
   } catch (error) {
     console.error("[Setup copy] item failed:", error instanceof CopyItemError ? error.message : "unexpected error");
-    return { sourceId, status: "failed", error: error instanceof CopyItemError ? error.message : "Could not copy this item" };
+    const known = error instanceof CopyItemError || error instanceof ConnectorCredentialUnreadableError;
+    return { sourceId, status: "failed", error: known ? error.message : "Could not copy this item" };
   }
 }
 

@@ -290,3 +290,30 @@ it("redacts the leading part of a secret that a provider cut short and marked wi
   }
   expect(redactExactSecrets("Loading... done", [secret])).toBe("Loading... done");
 });
+
+describe("secrets stored as name and value pairs", () => {
+  it.each([
+    JSON.stringify({ env: [{ name: "DB_PASSWORD", value: "hunter2-prod-pw" }] }),
+    JSON.stringify({ annotation: JSON.stringify({ env: [{ name: "stripeApiKey", value: "hunter2 \"x\" y" }] }) }),
+    JSON.stringify([{ name: "AWS_SECRET_ACCESS_KEY", value: "hunter2/abc" }], null, 2),
+  ])("hides the value in %s", (text) => {
+    const out = redactConnectorText(text);
+    expect(out).not.toMatch(/hunter2|prod-pw|\/abc/);
+    expect(() => JSON.parse(out)).not.toThrow();
+  });
+
+  it("keeps values of ordinary names", () => {
+    const text = JSON.stringify([{ name: "LOG_LEVEL", value: "debug" }, { name: "token_count", value: "12" }, { name: "route", value: "/health" }]);
+    expect(redactConnectorText(text)).toBe(text);
+  });
+});
+
+it.each([
+  '\\"name\\":\\"A_TOKEN\\",\\"value\\":\\"' + "\\".repeat(60_000),
+  '"name":"A_TOKEN","value":"' + "\\".repeat(60_000),
+  '"name":"' + "A_TOKEN_".repeat(8_000),
+])("stays fast on hostile name and value pairs (%#)", (text) => {
+  const startedAt = performance.now();
+  redactConnectorText(text);
+  expect(performance.now() - startedAt).toBeLessThan(1_000);
+});

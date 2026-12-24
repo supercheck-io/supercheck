@@ -8,9 +8,11 @@ import {
   requireEndpoint,
   requestJson,
   logRowLimit,
+  rowLimit,
   severityFromText,
   stringOf,
   summarizeFields,
+  timeSeriesResult,
   toIso,
   PROVIDER_MAX_RESPONSE_BYTES,
   bearerHeaders,
@@ -21,6 +23,7 @@ import {
 } from './provider-core';
 
 const PROVIDER = 'Splunk';
+const MAX_TIME_BUCKETS = 1000;
 
 // Commands that write, notify, run code or reach outside the search index.
 const BLOCKED_COMMANDS = [
@@ -137,7 +140,9 @@ export async function searchSplunk(
     );
   }
   const search = prepareSpl(params.query);
-  const limit = logRowLimit(params);
+  // A timechart is summarized per column below, so it needs all its time buckets, not the first few.
+  const timechart = /\|\s*timechart\b/i.test(search);
+  const limit = timechart ? MAX_TIME_BUCKETS : logRowLimit(params);
   const body = new URLSearchParams({
     search: `${search} | head ${limit + 1}`,
     earliest_time: String(Math.floor(params.timeWindow.start.getTime() / 1000)),
@@ -184,7 +189,30 @@ export async function searchSplunk(
   }
 
   const endpoint = requireEndpoint(ctx, PROVIDER);
-  const records = rows.slice(0, limit).map((row): ProviderRecord => {
+  const sourceUri = `${endpoint}/services/search/jobs/export?search=${encodeURIComponent(search.slice(0, 200))}`;
+  const buckets = rows.map((row) => ({
+    at: Date.parse(stringOf(row._time) ?? ''),
+    labels: {},
+    values: Object.entries(row)
+      .filter(([name, value]) => !name.startsWith('_') && value !== '')
+      .map(([name, value]): [string, number] => [name, Number(value)]),
+  }));
+  if (
+    timechart &&
+    rows.length > 0 &&
+    buckets.every(({ at }) => !Number.isNaN(at))
+  ) {
+    const series = timeSeriesResult('Splunk', buckets, rowLimit(params), {
+      tags: ['splunk'],
+      sourceUri,
+    });
+    return {
+      records: series.records,
+      truncated: series.truncated || rows.length > limit || response.truncated,
+    };
+  }
+  const shown = timechart ? logRowLimit(params) : limit;
+  const records = rows.slice(0, shown).map((row): ProviderRecord => {
     const raw = stringOf(row._raw, 4000);
     const title = (raw ?? summarizeFields(row, 6, 60)) || 'Splunk result';
     return {
@@ -208,7 +236,7 @@ export async function searchSplunk(
           })
           .filter((tag): tag is string => Boolean(tag)),
       ],
-      sourceUri: `${endpoint}/services/search/jobs/export?search=${encodeURIComponent(search.slice(0, 200))}`,
+      sourceUri,
       hashInput: row,
     };
   });

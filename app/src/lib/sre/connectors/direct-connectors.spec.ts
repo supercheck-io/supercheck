@@ -396,6 +396,76 @@ describe("direct connectors", () => {
     expect(event.metadata.timestamp).toEqual(params.timeWindow.end);
   });
 
+  it.each([
+    ["service:checkout env:prod", "service:checkout,env:prod", null],
+    ["source:alert service:checkout", "service:checkout", "alert"],
+    ['service:checkout,-env:dev AND team:"core"', "service:checkout,-env:dev,team:core", null],
+    ["source:github source:alert", null, "github,alert"],
+    ["*", null, null],
+  ])("sends the Datadog filter %s as separate tags and sources", async (query, tags, sources) => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ events: [] }) }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "datadog", credential: { apiKey: "k", applicationKey: "a" } });
+    await connector.search({ ...params, query });
+    const sent = new URL((global.fetch as jest.Mock).mock.calls[0][0]).searchParams;
+    expect([sent.get("tags"), sent.get("sources")]).toEqual([tags, sources]);
+  });
+
+  it("keeps annotations out of Kubernetes evidence, since kubectl apply copies the manifest into one", async () => {
+    const manifest = JSON.stringify({ spec: { containers: [{ env: [{ name: "GREETING", value: "hunter2-prod-pw" }] }] } });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [{ metadata: { name: "pay-1", namespace: "prod", labels: { app: "pay" }, ownerReferences: [{ kind: "ReplicaSet", name: "pay" }], annotations: { "kubectl.kubernetes.io/last-applied-configuration": manifest }, managedFields: [{ manager: "kubectl" }] }, status: { phase: "Running" } }] }),
+    }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "kubernetes", endpointUrl: "https://k8s.example.com" });
+    const [pod] = await connector.search({ ...params, query: "*", filters: { namespace: "prod" } });
+    expect(JSON.parse(pod.rawContent!).metadata).toEqual({ name: "pay-1", namespace: "prod", labels: { app: "pay" }, ownerReferences: [{ kind: "ReplicaSet", name: "pay" }] });
+    expect(JSON.stringify(pod)).not.toContain("hunter2");
+  });
+
+  it("says when the endpoint answers with a web page instead of data", async () => {
+    global.fetch = jest.fn().mockImplementation(async () => ({ ok: true, status: 200, json: async () => JSON.parse("<html>Sign in</html>") })) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "prometheus", endpointUrl: "https://prom.example.com" });
+    await expect(connector.search({ ...params, query: "up" })).rejects.toThrow("the endpoint did not answer with JSON; check the endpoint URL");
+  });
+
+  it("finds PagerDuty incidents in either of two statuses", async () => {
+    const incidents = [{ id: "P1", title: "Checkout slow", status: "triggered" }, { id: "P2", title: "Checkout down", status: "acknowledged" }, { id: "P3", title: "Search down", status: "triggered" }];
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ incidents }) }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "pagerduty", credential: { secret: "t" } });
+    const search = async (query: string) => (await connector.search({ ...params, query })).map((item) => item.title);
+    expect(await search("status:triggered status:acknowledged")).toEqual(incidents.map((incident) => incident.title));
+    expect(await search("status:triggered status:acknowledged checkout")).toEqual(["Checkout slow", "Checkout down"]);
+  });
+
+  it("asks Elasticsearch for the newest matches, also where an index lacks the time field", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ hits: { hits: [] } }) }) as unknown as typeof fetch;
+    const connector = createDirectConnector({ ...baseDefinition, type: "elasticsearch", endpointUrl: "https://es.example.com", credential: { secret: "s" } });
+    for (const [filters, field] of [[{}, "@timestamp"], [{ timestampField: "event.created" }, "event.created"]] as const) {
+      await connector.search({ ...params, query: "level:error", filters });
+      const sent = new URL((global.fetch as jest.Mock).mock.lastCall[0]).searchParams;
+      expect(JSON.parse(sent.get("source")!)).toEqual({ sort: [{ [field]: { order: "desc", unmapped_type: "date" } }] });
+      expect(sent.get("source_content_type")).toBe("application/json");
+      expect(sent.get("q")).toContain("(level:error) AND");
+    }
+  });
+
+  it.each([
+    ["elasticsearch", { _shards: { total: 5, successful: 1, failed: 4 }, hits: { hits: [] } }],
+    ["elasticsearch", { timed_out: true, _shards: { failed: 0 }, hits: { hits: [] } }],
+    ["prometheus", { status: "success", data: { result: [] }, warnings: ["store sidecar-2 is unavailable"] }],
+    ["loki", { status: "success", data: { resultType: "streams", result: [] }, warnings: ["maximum series reached"] }],
+  ] as const)("marks a partial %s answer as incomplete", async (type, body) => {
+    const respond = (payload: unknown) => { global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => payload }) as unknown as typeof fetch; };
+    const connector = createDirectConnector({ ...baseDefinition, type, endpointUrl: "https://source.example.com", credential: { secret: "s" } });
+    respond(body);
+    expect(await connector.search({ ...params, query: '{app="a"}' })).toEqual([]);
+    expect(connector.lastSearchTruncated).toBe(true);
+    respond({ ...body, timed_out: false, _shards: { failed: 0 }, warnings: [] });
+    await connector.search({ ...params, query: '{app="a"}' });
+    expect(connector.lastSearchTruncated).toBe(false);
+  });
+
   it("normalizes Sentry issues into event evidence", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
@@ -686,17 +756,20 @@ describe("direct connectors", () => {
     expect(global.fetch).toHaveBeenLastCalledWith(expect.stringMatching(/[?&]limit=5(&|$)/), expect.anything());
   });
 
-  it("reads Loki statistics newest-first with Unix-second timestamps", async () => {
+  it("summarizes each Loki statistics series once, so the row cap cannot hide a series or the newest part", async () => {
+    const values = Array.from({ length: 50 }, (_, i) => [1782038000 + i * 60, i === 49 ? "40" : "1"]);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
-      json: async () => ({ data: { resultType: "matrix", result: [{ metric: {}, values: [[1782038000, "1"], [1782038300, "2"], [1782038600, "40"]] }] } }),
+      json: async () => ({ data: { resultType: "matrix", result: [{ metric: { route: "/" }, values }, { metric: { route: "/health" }, values: values.slice(0, 10) }] } }),
     }) as unknown as typeof fetch;
     const connector = createDirectConnector({ ...baseDefinition, type: "loki", endpointUrl: "https://loki.example.com", surfaces: ["logs"], evidenceTypes: ["log"] });
-    const evidence = await connector.search({ ...params, budget: { ...params.budget, maxRows: 1 }, query: 'sum(count_over_time({service="checkout"} [5m]))' });
-    expect(evidence).toHaveLength(1);
-    expect(evidence[0].rawContent).toBe("40");
-    expect(evidence[0].metadata?.timestamp).toEqual(new Date(1782038600 * 1000));
+    const evidence = await connector.search({ ...params, query: 'sum by (route) (count_over_time({service="checkout"} [5m]))' });
+    expect(evidence.map((item) => item.title)).toEqual(["Loki statistic: route=/", "Loki statistic: route=/health"]);
+    expect(evidence[0].summary).toMatch(/^50 samples returned .*last=40 min=1 max=40 avg=1\.78/);
+    expect(evidence[0]).toMatchObject({ evidenceType: "metric", metadata: { timestamp: new Date((1782038000 + 49 * 60) * 1000) } });
+    expect(new Set(evidence.map((item) => item.id)).size).toBe(2);
+    expect(connector.lastSearchTruncated).toBe(false);
   });
 
   it("evaluates a generated Loki count once at the window end and reads the single vector value", async () => {
@@ -1350,7 +1423,7 @@ describe("direct connectors", () => {
     const alarms = (count: number, token = "") =>
       `<DescribeAlarmsResponse><DescribeAlarmsResult><MetricAlarms>${list(count, (index) => `<member><AlarmName>a${index}</AlarmName></member>`).join("")}</MetricAlarms>${token}</DescribeAlarmsResult></DescribeAlarmsResponse>`;
     const metric = (count: number) => ({
-      data: { resultType: "matrix", result: [{ metric: { app: "a" }, values: list(count, (index) => [1781000000 + index, "1"]) }] },
+      data: { resultType: "matrix", result: list(count, (index) => ({ metric: { app: `a${index}` }, values: [[1781000000, "1"]] })) },
     });
 
     // `asks` is set where the provider takes a limit: the search must request one more than it keeps.

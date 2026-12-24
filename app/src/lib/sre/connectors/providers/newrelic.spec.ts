@@ -104,3 +104,27 @@ describe("new relic provider", () => {
     await expect(validateNewRelic(makeContext(mockHttp([{ json: { data: { actor: { account: { name: "A" } } } } }]).http, cred))).resolves.toBeUndefined();
   });
 });
+
+describe("new relic time series", () => {
+  const start = WINDOW.start.getTime() / 1000;
+  const buckets = (row: (i: number) => Record<string, unknown>) =>
+    Array.from({ length: 60 }, (_, i) => ({ beginTimeSeconds: start + i * 60, endTimeSeconds: start + (i + 1) * 60, ...row(i) }));
+  const search = async (results: unknown[], maxRows = 25) =>
+    searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params("SELECT count(*) FROM TransactionError TIMESERIES", { maxRows }));
+
+  it("summarizes all buckets, so a spike at the end is not cut off", async () => {
+    const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 0 })));
+    expect(result.truncated).toBe(false);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({ evidenceType: "metric", observedAt: "2026-10-27T11:59:00.000Z", title: "New Relic series: count" });
+    expect(result.records[0].summary).toBe("60 time buckets; last=900 min=0 max=900 (at 2026-10-27T11:50:00.000Z) avg=150");
+  });
+
+  it("keeps every facet and every value as its own series", async () => {
+    const rows = ["/", "/pay"].flatMap((facet) => buckets(() => ({ facet, name: facet, count: facet.length, "percentile.duration": { "95": 1.5 }, "average.duration": null })));
+    const result = await search(rows, 3);
+    expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=/, name=/)", "New Relic series: percentile.duration.95 (facet=/, name=/)", "New Relic series: count (facet=/pay, name=/pay)"]);
+    expect(new Set(result.records.map((r) => JSON.stringify(r.hashInput))).size).toBe(3);
+    expect(result.truncated).toBe(true);
+  });
+});

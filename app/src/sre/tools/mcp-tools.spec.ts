@@ -207,6 +207,16 @@ describe("executeMcpToolCall", () => {
     expect(db.insert.mock.results.at(-1)!.value.values.mock.calls[0][0]).toMatchObject({ status: "error" });
   });
 
+  it.each([
+    ["mcp_response_too_large", "too large"],
+    ["mcp_tool_error", "error for these arguments"],
+  ])("lets the model correct its arguments after %s", async (errorCode, message) => {
+    wait.mockResolvedValue({ state: "failed", job: { errorCode, resultSummary: null } });
+    const { promise } = run();
+    await expect(promise).rejects.toThrow(message);
+    await expect(run().promise).rejects.toBeInstanceOf(McpToolCallRejectedError);
+  });
+
   it("returns a non-evidence marker when the job is still queued", async () => {
     wait.mockResolvedValue({ state: "pending", job: { status: "queued" } });
     queue.mockResolvedValue({ jobId: "job-9", privateAgentId: "a", route: { jobSpecHash: "h" }, inserted: true });

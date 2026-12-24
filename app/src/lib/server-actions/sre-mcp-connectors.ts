@@ -9,7 +9,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { normalizePrivateAgentEvidenceSummaries } from "@/lib/sre/connector-job-evidence";
-import { assertEndpointAllowedForExecution } from "@/lib/sre/connectors";
+import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
+import { assertEndpointAllowedForExecution, ConnectorCredentialUnreadableError } from "@/lib/sre/connectors";
 import {
   MAX_MCP_ALLOWLIST_TOOLS,
   MCP_DISCOVERY_SERVICE_ID,
@@ -184,6 +185,8 @@ export async function discoverSreMcpTools(
         error:
           code === "connector_credential_expired"
             ? "Connector credential expired. Rotate it and try again."
+            : code === "connector_credential_unreadable"
+              ? new ConnectorCredentialUnreadableError().message
             : "Tool discovery failed. Check the endpoint, credential and Private Agent.",
       };
     }
@@ -266,7 +269,8 @@ export async function discoverSreMcpTools(
     };
   } catch (error) {
     console.error("Error discovering MCP tools:", error);
-    return { success: false, error: "Failed to discover MCP tools" };
+    const known = error instanceof PrivateAgentUnavailableError || error instanceof ConnectorCredentialUnreadableError;
+    return { success: false, error: known ? error.message : "Failed to discover MCP tools" };
   }
 }
 
