@@ -696,6 +696,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const jobs = await this.listLiveJobs(runId);
       this.kubernetesReachable = true;
       this.uncertainExecutionChecks.delete(runId);
+      // Its worker died, so nobody else watches for the cancellation. The caller looks again until the Job is gone.
+      if (
+        jobs.length > 0 &&
+        (await this.cancellationService.isCancelled(runId))
+      )
+        for (const job of jobs)
+          await this.deleteExecutionJob(job.metadata?.name ?? '');
       return jobs.length > 0;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -749,12 +756,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !job.status?.completionTime &&
         (job.status?.failed ?? 0) === 0,
     );
-  }
-
-  /** Stops a cancelled run whose worker died: nobody else watches for its cancellation any more. */
-  async stopExecution(runId: string): Promise<void> {
-    for (const job of await this.listLiveJobs(runId))
-      await this.deleteExecutionJob(job.metadata?.name ?? '');
   }
 
   // =====================================================================
@@ -2925,22 +2926,22 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     const stdout = this.execTextSink(stdoutChunks);
     const stderr = this.execTextSink(stderrChunks);
 
-    let finished = false;
+    let succeeded: boolean | undefined;
     const socket = await this.openExecSocket(
       podName,
       command,
       stdout,
       stderr,
-      () => {
-        finished = true;
-      },
+      (ok) => (succeeded = ok),
     );
 
     await this.waitForExecSocket(socket, `exec in pod ${podName}`);
-    if (!finished)
+    if (succeeded === undefined)
       throw new ExecCutError(
         `Connection to pod ${podName} closed before its command ended`,
       );
+    // It failed: no output then does not mean there is nothing to report.
+    if (!succeeded) throw new Error(`Command in pod ${podName} failed`);
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
     if (stderrText) {
@@ -2955,7 +2956,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let room = ContainerExecutorService.EXEC_TEXT_MAX_BYTES;
     return new Writable({
       write: (chunk, _encoding, callback) => {
-        const kept = Buffer.from(chunk as Uint8Array).subarray(0, room);
+        const kept = Buffer.from((chunk as Uint8Array).subarray(0, room));
         room -= kept.length;
         if (kept.length > 0) chunks.push(kept);
         callback();
@@ -2969,7 +2970,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     stdout: Writable,
     stderr: Writable,
     /** Called when the command itself ended, not just the connection. */
-    onExit: () => void,
+    onExit: (succeeded: boolean) => void,
   ): Promise<ExecSocket> {
     const opening = this.execClient!.exec(
       this.executionNamespace,
@@ -2982,7 +2983,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       false,
       // Any other failure is the cluster's: the command may not have run, or not to its end.
       ({ status, reason }) => {
-        if (status === 'Success' || reason === 'NonZeroExitCode') onExit();
+        if (status === 'Success' || reason === 'NonZeroExitCode')
+          onExit(status === 'Success');
       },
     ) as unknown as Promise<ExecSocket>;
     try {
@@ -3091,15 +3093,13 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       '-c',
       `if [ -e ${this.escapeShellArg(sourcePath)} ]; then tar cf - -C ${this.escapeShellArg(sourcePath)} .; fi`,
     ];
-    let finished = false;
+    let succeeded: boolean | undefined;
     const socket = await this.openExecSocket(
       podName,
       command,
       stdout,
       stderr,
-      () => {
-        finished = true;
-      },
+      (ok) => (succeeded = ok),
     );
 
     stop = () => socket.close();
@@ -3113,14 +3113,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     if (tooLarge())
       throw new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR);
     // Kubernetes reports the command's exit last; without it the archive may be cut short, or look empty.
-    if (!finished)
+    if (succeeded === undefined)
       throw new ExecCutError(
         `Connection to pod ${podName} closed before its artifacts were complete`,
       );
 
     const stderrText = Buffer.concat(stderrChunks).toString('utf8').trim();
-    if (stderrText) {
-      throw new ExecutionOutputError(`tar extraction failed: ${stderrText}`);
+    if (stderrText || !succeeded) {
+      throw new ExecutionOutputError(
+        `tar extraction failed: ${stderrText || 'no reason given'}`,
+      );
     }
 
     return Buffer.concat(chunks);
@@ -3310,7 +3312,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Stops waiting for a request after `ms`; the request itself is not cancelled. */
+  /**
+   * Stops waiting for a request after `ms`.
+   * shortcut: an exec or log connection that never opens is not cancelled and stays until the peer closes it; give
+   * the client a connect timeout if such sockets pile up.
+   */
   private bounded<T>(
     request: Promise<T>,
     ms = ContainerExecutorService.POD_EVENT_CHECK_MS,
