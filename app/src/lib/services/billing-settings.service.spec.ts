@@ -206,4 +206,25 @@ describe("BillingSettingsService notification keys", () => {
       }),
     );
   });
+
+  it("alerts again when the cap changes in the same period, but not twice for one cap", async () => {
+    let sent: number[] = [];
+    (db.query.billingSettings.findFirst as jest.Mock).mockImplementation(async () => ({ notificationsSentThisPeriod: [...sent] }));
+    (db.update as jest.Mock).mockReturnValue({
+      set: (row: { notificationsSentThisPeriod: number[] }) => { sent = row.notificationsSentThisPeriod; return { where: async () => undefined }; },
+    });
+    const has = (threshold: "spending_warning" | "spending_90" | "spending_limit", cap: number) =>
+      billingSettingsService.hasNotificationBeenSent("org_123", threshold, undefined, cap);
+    await billingSettingsService.markNotificationSent("org_123", "spending_limit", undefined, null, 7_000);
+    expect(await has("spending_limit", 7_000)).toBe(true);
+    expect(await has("spending_limit", 20_000)).toBe(false);
+    expect(await has("spending_warning", 7_000)).toBe(false);
+    expect(await has("spending_90", 7_000)).toBe(false);
+  });
+
+  it("does not repeat a spending alert an older app version already sent this period", async () => {
+    (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue({ notificationsSentThisPeriod: [-2] });
+    expect(await billingSettingsService.hasNotificationBeenSent("org_123", "spending_limit", undefined, 7_000)).toBe(true);
+    expect(await billingSettingsService.hasNotificationBeenSent("org_123", "spending_90", undefined, 7_000)).toBe(false);
+  });
 });

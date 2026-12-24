@@ -173,13 +173,16 @@ describe("UsageNotificationService", () => {
 
     expect(billingSettingsService.hasNotificationBeenSent).toHaveBeenCalledWith(
       "org_123",
-      "spending_90"
+      "spending_90",
+      undefined,
+      10_000,
     );
     expect(billingSettingsService.markNotificationSent).toHaveBeenCalledWith(
       "org_123",
       "spending_90",
       undefined,
       expect.any(Date),
+      10_000,
     );
   });
 
@@ -211,7 +214,7 @@ describe("UsageNotificationService", () => {
     });
     await usageNotificationService.checkAndNotify("org_123");
     expect(billingSettingsService.markNotificationSent).toHaveBeenCalledWith(
-      "org_123", "spending_90", undefined, expect.any(Date),
+      "org_123", "spending_90", undefined, expect.any(Date), 10_000,
     );
   });
 
@@ -299,6 +302,7 @@ describe("UsageNotificationService", () => {
       "spending_90",
       undefined,
       expect.any(Date),
+      10_000,
     );
   });
 
@@ -328,6 +332,7 @@ describe("UsageNotificationService", () => {
       "100",
       "ai",
       expect.any(Date),
+      undefined,
     );
   });
 
@@ -360,6 +365,7 @@ describe("UsageNotificationService", () => {
       "80",
       "sre",
       expect.any(Date),
+      undefined,
     );
   });
 

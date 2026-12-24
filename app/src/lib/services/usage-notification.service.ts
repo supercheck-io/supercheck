@@ -272,7 +272,9 @@ class UsageNotificationService {
     // Check if notification already sent this period
     const alreadySent = await billingSettingsService.hasNotificationBeenSent(
       organizationId,
-      thresholdKey
+      thresholdKey,
+      undefined,
+      limitCents,
     );
 
     if (alreadySent) {
@@ -394,6 +396,7 @@ class UsageNotificationService {
             ? resourceType
             : undefined,
           periodStart,
+          spendingLimitDollars === undefined ? undefined : Math.round(spendingLimitDollars * 100),
         );
       }
 
