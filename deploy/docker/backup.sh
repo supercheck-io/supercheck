@@ -12,6 +12,7 @@
 #
 # Restore needs the same Supercheck release as the backup, stops everything, replaces .env (the old
 # one is kept as .env.pre-restore-*), the storage volumes and the database, then starts the stack.
+# The project name, addresses and ports of this server stay as they are.
 # It asks for confirmation unless --yes is given. Stop remote workers first.
 #
 # External PostgreSQL or S3 (docker-compose-external.yml) are not covered: use the provider's backups.
@@ -23,7 +24,7 @@ RESTORE_FROM=""
 ASSUME_YES=false
 
 usage() {
-  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -65,6 +66,11 @@ POSTGRES_ID="$(dc ps -aq postgres 2>/dev/null || true)"
 # tar runs in the PostgreSQL image, which is already on this server.
 HELPER_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$POSTGRES_ID")"
 helper() { docker run --rm --network none --entrypoint "$1" "${@:2}"; }
+
+# Settings that describe this server, not the data: a restore keeps them. The volumes belong to this
+# project, and an address, port or path of the old server may not exist here.
+HOST_SETTINGS='^[[:space:]]*(export[[:space:]]+)?(COMPOSE_PROJECT_NAME|(DB|REDIS|RUSTFS)_BIND_ADDR|(APP|DB|REDIS|RUSTFS)_HOST_PORT|KUBECONFIG_FILE)[[:space:]]*[=:]'
+STAGE=""
 
 DATA_SERVICES=(app worker monitor-control private-agent rustfs traefik)
 STOPPED=()
@@ -125,8 +131,44 @@ backup() {
   echo "Copy it off this server and keep it private: env holds the secrets needed to read the data."
 }
 
+# Prepares the .env to restore in $STAGE, a copy of this directory made of links, and checks there that
+# this server can run with it. Changes nothing in the installation.
+stage_env() {
+  local src="$1" config address error user new_user
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "$STAGE"' EXIT
+  ln -s "$PWD"/* "$PWD"/.[!.]* "$STAGE/"
+  if [[ -f "$src/env" ]]; then
+    rm "$STAGE/.env"
+    ( umask 077
+      { echo "COMPOSE_PROJECT_NAME=$PROJECT"
+        grep -E "$HOST_SETTINGS" .env | grep -v COMPOSE_PROJECT_NAME || true
+        grep -vE "$HOST_SETTINGS" "$src/env" || true
+      } >"$STAGE/.env" )
+  fi
+  if [[ -f "$src/traefik-dns.env" ]]; then ln -sf "$src/traefik-dns.env" "$STAGE/traefik-dns.env"; fi
+
+  config="$(cd "$STAGE" && dc config)" || \
+    die "Docker Compose cannot use the settings of this backup on this server (see the error above). Nothing was changed." \
+      "If a file named in COMPOSE_FILE is missing, copy it from the old server to $PWD, then re-run."
+  while read -r address; do
+    [[ "$address" != *:* ]] || address="[$address]"
+    error="$(docker run --rm -p "$address::1" --entrypoint true "$HELPER_IMAGE" 2>&1)" || true
+    [[ "$error" != *"cannot assign requested address"* ]] || \
+      die "This server has no address $address, so Supercheck could not start after the restore. Nothing was changed." \
+        "Correct DB_BIND_ADDR, REDIS_BIND_ADDR and RUSTFS_BIND_ADDR in $PWD/.env, then re-run."
+  done < <(sed -n 's/^ *host_ip: *//p' <<<"$config" | tr -d "\"'" | sort -u)
+  # The database keeps the user it was created with, so a different DB_USER needs that user first.
+  user="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$POSTGRES_ID" | sed -n 's/^POSTGRES_USER=//p')"
+  new_user="$(sed -n 's/^ *POSTGRES_USER: *//p' <<<"$config" | tr -d "\"'")"
+  if [[ "$user" != "$new_user" ]] && ! docker exec "$POSTGRES_ID" psql -U "$new_user" -d postgres -c 'SELECT 1' >/dev/null 2>&1; then
+    die "The backup uses the database user '$new_user', which does not exist here. Nothing was changed." \
+      "Create it, then re-run: sudo docker compose exec postgres createuser --superuser -U $user $new_user"
+  fi
+}
+
 restore() {
-  local src="$1" backup_release current_release answer stamp name vol
+  local src="$1" backup_release current_release answer stamp name vol line
   [[ -d "$src" && -s "$src/database.dump" && -s "$src/rustfs-data.tar.gz" && -f "$src/manifest" ]] || \
     die "$src is not a complete backup (manifest, database.dump and rustfs-data.tar.gz are required)."
   src="$(cd "$src" && pwd)"
@@ -138,29 +180,26 @@ restore() {
   fi
   [[ -f "$src/env" ]] || echo "Warning: the backup has no env file; the current .env must hold the secrets that encrypted this data." >&2
 
-  # Check everything before anything is changed: archives readable, dump parseable, volumes present.
-  local names=() vols=() i
+  # Check everything before anything is changed: settings usable here, archives readable, dump parseable.
+  [[ -n "$(volume_of rustfs-data)" ]] || \
+    die "The rustfs-data volume was not found; start Supercheck once (sudo docker compose up -d), then re-run."
+  stage_env "$src"
+  local names=() unused
   for name in rustfs-data traefik-letsencrypt private-agent-state; do
     [[ -s "$src/$name.tar.gz" ]] || continue
-    vol="$(volume_of "$name")"
-    if [[ -z "$vol" && "$name" == rustfs-data ]]; then
-      die "The rustfs-data volume was not found; start Supercheck once (sudo docker compose up -d), then re-run."
-    fi
-    # A fresh server has never run the optional profile; create its volume so the restored state is kept
-    # (the restored database already consumed the agent's registration token).
-    if [[ -z "$vol" ]]; then
-      case "$name" in
-        private-agent-state) dc --profile private-agent create private-agent >/dev/null 2>&1 || true ;;
-        traefik-letsencrypt) dc --profile https create traefik >/dev/null 2>&1 || true ;;
-      esac
-      vol="$(volume_of "$name")"
-    fi
-    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume and it could not be created; it is skipped. To keep it, enable its profile, start Supercheck once, then re-run." >&2; continue; fi
     helper tar -v "$src:/backup:ro" "$HELPER_IMAGE" -tzf "/backup/$name.tar.gz" >/dev/null || die "$src/$name.tar.gz is damaged."
-    names+=("$name"); vols+=("$vol")
+    names+=("$name")
   done
   helper pg_restore -v "$src:/backup:ro" "$HELPER_IMAGE" -l /backup/database.dump >/dev/null || die "$src/database.dump is damaged."
 
+  unused="$(grep -E "$HOST_SETTINGS" "$src/env" 2>/dev/null | grep -vxFf "$STAGE/.env" || true)"
+  if [[ -n "$unused" ]]; then
+    echo "These settings describe a server, so this one keeps its own. Not used from the backup:"
+    while IFS= read -r line; do echo "  $line"; done <<<"$unused"
+    if [[ "$unused" == *_BIND_ADDR* ]]; then
+      echo "If workers on other servers connect to this one, set the *_BIND_ADDR lines in .env to its private address after the restore."
+    fi
+  fi
   echo "This replaces the database, storage and .env of project '$PROJECT' in $PWD"
   echo "with the backup in $src (release ${backup_release:-unknown}). Current data is deleted."
   if [[ "$ASSUME_YES" != true ]]; then
@@ -178,11 +217,21 @@ restore() {
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
     say "Restoring .env (previous file kept as .env.pre-restore-$stamp)"
     install -m 600 .env ".env.pre-restore-$stamp"
-    install -m 600 "$src/env" .env
+    install -m 600 "$STAGE/.env" .env
   fi
   if [[ -f "$src/traefik-dns.env" ]]; then install -m 600 "$src/traefik-dns.env" traefik-dns.env; fi
-  for i in "${!names[@]}"; do
-    name="${names[$i]}" vol="${vols[$i]}"
+  for name in "${names[@]}"; do
+    vol="$(volume_of "$name")"
+    # A fresh server has never run the optional profile; create its volume so the restored state is kept
+    # (the restored database already consumed the agent's registration token).
+    if [[ -z "$vol" ]]; then
+      case "$name" in
+        private-agent-state) dc --profile private-agent create private-agent >/dev/null 2>&1 || true ;;
+        traefik-letsencrypt) dc --profile https create traefik >/dev/null 2>&1 || true ;;
+      esac
+      vol="$(volume_of "$name")"
+    fi
+    if [[ -z "$vol" ]]; then echo "Warning: the backup has $name.tar.gz but this installation has no $name volume and it could not be created; it is skipped. To keep it, enable its profile, start Supercheck once, then re-run." >&2; continue; fi
     say "Restoring the $name volume"
     helper sh -v "$vol:/data" -v "$src:/backup:ro" "$HELPER_IMAGE" -c \
       "find /data -mindepth 1 -delete && tar --numeric-owner -xzf '/backup/$name.tar.gz' -C /data"

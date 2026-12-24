@@ -98,7 +98,7 @@ flowchart LR
 - Production execution runs in a dedicated namespace with `runtimeClassName: gvisor` and fails closed if required isolation is unavailable.
 - `EXECUTION_RUNTIME_CLASS_NAME=none` is local-development only.
 - Jobs use the zero-permission execution service account, non-root identity, read-only root filesystem, dropped capabilities, no privilege escalation, bounded writable storage, CPU/memory/ephemeral limits, and deadline/cleanup settings. The pod template carries `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`, and `activeDeadlineSeconds` is the timeout plus 120 s (the worker's own wait caps near that and deletes the Job).
-- Namespace LimitRange/ResourceQuota and worker-configured ceilings stay aligned.
+- Namespace LimitRange/ResourceQuota and worker-configured ceilings stay aligned. The self-hosted quota in `deploy/docker/setup-k3s.sh` must fit 5 default Playwright pods, RuntimeClass overhead included (4 workers and a synthetic check); `container-executor.service.spec.ts` checks it.
 - NetworkPolicy denies by default and allows only required DNS/egress. Application SSRF protection remains required even with network isolation.
 
 ## Verification

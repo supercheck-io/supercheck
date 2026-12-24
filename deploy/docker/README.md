@@ -69,7 +69,7 @@ When you are running the app locally on `http://localhost:3000`, Supercheck keep
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ALLOW_INTERNAL_TARGETS` | `true` lets monitors target private, loopback and reserved addresses. Passed to the app and worker | `false` |
+| `ALLOW_INTERNAL_TARGETS` | `true` lets monitors target private, loopback and reserved addresses, and lets webhook notifications go to private addresses. Passed to the app, worker and `monitor-control` | `false` |
 | `CORS_ALLOWED_ORIGINS` | App-side: comma-separated additional trusted origins for browser integrations | Empty |
 | `DEVICE_AUTH_ENABLED` | Let `supercheck login` sign in through the browser (device authorization). When `false` the CLI asks users to create a token in the dashboard instead. Needs Redis and database migration 0032 | `false` |
 | `MCP_SERVER_ENABLED` | Remote MCP server sign-in (OAuth 2.1 for MCP clients). Off by default; needs migration 0036 and `BETTER_AUTH_URL` set to the public HTTPS URL | `false` |
@@ -124,6 +124,8 @@ sudo docker compose up -d
 ```
 
 `RUNNING_CAPACITY` and `QUEUED_CAPACITY` are **App-side** settings. The App uses them to gate how many runs can be in `running` and `queued` states before submissions are throttled or rejected. Keep `RUNNING_CAPACITY` aligned with total worker replicas so the gate matches actual execution throughput.
+
+Run at most 4 workers on one server (plan 16 GB of memory and 8 CPUs for them). A run that does not fit in the test sandbox waits until another one ends. For more workers, [add servers](https://supercheck.io/docs/app/deployment/multi-server).
 
 For single-server deployments, keep `WORKER_LOCATION=local` so one worker processes all regional queues.
 
