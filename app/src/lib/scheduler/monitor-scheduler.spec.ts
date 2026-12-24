@@ -3,7 +3,6 @@ jest.mock("@/lib/deletion/org-state");
 
 const mockResolveMonitorLocations = jest.fn();
 const mockResolveDefaultMonitorLocations = jest.fn();
-const mockIsMonitorLocationResolutionError = jest.fn();
 const mockGetFirstVisibleProjectRestrictionCode = jest.fn();
 
 const mockUpdateWhere = jest.fn().mockResolvedValue(undefined);
@@ -30,6 +29,8 @@ jest.mock("@/lib/monitor-cycles", () => ({
 }));
 
 jest.mock("@/lib/location-registry", () => ({
+  PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR:
+    "All restricted locations for this project are currently disabled. Enable at least one assigned location or remove the project restrictions.",
   getFirstVisibleProjectRestrictionCode: jest.fn(),
 }));
 
@@ -37,7 +38,8 @@ jest.mock("@/lib/monitor-location-routing", () => ({
   partitionMonitorLocationsByAvailability: jest.fn(),
   resolveDefaultMonitorLocations: jest.fn(),
   resolveMonitorLocations: jest.fn(),
-  isMonitorLocationResolutionError: jest.fn(),
+  // Real: it decides whether a failure is the customer's to fix or ours.
+  isMonitorLocationResolutionError: jest.requireActual("@/lib/monitor-location-routing").isMonitorLocationResolutionError,
 }));
 
 jest.mock("@/utils/db", () => {
@@ -74,9 +76,9 @@ import { partitionMonitorLocationsByAvailability } from "@/lib/monitor-location-
 import { db } from "@/utils/db";
 import {
   getFirstVisibleProjectRestrictionCode,
+  PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR,
 } from "@/lib/location-registry";
 import {
-  isMonitorLocationResolutionError,
   resolveDefaultMonitorLocations,
   resolveMonitorLocations,
 } from "@/lib/monitor-location-routing";
@@ -93,7 +95,6 @@ describe("monitor-scheduler", () => {
 
     mockResolveMonitorLocations.mockReset();
     mockResolveDefaultMonitorLocations.mockReset();
-    mockIsMonitorLocationResolutionError.mockReset();
     mockGetFirstVisibleProjectRestrictionCode.mockReset();
 
     (resolveMonitorLocations as jest.Mock).mockImplementation(
@@ -101,9 +102,6 @@ describe("monitor-scheduler", () => {
     );
     (resolveDefaultMonitorLocations as jest.Mock).mockImplementation(
       mockResolveDefaultMonitorLocations
-    );
-    (isMonitorLocationResolutionError as jest.Mock).mockImplementation(
-      mockIsMonitorLocationResolutionError
     );
     (getFirstVisibleProjectRestrictionCode as jest.Mock).mockImplementation(
       mockGetFirstVisibleProjectRestrictionCode
@@ -291,7 +289,6 @@ describe("monitor-scheduler", () => {
     mockResolveDefaultMonitorLocations.mockRejectedValue(
       new Error(disabledRestrictionsError)
     );
-    mockIsMonitorLocationResolutionError.mockReturnValue(true);
     mockGetFirstVisibleProjectRestrictionCode.mockResolvedValue("eu-central");
 
     await expect(
@@ -329,7 +326,7 @@ describe("monitor-scheduler", () => {
     expect(mockInsertValues).not.toHaveBeenCalled();
   });
 
-  it.each(["Connection is closed.", "Unable to verify active monitor workers: connect ETIMEDOUT"])(
+  it.each(["Connection is closed.", "Unable to verify active monitor workers: connect ETIMEDOUT", "No enabled locations available. Create and enable at least one location in Super Admin."])(
     "never records our own failure as downtime, even with no retry left (%s)",
     async (message) => {
       mockResolveMonitorLocations.mockResolvedValue(["eu-central"]);
@@ -346,8 +343,7 @@ describe("monitor-scheduler", () => {
   );
 
   it("records a location setup the customer must fix once, only when no retry is left", async () => {
-    const message = "All restricted locations for this project are currently disabled.";
-    mockIsMonitorLocationResolutionError.mockReturnValue(true);
+    const message = "Monitor has locations explicitly configured [eu-central] but none are currently enabled.";
     mockResolveMonitorLocations.mockRejectedValue(new Error(message));
     mockGetFirstVisibleProjectRestrictionCode.mockResolvedValue("eu-central");
     const attempt = (attemptsMade: number) =>
@@ -453,9 +449,8 @@ describe("monitor-scheduler", () => {
   });
 
   it.each(["up", "down"])("updates status-change time only when changing %s to down", async (status) => {
-    mockIsMonitorLocationResolutionError.mockReturnValue(true);
     mockMonitorsFindFirst.mockResolvedValue({ ...currentMonitor, status });
-    mockResolveMonitorLocations.mockRejectedValue(new Error("no jobs enqueued"));
+    mockResolveMonitorLocations.mockRejectedValue(new Error(PROJECT_RESTRICTED_LOCATIONS_DISABLED_ERROR));
     mockGetFirstVisibleProjectRestrictionCode.mockResolvedValue("eu-central");
     await expect(processScheduledMonitor({ data: { monitorId: "monitor-1", type: "website", target: "https://example.com" } } as never)).rejects.toThrow();
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({
