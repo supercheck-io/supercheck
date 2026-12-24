@@ -4,11 +4,10 @@ import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 type PermissionContext = Parameters<typeof checkPermissionWithContext>[2];
 
 /** What the Create menu and the command palette may offer: one place, so every layout gates the same way. */
-export type ShellCapabilities = CreateCapabilities & { canInvestigateSre: boolean; canConfigureSre: boolean };
+export type ShellCapabilities = CreateCapabilities & { canInvestigateSre: boolean };
 
 export const NO_SHELL_CAPABILITIES: ShellCapabilities = {
   canInvestigateSre: false,
-  canConfigureSre: false,
   canCreateProjects: false,
   canInviteMembers: false,
   canCreateCliTokens: false,
@@ -32,7 +31,6 @@ export function shellCapabilities(context: PermissionContext): ShellCapabilities
   const orgAdmin = role === "org_owner" || role === "org_admin";
   return {
     canInvestigateSre: can("sre_investigation", "investigate"),
-    canConfigureSre: can("sre_connector", "configure"),
     canCreateProjects: orgAdmin && can("project", "create"),
     canInviteMembers: orgAdmin && can("member", "create"),
     canCreateCliTokens: orgAdmin && can("apiKey", "create"),

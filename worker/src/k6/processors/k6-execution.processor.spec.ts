@@ -573,6 +573,33 @@ describe('k6 container-start metering', () => {
     expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the result of a finished run when the database is away for a moment', async () => {
+    const runK6Test = jest.fn().mockResolvedValue({
+      success: true,
+      timedOut: false,
+      runId: 'run-id',
+      durationMs: 4000,
+      billableMs: 4000,
+      billingVirtualUsers: 1,
+      summary: {},
+      thresholdsPassed: true,
+      error: null,
+    });
+    const { processor, usage } = build(runK6Test);
+    const away = Object.assign(new Error('write CONNECTION_CLOSED'), {
+      code: 'CONNECTION_CLOSED',
+    });
+    usage.completeRunWithUsage
+      .mockRejectedValueOnce(away)
+      .mockRejectedValueOnce(new Error('Failed query', { cause: away }));
+
+    await expect(processor.process(job())).resolves.toMatchObject({
+      success: true,
+    });
+    expect(runK6Test).toHaveBeenCalledTimes(1);
+    expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(3);
+  });
+
   it('records a restart-interrupted run as an error without alerting anyone', async () => {
     const runK6Test = jest.fn().mockResolvedValue({
       success: false,

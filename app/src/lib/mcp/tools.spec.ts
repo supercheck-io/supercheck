@@ -36,11 +36,13 @@ const descriptions = new Map<string, string>();
 const rawHandlers = new Map<string, Handler>();
 const outputSchemas = new Map<string, { safeParse: (v: unknown) => { success: boolean } }>();
 const schemas = new Map<string, Record<string, { safeParse: (v: unknown) => { success: boolean } }>>();
+type ToolInput = { shape: Record<string, never>; safeParse: (v: unknown) => { success: boolean } };
+const inputs = new Map<string, ToolInput>();
 const ctx: McpCallContext = { userId: "u", clientId: "c", organizationId: "o", projectId: "p", role: "project_viewer", orgPendingDeletion: false, scopes: ["mcp:read"] };
 
 beforeAll(() => {
   // Every result a test produces is checked against the tool's outputSchema, as the SDK does for a success.
-  const server = { registerTool: (n: string, c: { description: string; inputSchema: Record<string, never>; outputSchema?: { safeParse: (v: unknown) => { success: boolean; error?: unknown } } }, h: Handler) => {
+  const server = { registerTool: (n: string, c: { description: string; inputSchema: ToolInput; outputSchema?: { safeParse: (v: unknown) => { success: boolean; error?: unknown } } }, h: Handler) => {
     expect(c.outputSchema).toBeDefined();
     descriptions.set(n, c.description);
     outputSchemas.set(n, c.outputSchema!);
@@ -52,7 +54,8 @@ beforeAll(() => {
       validated.add(n);
       return res;
     });
-    schemas.set(n, c.inputSchema);
+    schemas.set(n, c.inputSchema.shape);
+    inputs.set(n, c.inputSchema);
   } } as unknown as McpServer;
   registerMcpTools(server, ctx);
 });
@@ -843,4 +846,13 @@ describe("MCP tool output schemas", () => {
     expect(missing).toMatchObject({ isError: true, structuredContent: { code: "not_found" } });
     await client.close();
   });
+});
+
+it("refuses an argument no tool knows, so a misspelled filter does not return everything", () => {
+  expect(inputs.size).toBeGreaterThan(30);
+  for (const [name, input] of inputs) {
+    const result = input.safeParse({ surprise: 1 }) as { success: boolean; error?: { issues: { code: string }[] } };
+    expect([name, result.error?.issues.some((issue) => issue.code === "unrecognized_keys")]).toEqual([name, true]);
+  }
+  expect(inputs.get("list_monitors")!.safeParse({ limit: 5 }).success).toBe(true);
 });

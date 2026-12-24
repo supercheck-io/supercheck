@@ -15,6 +15,7 @@ import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lap
 import { checkSreIncidentCreateRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { createStatusPageIncident, findStatusPageTargetError, notifyLimitFailure, type StatusPageIncidentActor } from "@/lib/status-page-incident-core";
 import { maybeAutoInvestigateOnOpen } from "@/sre/lib/auto-investigate";
+import { recordAutoInvestigationRefused } from "@/sre/lib/triage-skipped";
 import { db } from "@/utils/db";
 
 const logger = createLogger({ module: "sre-manual-incident" }) as {
@@ -32,21 +33,22 @@ const COMPONENT_STATUS_FOR_IMPACT = {
   critical: "major_outage",
 } as const;
 
+// Strict: a misspelled field would be dropped and the incident opened without it.
 export const manualIncidentInputSchema = z
-  .object({
+  .strictObject({
     title: z.string().trim().min(1, "Incident title is required").max(500, "Incident title is too long"),
     severity: z.enum(["sev1", "sev2", "sev3", "sev4"], { message: "severity must be sev1, sev2, sev3 or sev4" }).default("sev3"),
     summary: z.string().trim().max(4000, "Summary is too long").nullish(),
     primaryServiceId: uuid.nullish(),
     affected: z
-      .object({
+      .strictObject({
         serviceIds: z.array(uuid).max(MAX_INCIDENT_RESOURCES).default([]),
         monitorIds: z.array(uuid).max(MAX_INCIDENT_RESOURCES).default([]),
       })
       .optional(),
     commanderUserId: uuid.nullish(),
     statusPage: z
-      .object({
+      .strictObject({
         statusPageId: uuid,
         componentIds: z.array(uuid).min(1, "Select at least one affected component").max(100).transform((ids) => [...new Set(ids)]),
         impact: z.enum(["none", "minor", "major", "critical"]).default("minor"),
@@ -75,6 +77,8 @@ export type ManualIncidentResult =
   | { ok: false; code: "forbidden" | "not_found"; error: string }
   | { ok: false; code: "rate_limited" | "unavailable"; error: string; retryAfterSeconds: number }
   | SubscriptionRequiredResult;
+
+const AUTO_START_WAIT_MS = 3_000;
 
 /**
  * Declares an incident by hand. The one path for the UI, the API (and through it the CLI) and MCP:
@@ -216,8 +220,10 @@ export async function createManualIncident(
     actorUserId: userId,
     assigneeUserId,
   }).catch(() => undefined);
-  // Project opt-in only; runs in the background and never blocks creating the incident.
-  void maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId }).catch(() => undefined);
+  // Project opt-in only; the AI work itself runs in the background.
+  const autoStart = maybeAutoInvestigateOnOpen({ organizationId, projectId, incidentId: incident.id, userId })
+    .then((auto) => recordAutoInvestigationRefused(incident.id, auto))
+    .catch(() => undefined);
 
   let statusPageIncidentId: string | undefined;
   let warning: "status_page_failed" | undefined;
@@ -253,6 +259,11 @@ export async function createManualIncident(
         .catch((error: unknown) => logger.error({ error, incidentId: incident.id }, "Could not record the failed status page post"));
     }
   }
+
+  // The incident page opens next and shows whether AI started, but a slow check must not hold up declaring.
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([autoStart, new Promise((resolve) => (timer = setTimeout(resolve, AUTO_START_WAIT_MS)))]);
+  clearTimeout(timer);
 
   revalidatePath("/incidents");
   revalidatePath(`/incidents/${incident.id}`);

@@ -12,6 +12,7 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { citationsFromAttachments, type SreChatCitation } from "@/lib/sre/chat-citations";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 import { archiveSreConversation, SRE_MESSAGE_INTERRUPTED, SRE_MESSAGE_SUPERSEDED } from "@/sre/lib/session-store";
 import { db } from "@/utils/db";
 
@@ -67,7 +68,7 @@ type MessageRow = {
 function toHistoryMessages(rows: MessageRow[]): SreCopilotChatMessage[] {
   return rows.flatMap((message) => {
     if ((message.role !== "user" && message.role !== "assistant") || !message.content) return [];
-    const citations = message.role === "assistant" ? citationsFromAttachments(message.attachments) : [];
+    const citations = message.role === "assistant" ? citationsFromAttachments(message.attachments).map(redactStoredEvidence) : [];
     const activity = message.role === "assistant" ? toolActivityFromAttachments(message.attachments) : [];
     const actions = message.role === "assistant" ? actionIdsFromAttachments(message.attachments) : [];
     return [

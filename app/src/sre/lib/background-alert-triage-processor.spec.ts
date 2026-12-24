@@ -18,15 +18,16 @@ jest.mock("@/lib/queue", () => ({
 
 jest.mock("@/sre/lib/background-alert-triage", () => ({
   processSreBackgroundAlertTriageJob: jest.fn(),
-  recordTriageSkipped: jest.fn(async () => true),
 }));
+jest.mock("@/sre/lib/triage-skipped", () => ({ recordTriageSkipped: jest.fn(async () => true) }));
 
 jest.mock("@/sre/lib/feature-gates", () => ({
   isSreBackgroundAlertTriageEnabled: jest.fn(),
 }));
 
 import { DelayedError, Worker } from "bullmq";
-import { processSreBackgroundAlertTriageJob, recordTriageSkipped } from "@/sre/lib/background-alert-triage";
+import { processSreBackgroundAlertTriageJob } from "@/sre/lib/background-alert-triage";
+import { recordTriageSkipped } from "@/sre/lib/triage-skipped";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   initializeSreAlertTriageProcessor,

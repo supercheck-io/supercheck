@@ -1,6 +1,12 @@
 const { getDatabaseSSLConfig } = require("./db-ssl.js");
 const DEFAULT_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_RETRY_DELAY_MS = 2000;
+const LOCK_NOT_AVAILABLE = "55P03";
+
+/** For a catch that turns errors into `false`: a lock timeout must reach the caller that rolls back and tries again. */
+function rethrowLockTimeout(err) {
+  if (err?.code === LOCK_NOT_AVAILABLE) throw err;
+}
 
 /**
  * Acquire a transaction-scoped advisory lock.
@@ -103,4 +109,6 @@ module.exports = {
   acquireMigrationLock,
   releaseMigrationLock,
   withMigrationTimeouts,
+  LOCK_NOT_AVAILABLE,
+  rethrowLockTimeout,
 };

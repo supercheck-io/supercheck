@@ -53,6 +53,30 @@ describe("maintenance window targets", () => {
   });
 });
 
+it.each([
+  ["project", { monitorIds: [monitorId] }, 'set scope to "services" or "monitors"'],
+  ["project", { serviceIds: [monitorId] }, 'set scope to "services" or "monitors"'],
+  ["monitors", { monitorIds: [monitorId], serviceIds: [id] }, "takes only monitor IDs"],
+  ["services", { monitorIds: [monitorId], serviceIds: [id] }, "takes only service IDs"],
+])("refuses targets that scope %s would ignore (%j)", async (scope, targets, message) => {
+  const refused = { ok: false, code: "invalid", error: expect.stringContaining(message) };
+  await expect(createMaintenanceWindow(actor, { title: "Deploy", scope, targets, ...schedule } as never, "mcp")).resolves.toMatchObject(refused);
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { scope: scope as never, targets }, "api")).resolves.toMatchObject(refused);
+  // Without a scope the saved one, here the whole project, applies.
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { targets }, "mcp")).resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("covers every monitor") });
+  expect(resolveIncidentResources).not.toHaveBeenCalled();
+});
+
+it("refuses a create with a field it does not know and an update that changes nothing", async () => {
+  await expect(createMaintenanceWindow(actor, { title: "Deploy", scope: "project", ...schedule, monitorIds: [monitorId] } as never, "api"))
+    .resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("monitorIds") });
+  rows = [[scheduled], [], []];
+  await expect(updateMaintenanceWindow(actor, id, { titel: "New" } as never, "api"))
+    .resolves.toMatchObject({ ok: false, code: "invalid", error: expect.stringMatching(/^Nothing to update\. Send at least one of: title, description, scope, targets/) });
+});
+
 it("create: over the subscriber notification limit, or without the limiter, nothing is written", async () => {
   const limit = { allowed: false, remaining: 0, limit: 20, resetAt: new Date(), retryAfter: 90 };
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Too many subscriber notifications", limit });
@@ -63,4 +87,29 @@ it("create: over the subscriber notification limit, or without the limiter, noth
 
   jest.mocked(notifyLimitFailure).mockResolvedValueOnce({ success: false, message: "Subscribers cannot be notified right now", limit: { ...limit, unavailable: true } });
   await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toMatchObject({ ok: false, code: "unavailable" });
+});
+
+describe("a one-off start in the past", () => {
+  const now = new Date("2026-12-24T10:30:20Z");
+  const today = { ...schedule, title: "Deploy", scope: "project", startsOn: "2026-12-24", durationMinutes: 120 };
+  const refused = { ok: false, code: "invalid", error: "The start must be in the future.", fieldErrors: { startsOn: "The start must be in the future." } };
+  beforeEach(() => { jest.useFakeTimers({ now }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it.each(["10:00", "10:25", "07:00"])("create: refuses %s at 10:30 before any read or write", async (localStartTime) => {
+    const input = { ...today, localStartTime, statusPages: [{ statusPageId: id, componentIds: [monitorId] }], notifySubscribers: true };
+    await expect(createMaintenanceWindow(actor, input as never, "api")).resolves.toEqual(refused);
+    expect(notifyLimitFailure).not.toHaveBeenCalled();
+    expect(createStatusPageIncident).not.toHaveBeenCalled();
+  });
+
+  it.each(["10:26", "10:30", "10:31"])("create: accepts %s at 10:30, so a window can start now", async (localStartTime) => {
+    // The first write of the transaction is reached; the mock has none, so it throws there.
+    await expect(createMaintenanceWindow(actor, { ...today, localStartTime } as never, "cli")).rejects.toThrow("insert is not a function");
+  });
+
+  it("update: refuses to move a scheduled one-off into the past", async () => {
+    rows = [[scheduled], [], []];
+    await expect(updateMaintenanceWindow(actor, id, { startsOn: "2026-12-24", localStartTime: "10:00", durationMinutes: 120 }, "mcp")).resolves.toEqual(refused);
+  });
 });

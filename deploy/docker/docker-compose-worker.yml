@@ -14,6 +14,7 @@
 #   2. Run: sudo bash setup-k3s.sh
 #   3. Create .env with the required connection details listed below
 #   4. Run: KUBECONFIG_FILE=/etc/rancher/k3s/supercheck-worker.kubeconfig docker compose -f docker-compose-worker.yml up -d
+#   5. Check that the worker can start tests: sudo bash setup-k3s.sh --check-worker
 #
 # Upgrading:
 #   Set SUPERCHECK_VERSION in your .env file or shell environment:
@@ -38,7 +39,7 @@
 #
 # NOTE: RUNNING_CAPACITY and QUEUED_CAPACITY are App-side settings.
 #   Set them only on the main server's App service, not here.
-#   WORKER_REPLICAS (set below or via env) controls how many worker containers run.
+#   WORKER_REPLICAS (set below or via env) controls how many worker containers run (at most 4 per server).
 # NOTE: CORS_ALLOWED_ORIGINS is also App-side only.
 #   Set it on the main App deployment if browser-based integrations need API access.
 # NOTE: STATUS_PAGE_HIDE_BRANDING is also App-side only.

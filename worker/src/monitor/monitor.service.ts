@@ -19,6 +19,10 @@ import {
   ExecutionEntitlementError,
 } from '../execution/services/execution-admission.service';
 import { UsageTrackerService } from '../execution/services/usage-tracker.service';
+import {
+  isTransientDbError,
+  retryWhileDatabaseIsAway,
+} from '../execution/services/db-retry';
 import { RedisService } from '../execution/services/redis.service';
 import * as schema from '../db/schema'; // Assuming your schema is here and WILL contain monitorResults
 import type {
@@ -82,6 +86,7 @@ import {
   vettedLookup,
 } from '../common/utils/pinned-monitor-request';
 import { isIP, type LookupFunction } from 'node:net';
+import { connectAttemptMs } from '../common/utils/pinned-lookup';
 import { allowInternalMonitorTargets } from '../common/utils/url-validator';
 import {
   AI_ENDPOINT_DEFAULT_TIMEOUT_SECONDS,
@@ -107,6 +112,8 @@ import {
   type GroupReceipt,
   GROUP_NOTIFICATION_BUSY,
 } from './monitor-evaluator';
+import { lastResultsOf } from './skipped-location';
+import { markSuperseded, notSuperseded } from './superseded-result';
 import {
   frozenFailureCounters,
   nextOutageKey,
@@ -185,6 +192,8 @@ export const checkTimeoutSeconds = (
 export class CheckInterruptedError extends Error {}
 const MAX_CONSECUTIVE_INTERRUPTED_CHECKS = 3;
 const INTERRUPTED_CHECKS_TTL_SECONDS = 7 * 86400;
+const RUNNER_FAILED_ERROR =
+  'The test runner failed before the test could finish';
 
 @Injectable()
 export class MonitorService {
@@ -334,6 +343,8 @@ export class MonitorService {
     let executionError: string | undefined;
     let testExecutionId: string | undefined;
     let testReportS3Url: string | undefined;
+    const interruptedKey = `monitor:interrupted:${jobData.monitorId}:${location ?? ''}`;
+    const startedAtMs = Date.now();
 
     try {
       switch (jobData.type) {
@@ -571,12 +582,22 @@ export class MonitorService {
           return _exhaustiveCheck;
         }
       }
+      // A synthetic check resets its own count: it can end here without having run.
+      if (jobData.type !== 'synthetic_test')
+        this.resetInterruptedChecks(interruptedKey);
     } catch (error) {
       // A busy organization slot is not a target failure; let the processor
       // defer the check instead of recording a false down result.
       if (error instanceof ExecutionCapacityError) throw error;
-      // Only this location has no result: the processor drops it and still judges the others.
-      if (error instanceof CheckInterruptedError) throw error;
+      // Only this location has no result: the processor drops it and still judges the others. One interrupted too
+      // often is recorded as an error, so the monitor cannot stay silent; a synthetic check counts its own.
+      if (
+        error instanceof CheckInterruptedError &&
+        (jobData.type === 'synthetic_test' ||
+          (await this.countInterruptedCheck(interruptedKey)) <
+            MAX_CONSECUTIVE_INTERRUPTED_CHECKS)
+      )
+        throw error;
       if (error instanceof ExecutionEntitlementError) {
         // No entitlement or allowance is not a target failure: skip the check
         // like a billing hold instead of recording a false down result.
@@ -609,6 +630,8 @@ export class MonitorService {
       details: {
         ...details,
         location: this.locationService.getLocationDisplayName(location),
+        // Orders overlapping cycles: responseTimeMs covers one request, not the certificate check or a retry.
+        startedAtMs,
       },
       isUp,
       error: executionError,
@@ -659,7 +682,7 @@ export class MonitorService {
     // Synthetic locations share the organization's execution capacity in legacy mode.
     if (resolvedJobData.type === 'synthetic_test') {
       const results: MonitorExecutionResult[] = [];
-      let interrupted: CheckInterruptedError | undefined;
+      const interrupted = new Map<MonitoringLocation, CheckInterruptedError>();
       for (const location of locations) {
         try {
           const result = await this.executeMonitor(resolvedJobData, location);
@@ -667,12 +690,19 @@ export class MonitorService {
         } catch (error) {
           // Only this location has no result; the others still count.
           if (!(error instanceof CheckInterruptedError)) throw error;
-          if (await this.lostRegionWasFailing(jobData.monitorId, location))
-            throw error;
-          interrupted = error;
+          interrupted.set(location, error);
         }
       }
-      if (interrupted && results.length === 0) throw interrupted;
+      const [first] = interrupted.values();
+      if (
+        first &&
+        (results.length === 0 ||
+          // Unreadable: no result either, since a retry would run (and bill) the finished checks again.
+          (await this.skippedDecide(monitor, results, [
+            ...interrupted.keys(),
+          ]).catch(() => true)))
+      )
+        throw first;
       return results;
     }
 
@@ -687,32 +717,40 @@ export class MonitorService {
     return results.filter((r) => r !== null);
   }
 
-  /**
-   * True when a region whose check was interrupted is one that keeps the monitor down: judging the cycle by the
-   * other regions alone could then report a recovery nobody observed. Unknown counts as failing. Bounded, since
-   * MAX_CONSECUTIVE_INTERRUPTED_CHECKS interruptions in a row are recorded as an error result.
-   */
-  async lostRegionWasFailing(
-    monitorId: string,
-    location: MonitoringLocation,
+  /** True when these results change the monitor's status only because `skipped` never ran; see lastResultsOf. */
+  private async skippedDecide(
+    monitor: Pick<
+      typeof schema.monitors.$inferSelect,
+      'id' | 'frequencyMinutes' | 'config'
+    > & { status: string },
+    results: { location: string; isUp: boolean }[],
+    skipped: string[],
   ): Promise<boolean> {
-    try {
-      const monitor = await this.getMonitorById(monitorId);
-      if (monitor?.status !== 'down') return false;
-      const last = await this.dbService.db.query.monitorResults.findFirst({
-        where: and(
-          eq(schema.monitorResults.monitorId, monitorId),
-          eq(schema.monitorResults.location, location),
+    if (skipped.length === 0) return false;
+    const locationConfig = monitor.config?.locationConfig;
+    const verdict = (extra: Record<string, boolean>) => {
+      const statuses = {
+        ...Object.fromEntries(
+          results.map((result) => [result.location, result.isUp]),
         ),
-        orderBy: [desc(schema.monitorResults.checkedAt)],
-      });
-      return last?.isUp === false;
-    } catch (error) {
-      this.logger.warn(
-        `Unable to read the last result of ${monitorId}/${location}: ${getErrorMessage(error)}`,
-      );
-      return true;
-    }
+        ...extra,
+      };
+      const up =
+        locationConfig?.enabled && locationConfig.locations?.length
+          ? this.locationService.calculateAggregatedStatus(
+              statuses,
+              locationConfig,
+              Object.keys(statuses),
+            ) === 'up'
+          : Object.values(statuses).some(Boolean);
+      return up ? 'up' : 'down';
+    };
+    const alone = verdict({});
+    return (
+      alone !== monitor.status &&
+      alone !==
+        verdict(await lastResultsOf(this.dbService.db, monitor, skipped))
+    );
   }
 
   /**
@@ -993,16 +1031,25 @@ export class MonitorService {
    * Records a result observed outside a check (the heartbeat sweep) through the single-location path:
    * result row with its counters and outage key, monitor status, then threshold evaluation and alerts.
    * Holds no lock on the monitor row. Throws when the row cannot be saved, so the caller retries.
+   * Returns whether an alert went out, or was due and no channel accepted it; the caller repeats it with
+   * `storedResultId`.
    */
   async recordExternalResult(
     monitor: { id: string },
     result: MonitorExecutionResult,
-    /** The row is already stored (a retry after a failed status write): only update status and alert from it. */
-    options: { alreadyStored?: boolean } = {},
-  ): Promise<void> {
+    options: {
+      /** The row stored by an earlier try: only update status and alert from it, also when a newer row exists. */
+      storedResultId?: string;
+      /** Only send the alert again: the monitor has moved on from this result. */
+      keepStatus?: boolean;
+      /** A failure was recorded just before this result, so it is a recovery whatever the status says. */
+      afterFailure?: boolean;
+    } = {},
+  ): Promise<{ alertSent: boolean; deliveryFailed: boolean }> {
     const current = await this.getMonitorById(monitor.id);
     // Paused or disabled after the caller read it: nothing is recorded.
-    if (!current || current.status === 'paused' || !current.enabled) return;
+    if (!current || current.status === 'paused' || !current.enabled)
+      return { alertSent: false, deliveryFailed: false };
     // A heartbeat goes back to pending on resume or restore, and a new one may first report /fail. Its first
     // missed run or /fail is a real outage: a new failure sequence (counters and outage key not carried over from
     // before a pause), alerted as from up. A first ping (pending -> up) still does not alert.
@@ -1010,21 +1057,26 @@ export class MonitorService {
       current.type === 'heartbeat' &&
       current.status === 'pending' &&
       !result.isUp;
-    const resultId = options.alreadyStored
-      ? undefined
-      : await this.insertResultWithRetry(result, freshOutage);
-    if (!options.alreadyStored && !resultId) return;
+    const resultId =
+      options.storedResultId ??
+      (await this.insertResultWithRetry(result, freshOutage));
+    if (!resultId) return { alertSent: false, deliveryFailed: false };
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).
-    await this.updateMonitorStatus(
-      current.id,
-      currentStatus,
-      result.checkedAt,
-      true,
-    );
-    const previousStatus = freshOutage ? 'up' : current.status;
-    await this.evaluateAndSendAlert({
+    if (!options.keepStatus)
+      await this.updateMonitorStatus(
+        current.id,
+        currentStatus,
+        result.checkedAt,
+        true,
+      );
+    const previousStatus = options.afterFailure
+      ? 'down'
+      : freshOutage
+        ? 'up'
+        : current.status;
+    const outcome = await this.evaluateAndSendAlert({
       monitorId: current.id,
       monitor: current,
       previousStatus,
@@ -1033,7 +1085,7 @@ export class MonitorService {
         ? 'Monitor has recovered'
         : (result.details?.errorMessage ?? 'Monitor is down'),
       observedAt: result.checkedAt,
-      resultId: resultId ?? undefined,
+      resultId,
       metadata: {
         responseTime: result.responseTimeMs,
         locationResults: [
@@ -1045,6 +1097,10 @@ export class MonitorService {
         ],
       },
     });
+    return {
+      alertSent: outcome.alertSent,
+      deliveryFailed: outcome.deliveryFailed === true,
+    };
   }
 
   private isMultiLocationEvaluation(
@@ -1270,12 +1326,12 @@ export class MonitorService {
               : { expectedLocations: remaining },
           )
           .where(eq(schema.monitorCycles.id, executionGroupId));
-        return remaining.length === 0 ? ('done' as const) : ('shrunk' as const);
+        // Wakes the control plane (the remaining regions may already be complete) and tells it that this one was
+        // skipped, so in the same transaction.
+        if (remaining.length > 0)
+          await this.insertCycleArrival(tx, executionGroupId, location);
+        return 'done' as const;
       });
-      if (outcome === 'shrunk') {
-        // Wake the control plane: the remaining regions may already be complete.
-        await this.recordCycleArrival(executionGroupId, monitorId, location);
-      }
       if (outcome !== 'absent') return;
     }
     const redis = this.redisService.getClient();
@@ -1416,6 +1472,10 @@ export class MonitorService {
       if ((await redis.get(completedKey)) || (await redis.get(abortedKey)))
         return;
       await assertOwned();
+      if (await this.skippedDecide(monitor, aggregatedResults, [...dropped])) {
+        await redis.set(abortedKey, '1', 'EX', 7 * 86400);
+        return;
+      }
       await this.saveMonitorResults(aggregatedResults, {
         persisted: true,
         executionGroupId,
@@ -1451,6 +1511,8 @@ export class MonitorService {
         .select({
           status: schema.monitorCycles.status,
           monitorId: schema.monitorCycles.monitorId,
+          expectedLocations: schema.monitorCycles.expectedLocations,
+          observedLocations: schema.monitorCycles.observedLocations,
         })
         .from(schema.monitorCycles)
         .where(eq(schema.monitorCycles.id, cycleId))
@@ -1462,18 +1524,24 @@ export class MonitorService {
         );
         return false;
       }
-      if (cycle.status !== 'open') return true;
-      await this.dbService.db
-        .insert(schema.monitorCycleArrivals)
-        .values({ cycleId, location })
-        .onConflictDoUpdate({
-          target: [
-            schema.monitorCycleArrivals.cycleId,
-            schema.monitorCycleArrivals.location,
-          ],
-          // A retried region may report a different outcome; re-arm the hint.
-          set: { processedAt: null },
-        });
+      if (cycle.status !== 'open') {
+        // The cycle was judged without this result. With several locations the counters live on the monitor instead.
+        // An older worker may have judged a cycle that lists no observed locations.
+        if (
+          cycle.status === 'closed' &&
+          cycle.expectedLocations.length === 1 &&
+          cycle.observedLocations &&
+          !cycle.observedLocations.includes(location)
+        )
+          await markSuperseded(
+            this.dbService.db,
+            monitorId,
+            cycleId,
+            sql`${schema.monitorResults.details}->>'synthetic' is distinct from 'true'`,
+          );
+        return true;
+      }
+      await this.insertCycleArrival(this.dbService.db, cycleId, location);
     } catch (error) {
       // The result is already saved; retry the hint without re-executing the check.
       this.logger.warn(
@@ -1482,6 +1550,24 @@ export class MonitorService {
       throw new MonitorAggregationBusyError();
     }
     return true;
+  }
+
+  private async insertCycleArrival(
+    db: Pick<DbService['db'], 'insert'>,
+    cycleId: string,
+    location: string,
+  ): Promise<void> {
+    await db
+      .insert(schema.monitorCycleArrivals)
+      .values({ cycleId, location })
+      .onConflictDoUpdate({
+        target: [
+          schema.monitorCycleArrivals.cycleId,
+          schema.monitorCycleArrivals.location,
+        ],
+        // A retried region may report a different outcome; re-arm the hint.
+        set: { processedAt: null },
+      });
   }
 
   private async withAggregationLease(
@@ -1606,8 +1692,14 @@ export class MonitorService {
     );
     const remainingMs = deadline - Date.now();
     if (remainingMs < MIN_RETRY_MS) return first;
-    const retry = await check(remainingMs / 1000);
-    return retry.isUp ? retry : first;
+    try {
+      const retry = await check(remainingMs / 1000);
+      return retry.isUp ? retry : first;
+    } catch (error) {
+      // A retry the worker could not run leaves the first attempt's answer.
+      if (error instanceof CheckInterruptedError) return first;
+      throw error;
+    }
   }
 
   /** The config with the retry's remaining time as its timeout; unchanged for the first attempt. */
@@ -1731,6 +1823,7 @@ export class MonitorService {
         },
       );
     } catch (error) {
+      if (error instanceof CheckInterruptedError) throw error;
       const standardError = this.errorHandler.mapError(error, errorContext);
 
       return {
@@ -1797,9 +1890,18 @@ export class MonitorService {
       url.protocol as 'http:' | 'https:',
     );
 
-    const connection = this.resourceManager.acquireConnection(
-      connectionPool.id,
-    );
+    // The worker's own heap or connection limit says nothing about the target.
+    let connection: ReturnType<ResourceManagerService['acquireConnection']>;
+    try {
+      connection = this.resourceManager.acquireConnection(connectionPool.id);
+    } catch (error) {
+      this.logger.warn(
+        `[${monitorId}] Check not run: ${getErrorMessage(error)}`,
+      );
+      throw new CheckInterruptedError(
+        'The check did not run because the monitoring worker was busy',
+      );
+    }
 
     try {
       // Build request configuration
@@ -2258,6 +2360,7 @@ export class MonitorService {
               host: target,
               lookup,
               autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
               port: port,
               timeout: timeout,
             });
@@ -2367,6 +2470,7 @@ export class MonitorService {
             host: target,
             lookup,
             autoSelectFamily: true,
+            autoSelectFamilyAttemptTimeout: connectAttemptMs(budgetMs),
             port,
           });
           const timer = setTimeout(() => {
@@ -2475,7 +2579,13 @@ export class MonitorService {
           }, timeout);
 
           socket.connect(
-            { port, host: target, lookup, autoSelectFamily: true },
+            {
+              port,
+              host: target,
+              lookup,
+              autoSelectFamily: true,
+              autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout),
+            },
             () => {
               clearTimeout(timeoutHandle);
               socket.destroy();
@@ -2780,6 +2890,8 @@ export class MonitorService {
           {
             host: hostname,
             lookup, // Node's default autoSelectFamily falls back across the vetted addresses
+            // Spread: tls passes it to the socket, but @types/node omits it from ConnectionOptions.
+            ...{ autoSelectFamilyAttemptTimeout: connectAttemptMs(timeout) },
             port: port,
             rejectUnauthorized: false, // Allow connection to inspect invalid/expired certificates
             // SNI is for names only (RFC 6066): a literal IP sends none.
@@ -3171,22 +3283,26 @@ export class MonitorService {
     outcome: { lost?: boolean } = {},
   ): Promise<string | null> {
     const id = randomUUID();
+    const insert = async (): Promise<string | null> => {
+      if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
+        return id;
+      // Skipped: either this very row is already there (a retry after a lost response), or another worker
+      // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
+      const mine = await this.dbService.db.query.monitorResults.findFirst({
+        where: eq(schema.monitorResults.id, id),
+        columns: { id: true },
+      });
+      if (mine) return id;
+      this.logger.warn(
+        `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
+      );
+      outcome.lost = true;
+      return null;
+    };
     for (let attempt = 1; ; attempt++) {
       try {
-        if (await this.saveMonitorResultToDb(result, true, id, freshSequence))
-          return id;
-        // Skipped: either this very row is already there (a retry after a lost response), or another worker
-        // stored this region's result for the cycle first. The loser drops its copy, so nothing is counted twice.
-        const mine = await this.dbService.db.query.monitorResults.findFirst({
-          where: eq(schema.monitorResults.id, id),
-          columns: { id: true },
-        });
-        if (mine) return id;
-        this.logger.warn(
-          `Monitor ${result.monitorId} already has a result from ${result.location} for this check; dropping the duplicate`,
-        );
-        outcome.lost = true;
-        return null;
+        // A finished check must not run again only because the database is briefly away.
+        return await retryWhileDatabaseIsAway(insert);
       } catch (error) {
         if (isForeignKeyViolation(error)) {
           this.logger.log(
@@ -3194,7 +3310,8 @@ export class MonitorService {
           );
           return null;
         }
-        if (attempt >= RESULT_SAVE_ATTEMPTS) throw error;
+        if (attempt >= RESULT_SAVE_ATTEMPTS || isTransientDbError(error))
+          throw error;
         await new Promise((resolve) =>
           setTimeout(resolve, RESULT_SAVE_BACKOFF_MS * 2 ** (attempt - 1)),
         );
@@ -3220,6 +3337,7 @@ export class MonitorService {
             where: and(
               eq(schema.monitorResults.monitorId, resultData.monitorId),
               eq(schema.monitorResults.location, resultData.location),
+              notSuperseded,
             ),
             orderBy: [desc(schema.monitorResults.checkedAt)],
           });
@@ -3643,15 +3761,24 @@ export class MonitorService {
         true,
         true,
       ); // Bypass concurrency check and use unique execution IDs for monitor executions
-      this.resetInterruptedChecks(interruptedKey);
+      if (testResult.runnerFault !== 'cluster')
+        this.resetInterruptedChecks(interruptedKey);
 
       // Use actual test execution time if available, otherwise fall back to total time
       const responseTimeMs =
         testResult.executionTimeMs ?? Date.now() - startTime;
 
       // 5. Track Playwright usage for billing (synthetic monitors count as Playwright execution)
-      const monitor = await this.dbService.db.query.monitors.findFirst({
-        where: eq(schema.monitors.id, monitorId),
+      // The test has finished: a database that is away must not turn its verdict into an error.
+      const monitor = await retryWhileDatabaseIsAway(() =>
+        this.dbService.db.query.monitors.findFirst({
+          where: eq(schema.monitors.id, monitorId),
+        }),
+      ).catch((error: unknown) => {
+        this.logger.error(
+          `[${monitorId}] Usage of a synthetic check not recorded, monitor lookup failed: ${getErrorMessage(error)}`,
+        );
+        return undefined;
       });
 
       // Meter container run time evidenced by Kubernetes, not the wall-clock
@@ -3696,6 +3823,10 @@ export class MonitorService {
             ),
           );
       }
+
+      // Like a lost runner: no verdict on the target. The cause is in the worker's log, not shown to users.
+      if (testResult.runnerFault === 'cluster')
+        throw new Error(RUNNER_FAILED_ERROR);
 
       // A script can hold several agent tests: report their combined attempts.
       const agentRuns = testResult.agent ?? [];
@@ -3743,7 +3874,8 @@ export class MonitorService {
         );
 
         return {
-          status: 'down',
+          // The test's files were refused, so its verdict is unknown: the monitor needs fixing, the target may be fine.
+          status: testResult.runnerFault ? 'error' : 'down',
           details: {
             testTitle: test.title,
             testType: test.type,
@@ -3770,13 +3902,17 @@ export class MonitorService {
       // The runner was lost mid-check, which says nothing about the target. Skipped, not retried: the test
       // already ran in part, and the next scheduled check covers it. A check that keeps losing its runner is
       // recorded as an error, so the monitor cannot stay silent.
-      if (getErrorMessage(error) !== WORKER_INTERRUPTED_ERROR)
+      const message = getErrorMessage(error);
+      if (
+        message !== WORKER_INTERRUPTED_ERROR &&
+        message !== RUNNER_FAILED_ERROR
+      )
         this.resetInterruptedChecks(interruptedKey);
       else if (
         (await this.countInterruptedCheck(interruptedKey)) <
         MAX_CONSECUTIVE_INTERRUPTED_CHECKS
       )
-        throw new CheckInterruptedError(WORKER_INTERRUPTED_ERROR);
+        throw new CheckInterruptedError(message);
       const responseTimeMs = Date.now() - startTime;
 
       // A crashed test rethrows its message, which can quote customer run output.

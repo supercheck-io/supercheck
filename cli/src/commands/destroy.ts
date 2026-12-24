@@ -10,7 +10,7 @@ import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { getApiEndpoint, fetchAllPages, fetchRemoteRequirements } from '../utils/resources.js'
 import { withSpinner } from '../utils/spinner.js'
 import { extractUuidFromFilename } from '../utils/slug.js'
-import type { SupercheckConfig } from '../config/schema.js'
+import { testPatterns, type SupercheckConfig } from '../config/schema.js'
 import pc from '../utils/colors.js'
 
 
@@ -73,12 +73,8 @@ async function fetchManagedResources(
   // Discover test files — extract UUIDs from filenames to match remote tests by id.
   // Files are named `{slug}.{uuid}.pw.ts` / `{slug}.{uuid}.k6.ts` after `supercheck pull`.
   // Also supports legacy `{uuid}.pw.ts` format.
-  const patterns = {
-    playwright: config.tests?.playwright?.testMatch,
-    k6: config.tests?.k6?.testMatch,
-  }
   const cwd = process.cwd()
-  const files = discoverFiles(cwd, patterns)
+  const files = discoverFiles(cwd, testPatterns(config))
   const testIds = new Set<string>(managed.filter((r) => r.type === 'test' && r.id).map((r) => r.id!))
   for (const f of files) {
     const uuid = extractUuidFromFilename(f.filename)

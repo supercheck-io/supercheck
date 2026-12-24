@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ function typedUrl(value: string): string | null {
   return url && url.length <= SETUP_LIMITS.maxUrlChars ? url : null;
 }
 
-export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }: StepProps) {
+export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan, canContinue }: StepProps) {
   const [url, setUrl] = useState(draft.app?.url ?? "");
   const [touched, setTouched] = useState(false);
   const [username, setUsername] = useState("");
@@ -41,6 +41,21 @@ export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }
 
   const stripped = typedUrl(url);
   const invalid = touched && url.trim() !== "" && !stripped;
+
+  // Continue must not move on with an address that is not used: setup would silently keep the previous one.
+  const urlInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!canContinue) return;
+    canContinue.current = () => {
+      if (url.trim() === "" || stripped) return true;
+      setTouched(true);
+      urlInput.current?.focus();
+      return false;
+    };
+    return () => {
+      canContinue.current = null;
+    };
+  }, [canContinue, url, stripped]);
 
   const commitUrl = (value: string) => {
     setUrl(value);
@@ -105,6 +120,7 @@ export function AppStep({ response, draft, patchDraft, readOnly, scan, setScan }
       <div className="space-y-2">
         <Label htmlFor="setup-app-url">App URL</Label>
         <Input
+          ref={urlInput}
           id="setup-app-url"
           type="url"
           inputMode="url"

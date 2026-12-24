@@ -5,6 +5,7 @@ const mockRequireAuthContext = jest.fn();
 const mockCreate = jest.fn();
 jest.mock("@/utils/db", () => ({ db: {} }));
 jest.mock("@/lib/auth-context", () => ({
+  authErrorResponse: (error: Error) => Response.json({ error: error.message }, { status: 401 }),
   requireAuthContext: () => mockRequireAuthContext(),
   isAuthError: (error: unknown) => error instanceof Error && error.message.startsWith("auth:"),
   authErrorStatus: () => 401,

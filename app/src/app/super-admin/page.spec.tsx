@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 const mockUsers: { value: Record<string, unknown> } = { value: { users: [], isLoading: false } };
+const mockStats: { value: Record<string, unknown> | null } = { value: null };
 const refetchUsers = jest.fn();
 jest.mock("next/navigation", () => ({
   usePathname: () => "/super-admin",
@@ -9,13 +10,13 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/components/breadcrumb-context", () => ({ useBreadcrumbs: () => ({ setBreadcrumbs: jest.fn() }) }));
 jest.mock("@/hooks/use-super-admin", () => ({
-  useSuperAdminStats: () => ({
+  useSuperAdminStats: () => mockStats.value ?? {
     isLoading: false,
     stats: {
       users: { totalUsers: 1111, activeUsers: 2222, bannedUsers: 3, newUsersThisMonth: 4 },
       organizations: { totalOrganizations: 5555, totalProjects: 6666, totalJobs: 7777, totalTests: 8888, totalMonitors: 9999, totalRuns: 12345 },
     },
-  }),
+  },
   useSuperAdminUsers: () => mockUsers.value,
   useSuperAdminOrganizations: () => ({ organizations: [], isLoading: false }),
   useSuperAdminDataInvalidation: () => ({ invalidateStats: jest.fn(), invalidateUsers: jest.fn() }),
@@ -59,6 +60,23 @@ describe("Super Admin users tab", () => {
 describe("Super Admin overview", () => {
   beforeEach(() => {
     mockUsers.value = { users: [], isLoading: false };
+    mockStats.value = null;
+  });
+
+  it("goes on loading while the saved data is restored, when nothing has failed", () => {
+    mockStats.value = { stats: null, isLoading: false, error: null };
+    render(<SuperAdminPage />);
+    expect(screen.getByText("Loading admin dashboard...")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("offers Retry when the figures could not be loaded", () => {
+    const refetch = jest.fn();
+    mockStats.value = { stats: null, isLoading: false, error: new Error("HTTP 500"), refetch };
+    render(<SuperAdminPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load the admin dashboard");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it("shows each platform figure exactly once", () => {

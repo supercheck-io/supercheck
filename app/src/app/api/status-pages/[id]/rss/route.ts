@@ -16,12 +16,13 @@ import { eq, desc, and } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
 import { normalizePublicStatusPageId } from "@/lib/public-status-page-id";
 import { publicStatusPageName } from "@/lib/status-pages/public-name";
+import { withoutControlCharacters } from "@/lib/status-pages/feed-text";
 
 /**
  * Escape XML special characters
  */
 function escapeXml(text: string): string {
-  return text
+  return withoutControlCharacters(text)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

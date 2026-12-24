@@ -5,12 +5,14 @@ import { z } from "zod";
 
 import { streamEvidenceBrief } from "@/lib/sre/evidence-brief-generator";
 import { runSreEvidenceBriefGeneration } from "@/lib/sre/evidence-brief-orchestrator";
-import { isAuthError, requireAuthContext, authErrorStatus } from "@/lib/auth-context";
+import { requireAuthContext } from "@/lib/auth-context";
 import { readJsonBody } from "@/lib/http/read-capped-json";
+import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { createLogger } from "@/lib/logger/index";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { checkSreEvidenceBriefRateLimit } from "@/lib/sre/sre-rate-limiter";
-import { requireSreSameOriginRequest, requireSreSubscription } from "../../_auth";
+import { startSseKeepalive } from "@/sre/lib/sse-stream";
+import { requireSreSameOriginRequest, requireSreSubscription, sreAuthErrorResponse } from "../../_auth";
 
 const MAX_BODY_BYTES = 4 * 1024;
 
@@ -38,10 +40,7 @@ export async function POST(request: NextRequest) {
   try {
     context = await requireAuthContext();
   } catch (error) {
-    return NextResponse.json(
-      { success: false, error: "Authentication required" },
-      { status: isAuthError(error) ? authErrorStatus(error) : 500 },
-    );
+    return sreAuthErrorResponse(error, "Unable to authorize this evidence brief");
   }
   const { userId, organizationId, orgPendingDeletion, project } = context;
   // Authenticate before reading the body, so an anonymous caller cannot make us buffer one.
@@ -84,13 +83,7 @@ export async function POST(request: NextRequest) {
   );
 
   if (!canInvestigate || !canRunInvestigation) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: "Insufficient permissions to investigate this incident",
-      },
-      { status: 403 },
-    );
+    return permissionDeniedResponse(organizationId, "Insufficient permissions to investigate this incident");
   }
 
   const subscriptionError = await requireSreSubscription(context.organizationId, { allowTrial: false });
@@ -122,6 +115,7 @@ export async function POST(request: NextRequest) {
       const send = (data: unknown) => {
         if (!cancelled && !request.signal.aborted) controller.enqueue(encodeData(data));
       };
+      const stopKeepalive = startSseKeepalive(controller);
 
       try {
         const result = await runSreEvidenceBriefGeneration({
@@ -167,6 +161,7 @@ export async function POST(request: NextRequest) {
           error: "Failed to generate evidence brief",
         });
       } finally {
+        stopKeepalive();
         if (!cancelled) controller.close();
       }
     },

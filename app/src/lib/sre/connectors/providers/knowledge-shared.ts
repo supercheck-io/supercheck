@@ -11,6 +11,7 @@ import {
   type ConnectorValidationResult,
 } from "../connector-base";
 import { fetchConnectorEndpoint } from "../pinned-fetch";
+import { ConnectorQueryRejectedError } from "./provider-query-guards";
 
 /** Documentation connectors fetch bodies for at most this many top hits. */
 export const KNOWLEDGE_MAX_BODY_FETCHES = 3;
@@ -231,6 +232,13 @@ export async function knowledgeRequest({
   if (response.status === 429) {
     throw new Error(`${provider} rate limit reached (HTTP 429); retry later`);
   }
+  if (response.status === 400 || response.status === 422) {
+    // A bad query, not a broken connector: the agent may correct it and retry.
+    throw new ConnectorQueryRejectedError(
+      `${provider} rejected the query (HTTP ${response.status}); check its syntax`,
+      response.status,
+    );
+  }
   if (!response.ok) {
     throw new Error(`${provider} request failed with HTTP ${response.status}`);
   }
@@ -319,6 +327,7 @@ export abstract class KnowledgeConnector implements Connector {
   outputLimits: ConnectorDefinition["outputLimits"];
   protected readonly endpointUrl: string | null;
   protected readonly credential: KnowledgeCredential | null;
+  lastSearchTruncated = false;
 
   constructor(options: KnowledgeConnectorOptions) {
     this.id = options.id;
@@ -375,6 +384,12 @@ export abstract class KnowledgeConnector implements Connector {
 
   protected resultLimit(params: ConnectorSearchParams) {
     return Math.max(1, Math.min(params.budget.maxRows, KNOWLEDGE_MAX_RESULTS));
+  }
+
+  /** Keeps `limit` items and records whether any were left out. Ask the provider for one more than `limit`. */
+  protected capped<T>(items: T[], limit: number): T[] {
+    this.lastSearchTruncated = items.length > limit;
+    return items.slice(0, limit);
   }
 
   protected token() {

@@ -31,6 +31,7 @@ describe("diagnostic query adapters", () => {
     expect(isDiagnosticQueryTypeCompatible("prometheus", "promql")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("loki", "logql")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("tempo", "traceql")).toBe(true);
+    expect(isDiagnosticQueryTypeCompatible("kubernetes", "http_get")).toBe(false);
     expect(isDiagnosticQueryTypeCompatible("aws_cloudwatch", "http_get")).toBe(true);
     expect(isDiagnosticQueryTypeCompatible("elasticsearch", "http_get")).toBe(true);
   });

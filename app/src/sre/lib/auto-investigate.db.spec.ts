@@ -25,7 +25,7 @@ jest.mock("@/sre/lib/investigation-runner", () => ({
 }));
 jest.mock("@/sre/lib/triage-runner", () => ({ startSreIncidentTriage: jest.fn(), completeSreIncidentTriage: jest.fn() }));
 
-import { maybeAutoInvestigateOnOpen } from "./auto-investigate";
+import { automaticAttemptsUsedUp, maybeAutoInvestigateOnOpen } from "./auto-investigate";
 import { insertSreRun, MAX_AUTO_RUNNING_PER_ORG, MAX_MANUAL_RUNNING_PER_ORG, SreOrgConcurrencyError } from "./run-insert";
 
 const execFileAsync = promisify(execFile);
@@ -124,6 +124,15 @@ it("stops retrying after three failed automatic attempts", async () => {
   for (const status of ["failed", "aborted", "timed_out"] as const) await run(status);
   expect(await maybeAutoInvestigateOnOpen(input)).toEqual({ handled: false, reason: "retry_limit" });
   expect(start).not.toHaveBeenCalled();
+});
+
+it("does not report the attempts as used up while the last one is still running", async () => {
+  await run("failed", "triage");
+  await run("timed_out", "triage");
+  await run("running", "triage");
+  expect(await automaticAttemptsUsedUp(mockDatabase, input, "triage")).toBe(false);
+  await mockDatabase.update(schema.sreInvestigationRuns).set({ status: "failed" });
+  expect(await automaticAttemptsUsedUp(mockDatabase, input, "triage")).toBe(true);
 });
 
 it("does not hold a pooled connection while the run starts", async () => {

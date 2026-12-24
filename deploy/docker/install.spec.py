@@ -1,6 +1,7 @@
 """Installer regressions using isolated files and stubbed host commands."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -892,6 +893,110 @@ exit 0
         self.assertEqual(restored.read_text(), 'x')
         self.assertEqual(restored.stat().st_mode & 0o777, 0o600)
 
+    # Compose reads the project name from .env, so the stub does too.
+    RESTORE_DOCKER = r'''project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n1)"; project="${project:-supercheck}"
+echo "[$project] $*" >> "$TEST_ROOT/projects.log"
+case "$*" in
+  'compose config')
+    for file in $(sed -n 's/^COMPOSE_FILE=//p' .env | tr : ' '); do [[ -f "$file" ]] || { echo "stat $file: no such file" >&2; exit 1; }; done
+    printf 'name: %s\n    host_ip: %s\n' "$project" "$(sed -n 's/^DB_BIND_ADDR=//p' .env | tail -n1)"
+    sed -n 's/^DB_USER=/      POSTGRES_USER: /p' .env ;;
+  'compose ps -aq postgres') echo pg-id ;;
+  'compose ps --status running -q postgres') [[ -e "$TEST_ROOT/postgres-stopped" ]] || echo pg-id ;;
+  'inspect'*Config.Env*) sed -n 's/^DB_USER=/POSTGRES_USER=/p' .env ;;
+  'inspect'*) echo postgres:18.6 ;;
+  'exec pg-id psql -U scuser '*) exit 2 ;;
+  'volume ls'*) [[ "$*" == *"project=$project"*'volume=rustfs-data'* ]] && echo "${project}_rustfs-data" ;;
+  'run'*' 10.77.0.10::'*) echo 'cannot assign requested address' >&2; exit 125 ;;
+  'compose up'*postgres) [[ ! -e "$TEST_ROOT/postgres-fails" ]] || exit 1 ;;
+esac
+exit 0
+'''
+
+    def _restore_fixture(self, env, backup_env):
+        self._backup_fixture(self.RESTORE_DOCKER)
+        (self.root / 'install/.env').write_text(env)
+        backup = self.root / 'backup'
+        backup.mkdir()
+        for name in ('database.dump', 'rustfs-data.tar.gz'):
+            (backup / name).write_text('x')
+        (backup / 'manifest').write_text('release=1.4.0\nproject=old\n')
+        (backup / 'env').write_text(backup_env)
+        return backup
+
+    def test_restore_keeps_this_servers_project_addresses_and_ports(self):
+        backup = self._restore_fixture(
+            'BETTER_AUTH_SECRET=new\nCOMPOSE_PROJECT_NAME=fresh\nDB_BIND_ADDR=10.0.0.7\nAPP_HOST_PORT=1\n',
+            'BETTER_AUTH_SECRET=old\nCOMPOSE_PROJECT_NAME=old\nDB_BIND_ADDR=10.77.0.10\nREDIS_BIND_ADDR = 10.77.0.10\n'
+            'export RUSTFS_BIND_ADDR=10.77.0.10\nDB_HOST_PORT=15499\nAPP_HOST_PORT=2\nAPP_DOMAIN=app.example.com')
+        (self.root / 'postgres-fails').touch()
+        for attempt in ('fails part-way', 'repeated'):
+            with self.subTest(attempt=attempt):
+                result = self._run_backup('--restore', str(backup), '--yes')
+                self.assertEqual(result.returncode, 1 if attempt == 'fails part-way' else 0, result.stderr)
+                env = self.root / 'install/.env'
+                self.assertEqual(sorted(env.read_text().splitlines()), [
+                    'APP_DOMAIN=app.example.com', 'APP_HOST_PORT=1', 'BETTER_AUTH_SECRET=old',
+                    'COMPOSE_PROJECT_NAME=fresh', 'DB_BIND_ADDR=10.0.0.7'])
+                self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+                # The person restoring sees which settings were not taken from the backup.
+                self.assertIn('DB_BIND_ADDR', result.stdout)
+                self.assertIn('10.77.0.10', result.stdout)
+                (self.root / 'postgres-fails').unlink(missing_ok=True)
+        # Every step, before and after .env is replaced, runs in the project whose volumes were restored.
+        calls = (self.root / 'projects.log').read_text().splitlines()
+        self.assertTrue(all(call.startswith('[fresh] ') for call in calls), calls)
+        self.assertTrue(any('fresh_rustfs-data:/data' in call for call in calls))
+
+    def test_restore_pins_the_default_project_name(self):
+        backup = self._restore_fixture('BETTER_AUTH_SECRET=new\n', 'BETTER_AUTH_SECRET=old\nCOMPOSE_PROJECT_NAME=docker\n')
+        result = self._run_backup('--restore', str(backup), '--yes')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = (self.root / 'projects.log').read_text().splitlines()
+        self.assertTrue(all(call.startswith('[supercheck] ') for call in calls), calls)
+
+    def _assert_restore_refused(self, env, backup_env, message):
+        backup = self._restore_fixture(env, backup_env)
+        result = self._run_backup('--restore', str(backup), '--yes')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn(message, result.stderr)
+        self.assertEqual((self.root / 'install/.env').read_text(), env)
+        log = (self.root / 'docker.log').read_text()
+        for change in ('compose stop', 'compose up', 'create', 'compose exec', 'find /data'):
+            self.assertNotIn(change, log)
+
+    def test_restore_changes_nothing_when_an_address_is_not_on_this_server(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_BIND_ADDR=10.77.0.10\n', 'BETTER_AUTH_SECRET=old\n', '10.77.0.10')
+
+    def test_restore_changes_nothing_when_a_compose_file_is_missing(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\n', 'COMPOSE_FILE=docker-compose.yml:my-override.yml\n', 'my-override.yml')
+
+    def test_restore_changes_nothing_when_the_database_user_does_not_exist(self):
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_USER=postgres\n', 'BETTER_AUTH_SECRET=old\nDB_USER=scuser\n',
+                                     'createuser --superuser -U postgres scuser')
+
+    def test_restore_does_not_call_the_database_user_missing_when_postgres_is_stopped(self):
+        # As after a restore that failed part-way.
+        (self.root / 'postgres-stopped').touch()
+        self._assert_restore_refused('BETTER_AUTH_SECRET=new\nDB_USER=postgres\n', 'BETTER_AUTH_SECRET=old\nDB_USER=scuser\n',
+                                     'sudo docker compose up -d --wait postgres')
+
+    def test_restore_knows_every_setting_that_describes_the_server(self):
+        settings = re.search(r"^HOST_SETTINGS='(.+)'$", (DEPLOY / 'backup.sh').read_text(), re.M).group(1)
+        names = {'COMPOSE_PROJECT_NAME'}
+        for file in ('docker-compose.yml', 'docker-compose-secure.yml'):
+            names |= set(re.findall(r'\$\{(\w+_(?:BIND_ADDR|HOST_PORT)|KUBECONFIG_FILE)', (DEPLOY / file).read_text()))
+        self.assertEqual(len(names), 9)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(subprocess.run(['grep', '-qE', settings], input=f'{name}=x\n', text=True).returncode, 0)
+
+    def test_restore_creates_optional_volumes_only_after_every_check(self):
+        backup = self._restore_fixture('BETTER_AUTH_SECRET=new\nDB_BIND_ADDR=10.77.0.10\n', 'BETTER_AUTH_SECRET=old\n')
+        (backup / 'private-agent-state.tar.gz').write_text('x')
+        self.assertEqual(self._run_backup('--restore', str(backup), '--yes').returncode, 1)
+        self.assertNotIn('create private-agent', (self.root / 'docker.log').read_text())
+
     def test_prompts_need_only_a_readable_tty_not_a_tty_stdout(self):
         out = self.run_shell(r'''ASSUME_YES=false; IS_TTY=false
 tty_readable() { return 0; }
@@ -1013,6 +1118,106 @@ echo survived
 ''')
         self.assertIn('survived', out)
         self.assertIn('port 443 is not allowed', out)
+
+    def _check_worker(self, code, *, reachable=False, host_reachable=True, ufw='inactive', workers='abc123',
+                      container_config=None):
+        """Run `setup-k3s.sh --check-worker` with stubbed docker, ufw and curl."""
+        (self.root / 'setup.sh').write_text(
+            (DEPLOY / 'setup-k3s.sh').read_text().replace('$EUID', '$INSTALL_TEST_EUID'))
+        config = 'clusters:\n  - name: supercheck-k3s\n    cluster:\n      server: https://10.0.0.5:6443\n'
+        (self.root / 'worker.kubeconfig').write_text(config)
+        (self.root / 'container.kubeconfig').write_text(container_config or config)
+        binaries = self.root / 'bin'
+        binaries.mkdir(exist_ok=True)
+        stubs = {
+            'docker': rf"""case "$*" in
+  'ps -q'*'volume=/run/secrets/supercheck-kubeconfig'*) printf '%s' '{workers}' ;;
+  'inspect'*Mounts*) echo "$TEST_ROOT/worker.kubeconfig" ;;
+  'inspect'*Networks*) echo net-id ;;
+  'inspect'*) echo /acme-worker-1 ;;
+  'network inspect'*net-id*) printf '%s\n' 192.168.80.0/20 fd00:1::/64 ;;
+  'exec'*cat*) cat "$TEST_ROOT/container.kubeconfig" ;;
+  'exec'*curl*https://10.0.0.5:6443*) exit {0 if reachable else 28} ;;
+  *) echo "unexpected docker $*" >&2; exit 99 ;;
+esac
+""",
+            'ufw': f"echo 'Status: {ufw}'\n[[ $1 == status ]] || touch \"$TEST_ROOT/firewall-changed\"\n",
+            'curl': f'exit {0 if host_reachable else 7}\n',
+            'uname': '[[ "$1" == -s ]] && echo Linux || echo x86_64\n',
+        }
+        for name, body in stubs.items():
+            (binaries / name).write_text('#!/usr/bin/env bash\n' + body)
+            (binaries / name).chmod(0o755)
+        output = self.run_shell('PATH="$TEST_ROOT/bin:$PATH" bash "$TEST_ROOT/setup.sh" --check-worker\n', code)
+        self.assertNotIn('unexpected docker', output)
+        self.assertFalse((self.root / 'firewall-changed').exists())
+        return output
+
+    def test_blocked_worker_gets_the_exact_ufw_command_for_its_network(self):
+        output = self._check_worker(1, ufw='active')
+        self.assertIn('acme-worker-1 cannot reach', output)
+        self.assertIn('sudo ufw allow from 192.168.80.0/20 to any port 6443 proto tcp\n', output)
+        self.assertNotIn('fd00:1::', output)
+
+    def test_blocked_worker_without_ufw_names_the_port_and_network(self):
+        output = self._check_worker(1)
+        self.assertIn('acme-worker-1 cannot reach', output)
+        self.assertNotIn('ufw allow', output)
+        self.assertIn('6443', output)
+        self.assertIn('192.168.80.0/20', output)
+
+    def test_unreachable_k3s_is_not_blamed_on_the_firewall(self):
+        output = self._check_worker(1, host_reachable=False, ufw='active')
+        self.assertNotIn('ufw allow', output)
+        self.assertIn('systemctl status k3s', output)
+
+    def test_reachable_worker_passes_even_with_ufw_active(self):
+        self.assertIn('acme-worker-1 can reach', self._check_worker(0, reachable=True, ufw='active'))
+
+    def test_worker_with_a_replaced_kubeconfig_is_told_to_restart(self):
+        # A bind-mounted file keeps its old content in a running container after setup-k3s.sh replaces it.
+        output = self._check_worker(1, reachable=True, container_config='      server: https://10.0.0.4:6443\n')
+        self.assertIn('sudo docker restart acme-worker-1', output)
+
+    def test_worker_check_needs_a_running_worker(self):
+        self.assertIn('No running worker', self._check_worker(1, workers=''))
+
+    def _install_with_worker_check(self, check, code):
+        (self.root / 'setup-k3s.sh').write_text(check)
+        return self.run_shell(r'''touch "$TEST_ROOT/docker-compose.yml" "$TEST_ROOT/init-secrets.sh"
+echo BETTER_AUTH_SECRET=fixture > "$TEST_ROOT/.env"
+MODE=local
+CAN_PROMPT=false
+preflight() { :; }
+check_ports() { :; }
+docker_ready() { return 0; }
+install_prerequisites() { :; }
+setup_sandbox() { :; }
+pull_images() { :; }
+start_stack() { :; }
+dc() {
+  case "$*" in
+    config) echo 'WORKER_IMAGE: worker:latest' ;;
+    'ps --status running -q worker') echo worker-id ;;
+  esac
+}
+curl() { echo '{"status":"ok"}'; }
+main
+''', code)
+
+    def test_install_is_not_ready_when_the_worker_cannot_reach_the_sandbox(self):
+        output = self._install_with_worker_check(
+            '[[ "$1" == --check-worker ]] || exit 99\n'
+            'echo "worker is blocked"\necho "  sudo ufw allow from 172.19.0.0/16"\nexit 1\n', 3)
+        self.assertIn('worker is blocked', output)
+        self.assertIn('sudo ufw allow from 172.19.0.0/16', output)
+        self.assertIn('test runs cannot start', output)
+        self.assertNotIn('is ready', output)
+
+    def test_install_is_ready_when_the_worker_reaches_the_sandbox_or_the_release_has_no_check(self):
+        for check in ('[[ "$1" == --check-worker ]] || exit 99\necho reachable\n', 'exit 64 # older release\n'):
+            with self.subTest(check=check):
+                self.assertIn('Supercheck is ready', self._install_with_worker_check(check, 0))
 
     def test_public_https_probe_warns_instead_of_failing(self):
         out = self.run_shell(r'''curl() { return 22; }

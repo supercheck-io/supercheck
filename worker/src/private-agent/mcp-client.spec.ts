@@ -34,6 +34,7 @@ function mockServer(options: {
   sse?: boolean;
   callResult?: Record<string, unknown>;
   tools?: unknown[];
+  nextCursor?: string;
   status?: number;
   bigBody?: boolean;
 }) {
@@ -76,7 +77,10 @@ function mockServer(options: {
     if (body?.method === 'notifications/initialized')
       return new Response(null, { status: 202 });
     if (body?.method === 'tools/list') {
-      return respond(body.id!, { tools: options.tools ?? [] });
+      return respond(body.id!, {
+        tools: options.tools ?? [],
+        ...(options.nextCursor ? { nextCursor: options.nextCursor } : {}),
+      });
     }
     if (body?.method === 'tools/call') {
       if (options.bigBody)
@@ -114,6 +118,18 @@ describe('MCP client', () => {
   const originalFetch = global.fetch;
   afterEach(() => {
     global.fetch = originalFetch;
+  });
+
+  it('says when the server has more tools than discovery reads', async () => {
+    const tools = [{ name: 'get_errors', inputSchema: schema }];
+    global.fetch = mockServer({ tools, nextCursor: 'next' }).fetchMock;
+    await expect(executeMcpJob(base)).resolves.toMatchObject({
+      truncated: true,
+    });
+    global.fetch = mockServer({ tools }).fetchMock;
+    await expect(executeMcpJob(base)).resolves.toMatchObject({
+      truncated: false,
+    });
   });
 
   it('discovers tools, flags unsupported schemas and never trusts annotations', async () => {

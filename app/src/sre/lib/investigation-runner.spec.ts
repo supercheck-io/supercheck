@@ -61,6 +61,7 @@ const incident = {
   status: "investigating" as const,
   primaryServiceId: null,
   createdAt: new Date("2026-12-01T10:00:00Z"),
+  reopenedAt: null,
   primaryServiceName: null,
   evidenceCount: 1,
   connectorEvidenceCount: 0,
@@ -198,7 +199,7 @@ describe("executeSreIncidentInvestigation failure persistence", () => {
     });
     expect(runSreAgent).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        budget: { maxSteps: steps, maxOutputTokens: 3000, timeoutMs: 90_000 },
+        budget: { maxSteps: steps, maxOutputTokens: 3000, maxPromptChars: 64_000, timeoutMs: 90_000 },
         finalStepWithoutTools: true,
         finalStepNotice: expect.stringContaining("partial"),
       }),
@@ -235,6 +236,15 @@ describe("executeSreIncidentInvestigation failure persistence", () => {
     expect(prompt).not.toContain("0000000000bb");
     expect(prompt.includes("OTel service name: checkout-api")).toBe(listed);
     expect(listIncidentLiveConnectors).toHaveBeenCalledTimes(listed ? 1 : 0);
+  });
+
+  it("anchors live searches on the reopen time of a reopened incident", async () => {
+    const createdAt = new Date(Date.now() - 6 * 86_400_000);
+    const reopenedAt = new Date(Date.now() - 300_000);
+    await executeSreIncidentInvestigation("run-1", { ...incident, createdAt, reopenedAt }, input);
+    const prompt = (runSreAgent as jest.Mock).mock.lastCall![0].prompt as string;
+    expect(prompt).toContain(`Incident opened at (UTC): ${reopenedAt.toISOString()}`);
+    expect(prompt).not.toContain(createdAt.toISOString());
   });
 
   it("still builds the prompt when the live connector list cannot be loaded", async () => {
@@ -479,11 +489,13 @@ describe("executeSreIncidentInvestigation structured output", () => {
     expect((notifyIncidentEvent as jest.Mock).mock.calls[0][0].detail).toBeUndefined();
   });
 
-  it("does not surface unvalidated JSON as the report or overwrite the incident conclusion", async () => {
-    (runSreAgent as jest.Mock).mockResolvedValue(agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'));
-    const result = await executeSreIncidentInvestigation("run-1", incident, input);
-    expect(result).toMatchObject({ success: true, summary: expect.stringContaining("could not be validated") });
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({ hypotheses: null, confidenceScore: null }));
+  it("fails, without charging, a run whose JSON is not a valid report, and keeps the incident conclusion", async () => {
+    (runSreAgent as jest.Mock).mockResolvedValue({ ...agentResult('{"outcome":"identified","confidence":9,"conclusion":"x"}'), usage: { inputTokens: 900, outputTokens: 100, totalTokens: 1000 } });
+    const result = await completeSreIncidentInvestigation("run-1", incident, input);
+    expect(result).toMatchObject({ success: false, status: 502, error: expect.stringContaining("could not be read") });
+    expect(consumeSreInvestigationCredit).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "failed", totalTokens: 1000, agentStateSnapshot: expect.objectContaining({ errorCode: "invalid_output" }) }));
+    expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
     expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ rootCauseSummary: expect.anything() }));
   });
 

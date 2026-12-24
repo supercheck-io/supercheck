@@ -506,6 +506,7 @@ export function VariableDialog({
                         <p className="text-xs text-muted-foreground">{formatFileSize(selectedFile.size)}</p>
                       </div>
                       <Button
+                        aria-label="Remove file"
                         type="button"
                         variant="ghost"
                         size="icon"

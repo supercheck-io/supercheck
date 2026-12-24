@@ -70,7 +70,8 @@ export function fallbackBrief(
         "- Link a relevant monitor, job, run, alert, or connector evidence source.",
         "- Regenerate the brief after incident evidence is available.",
       ].join("\n"),
-      confidenceScore: 0.2,
+      // Nothing was assessed, so there is no confidence to state.
+      confidenceScore: null,
       citedEvidenceIds: [],
       provider: "fallback",
       modelId,
@@ -315,6 +316,7 @@ export async function streamEvidenceBrief(
     validateAIConfiguration();
 
     let streamError: unknown;
+    const abortSignal = AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]);
     const result = await streamText({
       model: getProviderModel(),
       prompt: buildStreamingBriefPrompt(input),
@@ -325,7 +327,7 @@ export async function streamEvidenceBrief(
       temperature: 0.1,
       maxRetries: 2,
       maxOutputTokens: 1800,
-      abortSignal: AbortSignal.any([AbortSignal.timeout(60_000), ...(signal ? [signal] : [])]),
+      abortSignal,
     });
 
     const chunks: string[] = [];
@@ -336,10 +338,14 @@ export async function streamEvidenceBrief(
     }
 
     if (streamError) throw streamError;
+    // textStream also ends normally on a timeout, a token limit or a content filter: a cut-off brief is not a finished one.
+    abortSignal.throwIfAborted();
     const summary = chunks.join("").trim();
     if (!summary) {
       return streamFallback(new Error("AI provider returned an empty brief"));
     }
+    const finishReason = await result.finishReason;
+    if (["length", "content-filter", "error"].includes(finishReason)) throw new Error(`AI provider ended the brief early (${finishReason})`);
 
     // Only ids the text actually names are citations; the prompt asks for none, so this is usually empty.
     const cited = input.evidence.filter((item) => summary.includes(item.id)).slice(0, 8);

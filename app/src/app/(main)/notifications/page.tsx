@@ -375,9 +375,7 @@ function NotificationsPage() {
                   <AlertDialogTitle>Delete Notification Channel</AlertDialogTitle>
                   <AlertDialogDescription>
                     Are you sure you want to delete &quot;
-                    {((
-                      deletingProvider?.config as Record<string, unknown>
-                    )?.name as string) || deletingProvider?.type}
+                    {deletingProvider?.name || deletingProvider?.type}
                     &quot;?
                     <br />
                     <br />

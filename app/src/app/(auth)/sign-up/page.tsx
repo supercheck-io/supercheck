@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from "rea
 import { SignupForm } from "@/components/auth/signup-form";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { AuthLoading } from "@/components/auth/auth-shell";
-import { parseInviteToken } from "@/lib/validations/auth";
+import { parseInviteToken, type SignupFormData } from "@/lib/validations/auth";
 import type { TurnstileCaptchaRef } from "@/components/auth/turnstile-captcha";
 
 interface InviteData {
@@ -154,14 +154,19 @@ function SignUpPageContent() {
     return headers;
   }, [inviteToken]);
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const handleSubmit = async (values: SignupFormData) => {
     setError(null);
     setIsLoading(true);
-    const formData = new FormData(event.currentTarget);
-    const name = formData.get("name") as string;
-    const email = ((formData.get("email") as string) ?? "").trim();
-    const password = formData.get("password") as string;
+    try {
+      await createAccount(values);
+    } catch (err) {
+      console.error("Sign-up error:", err);
+      setError("An unexpected error occurred. Please try again.");
+      setIsLoading(false);
+    }
+  };
+
+  const createAccount = async ({ name, email, password }: SignupFormData) => {
 
     // Validate email matches invitation if present (case/whitespace-insensitive)
     if (inviteData?.email && email.toLowerCase() !== inviteData.email.trim().toLowerCase()) {
@@ -276,7 +281,7 @@ function SignUpPageContent() {
         const verification = await sendVerificationEmail({
           email,
           callbackURL: `/sign-in?verified=true&invite=${encodeURIComponent(inviteToken)}`,
-        });
+        }).catch(() => ({ error: true })); // The account exists by now, so go on to the resend page.
         if (verification.error) {
           setError("Account created, but the verification email could not be sent. Use the resend option on the verification page.");
         }

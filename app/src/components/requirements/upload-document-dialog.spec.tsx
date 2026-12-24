@@ -119,3 +119,20 @@ it("names the type, not the size, for a large file of the wrong type", async () 
   drop(getDropzone(), testFile("huge.png", "image/png", 12 * 1024 * 1024));
   expect(await screen.findByText(/Unsupported file type/)).toBeInTheDocument();
 });
+
+it("names each requirement's checkbox and toggles it once per click", async () => {
+  (extractRequirementsFromDocument as jest.Mock).mockResolvedValue({
+    success: true,
+    requirements: [{ title: "Login works" }],
+    documentId: "doc-1",
+  });
+  renderDialog();
+  drop(getDropzone(), testFile("prd.md", "text/markdown", 2048));
+
+  const checkbox = await screen.findByRole("checkbox", { name: "Select Login works" });
+  expect(checkbox).toBeChecked();
+  fireEvent.click(checkbox);
+  expect(checkbox).not.toBeChecked();
+  fireEvent.click(screen.getByText("Login works"));
+  expect(checkbox).toBeChecked();
+});

@@ -11,6 +11,7 @@ import {
   severityFromText,
   stringOf,
   summarizeFields,
+  timeSeriesResult,
   PROVIDER_MAX_RESPONSE_BYTES,
   type ProviderContext,
   type ProviderEvidenceType,
@@ -56,6 +57,16 @@ export function assertReadOnlyNrql(query: string) {
   }
   if (trimmed.includes(';')) {
     throw new Error('NRQL queries must be a single statement without ";"');
+  }
+  // A trailing comment would swallow the LIMIT and SINCE/UNTIL that prepareNrql appends.
+  // Checked with and without backslash escapes, so an escaped quote cannot hide one.
+  if (
+    [
+      /'[^']*'|"[^"]*"|`[^`]*`/g,
+      /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`[^`]*`/g,
+    ].some((quoted) => /--|\/\/|\/\*/.test(trimmed.replace(quoted, "''")))
+  ) {
+    throw new Error('NRQL queries cannot contain comments');
   }
   if (/\bcompare\s+with\b/i.test(trimmed)) {
     throw new Error(
@@ -180,6 +191,26 @@ function recordType(nrql: string): ProviderEvidenceType {
   return 'event';
 }
 
+/** One TIMESERIES bucket: text fields are its facet, numbers (also inside a percentile or histogram) its values. */
+function timeBucket({
+  beginTimeSeconds,
+  endTimeSeconds: _end,
+  ...fields
+}: Record<string, unknown>) {
+  const labels: Record<string, unknown> = {};
+  const values: Array<[string, number]> = [];
+  for (const [name, value] of Object.entries(fields)) {
+    if (name === 'facet' && typeof value === 'number') labels[name] = value;
+    else if (typeof value === 'number') values.push([name, value]);
+    else if (isRecord(value))
+      for (const [part, inner] of Object.entries(value))
+        if (typeof inner === 'number') values.push([`${name}.${part}`, inner]);
+    if (typeof value === 'string') labels[name] = value;
+    if (Array.isArray(value)) labels[name] = value.join(' / ');
+  }
+  return { at: Number(beginTimeSeconds) * 1000, labels, values };
+}
+
 export async function searchNewRelic(
   ctx: ProviderContext,
   params: ProviderSearchParams,
@@ -214,35 +245,45 @@ export async function searchNewRelic(
     'api.eu.newrelic.com'
       ? 'one.eu.newrelic.com'
       : 'one.newrelic.com';
-  const records = results
-    .filter(isRecord)
-    .slice(0, limit)
-    .map((row): ProviderRecord => {
-      const message = stringOf(row.message ?? row.error ?? row.name, 160);
-      const timestamp =
-        typeof row.timestamp === 'number'
-          ? new Date(row.timestamp)
-          : typeof row.beginTimeSeconds === 'number'
-            ? new Date(row.beginTimeSeconds * 1000)
-            : params.timeWindow.end;
-      const summary = summarizeFields(row);
-      return {
-        title:
-          `New Relic ${type === 'log' ? 'log' : 'result'}: ${message ?? (summary || 'row')}`.slice(
-            0,
-            200,
-          ),
-        summary: summary || 'NRQL result row',
-        rawContent: boundedJson(row),
-        evidenceType: type,
-        observedAt: timestamp.toISOString(),
-        severity: severityFromText(
-          stringOf(row.level ?? row['log.level'] ?? row.message, 200),
-        ),
-        tags: ['newrelic', 'nrql', `account:${accountId}`],
-        sourceUri: `https://${host}/nrql?account=${accountId}&query=${encodeURIComponent(nrql.slice(0, 200))}`,
-        hashInput: row,
-      };
+  const rows = results.filter(isRecord);
+  const bucketStarts = new Set(rows.map((row) => row.beginTimeSeconds));
+  const buckets = rows.map(timeBucket);
+  if (
+    type === 'metric' &&
+    !bucketStarts.has(undefined) &&
+    bucketStarts.size > 1 &&
+    buckets.some(({ values }) => values.length > 0)
+  )
+    return timeSeriesResult('New Relic', buckets, limit, {
+      tags: ['newrelic', 'nrql', `account:${accountId}`],
+      sourceUri: `https://${host}/nrql?account=${accountId}&query=${encodeURIComponent(nrql.slice(0, 200))}`,
     });
+  const records = rows.slice(0, limit).map((row): ProviderRecord => {
+    const message = stringOf(row.message ?? row.error ?? row.name, 160);
+    const timestamp =
+      typeof row.timestamp === 'number'
+        ? new Date(row.timestamp)
+        : typeof row.beginTimeSeconds === 'number'
+          ? new Date(row.beginTimeSeconds * 1000)
+          : params.timeWindow.end;
+    const summary = summarizeFields(row);
+    return {
+      title:
+        `New Relic ${type === 'log' ? 'log' : 'result'}: ${message ?? (summary || 'row')}`.slice(
+          0,
+          200,
+        ),
+      summary: summary || 'NRQL result row',
+      rawContent: boundedJson(row),
+      evidenceType: type,
+      observedAt: timestamp.toISOString(),
+      severity: severityFromText(
+        stringOf(row.level ?? row['log.level'] ?? row.message, 200),
+      ),
+      tags: ['newrelic', 'nrql', `account:${accountId}`],
+      sourceUri: `https://${host}/nrql?account=${accountId}&query=${encodeURIComponent(nrql.slice(0, 200))}`,
+      hashInput: row,
+    };
+  });
   return { records, truncated: results.length > records.length };
 }

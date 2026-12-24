@@ -8,7 +8,7 @@ import type { SreIncidentDetail } from "@/actions/sre-incidents";
 import type { SreServiceListItem } from "@/actions/sre-services";
 import { AcknowledgeSreIncidentButton } from "@/components/sre/incidents/acknowledge-sre-incident-button";
 import { EditSreIncidentDialog } from "@/components/sre/incidents/edit-sre-incident-dialog";
-import { IncidentAiSummaryCard, rootCauseFromBrief } from "@/components/sre/incidents/incident-ai-summary-card";
+import { IncidentAiSummaryCard, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
 import { IncidentSidebar, SEVERITY_TONES } from "@/components/sre/incidents/incident-sidebar";
 import { IncidentTimeline } from "@/components/sre/incidents/incident-timeline";
 import { InvestigationFeedback } from "@/components/sre/incidents/investigation-feedback";
@@ -24,7 +24,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -133,9 +132,10 @@ export function SreIncidentDetailView({
   const needsAck = permissions.canUpdate && open && !incident.acknowledgedAt;
   const needsResolve = permissions.canUpdate && open && Boolean(incident.acknowledgedAt);
   const canAddCommander = permissions.canUpdate && open && !incident.commanderUserId && !showCommander;
-  const fromBrief = rootCauseFromBrief(detail);
-  const summarySource = fromBrief ? "brief" : investigation ? "investigation" : "triage";
-  const overviewGap = inconclusiveReason(detail, `/incidents/${incident.id}?edit=service`);
+  const { run: shownRun, previous } = shownInvestigation(detail);
+  const fromBrief = rootCauseFromBrief({ ...detail, latestInvestigation: shownRun });
+  const summarySource = fromBrief ? "brief" : shownRun ? "investigation" : "triage";
+  const overviewGap = previous ? null : inconclusiveReason({ ...detail, latestInvestigation: shownRun }, `/incidents/${incident.id}?edit=service`);
   const publicIncidents = detail.publicIncidents ?? [];
   const openPublicIncidents = publicIncidents.filter((post) => ["investigating", "identified", "monitoring"].includes(post.status));
   // The public side is over but the incident is still open: prompt, never close it automatically (a resolve needs a summary).
@@ -203,7 +203,7 @@ export function SreIncidentDetailView({
               </Tooltip>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">
             {needsAck && <AcknowledgeSreIncidentButton incidentId={incident.id} />}
             {needsResolve && (
               <Button size="sm" onClick={() => setResolveOpen(true)}>
@@ -212,26 +212,28 @@ export function SreIncidentDetailView({
               </Button>
             )}
             {/* Always offered: every project role may ask Copilot (read-only chat). */}
-            <DropdownMenu>
+            <Button asChild variant="outline" size="sm">
+              <Link href={`/copilot?incident=${incident.id}`}>
+                <Sparkles className="h-4 w-4 text-ai" aria-hidden="true" />
+                Ask Copilot
+              </Link>
+            </Button>
+            {permissions.canUpdate && (
+              <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="icon" className="h-8 w-8" aria-label="More actions">
                     <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {permissions.canUpdate && (
-                    <DropdownMenuItem onSelect={() => setEditOpen(true)}>Edit incident</DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem onSelect={() => setEditOpen(true)}>Edit incident</DropdownMenuItem>
                   {canAddCommander && (
                     <DropdownMenuItem onSelect={() => setShowCommander(true)}>Add commander</DropdownMenuItem>
                   )}
                   {needsAck && <DropdownMenuItem onSelect={() => setResolveOpen(true)}>Resolve incident</DropdownMenuItem>}
-                  {permissions.canUpdate && <DropdownMenuSeparator />}
-                  <DropdownMenuItem asChild>
-                    <Link href={`/copilot?incident=${incident.id}`}>Ask Copilot</Link>
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            )}
           </div>
         </div>
       </header>
@@ -286,21 +288,23 @@ export function SreIncidentDetailView({
               <IncidentAiSummaryCard
                 rootCauseSummary={incident.rootCauseSummary ?? detail.triageSummary ?? null}
                 confidenceScore={incident.confidenceScore}
-                investigationStatus={investigation?.status ?? null}
-                investigation={investigation}
+                investigationStatus={shownRun?.status ?? null}
+                investigation={shownRun}
+                beforeReopen={previous || (summarySource === "triage" && Boolean(detail.triageBeforeReopen))}
                 onOpenInvestigation={() => changeTab("investigation")}
                 runControls={runControls}
+                skippedReason={detail.aiSkippedReason}
                 source={summarySource}
                 resolved={!open}
                 // Only an open incident with a completed, inconclusive run gets the hint here; failed runs keep details on the Investigation tab.
-                inconclusiveHint={overviewGap && open && investigation?.status === "completed" ? <InconclusiveHint reason={overviewGap} /> : null}
+                inconclusiveHint={overviewGap && open && shownRun?.status === "completed" ? <InconclusiveHint reason={overviewGap} /> : null}
                 feedback={
-                  permissions.canUpdate && investigation?.status === "completed" ? (
+                  permissions.canUpdate && shownRun?.status === "completed" ? (
                     <InvestigationFeedback
-                      key={`feedback:${investigation.id}`}
+                      key={`feedback:${shownRun.id}`}
                       incidentId={incident.id}
-                      investigationRunId={investigation.id}
-                      initial={investigation.myFeedback.find((entry) => entry.hypothesisKey === null) ?? null}
+                      investigationRunId={shownRun.id}
+                      initial={shownRun.myFeedback.find((entry) => entry.hypothesisKey === null) ?? null}
                       label="this investigation"
                       compact
                     />

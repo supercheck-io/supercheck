@@ -24,12 +24,14 @@ jest.mock("@/lib/services/subscription-service", () => ({
 jest.mock("@/lib/deletion/org-state", () => ({
   permissionDeniedResponse: async (_org: string, error: string) => Response.json({ error }, { status: 403 }),
 }));
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const values = jest.fn();
 jest.mock("@/utils/db", () => ({
   db: { insert: () => ({ values: (v: unknown) => (values(v), { returning: async () => [{ id: "t1", ...(v as object) }] }) }) },
 }));
 
 import { POST } from "./route";
+import { logAuditEvent } from "@/lib/audit-logger";
 import { AuthError } from "@/lib/auth-context";
 
 const ctx = (role: string, extra: Record<string, unknown> = {}) => ({
@@ -52,6 +54,7 @@ describe("POST /api/tests with type agent", () => {
     expect(res.status).toBe(201);
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ type: "agent", projectId: "p1", organizationId: "org-1" }));
     expect((await res.json()).test.type).toBe("agent");
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", organizationId: "org-1", action: "test_created", resourceId: "t1" }));
   });
 
   it.each([

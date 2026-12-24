@@ -1,13 +1,14 @@
 import { canRevealSecrets, redactText } from "../utils/redact.js"
 import { waitForRun } from '../utils/wait.js'
 import { Command } from 'commander'
-import { CronExpressionParser } from 'cron-parser'
+import { cronProblem } from '../utils/cron.js'
 import { isUuid } from '../utils/paths.js'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { createAuthenticatedClient } from '../api/authenticated-client.js'
 import { ApiClient } from '../api/client.js'
 import { loadConfig } from '../config/loader.js'
+import { testPatterns } from '../config/schema.js'
 import { discoverFiles } from '../utils/discovery.js'
 import { logger } from '../utils/logger.js'
 import { getOutputFormat, output, outputDetail, outputMutation, outputPagination } from '../output/formatter.js'
@@ -20,7 +21,7 @@ import { extractUuidFromFilename, remoteOnlyTestType } from '../utils/slug.js'
 import { normalizeTestTypeForApi, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
 import { decodeStoredTestScript, terminalText } from '../utils/script.js'
 import { runCommand } from '../utils/exec.js'
-import { createTempPlaywrightConfig } from '../utils/playwright.js'
+import { createTempPlaywrightConfig, exactFilePattern } from '../utils/playwright.js'
 import { ensureDependenciesForTestType, DependencyError } from '../utils/deps.js'
 import { getResolvedConfigBaseUrl } from '../api/authenticated-client.js'
 
@@ -35,10 +36,9 @@ function jobTestIds(values: string[]): string[] {
 }
 
 function validateSchedule(schedule: string): void {
-  if (!schedule.trim()) return // An empty schedule disables scheduling on update.
-  try { CronExpressionParser.parse(schedule) } catch {
-    throw new CLIError('--schedule must be a valid cron expression.', ExitCode.ConfigError)
-  }
+  // An empty schedule disables scheduling on update.
+  const problem = cronProblem(schedule)
+  if (problem) throw new CLIError(`--schedule ${problem}.`, ExitCode.ConfigError)
 }
 
 export const jobCommand = new Command('job')
@@ -158,9 +158,9 @@ async function runLocalJobTests(
 
   if (playwrightTests.length > 0) {
     logger.header('Running Playwright tests')
-    const tempConfig = createTempPlaywrightConfig(cwd, playwrightTests.map((path) => path.replace(/\\/g, '/')), browser, configPath)
+    const tempConfig = createTempPlaywrightConfig(cwd, playwrightTests, browser, configPath)
     try {
-      const code = await runCommand('npx', ['playwright', 'test', '--config', tempConfig.path, ...(getOutputFormat() === 'json' ? ['--reporter=json'] : []), ...playwrightTests], cwd)
+      const code = await runCommand('npx', ['playwright', 'test', '--config', tempConfig.path, ...(getOutputFormat() === 'json' ? ['--reporter=json'] : []), ...playwrightTests.map((path) => exactFilePattern(path))], cwd)
       if (code !== 0) {
         throw new CLIError(`Playwright tests failed with exit code ${code}`, ExitCode.GeneralError)
       }
@@ -462,10 +462,7 @@ jobCommand
         throw new CLIError(`Job ${options.id} has no tests.`, ExitCode.GeneralError)
       }
 
-      const patterns = {
-        playwright: config.tests?.playwright?.testMatch,
-        k6: config.tests?.k6?.testMatch,
-      }
+      const patterns = testPatterns(config)
 
       const localTests = resolveJobLocalTests(cwd, tests, patterns)
 

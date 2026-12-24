@@ -309,6 +309,28 @@ paths:
             and confidenceScore (0-1, or null)"
         "400":
           description: Invalid incident ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
     patch:
@@ -412,6 +434,28 @@ paths:
             events this is the newest 500.
         "400":
           description: Invalid incident ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
       description: "Timeline events (`eventType`, `actorType`, `eventData`,
@@ -634,12 +678,34 @@ paths:
             something was not published.
         "400":
           description: Invalid ID or missing/oversized resolution summary
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/sre/incidents/{id}/resources:
     get:
       operationId: listSreIncidentResources
@@ -681,6 +747,28 @@ paths:
                           type: string
         "400":
           description: Invalid ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Incident not found in the active project
     patch:
@@ -750,6 +838,17 @@ paths:
                     type: integer
         "400":
           description: Invalid ID or body, or more than 50 resources
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
@@ -791,12 +890,46 @@ paths:
             required on Supercheck Cloud.
         "403":
           description: Insufficient permission, or organization pending deletion
+        "404":
+          description: Incident not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "409":
+          description: A triage run is already in progress, or too many AI runs are in
+            progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
           description: "Rate limited (10 starts per 5 minutes per person and incident) or
             the organization's daily AI token limit reached (`code:
             daily_ai_limit`); see Retry-After"
+        "502":
+          description: The AI provider did not return a usable result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "503":
           description: SRE is disabled, or subscription verification or the service is
             temporarily unavailable.
@@ -805,8 +938,8 @@ paths:
       operationId: startSreInvestigation
       summary: Start an asynchronous deep investigation
       description: Returns a durable investigationRunId before background execution
-        finishes. Poll the incident details to review the run status and saved
-        result. Live connectors require explicit opt-in and connector
+        finishes. Poll GET /api/sre/runs/{id} with it for the run status and
+        saved result. Live connectors require explicit opt-in and connector
         investigation permission.
       tags:
         - AI SRE
@@ -970,6 +1103,28 @@ paths:
                           - "null"
         "400":
           description: Invalid investigation run ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Investigation run not found in the active project
   /api/sre/chat:
@@ -1051,9 +1206,31 @@ paths:
             `error` `{ message }`.'
         "400":
           description: The body is not a JSON object, or fails validation
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -1091,6 +1268,17 @@ paths:
             provider } }` or `error` `{ error }`."
         "400":
           description: The body is not a JSON object, or fails validation
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "402":
           description: An active organization subscription and valid billing customer are
             required on Supercheck Cloud.
@@ -1112,6 +1300,17 @@ paths:
       responses:
         "200":
           description: Tenant-scoped service catalog
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
   /api/sre/deployments:
@@ -1371,6 +1570,28 @@ paths:
             counts of active incidents and firing alerts), and dependency edges
         "400":
           description: Invalid service ID.
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
+        "403":
+          description: Insufficient permissions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "404":
           description: Service not found in the active project
   /api/sre/integrations:
@@ -2798,8 +3019,9 @@ paths:
     patch:
       operationId: updateJob
       summary: Update a job
-      description: Update job configuration. Only provided fields are changed.
-        Resource IDs must be canonical UUIDs; malformed IDs return 404.
+      description: "Update job configuration. Only provided fields are changed:
+        alerts, schedule and description stay as they are when left out.
+        Resource IDs must be canonical UUIDs; malformed IDs return 404."
       tags:
         - Jobs
       requestBody:
@@ -2823,6 +3045,10 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: Another job in this project already has this name, or the job
+            changed while this update was being saved. Read the job again and
+            retry.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
     delete:
@@ -2857,10 +3083,11 @@ paths:
     put:
       operationId: replaceJobConfiguration
       summary: Update a job configuration
-      description: Update job configuration. Only provided fields are changed. PUT is
+      description: "Update job configuration. Only provided fields are changed:
+        alerts, schedule and description stay as they are when left out. PUT is
         retained for CLI deploy and backward compatibility; interactive partial
         updates should prefer PATCH. Resource IDs must be canonical UUIDs;
-        malformed IDs return 404.
+        malformed IDs return 404."
       tags:
         - Jobs
       requestBody:
@@ -2884,6 +3111,10 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: Another job in this project already has this name, or the job
+            changed while this update was being saved. Read the job again and
+            retry.
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
   /api/jobs/{id}/trigger:
@@ -4689,6 +4920,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: A test with this title already exists in this project.
         "413":
           description: Request body or script too large
     delete:
@@ -5329,7 +5562,18 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MonitorUpdateRequest"
+              allOf:
+                - $ref: "#/components/schemas/MonitorUpdateRequest"
+                - type: object
+                  properties:
+                    expectedUpdatedAt:
+                      type:
+                        - string
+                        - "null"
+                      format: date-time
+                      description: The updatedAt of the monitor you read (null if it was null). The
+                        save fails with 409 if the monitor changed since. Omit
+                        the field to save without this check.
       responses:
         "200":
           description: Monitor updated
@@ -5354,13 +5598,15 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The monitor was changed by someone else while this update ran;
-            reload it and retry
+          description: The monitor changed since the `expectedUpdatedAt` you sent, or
+            while this update ran. Nothing was saved; reload it and retry
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "503":
           description: Too many concurrent resume requests (retry after the `Retry-After`
-            interval), or the check schedule could not be updated.
+            interval), or the monitor was saved but its check schedule could not
+            be updated. In that case the body has the saved `updatedAt`; send it
+            as `expectedUpdatedAt` when you retry.
           headers:
             Retry-After:
               description: Seconds to wait before retrying.
@@ -6819,6 +7065,8 @@ paths:
                             type: array
                             items:
                               $ref: "#/components/schemas/AlertHistoryEntry"
+        "400":
+          description: Invalid pagination parameters
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6992,6 +7240,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusPageListResponse"
+        "400":
+          description: Invalid pagination parameters
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -7669,7 +7919,9 @@ paths:
       operationId: getMonitorLocationStats
       summary: Get monitor location stats
       description: Return per-location aggregated statistics (uptime, response times)
-        for a monitor over the requested window.
+        for a monitor over the requested window. Counting starts later than
+        requested when older checks are past retention; meta.startDate is the
+        actual start.
       tags:
         - Monitors
       responses:
@@ -9750,6 +10002,8 @@ paths:
                     type: integer
                   pageSize:
                     type: integer
+        "400":
+          description: Unknown priority or status filter
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -10576,12 +10830,34 @@ paths:
           description: Incident acknowledged, or already acknowledged
         "400":
           description: Invalid ID
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
         "409":
           description: Incident is already resolved
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/sre/incidents/{id}/assign:
     post:
       operationId: assignSreIncident
@@ -10624,12 +10900,45 @@ paths:
           description: Assignment saved
         "400":
           description: Invalid ID or the user cannot be assigned in this project
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "403":
           description: Insufficient permission
         "404":
           description: Incident not found in the active project
+        "409":
+          description: The incident is resolved, or changed since it was read
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          description: Too many updates to this incident; retry after the Retry-After delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  code:
+                    type: string
   /api/notification-providers/{id}/test:
     parameters:
       - name: id
@@ -11584,6 +11893,12 @@ paths:
                         items:
                           type: string
                           format: uuid
+        "400":
+          description: Invalid maintenance window ID
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           description: Window, service, monitor or status page not found in the active
             project
@@ -12524,6 +12839,9 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: A newer automatic incident is already open for this component;
+            update that one instead
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "429":
@@ -13871,10 +14189,12 @@ components:
           type: string
         description:
           type: string
+          description: An empty string clears it.
         cronSchedule:
           type: string
           description: Standard five-field cron expression (one-minute minimum interval).
-            Six-field and invalid expressions are rejected with 400.
+            Six-field and invalid expressions are rejected with 400. An empty
+            string removes the schedule.
         tests:
           type: array
           items:

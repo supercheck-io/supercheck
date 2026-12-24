@@ -89,7 +89,7 @@ afterEach(() => { cwdSpy.mockRestore(); errorSpy.mockRestore(); rmSync(dir, { re
 
 describe('pull -> buildLocalResources -> reconcile', () => {
   it('reports zero changes for requirements, status pages, tests (priority/tags) and monitors (tags)', async () => {
-    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, skippedResources: [], files: [], backups: [], errors: [] as string[] }
+    const summary = { tests: 0, monitors: 0, jobs: 0, variables: 0, tags: 0, notificationProviders: 0, statusPages: 0, requirements: 0, skipped: 0, skippedResources: [], warnings: [], files: [], backups: [], errors: [] as string[] }
     pullTests(remoteTests as never, dir, summary)
     expect(summary.errors).toEqual([])
 
@@ -212,6 +212,14 @@ describe('synthetic monitor test reference', () => {
     expect(reconcile(local, remote)[0].action).toBe('no-change')
     remote[0].raw.config.testId = TEST_ID_2
     expect(reconcile(local, remote)[0].action).toBe('update')
+  })
+
+  it('lets the test decide the target, so a pulled config that links another test settles after one deploy', () => {
+    const state = managedState(new ApiClient({ baseUrl: 'https://example.com' }), { organization: { id: 'org' }, project: { id: 'project' } }, join(dir, 'supercheck.config.ts'))
+    const [local] = state.resolveTests([{ id: MONITOR_ID, type: 'monitor', name: 'Flow', definition: { name: 'Flow', type: 'synthetic_test', target: TEST_ID, config: { testId: TEST_ID_2 } } }])
+    const plan = (target: string, testId: string) => reconcile([local], [{ id: MONITOR_ID, type: 'monitor', name: 'Flow', raw: { name: 'Flow', type: 'synthetic_test', target, config: { testId } } }])[0].action
+    expect(plan(TEST_ID, TEST_ID)).toBe('update')
+    expect(plan(TEST_ID_2, TEST_ID_2)).toBe('no-change')
   })
 
   it('reads the documented region defaults as no change, and a selection the server has off as one', () => {

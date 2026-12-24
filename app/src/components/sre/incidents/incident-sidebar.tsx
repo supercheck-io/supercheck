@@ -127,7 +127,8 @@ export function IncidentSidebar({
               }
             >
               {incident.acknowledgedAt ? (
-                formatDuration(incident.createdAt, incident.acknowledgedAt)
+                // Reopening clears the acknowledgement, so the new one is timed from the reopen.
+                formatDuration(incident.reopenedAt ?? incident.createdAt, incident.acknowledgedAt)
               ) : (
                 <span className="font-normal text-muted-foreground">{incident.resolvedAt ? "Skipped" : "Not yet"}</span>
               )}

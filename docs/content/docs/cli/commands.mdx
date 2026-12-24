@@ -75,7 +75,7 @@ Work on any command, before or after the subcommand.
 - List commands print a JSON array. Add `--envelope` for pagination metadata.
 - Local test and job runs emit bounded NDJSON `local.result` records.
 - Fatal errors go to stderr as JSON with `error`, `exitCode`, and API `status` and `details` when available.
-- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Monitor target URLs stay visible. Use `--show-secrets` only where the output is handled securely.
+- Redacted by default: credential fields, as listed in [Authentication](/docs/cli/authentication). Use `--show-secrets` only where the output is handled securely.
 - Creating a trigger key needs `--show-secrets` to show its one-time value. Without it the command fails before sending the request.
 
 </Accordion>
@@ -225,11 +225,11 @@ Edits only the `organization`, `project` and default API URL written by `init`, 
 | Command | What it does | Key flags |
 |---|---|---|
 | `supercheck init` | Create `supercheck.config.ts` and the `_supercheck_/` folder | `--force`, `--skip-install`, `--skip-examples`, `--pm <manager>` (`npm`, `pnpm`, `yarn`, `bun`) |
-| `supercheck config validate` | Validate the config schema, monitor settings and status page definitions: duplicate component names and a published page without components | `--offline` |
-| `supercheck validate` | Validate local scripts (Playground rules), the config's monitors offline (target, timeout against interval, status codes, headers, locations, alert thresholds and unknown config keys) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
+| `supercheck config validate` | Validate the config schema, the settings of monitors, jobs and notification providers, and status page definitions: duplicate component names and a published page without components | `--offline` |
+| `supercheck validate` | Validate local scripts (Playground rules), monitors (target, port, interval, timeout, status codes, headers, SSL check, heartbeat schedule, alert settings and unknown config keys), jobs (5-field cron, test types, tests listed twice, alert settings), notification providers (webhook URLs, email addresses) and status pages (duplicate component names and a published page without components). Lists every problem; exits `3` if there is one | `--config` |
 | `supercheck config print` | Print the resolved config, variables expanded | `--offline` |
 
-`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and monitor problems in `details.problems` on error. `config print` redacts webhook URLs and config headers.
+`--offline` needs no credentials and skips project identity checks; a config file must exist. With `--json`, `validate` and `config validate` return config warnings in `warnings` and the problems in `details.problems` on error. An old setting that the server keeps, such as a job's 6-field cron, is only a warning when the resource is deployed already (it has an `id` or is in the state file). `config print` redacts webhook URLs and config headers.
 
 ## Jobs
 
@@ -673,10 +673,10 @@ Monitors keep running; alerts, incidents and reminders are muted and uptime excl
 |---|---|---|
 | `maintenance list` | List windows | `--state active\|scheduled\|past`, `--monitor <id>`, `--service <name or id>` |
 | `maintenance get <id>` | Show | — |
-| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service` (name or ID), `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD` (repeating windows), `--status-page` + `--component`, `--notify` |
+| `maintenance create` | Schedule a window | `--title`, `--start "YYYY-MM-DD HH:MM"` or `now`, `--duration` (5 minutes to 7 days; required); scope `--project`, `--service` (name or ID), `--monitor` (pick one, repeatable); `--description`, `--timezone`, `--repeat daily\|weekly\|monthly`, `--days mon,thu` (weekly), `--day 1-28\|last` (monthly), `--until YYYY-MM-DD\|none` (repeating windows), `--status-page` + `--component`, `--notify` |
 | `maintenance update <id>` | Change a window; only the flags you pass change | `--title`, `--description`, a scope flag, `--start`, `--duration`, `--timezone`, `--repeat once\|daily\|weekly\|monthly`, `--days`, `--day`, `--until YYYY-MM-DD\|none` |
 | `maintenance end <id>` | End now | — |
-| `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` or `--to <ISO 8601 date-time>`; no offset means local time |
+| `maintenance extend <id>` | Extend an active window (never shortens it) | exactly one of `--by 30m` (1 minute to 7 days) or `--to <ISO 8601 date-time>`; no offset means local time |
 | `maintenance cancel <id>` | Cancel a scheduled window or the rest of a series | — |
 | `maintenance delete <id>` | Delete a window that is not active; for a completed or cancelled window with a status-page post, resolves the post | `--force` |
 
@@ -760,12 +760,23 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
-- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `--dry-run` writes no files and creates no backups.
+- **JSON mode:** the summary includes `files` and `backups` arrays, and `skippedResources`: each resource `pull` left out (including file variables, by key only), with `kind`, `id`, `name`, the rejected `field` and `value`, and a `reason`. `warnings` lists what you must fix by hand, such as a monitor whose credentials were redacted. `--dry-run` writes no files and creates no backups.
 
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
 
-Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`.
+Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
+
+</Accordion>
+<Accordion title="supercheck deploy: checks before the first change" id="supercheck-deploy-checks">
+
+`diff`, `deploy --dry-run` and `deploy` check every new or changed resource first. If one of these checks fails, nothing is written, all problems are listed and the command exits `3`:
+
+- the settings that `validate` checks, plus monitor locations and requirement tag names
+- references: job, requirement and synthetic monitor tests, status page monitors, and the notification providers in `alertConfig`
+- a resource with the same name that your config does not own
+
+A new secret variable or notification provider also needs its value, for example from an environment variable. A preview shows a note when it is missing; only a real deploy stops. For a provider that exists already, leave a secret field out to keep the stored value. The server can still refuse a change for a reason the CLI does not check, such as a plan limit. The changes made before it stay.
 
 </Accordion>
 <Accordion title="supercheck deploy: renames and --verify" id="supercheck-deploy">

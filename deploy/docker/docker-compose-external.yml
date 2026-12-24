@@ -12,6 +12,7 @@
 #   2. Run: sudo bash setup-k3s.sh
 #   3. Create .env with connection strings (see docs for full list)
 #   4. Run: KUBECONFIG_FILE=/etc/rancher/k3s/supercheck-worker.kubeconfig docker compose -f docker-compose-external.yml up -d
+#   5. Check that the worker can start tests: sudo bash setup-k3s.sh --check-worker
 #
 # Upgrading:
 #   Set SUPERCHECK_VERSION in your .env file or shell environment:
@@ -499,6 +500,7 @@ services:
       SMTP_REPLY_TO: ${SMTP_REPLY_TO:-}
       SMTP_BLOCKED_RECIPIENT_DOMAINS: ${SMTP_BLOCKED_RECIPIENT_DOMAINS:-}
       SELF_HOSTED: ${SELF_HOSTED:-true}
+      ALLOW_INTERNAL_TARGETS: ${ALLOW_INTERNAL_TARGETS:-false} # alert webhooks to private addresses
       NODE_ENV: ${NODE_ENV:-production}
       SRE_ENABLED: ${SRE_ENABLED:-true}
       DB_POOL_MAX: ${MONITOR_CONTROL_DB_POOL_MAX:-4}

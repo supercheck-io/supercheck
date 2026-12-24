@@ -10,6 +10,8 @@ describe("splunk provider", () => {
     "index=main error | delete",
     "index=main | outputlookup bad.csv",
     "index=main | collect index=summary",
+    "index=main | sumindex index=summary",
+    "index=main | stash index=summary",
     "index=main | sendemail to=a@b.c",
     "index=main |OUTPUTLOOKUP x",
     "index=main | rest /services/server/info",
@@ -35,6 +37,19 @@ describe("splunk provider", () => {
     expect(prepareSpl("| tstats count where index=main")).toBe("| tstats count where index=main");
     expect(splStatisticsError("index=a error")).toMatch(/aggregate/);
     expect(splStatisticsError("index=a | stats count")).toBeNull();
+  });
+
+  it.each([
+    ["index=main startdaysago=90 error", "search index=main error"],
+    ["index=main daysago=30 enddaysago=1", "search index=main"],
+    ["index=main searchtimespanhours=5 starttimeu=1700000000 endtimeu=1700009999", "search index=main"],
+    ['index=main starttime="10/01/2026:00:00:00" endtime=10/05/2026:00:00:00 error', "search index=main error"],
+  ])("strips the older time modifiers: %s", (spl, expected) => {
+    expect(prepareSpl(spl)).toBe(expected);
+  });
+
+  it("keeps a computed field that shares a modifier name", () => {
+    expect(prepareSpl("index=main | eval starttime=strftime(_time, \"%H\")")).toBe("search index=main | eval starttime=strftime(_time, \"%H\")");
   });
 
   it("posts a bounded export with token auth", async () => {
@@ -93,5 +108,48 @@ describe("splunk provider", () => {
     await validateSplunk(makeContext(http, { secret: "t" }, endpoint));
     expect(calls[0].url).toContain("/services/authentication/current-context?output_mode=json");
     await expect(validateSplunk(makeContext(http, {}, endpoint))).rejects.toThrow(/token/);
+  });
+});
+
+describe("splunk timechart", () => {
+  const minute = (i: number) => new Date(Date.parse("2026-10-27T11:00:00Z") + i * 60_000).toISOString();
+  const rows = (count: number, row: (i: number) => Record<string, unknown>) =>
+    ndjson(...Array.from({ length: count }, (_, i) => ({ preview: false, result: { _time: minute(i), _span: "60", ...row(i) } })));
+
+  it("summarizes each column over the whole window instead of returning the oldest rows", async () => {
+    const { http, calls } = mockHttp([{ text: rows(60, (i) => ({ web1: i >= 50 ? "900" : "10", OTHER: "1" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart span=1m count by host"));
+    expect(new URLSearchParams(calls[0].body).get("search")).toBe("search index=main | timechart span=1m count by host | head 1001");
+    expect(new URLSearchParams(calls[0].body).get("count")).toBe("1001");
+    expect(result.records.map((r) => [r.title, r.summary])).toEqual([
+      ["Splunk series: web1", "60 time buckets; last=900 min=10 max=900 (at 2026-10-27T11:50:00.000Z) avg=158.333"],
+      ["Splunk series: OTHER", "60 time buckets; last=1 min=1 max=1 (at 2026-10-27T11:00:00.000Z) avg=1"],
+    ]);
+    expect(result.truncated).toBe(false);
+  });
+
+  it("keeps the rows when they are not one column per series", async () => {
+    const long = rows(2, () => ({})).split("\n").filter(Boolean).flatMap((line) =>
+      [["web1", "1"], ["web2", "900"]].map(([host, count]) => {
+        const row = JSON.parse(line);
+        return { ...row, result: { ...row.result, host, count } };
+      }));
+    const untable = await searchSplunk(makeContext(mockHttp([{ text: ndjson(...long) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart span=1m count by host | untable _time host count"));
+    expect(untable.records.map((r) => r.title)).toEqual(["Splunk result: host=web1, count=1", "Splunk result: host=web2, count=900", "Splunk result: host=web1, count=1", "Splunk result: host=web2, count=900"].map((title) => expect.stringContaining(title.slice(15))));
+    const text = await searchSplunk(makeContext(mockHttp([{ text: rows(3, (i) => ({ version: i < 2 ? "1.4.0" : "1.5.0" })) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart latest(version) as version"));
+    expect(text.records).toHaveLength(3);
+    expect(text.records[2].summary).toContain("version=1.5.0");
+  });
+
+  it("still summarizes a chart with empty cells", async () => {
+    const { http } = mockHttp([{ text: rows(3, (i) => ({ web1: i === 1 ? "" : "4" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count by host"));
+    expect(result.records.map((r) => r.summary)).toEqual([expect.stringContaining("2 time buckets; last=4")]);
+  });
+
+  it("returns plain rows when a later command drops the time", async () => {
+    const { http } = mockHttp([{ text: ndjson({ preview: false, result: { peak: "900" } }) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count | stats max(count) as peak"));
+    expect(result.records[0].title).toBe("Splunk result: peak=900");
   });
 });

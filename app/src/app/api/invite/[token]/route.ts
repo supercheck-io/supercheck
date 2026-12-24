@@ -4,7 +4,7 @@ import { getCachedAuthSession } from "@/lib/session-cache";
 import { getActiveTrial, hasPaidAccess } from "@/lib/execution/trial-limits";
 import { db } from '@/utils/db';
 import { invitation, member, organization, planLimits, projects, projectMembers, session, user as userTable } from '@/db/schema';
-import { eq, and, inArray, desc, asc, gt, sql } from 'drizzle-orm';
+import { eq, ne, and, inArray, desc, asc, gt, sql } from 'drizzle-orm';
 import { requireUserAuthContext, isAuthError, authErrorStatus, authErrorResponse } from '@/lib/auth-context';
 import { getCurrentUser } from '@/lib/session';
 import { withPlanLimitLock } from "@/lib/middleware/plan-limit-lock";
@@ -15,6 +15,8 @@ import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
 import { isOrgPendingDeletion, pendingDeletionResponse, readOrgPendingOn } from "@/lib/deletion/org-state";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
+import { invitedProjectIds } from "@/lib/invitation-project-info";
+import { isUuid } from "@/lib/uuid";
 
 export async function GET(
   request: NextRequest,
@@ -306,70 +308,39 @@ export async function POST(
       }).onConflictDoNothing({ target: [member.userId, member.organizationId] });
 
       // 2. Assign user to selected projects
-      // Parse selectedProjects — handles both jsonb arrays and legacy JSON-stringified arrays
-      let selectedProjectIds: string[] = [];
-      const rawProjects = invite.selectedProjects;
-      if (typeof rawProjects === "string") {
-        try {
-          const parsed = JSON.parse(rawProjects);
-          if (Array.isArray(parsed)) {
-            selectedProjectIds = parsed;
-          }
-        } catch {
-          selectedProjectIds = [];
-        }
-      } else if (Array.isArray(rawProjects)) {
-        selectedProjectIds = rawProjects as string[];
-      }
+      const invitedIds = invitedProjectIds(invite.selectedProjects);
+      if (!invitedIds.every(isUuid)) throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
+      if (requiresProjectAssignments && invitedIds.length === 0) throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
 
-      const normalizedSelectedProjectIds = Array.from(
-        new Set(
-          selectedProjectIds
-            .filter(
-              (projectId): projectId is string => typeof projectId === "string"
-            )
-            .map((projectId) => projectId.trim())
-            .filter((projectId) => projectId.length > 0)
-        )
-      );
+      let assignedProjectIds: string[] = [];
+      if (requiresProjectAssignments) {
+        // SECURITY: a project of another organization makes the whole invitation invalid.
+        const [foreign] = await tx.select({ id: projects.id }).from(projects)
+          .where(and(inArray(projects.id, invitedIds), ne(projects.organizationId, invite.organizationId))).limit(1);
+        if (foreign) throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
 
-      if (normalizedSelectedProjectIds.some((id) => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
-
-      if (requiresProjectAssignments && normalizedSelectedProjectIds.length === 0) {
-        throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
-      }
-
-      if (requiresProjectAssignments && normalizedSelectedProjectIds.length > 0) {
-        // SECURITY: Filter by organization ID to prevent cross-org project assignment
-        const selectedProjectsList = await tx
-          .select({
-            id: projects.id,
-            name: projects.name
-          })
-          .from(projects)
+        // A project deleted since the invitation is left out. Locked, so a deletion in progress
+        // either finishes first and is left out too, or starts after this member was added.
+        const activeProjects = await tx.select({ id: projects.id }).from(projects)
           .where(and(
-            inArray(projects.id, normalizedSelectedProjectIds),
+            inArray(projects.id, invitedIds),
             eq(projects.status, 'active'),
             eq(projects.organizationId, invite.organizationId)
-          ));
+          )).for("share");
+        if (activeProjects.length === 0) throw new Error("INVITE_PROJECTS_DELETED");
+        assignedProjectIds = activeProjects.map((project) => project.id);
 
-        // SECURITY: Require an exact project match. If any selected project is missing
-        // (wrong org, inactive, or invalid), abort and roll back the invitation acceptance.
-        if (selectedProjectsList.length !== normalizedSelectedProjectIds.length) {
-          throw new Error("INVITE_PROJECT_SCOPE_MISMATCH");
-        }
-
-        for (const project of selectedProjectsList) {
+        for (const projectId of assignedProjectIds) {
           await tx.insert(projectMembers).values({
             userId: currentUser.id,
-            projectId: project.id,
+            projectId,
             role: role as 'project_admin' | 'project_editor',
             createdAt: new Date(),
           }).onConflictDoNothing({ target: [projectMembers.userId, projectMembers.projectId] });
         }
 
         // Ids only: emails and organization names are personal data.
-        console.log(`✅ Assigned user ${currentUser.id} to projects ${selectedProjectsList.map(p => p.id).join(', ')} in organization ${invite.organizationId}`);
+        console.log(`✅ Assigned user ${currentUser.id} to projects ${assignedProjectIds.join(', ')} in organization ${invite.organizationId}`);
       }
 
       // Select both tenant scopes in the same transaction as acceptance.
@@ -414,7 +385,7 @@ export async function POST(
         action: "member_joined",
         resource: "member",
         resourceId: currentUser.id,
-        metadata: { role, invitationId: token, projectIds: requiresProjectAssignments ? normalizedSelectedProjectIds : [] },
+        metadata: { role, invitationId: token, projectIds: assignedProjectIds },
         success: true,
       }, tx, { strict: true });
     });
@@ -437,6 +408,12 @@ export async function POST(
     }
     if (error instanceof Error && error.message === 'INVITE_ALREADY_USED') {
       return NextResponse.json({ error: 'Invitation has expired, been used or cancelled', code: 'INVITE_UNAVAILABLE' }, { status: 400 });
+    }
+    if (error instanceof Error && error.message === "INVITE_PROJECTS_DELETED") {
+      return NextResponse.json(
+        { error: 'The projects in this invitation were deleted. Ask your organization admin for a new invitation.' },
+        { status: 400 }
+      );
     }
     if (error instanceof Error && error.message === "INVITE_PROJECT_SCOPE_MISMATCH") {
       return NextResponse.json(

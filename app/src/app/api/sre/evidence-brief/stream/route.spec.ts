@@ -3,6 +3,17 @@
 import { NextRequest } from "next/server";
 
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
+jest.mock("@/lib/deletion/org-state", () => {
+  const overrides: Record<string, unknown> = {
+    isOrgPendingDeletion: async () => false,
+    isProjectDeleted: async () => false,
+    isProjectOrgPending: async () => false,
+    permissionDeniedResponse: async (_org: unknown, message: string) => Response.json({ error: message }, { status: 403 }),
+    permissionDeniedResult: async (_org: unknown, message: string) => ({ success: false, error: message, message }),
+  };
+  return new Proxy({}, { get: (_t, key: string) => (key in overrides ? overrides[key] : jest.requireActual("@/lib/deletion/org-state")[key]) });
+});
+
 jest.mock("@/lib/services/subscription-service", () => ({
   SubscriptionAccessDeniedError: class extends Error {
     constructor(message: string, readonly reason: string) { super(message); }
@@ -15,6 +26,7 @@ jest.mock("@/lib/services/subscription-service", () => ({
 
 
 jest.mock("@/lib/auth-context", () => ({
+  authErrorResponse: (error: Error) => Response.json({ error: error.message }, { status: 401 }),
   requireAuthContext: jest.fn(),
   authErrorStatus: jest.fn(() => 401),
   isAuthError: jest.fn((error: unknown) => error instanceof Error && error.message === "Authentication required"),

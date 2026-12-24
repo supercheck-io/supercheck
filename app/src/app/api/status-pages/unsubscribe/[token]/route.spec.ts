@@ -3,7 +3,7 @@ jest.mock("@/actions/unsubscribe-from-status-page", () => ({
   unsubscribeFromStatusPage: jest.fn(),
 }));
 import { unsubscribeFromStatusPage } from "@/actions/unsubscribe-from-status-page";
-import { POST } from "./route";
+import { GET, POST } from "./route";
 
 const token = `11111111-1111-4111-8111-111111111111.${"a".repeat(43)}`;
 const call = (body: BodyInit | null, headers: Record<string, string>) =>
@@ -46,5 +46,23 @@ describe("one-click unsubscribe (RFC 8058)", () => {
     });
     expect(res.status).toBe(400);
     expect(unsubscribeFromStatusPage).not.toHaveBeenCalled();
+  });
+});
+
+describe("the same link opened in a browser", () => {
+  const open = (value: string) => GET(new Request("http://localhost/x"), { params: Promise.resolve({ token: value }) });
+
+  it("shows the unsubscribe page and changes nothing by itself", async () => {
+    jest.clearAllMocks();
+    const res = await open(token);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`/status/unsubscribe/${token}`);
+    expect(unsubscribeFromStatusPage).not.toHaveBeenCalled();
+  });
+
+  it("refuses a value that is not a token", async () => {
+    const res = await open("//evil.example");
+    expect(res.status).toBe(400);
+    expect(res.headers.get("location")).toBeNull();
   });
 });

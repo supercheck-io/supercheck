@@ -357,7 +357,8 @@ incidentCommand.command('postmortem-save <id>')
     const { data: current } = await withSpinner('Fetching post-mortem', () => withRouteCheck(() => client.get<{ postmortem: { sections?: Record<string, string>; updatedAt?: string | null } | null }>(url)))
     const sections = { ...current.postmortem?.sections }
     for (const [flag, key] of changes) sections[key] = options[flag] as string
-    const { data } = await withSpinner('Saving post-mortem', () => withRouteCheck(() => client.put<{ postmortem: unknown }>(url, { sections, expectedUpdatedAt: current.postmortem ? current.postmortem.updatedAt ?? undefined : null })))
+    // No retries: a save that landed before its response was lost would come back as a false "someone else changed it" (409).
+    const { data } = await withSpinner('Saving post-mortem', () => withRouteCheck(() => client.put<{ postmortem: unknown }>(url, { sections, expectedUpdatedAt: current.postmortem ? current.postmortem.updatedAt ?? undefined : null }, { retries: 0 })))
     logger.success('Post-mortem saved')
     outputDetail(data)
   })

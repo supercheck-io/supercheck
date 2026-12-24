@@ -26,7 +26,7 @@ import { evidenceSourceLabel } from "@/components/sre/connectors/connector-catal
 import { EvidenceDetailsDialog } from "@/components/sre/incidents/evidence-details-dialog";
 import { GenerateEvidenceBriefButton } from "@/components/sre/incidents/generate-evidence-brief-button";
 import { formatAgo } from "@/components/sre/incidents/incident-age";
-import { confidenceLabel, getInvestigationConclusion, rootCauseFromBrief } from "@/components/sre/incidents/incident-ai-summary-card";
+import { confidenceLabel, getInvestigationConclusion, PREVIOUS_CONCLUSION, rootCauseFromBrief, shownInvestigation } from "@/components/sre/incidents/incident-ai-summary-card";
 import { IconTile, SectionTitle, type IconTone } from "@/components/sre/incidents/incident-ui";
 import { InconclusiveHint, inconclusiveReason } from "@/components/sre/incidents/inconclusive-hint";
 import { InvestigationHypotheses } from "@/components/sre/incidents/investigation-hypotheses";
@@ -40,6 +40,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { TableBadge } from "@/components/ui/table-badge";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 
 /** Where the Investigation tab scrolls to when it opens. `n` makes a repeated request fire again. */
 export type ReportFocus = { target: string; n: number };
@@ -267,39 +268,47 @@ export function InvestigationReport({
   }, [focus]);
 
   const running = investigation?.status === "running";
-  const failed = investigation?.status === "failed" || investigation?.status === "aborted" || investigation?.status === "timed_out";
-  const structured = investigation?.structured ?? null;
+  // What the conclusion, hypotheses and steps come from; `previous` marks a run from before the incident was reopened.
+  const { run, previous } = shownInvestigation(detail);
+  const failed = run?.status === "failed" || run?.status === "aborted" || run?.status === "timed_out";
+  const structured = run?.structured ?? null;
   // Before any investigation the stored root cause is only the brief's headline, so the brief itself is shown.
   // A stored root cause that is only the brief's headline is not an investigation conclusion: show the full brief.
-  const investigationConclusion = getInvestigationConclusion(
-    investigation,
-    investigation && !rootCauseFromBrief(detail) ? incident.rootCauseSummary : null,
+  // A brief written just now is about the current outage, so it replaces a previous conclusion at once.
+  const newBrief = streaming || briefSummary !== savedSummary;
+  const investigationConclusion = previous && newBrief ? null : getInvestigationConclusion(
+    run,
+    run && !rootCauseFromBrief({ ...detail, latestInvestigation: run }) ? incident.rootCauseSummary : null,
   );
+  const previousBrief = !newBrief && beforeReopen(incident, detail.latestBrief);
   // The brief stands in only until an investigation has produced something to read.
-  const useBrief = !investigationConclusion && (Boolean(briefSummary) || streaming);
+  const useBrief =
+    !investigationConclusion &&
+    (Boolean(briefSummary) || streaming) &&
+    !(previousBrief && detail.triageSummary && !detail.triageBeforeReopen);
   // With neither, the triage finding is the conclusion (same order as the Overview summary card).
   const triageConclusion =
-    !investigation && !useBrief ? getInvestigationConclusion(null, detail.triageSummary ?? null) : null;
+    !run && !useBrief ? getInvestigationConclusion(null, detail.triageSummary ?? null) : null;
   const conclusion = investigationConclusion ?? triageConclusion;
   const inconclusive = structured ? structured.outcome === "inconclusive" : false;
   const confidence = confidenceLabel(structured ? String(structured.confidence) : incident.confidenceScore);
   // Runs before structured output stored no score; show no rating rather than a misleading one.
   const unrated = !structured && incident.confidenceScore === null;
   // Only a completed investigation is rated; a brief, a triage summary or a failed run's earlier text is not.
-  const showConfidence = investigation?.status === "completed" && Boolean(investigationConclusion) && !unrated;
+  const showConfidence = !previous && run?.status === "completed" && Boolean(investigationConclusion) && !unrated;
   const nextChecks = structured?.nextChecks ?? [];
   const staleBrief = detail.latestBrief?.agentStateSnapshot?.evidenceCount;
   const briefOutdated = typeof staleBrief === "number" && staleBrief < detail.evidence.length;
 
   // The brief is the quick look before an investigation completes; after that the investigation is the report
   // (the server also stops a brief from replacing a completed investigation's result).
-  const briefButton = permissions.canInvestigate && investigation?.status !== "completed" ? (
+  const briefButton = permissions.canInvestigate && (previous || run?.status !== "completed") ? (
     <GenerateEvidenceBriefButton
       incidentId={incident.id}
       hasBrief={Boolean(detail.latestBrief) || Boolean(briefSummary)}
       variant="outline"
       // Streams into the conclusion only while the brief is what the conclusion shows.
-      {...(!investigationConclusion
+      {...(previous || !investigationConclusion
         ? {
             onStreamStart: () => {
               setBriefSummary("");
@@ -320,7 +329,7 @@ export function InvestigationReport({
     />
   ) : null;
 
-  const gap = inconclusiveReason(detail, serviceMappingHref);
+  const gap = previous ? null : inconclusiveReason({ ...detail, latestInvestigation: run }, serviceMappingHref);
   const stepsDone = investigation?.steps.length ?? 0;
   const [allSteps, setAllSteps] = useState(false);
   const shownChecks = allSteps ? nextChecks : nextChecks.slice(0, NEXT_STEPS_COLLAPSED);
@@ -416,7 +425,9 @@ export function InvestigationReport({
         {conclusion ? (
           <div className="space-y-3">
             {triageConclusion && <p className="text-xs text-muted-foreground">From AI triage. Run an investigation for a full analysis.</p>}
-            {(failed || running) && <p className="text-xs text-muted-foreground">Previous conclusion</p>}
+            {previous || (triageConclusion && detail.triageBeforeReopen)
+              ? <p className="text-xs text-muted-foreground">{PREVIOUS_CONCLUSION}</p>
+              : (failed || running) && <p className="text-xs text-muted-foreground">Previous conclusion</p>}
             <div className="break-words rounded-lg border-l-2 border-violet-500/60 bg-muted/30 px-4 py-3 text-sm leading-relaxed">
               <SreMessageContent content={conclusion} />
             </div>
@@ -464,6 +475,7 @@ export function InvestigationReport({
                   : briefIsAi === false
                     ? "Basic summary of the saved evidence (AI unavailable). Run an investigation for a full analysis."
                     : "Summary of the saved evidence. Run an investigation for a full analysis."}
+                {previousBrief && " It is from before this incident was reopened."}
               </p>
               {briefSummary && (
                 <SreIncidentBriefReportActions
@@ -504,10 +516,10 @@ export function InvestigationReport({
         )}
       </Section>
 
-      {investigation && (
+      {run && (
         <InvestigationHypotheses
           incidentId={incident.id}
-          investigation={investigation}
+          investigation={run}
           evidence={detail.evidence}
           canGiveFeedback={permissions.canUpdate}
         />
@@ -517,12 +529,12 @@ export function InvestigationReport({
         <EvidenceList
           evidence={detail.evidence}
           citedInConclusion={new Set(structured?.topEvidenceIds ?? [])}
-          hypothesisTitles={hypothesisTitlesByEvidence(investigation?.hypotheses ?? [])}
+          hypothesisTitles={hypothesisTitlesByEvidence(run?.hypotheses ?? [])}
         />
       </Section>
 
-      {investigation && (
-        <InvestigationStepTrace key={investigation.id} steps={investigation.steps} running={running} />
+      {run && (
+        <InvestigationStepTrace key={run.id} steps={run.steps} running={running} />
       )}
 
     </div>

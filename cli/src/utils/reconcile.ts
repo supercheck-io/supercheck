@@ -41,6 +41,9 @@ export interface ResourceChange {
   notes?: string[]
 }
 
+/** The part of a change that JSON output shows. */
+export const changeSummary = ({ action, type, id, name, details, notes }: ResourceChange) => ({ action, type, id, name, details, ...(notes ? { notes } : {}) })
+
 /**
  * Compare local config resources against remote API resources
  * using id-based reconciliation.
@@ -305,6 +308,18 @@ function stripMaskedConfigFields(
   }
 
   return [localConfig, remoteConfig]
+}
+
+/** A deployed variable that is and stays a secret. The API never returns its value, so the config's one may be older and is never sent. */
+export const keepsStoredSecret = ({ type, local, remote }: Pick<ResourceChange, 'type' | 'local' | 'remote'>): boolean =>
+  type === 'variable' && remote?.raw.isSecret === true && local?.definition.isSecret === true
+
+/** Says which stored secrets have a value in the config that was not compared or sent, and returns their names for `--json`. */
+export function reportSecretsNotCompared(changes: ResourceChange[]): { secretsNotCompared?: string[] } {
+  const names = changes.filter((change) => keepsStoredSecret(change) && String(change.local?.definition.value ?? '').trim()).map((change) => change.name)
+  if (names.length === 0) return {}
+  logger.info(`Secret values not compared or sent: ${names.join(', ')}. To change one, run \`supercheck var set <key> --secret --value-stdin\`.`)
+  return { secretsNotCompared: names }
 }
 
 const MAX_KEPT_SHOWN = 10

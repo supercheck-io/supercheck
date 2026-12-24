@@ -166,6 +166,11 @@ describe("incident triage admission", () => {
       (countStoredIncidentEvidence as jest.Mock).mockResolvedValue({ total: 4, connector: 0 });
     });
 
+    it("keeps the last step for the answer, so four tool steps in a row do not fail the run", async () => {
+      await runSreIncidentTriage(input);
+      expect(runSreAgent).toHaveBeenCalledWith(expect.objectContaining({ finalStepWithoutTools: true }));
+    });
+
     it("collects when none is stored, then uses the recounted total in the prompt and the stored run", async () => {
       await runSreIncidentTriage(input);
       expect(persistNativeEvidenceWithin).toHaveBeenCalledWith(expect.objectContaining({ incidentId: "incident", investigationRunId: "run-1" }), 15_000);

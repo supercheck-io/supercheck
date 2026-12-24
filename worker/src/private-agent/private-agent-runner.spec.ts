@@ -9,6 +9,7 @@ jest.mock('node:dns/promises', () => ({
 import {
   assertSecureApiUrl,
   exchangeRegistrationToken,
+  heartbeatState,
   executePrivateAgentConnectorJob,
   leaseJob,
   processLeasedJob,
@@ -239,6 +240,98 @@ describe('private agent connector execution', () => {
       summary: 'Phase Running - 2 restart(s) - Not ready: app',
     });
     expect(JSON.stringify(result.evidence)).not.toContain('containerStatuses');
+  });
+
+  it('asks Sentry only for issues seen in the time window', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue({ ok: true, status: 200, json: async () => [] });
+    global.fetch = fetchMock;
+    const now = Date.now();
+    await executePrivateAgentConnectorJob({
+      ...baseJob,
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'sentry',
+        endpointUrl: 'https://sentry.example.com/api/0/projects/acme/api',
+        query: 'is:unresolved',
+        timeWindow: {
+          start: new Date(now - 600 * 60_000 + 5_000).toISOString(),
+          end: new Date(now - 300 * 60_000).toISOString(),
+        },
+      },
+    });
+    expect(
+      new URL(fetchMock.mock.calls[0][0] as string).searchParams.get('query'),
+    ).toBe('is:unresolved lastSeen:-600m firstSeen:+300m');
+  });
+
+  it.each([
+    ['datadog', { events: [{ id: 1, title: 'Deploy', date_happened: 1e15 }] }],
+    [
+      'loki',
+      {
+        data: {
+          resultType: 'streams',
+          result: [{ stream: { app: 'a' }, values: [['1e30', 'boom']] }],
+        },
+      },
+    ],
+  ])(
+    'keeps a %s result whose date is out of range',
+    async (connectorType, body) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      });
+      const result = await executePrivateAgentConnectorJob({
+        ...baseJob,
+        credential: {
+          credentialType: 'api_key',
+          value: { apiKey: 'k', applicationKey: 'a', secret: 's' },
+        },
+        jobSpec: {
+          ...baseJob.jobSpec,
+          connectorType: connectorType as never,
+          endpointUrl: 'https://source.example.com',
+          query: '{app="a"}',
+        },
+      });
+      expect(result.evidence[0].observedAt).toBe(
+        baseJob.jobSpec.timeWindow.end,
+      );
+    },
+  );
+
+  it('keeps a quoted CloudWatch value with spaces in one piece', async () => {
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(
+        new Response(
+          '<GetMetricDataResponse><GetMetricDataResult></GetMetricDataResult></GetMetricDataResponse>',
+        ),
+      );
+    global.fetch = fetchMock;
+    await executePrivateAgentConnectorJob({
+      ...baseJob,
+      credential: {
+        credentialType: 'api_key',
+        value: { apiKey: 'AKIA_TEST', secret: 'cloudwatch_secret' },
+      },
+      jobSpec: {
+        ...baseJob.jobSpec,
+        connectorType: 'aws_cloudwatch',
+        endpointUrl: 'https://monitoring.us-east-1.amazonaws.com',
+        query:
+          'namespace:"My App/Orders" metric:Latency dimension:"Queue Name=high priority"',
+      },
+    });
+    const sent = new URLSearchParams(fetchMock.mock.calls[0][1].body as string);
+    expect([...sent.values()]).toEqual(
+      expect.arrayContaining(['My App/Orders', 'Queue Name', 'high priority']),
+    );
   });
 
   it('executes Sentry jobs and returns issue summaries', async () => {
@@ -584,7 +677,11 @@ describe('private agent connector execution', () => {
     });
   });
 
-  it('reads a Loki matrix result newest-first with second timestamps', async () => {
+  it('summarizes each Loki matrix series once with second timestamps', async () => {
+    const values = Array.from({ length: 50 }, (_, i) => [
+      1782120000 + i * 60,
+      i === 49 ? '9' : '1',
+    ]);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -592,13 +689,8 @@ describe('private agent connector execution', () => {
         data: {
           resultType: 'matrix',
           result: [
-            {
-              metric: {},
-              values: [
-                [1782120000, '1'],
-                [1782120300, '9'],
-              ],
-            },
+            { metric: { route: '/' }, values },
+            { metric: { route: '/health' }, values: values.slice(0, 10) },
           ],
         },
       }),
@@ -610,20 +702,25 @@ describe('private agent connector execution', () => {
         ...baseJob.jobSpec,
         connectorType: 'loki',
         endpointUrl: 'https://loki.internal',
-        query: 'sum(count_over_time({app="checkout"}[5m]))',
+        query:
+          'sum by (route) (count_over_time({app="checkout"} |= "error" [5m]))',
       },
-    } as unknown as Parameters<typeof executePrivateAgentConnectorJob>[0]);
+    });
 
     expect((global.fetch as jest.Mock).mock.calls[0][0] as string).toContain(
       '/loki/api/v1/query_range',
     );
     expect(result.evidence.map((item) => item.title)).toEqual([
-      'Loki statistic: 9',
-      'Loki statistic: 1',
+      'Loki statistic: route=/',
+      'Loki statistic: route=/health',
     ]);
-    expect(result.evidence[0].observedAt).toBe(
-      new Date(1782120300 * 1000).toISOString(),
+    expect(result.evidence[0].summary).toMatch(
+      /^50 samples returned .*last=9 min=1 max=9 avg=1\.16/,
     );
+    expect(result.evidence[0].observedAt).toBe(
+      new Date((1782120000 + 49 * 60) * 1000).toISOString(),
+    );
+    expect(result.truncated).toBe(false);
   });
 
   it('clips and redacts Loki label summaries and source URLs', async () => {
@@ -1142,34 +1239,82 @@ describe('private agent connector execution', () => {
       expect((await run('kubernetes')).truncated).toBe(true);
     });
 
-    it('caps Loki metric samples, which ignore the requested limit', async () => {
-      global.fetch = jest.fn(
-        async () =>
-          new Response(
-            JSON.stringify({
-              data: {
-                resultType: 'matrix',
-                result: [
-                  {
-                    metric: { app: 'api' },
-                    values: range(20).map((i) => [1782119000 + i, `${i}`]),
-                  },
-                ],
-              },
-            }),
-          ),
-      );
-      const result = await executePrivateAgentConnectorJob({
-        ...baseJob,
-        jobSpec: {
-          ...baseJob.jobSpec,
-          connectorType: 'loki',
-          endpointUrl: 'https://tool.internal',
-        },
-      });
-      expect(result.evidence).toHaveLength(5);
-      expect(result.truncated).toBe(true);
+    it('caps Loki metric series, which ignore the requested limit', async () => {
+      const run = async (series: number) => {
+        global.fetch = jest.fn(
+          async () =>
+            new Response(
+              JSON.stringify({
+                data: {
+                  resultType: 'matrix',
+                  result: range(series).map((i) => ({
+                    metric: { app: `api-${i}` },
+                    values: range(20).map((at) => [1782119000 + at, `${at}`]),
+                  })),
+                },
+              }),
+            ),
+        );
+        return executePrivateAgentConnectorJob({
+          ...baseJob,
+          jobSpec: {
+            ...baseJob.jobSpec,
+            connectorType: 'loki',
+            endpointUrl: 'https://tool.internal',
+          },
+        });
+      };
+      const capped = await run(20);
+      expect(capped.evidence).toHaveLength(5);
+      expect(capped.truncated).toBe(true);
+      const complete = await run(5);
+      expect(complete.evidence).toHaveLength(5);
+      expect(complete.truncated).toBe(false);
     });
+
+    it.each([
+      [
+        'elasticsearch',
+        { _shards: { total: 5, failed: 4 }, hits: { hits: [] } },
+      ],
+      ['elasticsearch', { timed_out: true, hits: { hits: [] } }],
+      ['prometheus', { data: { result: [] }, warnings: ['sidecar is down'] }],
+      [
+        'loki',
+        {
+          data: { resultType: 'streams', result: [] },
+          warnings: ['maximum series reached'],
+        },
+      ],
+    ] as const)(
+      'marks a partial %s answer as incomplete',
+      async (connectorType, body) => {
+        const run = async (payload: unknown) => {
+          global.fetch = jest.fn(
+            async () => new Response(JSON.stringify(payload)),
+          );
+          return executePrivateAgentConnectorJob({
+            ...baseJob,
+            jobSpec: {
+              ...baseJob.jobSpec,
+              connectorType,
+              endpointUrl: 'https://tool.internal',
+            },
+          });
+        };
+        expect(await run(body)).toMatchObject({
+          evidence: [],
+          truncated: true,
+        });
+        const complete = {
+          ...body,
+          timed_out: false,
+          _shards: { failed: 0 },
+          warnings: [],
+        };
+        expect((await run(complete)).truncated).toBe(false);
+      },
+    );
 
     it('marks CloudWatch alarms truncated when more match', async () => {
       const run = async (count: number, nextToken = '') => {
@@ -1246,6 +1391,174 @@ describe('private agent connector execution', () => {
         },
       }),
     ).rejects.toThrow('cannot target localhost');
+  });
+
+  const runWith = async (
+    jobSpec: Record<string, unknown>,
+    body: string,
+    credential: Record<string, string> = { secret: 'token' },
+  ) => {
+    global.fetch = jest.fn(async () => new Response(body));
+    const result = await executePrivateAgentConnectorJob({
+      ...baseJob,
+      credential: { credentialType: 'api_key', value: credential },
+      jobSpec: {
+        ...baseJob.jobSpec,
+        endpointUrl: 'https://tool.internal',
+        ...jobSpec,
+      },
+    });
+    const url = new URL((global.fetch as jest.Mock).mock.calls[0][0] as string);
+    return { result, sent: url.searchParams };
+  };
+
+  it('sends Datadog tags and sources separately', async () => {
+    const { sent } = await runWith(
+      {
+        connectorType: 'datadog',
+        query: 'source:alert service:checkout env:prod',
+      },
+      '{"events":[]}',
+      { apiKey: 'k', applicationKey: 'a' },
+    );
+    expect(sent.get('tags')).toBe('service:checkout,env:prod');
+    expect(sent.get('sources')).toBe('alert');
+  });
+
+  it('asks Elasticsearch for the newest matches', async () => {
+    const { sent } = await runWith(
+      {
+        connectorType: 'elasticsearch',
+        query: 'level:error',
+        filters: { timestampField: 'event.created' },
+      },
+      '{"hits":{"hits":[]}}',
+    );
+    expect(JSON.parse(sent.get('source') as string)).toEqual({
+      sort: [{ 'event.created': { order: 'desc', unmapped_type: 'date' } }],
+    });
+    expect(sent.get('source_content_type')).toBe('application/json');
+  });
+
+  it('says when the endpoint answers with a web page instead of data', async () => {
+    await expect(
+      runWith({ connectorType: 'prometheus' }, '<html>Sign in</html>'),
+    ).rejects.toThrow(
+      'connector did not answer with JSON; check the endpoint URL',
+    );
+  });
+
+  it('keeps sending a finished result while the app restarts', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
+    try {
+      const fetchMock = jest.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ data: { result: [] } }),
+      });
+      for (const status of [502, 503, 500])
+        fetchMock.mockResolvedValueOnce({ ok: false, status });
+      fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+      global.fetch = fetchMock;
+      const processing = processLeasedJob(
+        {
+          apiUrl: 'https://app.supercheck.io',
+          agentId: baseJob.id,
+          token: 'scpac_runtime_1234567890',
+          tokenSource: 'env',
+          credentialFile: null,
+          agentVersion: '1.3.6',
+          retryIntervalMs: 5_000,
+          leaseWaitMs: 25_000,
+          heartbeatIntervalMs: 30_000,
+        },
+        { job: baseJob, leaseToken: 'lease-token' },
+      );
+      let settled = false;
+      const done = expect(processing).resolves.toBeUndefined();
+      void processing.finally(() => (settled = true));
+      for (let second = 0; second < 40 && !settled; second += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+      await done;
+      const sent = fetchMock.mock.calls
+        .slice(1)
+        .map(([, options]) => options.body as string);
+      expect(sent).toHaveLength(5);
+      expect(new Set(sent).size).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('gives up on a result once the lease can no longer accept it', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
+    const timeout = jest
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+    try {
+      // The app accepts the connection but never answers.
+      global.fetch = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ data: { result: [] } }),
+        })
+        .mockImplementation(
+          (_url: string, { signal }: RequestInit) =>
+            new Promise((_, reject) =>
+              signal!.addEventListener('abort', () =>
+                reject(new Error('timed out')),
+              ),
+            ),
+        );
+      const startedAt = Date.now();
+      let took = 0;
+      const processing = processLeasedJob(
+        {
+          apiUrl: 'https://app.supercheck.io',
+          agentId: baseJob.id,
+          token: 'scpac_runtime_1234567890',
+          tokenSource: 'env',
+          credentialFile: null,
+          agentVersion: '1.3.6',
+          retryIntervalMs: 5_000,
+          leaseWaitMs: 25_000,
+          heartbeatIntervalMs: 30_000,
+        },
+        { job: baseJob, leaseToken: 'lease-token' },
+      )
+        .catch(() => undefined)
+        .finally(() => (took = Date.now() - startedAt));
+      for (let second = 0; second < 240 && !took; second += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+      await processing;
+      expect(took).toBeGreaterThan(30_000);
+      expect(took).toBeLessThanOrEqual(46_000);
+    } finally {
+      timeout.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('stays connected through a short control-plane hiccup', () => {
+    expect(heartbeatState(0)).toEqual({ status: 'connected' });
+    expect(heartbeatState(2, 'HTTP 502')).toEqual({ status: 'connected' });
+    expect(heartbeatState(3, 'HTTP 502')).toEqual({
+      status: 'unhealthy',
+      errorCode: 'HTTP 502',
+    });
   });
 
   it('reports a failed connector job without failing the agent loop', async () => {
@@ -1813,6 +2126,28 @@ describe('unsupported connector types', () => {
     expect(
       unrunnableLeasedJob({ job: { id: 'not-a-uuid' }, leaseToken: 'x' }),
     ).toBeNull();
+  });
+
+  it('accepts a saved query longer than a typed one', async () => {
+    const leaseQuery = (length: number) => {
+      global.fetch = jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          job: {
+            ...baseJob,
+            id: jobId,
+            jobSpec: { ...baseJob.jobSpec, query: 'x'.repeat(length) },
+          },
+          leaseToken: 'lease-token',
+        }),
+      });
+      return leaseJob(config);
+    };
+    await expect(leaseQuery(5000)).resolves.toMatchObject({
+      job: { id: jobId },
+    });
+    await expect(leaseQuery(5001)).resolves.toBeNull();
   });
 
   it('keeps the agent loop running when the failure report itself fails', async () => {

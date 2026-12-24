@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { NextRequest, NextResponse } from "next/server";
 import { duplicateNameError } from "@/lib/name-conflict";
 import { NameConflictError, rethrowNameConflict } from "@/lib/name-conflict-error";
@@ -260,7 +261,8 @@ export async function POST(request: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
-    const { title, description, priority, type, script } = body;
+    const { description, priority, type, script } = body;
+    const title = typeof body.title === "string" ? body.title.trim() : body.title;
 
     // Validate required fields
     if (!title) {
@@ -346,6 +348,16 @@ export async function POST(request: NextRequest) {
       })
       .returning()
       .catch(rethrowNameConflict("test", title));
+
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId: context.organizationId,
+      action: "test_created",
+      resource: "test",
+      resourceId: newTest.id,
+      metadata: { testTitle: newTest.title, testType: newTest.type, testPriority: newTest.priority, projectId: targetProjectId },
+      success: true,
+    });
 
     return NextResponse.json(
       {

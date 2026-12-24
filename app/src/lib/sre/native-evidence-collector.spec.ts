@@ -21,6 +21,15 @@ describe("redact", () => {
     expect(redact("Basic dXNlcjpwYXNz")).not.toContain("dXNlcjpwYXNz");
   });
 
+  it.each([
+    ["a database URL", "postgres://app:Sup3rS3cret@db.internal:5432/shop", "Sup3rS3cret"],
+    ["a GitHub token", `git push with ghp_${"a1".repeat(18)}`, "ghp_"],
+    ["a payment key", `sk_live_${"4e".repeat(12)}`, "sk_live_"],
+    ["a cloud key", `AKIA${"ABCD1234".repeat(2)}`, "AKIA"],
+  ])("removes %s without a field name", (_name, text, secret) => {
+    expect(redact(`failed: ${text}`)).not.toContain(secret);
+  });
+
   it("keeps non-secret fields", () => {
     expect(redact('{"method":"GET"}')).toContain('"method":"GET"');
   });

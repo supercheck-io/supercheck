@@ -34,6 +34,14 @@ it("escapes bare carriage returns so incident text cannot start a new iCal line"
   expect(text).toContain("x\\nEND:VEVENT\\nBEGIN:VEVENT");
 });
 
+it("drops control characters, such as terminal colours in a pasted log line", async () => {
+  const { db } = jest.requireMock("@/utils/db");
+  db.query.incidents.findMany.mockResolvedValueOnce([{ id: "i", name: "\u001b[31mERROR\u001b[0m", impact: "major", status: "investigating", body: "a\u0007b", createdAt: created, resolvedAt: null, scheduledFor: null, scheduledUntil: null, affectedComponents: [] }]);
+  const text = await (await GET({} as never, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000001" }) })).text();
+  expect(text).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  expect(text).toContain("[31mERROR[0m");
+});
+
 describe("maintenance resolved before its planned end", () => {
   const event = async (resolvedAt: Date) => {
     const { db } = jest.requireMock("@/utils/db");

@@ -40,6 +40,7 @@ import {
 } from "@/lib/dashboard/requirements-stats";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { isUuid } from "@/lib/uuid";
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -370,7 +371,7 @@ export async function createRequirement(
  */
 export async function updateRequirement(
   data: UpdateRequirementInput
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; updatedAt?: string }> {
   try {
     const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
@@ -404,7 +405,7 @@ export async function updateRequirement(
 
     // Note: revalidatePath removed intentionally — see createRequirement comment.
 
-    return { success: true };
+    return { success: true, updatedAt: result.updatedAt };
   } catch (error) {
     console.error("Error updating requirement:", error);
     return {
@@ -900,8 +901,10 @@ export async function getRequirement(
       failedTestCount: r.failedTestCount ?? 0,
     };
   } catch (error) {
+    // A malformed id names no requirement. Anything else is a failed load, not a missing requirement.
+    if (!isUuid(id)) return null;
     console.error("Error getting requirement:", error);
-    return null;
+    throw new Error("Could not load the requirement");
   }
 }
 

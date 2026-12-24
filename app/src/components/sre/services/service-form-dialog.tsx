@@ -119,9 +119,10 @@ export function ServiceFormDialog({
     };
 
     startTransition(async () => {
-      const result = service
-        ? await updateSreService({ id: service.id, ...payload })
-        : await createSreService(payload);
+      const result = await (service
+        ? updateSreService({ id: service.id, ...payload })
+        : createSreService(payload)
+      ).catch(() => ({ success: false as const, error: "Could not save the service. Try again.", fieldErrors: undefined }));
 
       if (!result.success) {
         setFieldErrors(result.fieldErrors);

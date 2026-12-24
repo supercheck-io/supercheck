@@ -65,6 +65,8 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
   private _actionTexts: string[] = [];
   private _recordedActions: ActionInContextWithLocation[] = [];
   private _playInIncognito = false;
+  // the attribute this recording was opened with; edited code can replace it until the script is cleared
+  private _testIdAttributeName = 'data-testid';
   private _currentCursorPosition: { line: number } | undefined;
 
   constructor(crx: Crx, recorder: Recorder) {
@@ -97,6 +99,7 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
     this._window.onMessage = this._onMessage.bind(this);
     this._window.hideApp  = this._hide.bind(this);
 
+    this._testIdAttributeName = this._recorder._context.selectors().testIdAttributeName();
     // set in recorder before, so that if it opens the recorder UI window, it will already reflect the changes
     this._onMessage({ type: 'recorderEvent', event: 'clear', params: {} });
     this._onMessage({ type: 'recorderEvent', event: 'fileChanged', params: { file: language } });
@@ -232,6 +235,7 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
           break;
         case 'clear':
           this._updateCode(null);
+          this._recorder._context.selectors().setTestIdAttributeName(this._testIdAttributeName);
           break;
         case 'cursorActivity':
           this._currentCursorPosition = params.position;
@@ -400,8 +404,7 @@ class EditedCode {
       const [{ actions, options, testIdAttribute }] = parse(this.code);
       this._actions = actions;
       // what is recorded next has to match the attribute the test uses
-      if (testIdAttribute)
-        this._recorder._context.selectors().setTestIdAttributeName(testIdAttribute);
+      this._recorder._context.selectors().setTestIdAttributeName(testIdAttribute || 'data-testid');
       const { deviceName, contextOptions } = { deviceName: '', contextOptions: {}, ...options };
       this._recorder.loadScript({ actions, deviceName, contextOptions: contextOptions as LanguageGeneratorOptions['contextOptions'], text: this.code });
     } catch (error) {

@@ -54,7 +54,8 @@ const scheduleFields = {
 const titleSchema = z.string().trim().min(1, "Title is required").max(200, "Title must be at most 200 characters");
 const descriptionSchema = z.string().trim().max(2000, "Description must be at most 2000 characters");
 
-export const windowInputSchema = z.object({
+// Strict: a misspelled field on a create would be dropped, leaving a window that is not what the caller asked for.
+export const windowInputSchema = z.strictObject({
   title: titleSchema,
   description: descriptionSchema.nullish(),
   scope: z.enum(["project", "services", "monitors"]),
@@ -162,11 +163,31 @@ function audit(actor: StatusPageIncidentActor, action: string, windowId: string,
   });
 }
 
+/** A start this recent counts as "now": `--start now` and scripts send the current minute, which has already begun. */
+const START_NOW_GRACE_MS = 5 * MINUTE;
+export const PAST_START = "The start must be in the future.";
+const MOVED_WHILE_RUNNING = "This window is in progress. End it before changing its schedule.";
+
+/** A one-off whose start has passed would mute alerts, and post to status pages, from a time nobody chose. */
+export function startsInPast(recurrence: WindowSchedule["recurrence"], occurrence: Occurrence | null, now: Date) {
+  return recurrence === "once" && (!occurrence || occurrence.startsAt.getTime() < now.getTime() - START_NOW_GRACE_MS);
+}
+
 /** Targets must be services or monitors of the window's project. */
 const NOTHING_PICKED = { ok: false, code: "invalid", error: "Pick at least one service or monitor in this project" } as const;
 const UNKNOWN_TARGET = { ok: false, code: "not_found", error: "A selected service or monitor was not found in this project" } as const;
 
-async function resolveTargets(actor: StatusPageIncidentActor, scope: string, targets: z.output<typeof targetsSchema>) {
+/** Why IDs do not fit the scope, if so. Dropping them would leave a window that covers more, or less, than was asked for. */
+export function scopeTargetsError(scope: WindowRow["scope"], targets: { serviceIds: string[]; monitorIds: string[] }): string | null {
+  if ((scope === "services" || targets.serviceIds.length === 0) && (scope === "monitors" || targets.monitorIds.length === 0)) return null;
+  return scope === "project"
+    ? 'A window with scope "project" covers every monitor. To limit it, set scope to "services" or "monitors".'
+    : `A window with scope "${scope}" takes only ${scope === "services" ? "service" : "monitor"} IDs.`;
+}
+
+async function resolveTargets(actor: StatusPageIncidentActor, scope: WindowRow["scope"], targets: z.output<typeof targetsSchema>) {
+  const error = scopeTargetsError(scope, targets);
+  if (error) return { ok: false, code: "invalid", error, fieldErrors: { targets: error } } as const;
   if (scope === "project") return [];
   const ids = scope === "services" ? { serviceIds: targets.serviceIds, monitorIds: [] } : { serviceIds: [], monitorIds: targets.monitorIds };
   if (ids.serviceIds.length + ids.monitorIds.length === 0) return NOTHING_PICKED;
@@ -354,6 +375,7 @@ export async function createMaintenanceWindow(
   if (Object.keys(fieldErrors).length) return { ok: false, code: "invalid", error: Object.values(fieldErrors)[0]!, fieldErrors };
   const now = new Date();
   const occurrence = occurrenceAtOrAfter(schedule, now);
+  if (startsInPast(schedule.recurrence, occurrence, now)) return { ok: false, code: "invalid", error: PAST_START, fieldErrors: { startsOn: PAST_START } };
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
   const rateLimited = await limited(actor);
   if (rateLimited) return rateLimited as WindowResult<never>;
@@ -572,6 +594,8 @@ export async function updateMaintenanceWindow(
   const state = windowState(row, now);
   if (state === "completed" || state === "cancelled") return { ok: false, code: "conflict", error: "This window is over and cannot be edited" };
   const data = parsed.data;
+  // A body from GET is accepted (its read-only fields are ignored), but one with nothing to change is a mistake.
+  if (Object.values(data).every((value) => value === undefined)) return { ok: false, code: "invalid", error: `Nothing to update. Send at least one of: ${Object.keys(windowUpdateSchema.shape).join(", ")}` };
   const scheduleEdit = Object.keys(scheduleFields).some((key) => data[key as keyof typeof data] !== undefined);
   if (state === "active" && row.recurrence === "once" && scheduleEdit) return { ok: false, code: "conflict", error: "This window is in progress. End or extend it instead of changing its schedule." };
   const merged: WindowSchedule = { ...scheduleOf(row), ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };
@@ -590,10 +614,28 @@ export async function updateMaintenanceWindow(
   const windowTargets = targets ?? await db.select({ type: maintenanceWindowTargets.targetType, id: maintenanceWindowTargets.targetId })
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
-  // Edits apply to future occurrences only: an active occurrence keeps its times.
-  const occurrence: Occurrence | null = state === "active"
+  // Edits apply to future occurrences only: an active occurrence keeps its times, and a window that is not running
+  // takes one that has begun only if it began just now ("start now").
+  const stored = scheduleOf(row);
+  let occurrence: Occurrence | null = state === "active"
     ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
-    : nextOccurrence(merged, now, row.occurrenceStartsAt && row.occurrenceStartsAt <= now ? row.occurrenceStartsAt : null);
+    : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));
+  // The schedule already had that start and the window is not running: it was ended, so it stays over.
+  if (state !== "active" && occurrence && occurrence.startsAt <= now
+    && occurrenceAtOrAfter(stored, occurrence.startsAt)?.startsAt.getTime() === occurrence.startsAt.getTime()) occurrence = nextOccurrence(merged, now, now);
+  // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
+  // starts again before this one ends, ending the window would leave its alerts muted.
+  if (state === "active" && scheduleEdit) {
+    const later = nextOccurrence(merged, row.occurrenceStartsAt!, row.occurrenceStartsAt);
+    const startMoved = merged.startsOn !== stored.startsOn || merged.localStartTime !== stored.localStartTime || merged.timezone !== stored.timezone;
+    // A one-off dated before the running occurrence would be lost too; without a new start, "once" only stops the repeats.
+    const oneOffMoved = merged.recurrence === "once" && startMoved
+      && occurrenceAtOrAfter(merged, new Date(0))?.startsAt.getTime() !== row.occurrenceStartsAt!.getTime();
+    if (oneOffMoved || (later && (merged.recurrence === "once" || later.startsAt.getTime() < row.occurrenceEndsAt!.getTime() + ADVANCE_GRACE_MS))) {
+      return { ok: false, code: "invalid", error: MOVED_WHILE_RUNNING, fieldErrors: { startsOn: MOVED_WHILE_RUNNING } };
+    }
+  }
+  if (state !== "active" && startsInPast(merged.recurrence, occurrence, now)) return { ok: false, code: "invalid", error: PAST_START, fieldErrors: { startsOn: PAST_START } };
   if (!occurrence) return { ok: false, code: "invalid", error: "This schedule has no occurrence in the future" };
   // A title or notify-only edit cannot duplicate or overlap anything: it changes neither times nor coverage.
   const checked = scheduleEdit || data.scope !== undefined || data.targets !== undefined;
