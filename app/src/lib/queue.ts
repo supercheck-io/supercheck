@@ -790,7 +790,7 @@ async function setupQueueCleanup(
       queueLogger.error({ err: error }, "Initial queue cleanup failed")
     );
 
-    const reconcileCapacity = async (phase: string) => {
+    const reconcileCapacity = async (phase: string, sweepUnservedQueues = true) => {
       try {
         const { reconcileCapacityCounters } = await import("./capacity-manager");
         // Only pass execution queues that participate in capacity tracking
@@ -800,15 +800,16 @@ async function setupQueueCleanup(
               k6Queues: queues.k6Queues,
             }
           : undefined;
-        await reconcileCapacityCounters(capacityQueues);
+        await reconcileCapacityCounters(capacityQueues, true, sweepUnservedQueues);
       } catch (error) {
         queueLogger.warn({ err: error, phase }, "Capacity reconciliation failed (non-fatal)");
       }
     };
     await reconcileCapacity("startup");
     // A drift is corrected only when two passes see it. Confirm the startup one soon, so runs do not wait
-    // for the next interval for a slot that was leaked while no app was running.
-    queueState.reconcileConfirmRef = setTimeout(() => void reconcileCapacity("startup confirmation"), CAPACITY_CONFIRM_DELAY_MS);
+    // for the next interval for a slot that was leaked while no app was running. Workers may still be starting,
+    // so this pass does not judge which queues have none.
+    queueState.reconcileConfirmRef = setTimeout(() => void reconcileCapacity("startup confirmation", false), CAPACITY_CONFIRM_DELAY_MS);
 
     // Schedule queue cleanup every 12 hours (43200000 ms)
     queueState.cleanupIntervalRef = setInterval(

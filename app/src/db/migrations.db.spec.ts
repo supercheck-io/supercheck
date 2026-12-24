@@ -298,28 +298,37 @@ describe("database migrations and seeds", () => {
 
   describe("while a backup or another long transaction reads the tables", () => {
     /** Runs the migrator while a transaction holds what pg_dump holds, and reads both tables the whole time as the old app does. */
-    async function migrateDuring(holdMs: number, prepare: (db: ReturnType<typeof postgres>) => Promise<unknown>) {
+    async function migrateDuring(
+      holdMs: number,
+      { prepare, hold = "LOCK TABLE two_factor, apikey IN ACCESS SHARE MODE", migrators = 1 }: { prepare?: (db: ReturnType<typeof postgres>) => Promise<unknown>; hold?: string; migrators?: number } = {},
+    ) {
       const db = postgres(databaseUrl, { max: 1, onnotice: () => {} });
       const reader = postgres(databaseUrl, { max: 1, onnotice: () => {} });
       const backup = postgres(databaseUrl, { max: 1, onnotice: () => {} });
       try {
-        await prepare(db);
+        await prepare?.(db);
         const release = Promise.withResolvers<void>();
         const held = backup.begin(async (tx) => {
-          await tx`LOCK TABLE two_factor, apikey IN ACCESS SHARE MODE`;
+          await tx.unsafe(hold);
           setTimeout(release.resolve, holdMs);
           await release.promise;
           return Date.now();
         });
         const startedAt = Date.now();
-        const migrated = runMigrations().then(() => Date.now() - startedAt);
+        const migrated = Promise.all(Array.from({ length: migrators }, () => runMigrations())).then(() => Date.now() - startedAt);
         let slowestRead = 0;
+        let longestBreak = 0; // between two reads that had to wait
+        let stallEndedAt: number | undefined;
         let done = false;
         const reads = (async () => {
           while (!done) {
             const at = Date.now();
             await reader`SELECT (SELECT count(*) FROM two_factor), (SELECT count(*) FROM apikey)`;
             slowestRead = Math.max(slowestRead, Date.now() - at);
+            if (Date.now() - at > 1_000) {
+              if (stallEndedAt) longestBreak = Math.max(longestBreak, at - stallEndedAt);
+              stallEndedAt = Date.now();
+            }
             await new Promise((resolve) => setTimeout(resolve, 50));
           }
         })();
@@ -327,24 +336,30 @@ describe("database migrations and seeds", () => {
         const releasedAfter = (await held) - startedAt;
         await reads;
         const [column] = await db`SELECT 1 FROM information_schema.columns WHERE table_name = 'two_factor' AND column_name = 'last_totp_step'`;
-        return { took, releasedAfter, slowestRead, applied: Boolean(column) };
+        return { took, releasedAfter, slowestRead, longestBreak, applied: Boolean(column) };
       } finally {
         await Promise.all([db, reader, backup].map((client) => client.end({ timeout: 5 })));
       }
     }
 
-    it("lets the running app read between attempts and finishes once the tables are free", async () => {
-      const result = await migrateDuring(12_000, async (db) => {
+    it("lets the running app read between attempts, also when several apps start, and finishes once the tables are free", async () => {
+      const result = await migrateDuring(16_000, { migrators: 3, prepare: async (db) => {
         const [{ hash }] = await db`SELECT ${createHash("md5").update(readFileSync(path.join(MIGRATIONS_DIR, "0111_two_factor_last_totp_step.sql"), "utf8")).digest("hex")} AS hash`;
         await db`DELETE FROM "__drizzle_migrations" WHERE hash = ${hash}`;
         await db`ALTER TABLE two_factor DROP COLUMN last_totp_step`;
-      });
+      } });
       expect(result.applied).toBe(true);
       expect(result.slowestRead).toBeLessThan(7_000);
+      expect(result.longestBreak).toBeGreaterThan(4_000);
+    }, 90_000);
+
+    it("waits for a row that another transaction holds while plans are seeded", async () => {
+      const result = await migrateDuring(9_000, { hold: "SELECT 1 FROM plan_limits FOR UPDATE" });
+      expect(result.took).toBeGreaterThan(result.releasedAfter);
     }, 90_000);
 
     it("does not wait at all when nothing has to change", async () => {
-      const result = await migrateDuring(8_000, async () => undefined);
+      const result = await migrateDuring(8_000);
       expect(result.took).toBeLessThan(result.releasedAfter);
       expect(result.slowestRead).toBeLessThan(1_000);
     }, 90_000);

@@ -9,6 +9,7 @@ import { createLogger } from "@/lib/logger/index";
 import { decryptConnectorCredential } from "@/lib/sre/connectors";
 import { resolveMcpToolCall } from "@/lib/sre/connectors/providers/mcp";
 import { redactEndpointQuery } from "@/lib/sre/connectors/endpoint-policy";
+import { requeueInterruptedJobs } from "@/lib/sre/private-agent-job-requeue";
 import { db } from "@/utils/db";
 import { authenticatePrivateAgent, unauthorized } from "../auth";
 import { isOrgPendingDeletion, pendingDeletionResponse } from "@/lib/deletion/org-state";
@@ -101,23 +102,17 @@ export async function POST(request: NextRequest) {
           .limit(1);
         if (!activeCredential) return null;
 
-        await tx
-          .update(privateAgentJobs)
-          .set({
-            status: "queued",
-            leaseTokenHash: null,
-            leaseExpiresAt: null,
-            startedAt: null,
-          })
-          .where(
-            and(
-              eq(privateAgentJobs.privateAgentId, auth.agent.id),
-              eq(privateAgentJobs.organizationId, auth.agent.organizationId),
-              eq(privateAgentJobs.jobClass, "sre_connector_query"),
-              inArray(privateAgentJobs.status, ["leased", "running"]),
-              lte(privateAgentJobs.leaseExpiresAt, now)
-            )
-          );
+        await requeueInterruptedJobs(
+          tx,
+          and(
+            eq(privateAgentJobs.privateAgentId, auth.agent.id),
+            eq(privateAgentJobs.organizationId, auth.agent.organizationId),
+            eq(privateAgentJobs.jobClass, "sre_connector_query"),
+            inArray(privateAgentJobs.status, ["leased", "running"]),
+            lte(privateAgentJobs.leaseExpiresAt, now)
+          ),
+          now
+        );
 
         // Never hand work or credentials to an agent for a disabled connector or a job that waited too long.
         const queued = and(

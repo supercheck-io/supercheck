@@ -18,7 +18,7 @@ export function getAgentConnectorQueryGuidance(connectorType: string) {
     case "grafana":
       return "Plain dashboard search text, for example checkout latency.";
     case "datadog":
-      return "Datadog event filter only, not a log or metric query: event tags such as service:checkout env:prod, -env:dev to leave out a tag, and source:alert for monitor alerts. Use * for every event in the window. Start with one service tag; a tag the events do not carry returns nothing.";
+      return "Datadog event filter only, not a log or metric query: event tags such as service:checkout env:prod, -env:dev to leave out a tag, and source:alert for monitor alerts. No OR or NOT. Use * for every event in the window. Start with one service tag; a tag the events do not carry returns nothing.";
     case "elasticsearch":
       return 'Lucene query string only (not JSON DSL), for example service.name:"checkout" AND (log.level:error OR level:error); the newest matches are returned, so an unfiltered * says nothing about older errors. The time window is applied automatically.';
     case "jaeger":

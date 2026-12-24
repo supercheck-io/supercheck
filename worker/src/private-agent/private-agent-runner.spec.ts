@@ -1494,6 +1494,64 @@ describe('private agent connector execution', () => {
     }
   });
 
+  it('gives up on a result once the lease can no longer accept it', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
+    const timeout = jest
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+    try {
+      // The app accepts the connection but never answers.
+      global.fetch = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ data: { result: [] } }),
+        })
+        .mockImplementation(
+          (_url: string, { signal }: RequestInit) =>
+            new Promise((_, reject) =>
+              signal!.addEventListener('abort', () =>
+                reject(new Error('timed out')),
+              ),
+            ),
+        );
+      const startedAt = Date.now();
+      let took = 0;
+      const processing = processLeasedJob(
+        {
+          apiUrl: 'https://app.supercheck.io',
+          agentId: baseJob.id,
+          token: 'scpac_runtime_1234567890',
+          tokenSource: 'env',
+          credentialFile: null,
+          agentVersion: '1.3.6',
+          retryIntervalMs: 5_000,
+          leaseWaitMs: 25_000,
+          heartbeatIntervalMs: 30_000,
+        },
+        { job: baseJob, leaseToken: 'lease-token' },
+      )
+        .catch(() => undefined)
+        .finally(() => (took = Date.now() - startedAt));
+      for (let second = 0; second < 240 && !took; second += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+      await processing;
+      expect(took).toBeGreaterThan(30_000);
+      expect(took).toBeLessThanOrEqual(46_000);
+    } finally {
+      timeout.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('stays connected through a short control-plane hiccup', () => {
     expect(heartbeatState(0)).toEqual({ status: 'connected' });
     expect(heartbeatState(2, 'HTTP 502')).toEqual({ status: 'connected' });

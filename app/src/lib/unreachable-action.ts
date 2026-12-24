@@ -3,5 +3,5 @@
  * after the page opened, and an unhandled rejection shows the user nothing.
  */
 export function unreachable() {
-  return { success: false as const, message: "Could not reach the server. Try again." };
+  return { success: false as const, message: "Could not reach the server. Try again, or reload the page." };
 }

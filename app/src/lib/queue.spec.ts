@@ -180,6 +180,8 @@ describe("queue location refresh", () => {
     expect(reconcileCapacityCounters).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(reconcileCapacityCounters).toHaveBeenCalledTimes(2);
+    // Workers may still be starting: only the regular passes may fail runs for having no worker.
+    expect((reconcileCapacityCounters as jest.Mock).mock.calls.map(([, autoCorrect, sweepUnserved]) => [autoCorrect, sweepUnserved])).toEqual([[true, true], [true, false]]);
     await jest.advanceTimersByTimeAsync(4 * 60_000);
     expect(reconcileCapacityCounters).toHaveBeenCalledTimes(2);
     await jest.advanceTimersByTimeAsync(60_000);

@@ -161,7 +161,7 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 |---|---|
 | **GitLab** | `project:acme/checkout deploy` |
 | **PagerDuty** | `status:triggered service:checkout` |
-| **Datadog** | Event tags, such as `service:checkout env:prod`, `-env:dev` to leave a tag out, or `source:alert` for monitor alerts. `*` returns every event |
+| **Datadog** | Event tags, such as `service:checkout env:prod`, `-env:dev` to leave a tag out, or `source:alert` for monitor alerts. `OR` and `NOT` are not supported. `*` returns every event |
 | **Prometheus** | PromQL, such as `sum(rate(http_requests_total{status=~"5.."}[5m]))` |
 | **Loki** | LogQL with a stream selector, such as `{service="checkout"} \|= "error"` |
 | **Kubernetes** | `*` or a verified label selector, with an explicit namespace |

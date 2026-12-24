@@ -2114,6 +2114,7 @@ async function postJson(
   config: PrivateAgentConfig,
   path: string,
   body: unknown,
+  timeoutMs = 30_000,
 ): Promise<unknown> {
   const response = await fetch(`${config.apiUrl}${path}`, {
     method: 'POST',
@@ -2123,7 +2124,7 @@ async function postJson(
       Accept: 'application/json',
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
     redirect: 'error',
   });
 
@@ -2376,21 +2377,28 @@ export async function leaseJob(
   return { job: payload.job, leaseToken: payload.leaseToken };
 }
 
-/** Waits before each new attempt to deliver a result: long enough for the app to restart, within the job's lease. */
+/** Waits before each new attempt to deliver a result: long enough for the app to restart. */
 const RESULT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+/** The lease keeps this much time for reporting; later the app has given the job to someone else. */
+const RESULT_REPORT_MS = 45_000;
 
 /** The app accepts the same result twice, so a lost answer or a server error is safe to retry. */
 async function postResult(config: PrivateAgentConfig, payload: unknown) {
+  const deadline = Date.now() + RESULT_REPORT_MS;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await postJson(config, '/api/private-agents/jobs/result', payload);
+      return await postJson(
+        config,
+        '/api/private-agents/jobs/result',
+        payload,
+        Math.min(30_000, deadline - Date.now()),
+      );
     } catch (error) {
       const refused =
         error instanceof PrivateAgentHttpError && error.status < 500;
-      if (refused || attempt >= RESULT_RETRY_DELAYS_MS.length) throw error;
-      await new Promise((resolve) =>
-        setTimeout(resolve, RESULT_RETRY_DELAYS_MS[attempt]),
-      );
+      const delay = RESULT_RETRY_DELAYS_MS[attempt];
+      if (refused || !delay || Date.now() + delay >= deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }

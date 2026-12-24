@@ -153,7 +153,7 @@ function DocumentDetailsDialog({
 
             setFetchedDocId(documentId);
             if (!results) {
-                setLoadError("Could not reach the server. Close this and try again.");
+                setLoadError("Could not reach the server. Try again, or reload the page.");
                 return;
             }
             const [docResult, reqsResult] = results;

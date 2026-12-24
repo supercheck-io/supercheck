@@ -14,6 +14,8 @@ const {
   acquireMigrationLock,
   releaseMigrationLock,
   withMigrationTimeouts,
+  LOCK_NOT_AVAILABLE,
+  rethrowLockTimeout,
 } = require("./migration-lock.js");
 const { validatePendingConstraints } = require("./validate-constraints.js");
 const { encryptLegacyWebhookSecrets } = require("./legacy-webhook-secrets.js");
@@ -28,7 +30,6 @@ const DEFAULT_MIGRATION_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 // and try the whole transaction again.
 const TABLE_LOCK_TIMEOUT = "5s";
 const TABLE_LOCK_RETRY_DELAY_MS = 5_000;
-const LOCK_NOT_AVAILABLE = "55P03";
 
 // Environment variables with defaults
 const DB_HOST = process.env.DB_HOST || "localhost";
@@ -435,10 +436,6 @@ function migrationFailureHint(err) {
   );
 }
 
-function rethrowLockTimeout(err) {
-  if (err?.code === LOCK_NOT_AVAILABLE) throw err;
-}
-
 // Function to run migrations
 async function runMigrations(client) {
   log("Running database migrations...");
@@ -808,6 +805,7 @@ async function runSeeds(client) {
     logSuccess("Database seeds completed successfully");
     return true;
   } catch (err) {
+    rethrowLockTimeout(err);
     logError(`Seeding error: ${err.message}`);
     return false;
   }
@@ -973,6 +971,7 @@ async function main() {
     }
 
     const deadline = Date.now() + MIGRATION_LOCK_TIMEOUT_MS;
+    let retrying = false;
     while (!migrationCompleted) {
       deferredMigrations.length = 0;
       migrationWarnings.length = 0;
@@ -994,6 +993,8 @@ async function main() {
       }
 
       try {
+        // Pause while holding the advisory lock: other starting apps would otherwise take turns blocking the table.
+        if (retrying) await new Promise((resolve) => setTimeout(resolve, TABLE_LOCK_RETRY_DELAY_MS));
         if (!(await applySchemaAndSeeds(migrationLockClient))) {
           process.exitCode = 1;
           return;
@@ -1008,7 +1009,7 @@ async function main() {
         logWarning(`A table is in use by another transaction, for example a backup. Nothing was changed; trying again in ${TABLE_LOCK_RETRY_DELAY_MS / 1000} seconds.`);
         await releaseMigrationLock(migrationLockClient, { logSuccess });
         migrationLockClient = undefined;
-        await new Promise((resolve) => setTimeout(resolve, TABLE_LOCK_RETRY_DELAY_MS));
+        retrying = true;
       }
     }
 

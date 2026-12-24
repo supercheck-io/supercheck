@@ -28,6 +28,6 @@ it("says so when the change could not be saved", async () => {
   const save = screen.getByRole("button", { name: /save/i });
   await waitFor(() => expect(save).toBeEnabled());
   fireEvent.click(save);
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not reach the server. Try again."));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not reach the server. Try again, or reload the page."));
   await waitFor(() => expect(save).toBeEnabled());
 });

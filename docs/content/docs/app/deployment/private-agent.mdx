@@ -141,7 +141,7 @@ Preserve the `private-agent-state` volume; do not use `down -v` during maintenan
 <Accordions>
 <Accordion title="Token expired or credential revoked" id="credential-revoked">
 
-Choose **Rotate token**, put the new token in `.env` and recreate the container within 15 minutes (`docker compose up -d private-agent`); a plain restart does not reload `.env`. Searches the agent was running are picked up again when it reconnects.
+Choose **Rotate token**, put the new token in `.env` and recreate the container within 15 minutes (`docker compose up -d private-agent`); a plain restart does not reload `.env`. Searches the agent was running are picked up again when it reconnects. An MCP tool call that may have changed something is not repeated.
 
 </Accordion>
 </Accordions>

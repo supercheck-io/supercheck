@@ -72,7 +72,7 @@ beforeEach(async () => {
   mockAuth.mockResolvedValue({ agent, credential });
 });
 
-const queueJob = async () =>
+const queueJob = async (filters?: Record<string, unknown>) =>
   (await mockDatabase
     .insert(schema.privateAgentJobs)
     .values({
@@ -82,7 +82,7 @@ const queueJob = async () =>
       connectorId: connector.id,
       jobClass: "sre_connector_query",
       authorizedBy: "agent",
-      jobSpec: { connectorType: "prometheus", budget: { maxRows: 5, maxBytes: 1000, maxSeconds: 10, maxCost: 0 } },
+      jobSpec: { connectorType: "prometheus", budget: { maxRows: 5, maxBytes: 1000, maxSeconds: 10, maxCost: 0 }, ...(filters && { filters }) },
       jobSpecHash: "a".repeat(64),
       policyDecisionHash: "b".repeat(64),
       idempotencyKey: randomUUID(),
@@ -99,6 +99,20 @@ it("holds a lease only as long as the query can take, so a lost agent does not b
   const seconds = (job.leaseExpiresAt!.getTime() - job.startedAt!.getTime()) / 1000;
   expect(seconds).toBeGreaterThanOrEqual(60);
   expect(seconds).toBeLessThanOrEqual(90);
+});
+
+it("does not run an MCP tool a second time when the agent was lost, unless the call was limited to read-only tools", async () => {
+  const lost = { status: "leased" as const, leaseTokenHash: "old", startedAt: new Date(0), leaseExpiresAt: new Date(0) };
+  const manual = await queueJob({ mcp: { kind: "call_tool", tool: "restart", arguments: {} } });
+  await mockDatabase.update(schema.privateAgentJobs).set(lost);
+  expect(await (await lease()).json()).toEqual({ job: null });
+  expect(await stored(manual.id)).toMatchObject({ status: "failed", errorCode: "mcp_result_unknown", completedAt: expect.any(Date) });
+
+  for (const filters of [{ mcp: { kind: "call_tool", tool: "get", arguments: {}, automatic: true } }, { mcp: { kind: "list_tools" } }]) {
+    const { id } = await queueJob(filters);
+    await mockDatabase.update(schema.privateAgentJobs).set(lost).where(eq(schema.privateAgentJobs.id, id));
+    expect((await (await lease()).json()).job.id).toBe(id);
+  }
 });
 
 it("hands no job to a poll whose agent has gone", async () => {

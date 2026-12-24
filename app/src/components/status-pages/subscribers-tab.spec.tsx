@@ -216,7 +216,7 @@ it("escapes addresses and URLs in the CSV export", async () => {
 
 describe("a row action that cannot reach the server", () => {
   const rows = (row: object) => getSubscribers.mockResolvedValue({ success: true, subscribers: [{ ...subscriber, ...row }], stats: { total: 1, verified: 0, pending: 1 } });
-  const text = "Could not reach the server. Try again.";
+  const text = "Could not reach the server. Try again, or reload the page.";
   beforeEach(() => {
     for (const action of [deleteSubscriber, resendVerificationEmail, resendWebhookVerification, rotateSubscriberWebhookSecret]) {
       (action as jest.Mock).mockReset().mockRejectedValue(new Error("offline"));

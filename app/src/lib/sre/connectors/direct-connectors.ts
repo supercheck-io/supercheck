@@ -1541,7 +1541,13 @@ export class DatadogConnector extends BaseDirectConnector {
       String(Math.floor(params.timeWindow.end.getTime() / 1000)),
     );
     url.searchParams.set("unaggregated", "true");
-    for (const [name, value] of Object.entries(datadogEventFilter(params.query))) {
+    let filter: Record<string, string>;
+    try {
+      filter = datadogEventFilter(params.query);
+    } catch (error) {
+      throw new ConnectorQueryRejectedError((error as Error).message);
+    }
+    for (const [name, value] of Object.entries(filter)) {
       url.searchParams.set(name, value);
     }
 

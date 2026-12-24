@@ -167,6 +167,22 @@ function formatConnectorType(value: string) {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+/** Codes the app writes itself; an agent's own error is already a readable message. */
+const JOB_ERRORS: Record<string, string> = {
+  agent_disabled: "The Private Agent was disabled",
+  connector_credential_expired: "The credential has expired. Rotate it and try again",
+  connector_credential_unreadable: "The stored credential cannot be read. Enter it again",
+  connector_disabled: "The connector was disabled",
+  connector_reassigned: "The connector was moved to another Private Agent or project",
+  mcp_result_unknown: "The Private Agent stopped before it reported the result",
+  mcp_tool_not_allowed: "The tool is not on the allowlist",
+  queued_too_long: "No Private Agent picked up the query in time",
+  result_too_large: "The result was too large",
+  wait_abandoned: "The query was cancelled before a Private Agent picked it up",
+};
+
+const jobError = (code: string) => JOB_ERRORS[code] ?? code;
+
 function formatJobSummary(
   job: NonNullable<SreConnectorListItem["latestPrivateAgentJob"]>,
 ) {
@@ -175,7 +191,7 @@ function formatJobSummary(
   }
 
   if (job.errorCode) {
-    return job.errorCode;
+    return jobError(job.errorCode);
   }
 
   return job.completedAt
@@ -1482,7 +1498,7 @@ export function ConnectorAdminView({
 
               {jobResult.errorCode && (
                 <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-                  {jobResult.errorCode}
+                  {jobError(jobResult.errorCode)}
                 </div>
               )}
 

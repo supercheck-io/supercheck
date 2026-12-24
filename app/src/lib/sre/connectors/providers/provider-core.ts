@@ -424,6 +424,11 @@ export function datadogEventFilter(query: string): Record<string, string> {
   for (const [match] of query.matchAll(/(?:"[^"]*"|[^\s,"])+/g)) {
     const token = match.replaceAll('"', '').trim();
     if (!token || token === '*' || token === 'AND') continue;
+    // Datadog's own search box knows these, but this API reads them as tags and finds nothing.
+    if (token === 'OR' || token === 'NOT')
+      throw new Error(
+        'Datadog rejected the query: OR and NOT are not supported. Search for one tag at a time, or use -env:dev to leave a tag out',
+      );
     const source = /^source:(.+)$/i.exec(token)?.[1];
     if (source) sources.push(source);
     else tags.push(token);

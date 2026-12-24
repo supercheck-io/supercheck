@@ -111,9 +111,10 @@ function incidentRuns(executor: Executor, input: Omit<AutoInvestigateInput, "use
     );
 }
 
-/** Whether this incident already had its automatic runs of this type, for a caller outside the project's opt-in. */
+/** Whether this incident's automatic runs of this type all failed, for a caller outside the project's opt-in. The last one may still succeed while it runs. */
 export async function automaticAttemptsUsedUp(executor: Executor, input: Omit<AutoInvestigateInput, "userId">, agentType: "triage" | "investigation") {
-  return usedUp(await incidentRuns(executor, input, agentType));
+  const runs = await incidentRuns(executor, input, agentType);
+  return usedUp(runs) && !runs.some((run) => run.status === "running");
 }
 
 async function blockingRunReason(executor: Executor, input: AutoInvestigateInput, agentType: "triage" | "investigation") {

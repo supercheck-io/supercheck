@@ -25,6 +25,8 @@ describe('script encoding', () => {
     expect(sanitizeTestScript(crlf)).toBe(lf)
     expect(decodeStoredTestScript(Buffer.from(crlf, 'utf8').toString('base64'))).toBe(lf)
     expect(encodeStoredTestScript(crlf)).toBe(encodeStoredTestScript(lf))
+    // Some editors double the carriage return; diff compares a script cleaned once with one cleaned twice.
+    expect(sanitizeTestScript(lf.replace(/\n/g, '\r\r\n'))).toBe(lf)
   })
 
   it('encodes UTF-8 source as Base64 for the API', () => {

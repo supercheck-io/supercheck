@@ -127,4 +127,18 @@ describe("new relic time series", () => {
     expect(new Set(result.records.map((r) => JSON.stringify(r.hashInput))).size).toBe(3);
     expect(result.truncated).toBe(true);
   });
+
+  it("returns the rows when the values are not numbers", async () => {
+    const version = await search(buckets((i) => ({ "latest.appVersion": i < 30 ? "1.4.0" : "1.5.0" })), 5);
+    expect(version.records).toHaveLength(5);
+    expect(version.records[0].summary).toContain("latest.appVersion=1.4.0");
+    expect(version.truncated).toBe(true);
+    const hosts = await search(buckets(() => ({ "uniques.host": ["web-1", "web-2"] })).slice(0, 3));
+    expect(hosts.records.map((r) => r.rawContent)).toEqual(Array(3).fill(expect.stringContaining('"web-2"')));
+  });
+
+  it("keeps facets with a numeric name apart", async () => {
+    const result = await search([200, 500].flatMap((facet) => buckets(() => ({ facet, count: facet === 500 ? 7 : 90 }))));
+    expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=200)", "New Relic series: count (facet=500)"]);
+  });
 });

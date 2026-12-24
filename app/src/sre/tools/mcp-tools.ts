@@ -218,6 +218,8 @@ export async function executeMcpToolCall(input: {
           ? new ConnectorCredentialUnreadableError().message
           : errorCode === "mcp_response_too_large"
             ? "The MCP tool's answer was too large. Ask for less data, for example with a narrower filter or a lower limit"
+            : errorCode === "mcp_result_unknown"
+              ? "The Private Agent stopped before it reported the result, so the tool may or may not have run. Check its effect before calling it again"
             : toolError
               ? "The MCP tool reported an error for these arguments"
               : "MCP tool call failed";

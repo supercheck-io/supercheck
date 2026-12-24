@@ -44,7 +44,7 @@ function parseFixedArguments(text: string): FixedArgs | null {
   }
 }
 
-const toolsUnreachable = () => ({ success: false as const, error: "Could not load the tools. Try again." });
+const toolsUnreachable = () => ({ success: false as const, error: "Could not load the tools. Try again, or reload the page." });
 
 export function McpToolsDialog({ connector, open, onOpenChange }: McpToolsDialogProps) {
   const [isPending, startTransition] = useTransition();

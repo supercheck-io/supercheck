@@ -200,7 +200,8 @@ function timeBucket({
   const labels: Record<string, unknown> = {};
   const values: Array<[string, number]> = [];
   for (const [name, value] of Object.entries(fields)) {
-    if (typeof value === 'number') values.push([name, value]);
+    if (name === 'facet' && typeof value === 'number') labels[name] = value;
+    else if (typeof value === 'number') values.push([name, value]);
     else if (isRecord(value))
       for (const [part, inner] of Object.entries(value))
         if (typeof inner === 'number') values.push([`${name}.${part}`, inner]);
@@ -246,12 +247,14 @@ export async function searchNewRelic(
       : 'one.newrelic.com';
   const rows = results.filter(isRecord);
   const bucketStarts = new Set(rows.map((row) => row.beginTimeSeconds));
+  const buckets = rows.map(timeBucket);
   if (
     type === 'metric' &&
     !bucketStarts.has(undefined) &&
-    bucketStarts.size > 1
+    bucketStarts.size > 1 &&
+    buckets.some(({ values }) => values.length > 0)
   )
-    return timeSeriesResult('New Relic', rows.map(timeBucket), limit, {
+    return timeSeriesResult('New Relic', buckets, limit, {
       tags: ['newrelic', 'nrql', `account:${accountId}`],
       sourceUri: `https://${host}/nrql?account=${accountId}&query=${encodeURIComponent(nrql.slice(0, 200))}`,
     });

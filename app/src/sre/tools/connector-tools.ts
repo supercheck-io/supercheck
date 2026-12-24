@@ -1467,7 +1467,6 @@ export async function executeIncidentDiagnosticQuery(
   }
 }
 
-/** A failure reason safe to show the model and the trace: fixed text for network, SQL and body-parse errors. */
 /** The agent usually comes back, so the connector stays usable in this run. */
 const AGENT_UNAVAILABLE_RESULT = {
   executionMode: "error" as const,
@@ -1490,6 +1489,7 @@ function incompleteResultNote(truncated: boolean, shown: number, maxRows: number
     : "";
 }
 
+/** A failure reason safe to show the model and the trace: fixed text for network, SQL and body-parse errors. */
 function modelFacingFailureReason(error: unknown): string {
   if (!(error instanceof Error) || error instanceof DrizzleQueryError || error instanceof SyntaxError) return "";
   const described = describeConnectionError(error, "");

@@ -217,6 +217,11 @@ describe("executeMcpToolCall", () => {
     await expect(run().promise).rejects.toBeInstanceOf(McpToolCallRejectedError);
   });
 
+  it("warns that a call may have run when the agent was lost during it", async () => {
+    wait.mockResolvedValue({ state: "failed", job: { errorCode: "mcp_result_unknown", resultSummary: null } });
+    await expect(run().promise).rejects.toThrow("may or may not have run");
+  });
+
   it("returns a non-evidence marker when the job is still queued", async () => {
     wait.mockResolvedValue({ state: "pending", job: { status: "queued" } });
     queue.mockResolvedValue({ jobId: "job-9", privateAgentId: "a", route: { jobSpecHash: "h" }, inserted: true });

@@ -1290,7 +1290,8 @@ const pendingDrift = new Map<string, string>();
 
 export async function reconcileCapacityCounters(
   queues?: QueueParameters,
-  autoCorrect: boolean = true
+  autoCorrect: boolean = true,
+  sweepUnservedQueues: boolean = autoCorrect
 ): Promise<void> {
   try {
     const manager = await getCapacityManager();
@@ -1413,7 +1414,7 @@ export async function reconcileCapacityCounters(
       activeJobsTotal: Object.values(actualRunningByOrg).reduce((a, b) => a + b, 0) 
     }, "Capacity reconciliation completed");
 
-    if (autoCorrect) {
+    if (sweepUnservedQueues) {
       await failRunsOnUnservedQueues(executionQueues).catch((error) =>
         logger.error({ err: error }, "Unserved-queue sweep failed")
       );

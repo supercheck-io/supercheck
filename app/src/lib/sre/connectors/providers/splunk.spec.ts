@@ -128,6 +128,25 @@ describe("splunk timechart", () => {
     expect(result.truncated).toBe(false);
   });
 
+  it("keeps the rows when they are not one column per series", async () => {
+    const long = rows(2, () => ({})).split("\n").filter(Boolean).flatMap((line) =>
+      [["web1", "1"], ["web2", "900"]].map(([host, count]) => {
+        const row = JSON.parse(line);
+        return { ...row, result: { ...row.result, host, count } };
+      }));
+    const untable = await searchSplunk(makeContext(mockHttp([{ text: ndjson(...long) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart span=1m count by host | untable _time host count"));
+    expect(untable.records.map((r) => r.title)).toEqual(["Splunk result: host=web1, count=1", "Splunk result: host=web2, count=900", "Splunk result: host=web1, count=1", "Splunk result: host=web2, count=900"].map((title) => expect.stringContaining(title.slice(15))));
+    const text = await searchSplunk(makeContext(mockHttp([{ text: rows(3, (i) => ({ version: i < 2 ? "1.4.0" : "1.5.0" })) }]).http, { secret: "tok" }, endpoint), params("index=main | timechart latest(version) as version"));
+    expect(text.records).toHaveLength(3);
+    expect(text.records[2].summary).toContain("version=1.5.0");
+  });
+
+  it("still summarizes a chart with empty cells", async () => {
+    const { http } = mockHttp([{ text: rows(3, (i) => ({ web1: i === 1 ? "" : "4" })) }]);
+    const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count by host"));
+    expect(result.records.map((r) => r.summary)).toEqual([expect.stringContaining("2 time buckets; last=4")]);
+  });
+
   it("returns plain rows when a later command drops the time", async () => {
     const { http } = mockHttp([{ text: ndjson({ preview: false, result: { peak: "900" } }) }]);
     const result = await searchSplunk(makeContext(http, { secret: "tok" }, endpoint), params("index=main | timechart count | stats max(count) as peak"));

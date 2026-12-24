@@ -59,7 +59,7 @@ export function DeliveryHistory({ statusPageId }: { statusPageId: string }) {
           </InfoHint>
         </div>
       </div>
-      {error ? (
+      {error && deliveries.length === 0 ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
@@ -126,7 +126,7 @@ export function DeliveryHistory({ statusPageId }: { statusPageId: string }) {
         </div>
       )}
       {/* Kept visible beside Retry so nobody retries without seeing it. */}
-      {!error && deliveries.some((delivery) => delivery.status === "failed") && (
+      {deliveries.some((delivery) => delivery.status === "failed") && (
         <p className="text-xs text-muted-foreground" data-testid="retry-duplicate-note">
           Retrying sends the original public update. A recipient may receive a duplicate after an interrupted request.
         </p>

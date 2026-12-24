@@ -390,6 +390,15 @@ describe("direct connectors", () => {
     expect(await query(600, 300)).toBe("is:unresolved lastSeen:-600m firstSeen:+300m");
   });
 
+  it.each(["service:a OR service:b", "(service:a OR service:b)", "service:a AND NOT env:dev"])("refuses the Datadog filter %s, which the API would answer with nothing", async (query) => {
+    global.fetch = jest.fn();
+    const connector = createDirectConnector({ ...baseDefinition, type: "datadog", credential: { apiKey: "k", applicationKey: "a" } });
+    const search = connector.search({ ...params, query });
+    await expect(search).rejects.toThrow("Datadog rejected the query: OR and NOT are not supported");
+    await expect(search).rejects.toMatchObject({ name: "ConnectorQueryRejectedError" });
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("keeps a Datadog event whose date is out of range", async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ events: [{ id: 1, title: "Deploy", date_happened: 1e15 }] }) }) as unknown as typeof fetch;
     const [event] = await createDirectConnector({ ...baseDefinition, type: "datadog", credential: { apiKey: "k", applicationKey: "a" } }).search(params);

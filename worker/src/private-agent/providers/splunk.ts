@@ -197,10 +197,15 @@ export async function searchSplunk(
       .filter(([name, value]) => !name.startsWith('_') && value !== '')
       .map(([name, value]): [string, number] => [name, Number(value)]),
   }));
+  // One row per time and numbers only; a long table or text values would be merged or lost as series.
   if (
     timechart &&
     rows.length > 0 &&
-    buckets.every(({ at }) => !Number.isNaN(at))
+    new Set(buckets.map(({ at }) => at)).size === rows.length &&
+    buckets.every(
+      ({ at, values }) =>
+        !Number.isNaN(at) && values.every(([, value]) => !Number.isNaN(value)),
+    )
   ) {
     const series = timeSeriesResult('Splunk', buckets, rowLimit(params), {
       tags: ['splunk'],

@@ -84,7 +84,7 @@ it("invalidates the requirements cache after deleting a document", async () => {
 });
 
 it.each([
-  ["the server cannot be reached", () => (getDocument as jest.Mock).mockRejectedValue(new Error("offline")), "Could not reach the server. Close this and try again."],
+  ["the server cannot be reached", () => (getDocument as jest.Mock).mockRejectedValue(new Error("offline")), "Could not reach the server. Try again, or reload the page."],
   ["the document was deleted", () => (getDocument as jest.Mock).mockResolvedValue({ success: false, error: "Document not found" }), "Document not found"],
 ])("says why the details are missing when %s, instead of loading forever", async (_name, arrange, message) => {
   (getDocuments as jest.Mock).mockResolvedValue({ success: true, documents: [documentRow] });
