@@ -157,10 +157,13 @@ export function decideHeartbeat(
         finish,
       };
     }
-    // A /fail the newest ping overtook within one sweep window still counts as a failure.
+    // A /fail the newest ping overtook within one sweep window still counts as a failure, unless the monitor was
+    // paused and resumed since.
     const lastFailAt = toMs(state.lastFailAt);
     const priorFailAt =
-      failSeq > (state.evaluatedFailSeq ?? 0) && lastFailAt !== null
+      failSeq > (state.evaluatedFailSeq ?? 0) &&
+      lastFailAt !== null &&
+      lastFailAt >= (toMs(state.anchorAt) ?? Number.NEGATIVE_INFINITY)
         ? new Date(lastFailAt)
         : undefined;
     // shortcut: the state keeps only the newest /start, so it counts only within one interval before the
@@ -494,6 +497,14 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
         }
       }
       const state = monitor.heartbeatState ?? {};
+      // The alert that is retried: an overtaken /fail keeps its count when a newer ping arrives.
+      const alertAt = (
+        decision.priorFailAt ?? decision.result?.checkedAt
+      )?.toISOString();
+      const attempts =
+        alertAt && state.alertRetry?.at === alertAt
+          ? state.alertRetry.attempts
+          : 0;
       let failureUndelivered = false;
       if (decision.priorFailAt) {
         // A retry after a partial evaluation stores the failure once but still updates status and alerts from it
@@ -513,6 +524,8 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
               monitor.id,
               decision.priorFailAt,
             ),
+            // An earlier attempt wrote it, and the ping may have set the monitor up since.
+            keepStatus: attempts > 0,
           },
         );
         failureUndelivered = failure.deliveryFailed;
@@ -540,10 +553,6 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
             ...(isUp ? {} : { errorMessage: reason }),
           },
         };
-        const attempts =
-          state.alertRetry?.at === checkedAt.toISOString()
-            ? state.alertRetry.attempts
-            : 0;
         const outcome = await this.monitorService.recordExternalResult(
           monitor,
           result,
@@ -552,6 +561,7 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
               attempts > 0
                 ? await this.resultIdAt(monitor.id, checkedAt)
                 : undefined,
+            afterFailure: decision.priorFailAt !== undefined,
           },
         );
         // A recovery alert that went out has told about the overtaken /fail too: no Down alert after it.
@@ -563,7 +573,7 @@ export class HeartbeatSweepService implements OnModuleInit, OnModuleDestroy {
             // Not finished: the lease runs out and the alert is tried again. Otherwise the next try would be the
             // next ping or miss, for a daily job a day later.
             await this.rememberAlertRetry(monitor, {
-              at: checkedAt.toISOString(),
+              at: alertAt ?? checkedAt.toISOString(),
               attempts: attempts + 1,
             });
             return;

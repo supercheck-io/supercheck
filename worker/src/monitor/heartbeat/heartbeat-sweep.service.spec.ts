@@ -683,7 +683,7 @@ describe('HeartbeatSweepService.sweep', () => {
             'No ping received in the expected interval (1 hour) or the grace period after it (12 minutes).',
         },
       }),
-      { storedResultId: undefined },
+      { storedResultId: undefined, afterFailure: false },
     );
     expect(ctx.finishWhere).toHaveBeenCalledTimes(1);
   });
@@ -727,7 +727,7 @@ describe('HeartbeatSweepService.sweep', () => {
     expect(ctx.monitors.recordExternalResult).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ isUp: true }),
-      { storedResultId: undefined },
+      { storedResultId: undefined, afterFailure: false },
     );
   });
 
@@ -812,8 +812,8 @@ describe('HeartbeatSweepService.sweep', () => {
     await ctx.sweep.sweep();
     const calls = ctx.monitors.recordExternalResult.mock.calls;
     expect(calls.map((c) => [c[1].isUp, c[2]])).toEqual([
-      [false, { storedResultId: 'r1' }],
-      [true, { storedResultId: undefined }],
+      [false, { storedResultId: 'r1', keepStatus: false }],
+      [true, { storedResultId: undefined, afterFailure: true }],
     ]);
   });
 

@@ -1028,8 +1028,14 @@ export class MonitorService {
   async recordExternalResult(
     monitor: { id: string },
     result: MonitorExecutionResult,
-    /** The row stored by an earlier try: only update status and alert from it, also when a newer row exists. */
-    options: { storedResultId?: string } = {},
+    options: {
+      /** The row stored by an earlier try: only update status and alert from it, also when a newer row exists. */
+      storedResultId?: string;
+      /** Only send the alert again: the monitor has moved on from this result. */
+      keepStatus?: boolean;
+      /** A failure was recorded just before this result, so it is a recovery whatever the status says. */
+      afterFailure?: boolean;
+    } = {},
   ): Promise<{ alertSent: boolean; deliveryFailed: boolean }> {
     const current = await this.getMonitorById(monitor.id);
     // Paused or disabled after the caller read it: nothing is recorded.
@@ -1049,13 +1055,18 @@ export class MonitorService {
     const currentStatus = result.isUp ? 'up' : 'down';
     // A failed status write must fail the observation, so the sweep does not consume it (the retry after the
     // lease may store a second result row for it: rare, same class as the stale-claim duplicate).
-    await this.updateMonitorStatus(
-      current.id,
-      currentStatus,
-      result.checkedAt,
-      true,
-    );
-    const previousStatus = freshOutage ? 'up' : current.status;
+    if (!options.keepStatus)
+      await this.updateMonitorStatus(
+        current.id,
+        currentStatus,
+        result.checkedAt,
+        true,
+      );
+    const previousStatus = options.afterFailure
+      ? 'down'
+      : freshOutage
+        ? 'up'
+        : current.status;
     const outcome = await this.evaluateAndSendAlert({
       monitorId: current.id,
       monitor: current,

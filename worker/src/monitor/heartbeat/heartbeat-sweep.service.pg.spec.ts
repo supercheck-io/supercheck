@@ -37,12 +37,12 @@ suite('heartbeat sweep (PostgreSQL)', () => {
 
   let sendDelayMs = 0;
   let channelsDown = false;
-  let onSend: (() => void) | undefined;
+  let onSend: (() => void | Promise<void>) | undefined;
   const sent: string[] = [];
   const notificationService = {
     sendNotificationToMultipleProviders: jest.fn(
       async (providers: Array<{ id: string }>, payload: { type: string }) => {
-        onSend?.();
+        await onSend?.();
         if (sendDelayMs) await new Promise((r) => setTimeout(r, sendDelayMs));
         if (channelsDown)
           return {
@@ -446,6 +446,61 @@ suite('heartbeat sweep (PostgreSQL)', () => {
         expect(monitor.heartbeatState).not.toHaveProperty('leaseUntil');
       },
     );
+
+    it('leaves the heartbeat Up while it sends the alert of an overtaken /fail again', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      // A linked status page follows the monitor's status, and sending can take minutes.
+      const during: string[] = [];
+      onSend = async () => {
+        during.push((await monitorRow(id)).status);
+      };
+      for (let i = 0; i < 2; i++) {
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+      }
+      channelsDown = false;
+      await leaseRunsOut(id);
+      await newSweep().sweep();
+      expect(new Set(during)).toEqual(new Set(['up']));
+      expect(sent.filter((s) => s.endsWith(customProvider))).toEqual([
+        `monitor_failure:${customProvider}`,
+        `monitor_recovery:${customProvider}`,
+      ]);
+    });
+
+    it('counts the attempts for the /fail, however many pings arrive meanwhile', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      channelsDown = true;
+      for (const attempts of [1, 2, 3, 4, undefined]) {
+        await ping(id);
+        await leaseRunsOut(id);
+        await newSweep().sweep();
+        expect(
+          (await monitorRow(id)).heartbeatState?.alertRetry?.attempts,
+        ).toBe(attempts);
+      }
+    });
+
+    it('forgets an overtaken /fail from before a pause', async () => {
+      const id = await seedHeartbeat({ pingAgoMin: 5 });
+      await ping(id, 'fail');
+      await ping(id);
+      channelsDown = true;
+      await newSweep().sweep();
+      channelsDown = false;
+      await client`UPDATE monitors SET status = 'paused' WHERE id = ${id}`;
+      await leaseRunsOut(id);
+      // Resume, as the app does it.
+      await client`UPDATE monitors SET status = 'pending', heartbeat_state = heartbeat_state || jsonb_build_object('anchorAt', to_jsonb(now())) WHERE id = ${id}`;
+      await newSweep().sweep();
+      expect(sent).toEqual([]);
+      expect((await monitorRow(id)).status).toBe('up');
+    });
 
     it('goes on with a ping that arrives before the next attempt', async () => {
       const id = await seedHeartbeat({ pingAgoMin: 80 });
