@@ -19,6 +19,7 @@ import {
 } from '../../common/security/container-executor.service';
 import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
 import { retryWhileDatabaseIsAway } from './db-retry';
+import { closedAsStalled } from './run-callback';
 
 export function hasActiveExecutionPlan(
   org:
@@ -440,6 +441,8 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         .from(schema.organization)
         .where(eq(schema.organization.id, reservation.organizationId))
         .for('update');
+      // Locks the run, so before the reservation: organization, run, then the rest.
+      const closed = reservation.limited && (await closedAsStalled(tx));
       const [current] = await tx
         .select()
         .from(schema.executionReservations)
@@ -456,8 +459,11 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         0,
         Math.ceil(Number.isFinite(observedMs) ? observedMs : 0),
       );
+      // A run that recovery closed as stalled gives no result, so it uses no allowance.
       const chargedMs = reservation.limited
-        ? Math.min(usedMs, current.reservedMs)
+        ? closed
+          ? 0
+          : Math.min(usedMs, current.reservedMs)
         : usedMs;
       await this.charge(
         tx,
