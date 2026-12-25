@@ -1,0 +1,64 @@
+---
+title: On-call
+description: Page the right person when an incident needs someone, with schedules, cover and escalation policies.
+icon: PhoneCall
+---
+
+On-call pages people when an open incident needs someone. A schedule says who is on call in turn. An escalation policy says who is paged first and who is next when nobody acknowledges.
+
+<Callout type="info">
+On-call is a beta that Supercheck switches on for your organization. Contact support to turn it on. Until then, **On-call** is not in the sidebar and the on-call API returns 404.
+</Callout>
+
+## Set up on-call
+
+<Steps>
+<Step>
+### Create a schedule
+
+Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on this project's incidents can be on call. The person on call is emailed when their shift starts.
+</Step>
+<Step>
+### Create an escalation policy
+
+Open **Escalation policies** and select **New policy**. Add 1 to 5 steps. Each step pages a schedule, a person or a notification channel. A channel step takes a chat, email or plain webhook channel, not a paging service. The first step pages at once. Each later step runs after the wait set on the previous step, from 1 to 1,440 minutes. After the last step, choose how many times to repeat all steps (0 to 5, default 1), then Supercheck emails the project admins.
+</Step>
+<Step>
+### Link it and choose severities
+
+In **Used for**, pick **Whole project**, one or more services, or both. A service's own policy is used before the project's, and only incidents that open after linking are paged. On **Escalation policies**, use **Page for** to choose which severities page people. SEV1 and SEV2 are on by default and at least one severity must stay on.
+</Step>
+</Steps>
+
+## Schedules and cover
+
+The schedules list shows who is on call now, until when and who is next. Open a schedule to see its cover and the next 30 days of shifts in your time zone. A schedule used by an escalation policy cannot be deleted.
+
+To put someone else on call instead of the rotation, select **Add cover** on the schedule. Pick the person and the **From** and **Until** times in the schedule's time zone. The end must be in the future and cover can last at most a year. Where covers overlap, the newest one wins. Select the **X** beside a cover to remove it.
+
+## What happens when an incident opens
+
+An incident is paged when it is open, unacknowledged, has a severity selected in **Page for**, and its service or project uses an escalation policy. Only incidents opened or reopened in the last 2 days start paging. Paging stops when someone acknowledges or resolves the incident. If a step's person or channel is unavailable, Supercheck moves to the next step. Paging waits while the incident is inside a [maintenance window](/docs/app/monitor#maintenance-windows).
+
+| Situation | Result |
+|---|---|
+| Someone acknowledges | Paging stops |
+| Nobody acknowledges | After the wait, the next step runs. After the last step, steps repeat as selected, then project admins are emailed |
+
+### What the paged person sees and does
+
+The page email says *You are being paged for this incident. Acknowledge it to stop the next page.* It lists the incident number, title, severity, service and status, with a link to open the incident. Escalations say nobody acknowledged in time and the incident was escalated to them. Open the incident and select **Acknowledge** to stop further pages.
+
+Once an incident is paged, its page has a **Paging** card. It shows who is being paged now, who is next and when, and every page so far with its time, method and status. People who can update the incident can select **Escalate now** to move to the next step without waiting, once the first step has been sent, or **Pass to...** to page someone else now and start the current wait again. Both send a real page.
+
+A shift-start email says *You are on call now* for the schedule and until when, with a link to **On-call**.
+
+## Test a policy
+
+Open an escalation policy, save any changes, and select **Send test page**. Supercheck emails everyone the policy would page right now, marked as a test. Notification channels are skipped. A project can send up to 5 test pages in 10 minutes. If nobody would be paged, the test is refused.
+
+## Page log
+
+**Page log** lists pages, tests and shift notices with the time, who received it, why, the incident, how it was sent and its status. *Sent* means the message left Supercheck, not that someone saw it. The last 30 days also show the median time to acknowledge, acknowledged incidents, pages sent and pages sent at night (22:00 to 07:00 in the schedule's time zone), and pages per person.
+
+Use `supercheck on-call` and `supercheck incident paging`, `escalate` and `pass` in the [CLI](/docs/cli/commands#on-call-beta), or the on-call tools in [MCP](/docs/mcp/tools).
