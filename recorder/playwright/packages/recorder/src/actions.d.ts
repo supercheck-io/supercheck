@@ -146,6 +146,8 @@ export type DownloadSignal = BaseSignal & {
 export type DialogSignal = BaseSignal & {
   name: 'dialog',
   dialogAlias: string,
+  // set when an edited test accepts the dialog
+  accept?: { promptText?: string },
 };
 
 export type Signal = NavigationSignal | PopupSignal | DownloadSignal | DialogSignal;

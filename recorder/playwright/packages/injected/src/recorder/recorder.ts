@@ -238,21 +238,25 @@ class RecordActionTool implements RecorderTool {
       return;
     }
 
+    const action: actions.ClickAction = {
+      name: 'click',
+      selector: this._hoveredModel!.selector,
+      position: positionForEvent(event),
+      signals: [],
+      button: buttonForEvent(event),
+      modifiers: modifiersForEvent(event),
+      clickCount: 1
+    };
     // Stall click in case we are observing double-click.
     if (event.detail === 1) {
       this._cancelPendingClickAction();
       this._pendingClickAction = {
-        action: {
-          name: 'click',
-          selector: this._hoveredModel!.selector,
-          position: positionForEvent(event),
-          signals: [],
-          button: buttonForEvent(event),
-          modifiers: modifiersForEvent(event),
-          clickCount: event.detail
-        },
+        action,
         timeout: this._recorder.injectedScript.utils.builtins.setTimeout(() => this._commitPendingClickAction(), 200)
       };
+    } else if (event.detail > 2) {
+      // Quick clicks keep counting after the double-click, each of these is one more.
+      this._performAction(action);
     }
   }
 

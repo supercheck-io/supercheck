@@ -31,7 +31,9 @@ test('reads the lines recorded for a dialog and a new tab', () => {
 
 test('accepts an edited dialog handler', () => {
   const [{ actions }] = parse(recorded.replace('dialog.dismiss()', 'dialog.accept()'));
-  expect(actions[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '' }]);
+  expect(actions[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '', accept: { promptText: undefined } }]);
+  const [{ actions: prompted }] = parse(recorded.replace('dialog.dismiss()', `dialog.accept('It\\'s me')`));
+  expect(prompted[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '', accept: { promptText: `It's me` } }]);
 });
 
 test('rejects events of a tab the test does not have', () => {

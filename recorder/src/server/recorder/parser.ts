@@ -442,6 +442,14 @@ export function parse(code: string, file: string = 'playwright-test') {
           continue;
         const signal = parseSignal(text, pages);
         if (signal) {
+          if (signal.name === 'dialog') {
+            walk.simple(stmt, {
+              CallExpression({ callee, arguments: args }) {
+                if (callee.type === 'MemberExpression' && callee.property.type === 'Identifier' && callee.property.name === 'accept')
+                  signal.accept = { promptText: args.length ? argsParser(args[0]) : undefined };
+              },
+            });
+          }
           signals.push(signal);
           continue;
         }

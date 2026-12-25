@@ -124,6 +124,23 @@ test('test', async ({ page }) => {
   await recorderPage.getByTitle('Record', { exact: true }).click();
 });
 
+test('should record quick clicks past a double click', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+  await mockPaths({ 'clicks.html': `<button onclick="window.count = (window.count || 0) + 1">Add</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/clicks.html`));
+
+  // what the browser reports for five presses in a row; locator.click() always starts at one
+  await page.getByRole('button', { name: 'Add' }).hover();
+  for (let clickCount = 1; clickCount <= 5; clickCount++) {
+    await page.mouse.down({ clickCount });
+    await page.mouse.up({ clickCount });
+    await page.waitForTimeout(300);
+  }
+
+  await expect.poll(() => page.evaluate(() => (window as any).count)).toBe(5);
+  await expect.poll(async () => (await getCode(recorderPage)).match(/\.click\(\)/g)?.length).toBe(5);
+});
+
 test('should record every click on the same element', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
   // the browser's own menu would keep the window from closing
   await mockPaths({
