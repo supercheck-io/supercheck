@@ -198,7 +198,7 @@ export const columns: ColumnDef<Requirement>[] = [
     // Title column
     {
         accessorKey: "title",
-        meta: { fill: true },
+        meta: { fill: true, fillMinClass: "min-w-44" },
         header: ({ column }) => (
             <DataTableColumnHeader column={column} title="Title" />
         ),

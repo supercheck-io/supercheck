@@ -1,3 +1,4 @@
+import { cloneElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { toast } from "sonner";
 import { compactStamp, TestForm } from "./test-form";
@@ -16,9 +17,11 @@ jest.mock("@/actions/delete-test", () => ({ deleteTest: jest.fn() }));
 jest.mock("@/hooks/use-tests", () => ({ TESTS_QUERY_KEY: ["tests"], TEST_QUERY_KEY: ["test"] }));
 jest.mock("@/hooks/use-requirements", () => ({ REQUIREMENTS_QUERY_KEY: ["requirements"] }));
 jest.mock("@/hooks/use-dashboard", () => ({ DASHBOARD_QUERY_KEY: ["dashboard"] }));
+// One array for every render, like the real hook: a new one each time re-renders the form forever.
+const mockNoTags: never[] = [];
 jest.mock("@/hooks/use-tags", () => ({
-  useTags: () => ({ tags: [], isLoading: false }),
-  useTestTags: () => ({ testTags: [], isLoading: false }),
+  useTags: () => ({ tags: mockNoTags, isLoading: false }),
+  useTestTags: () => ({ testTags: mockNoTags, isLoading: false }),
   useTagMutations: () => ({ createTag: { mutateAsync: jest.fn() }, deleteTag: { mutateAsync: jest.fn() } }),
   useSaveTestTags: () => ({ mutateAsync: saveTagsMutateAsync }),
 }));
@@ -108,6 +111,15 @@ it("asks for the title before the script when both are missing", () => {
 it("says a description is needed when the edited test has none", () => {
   render(changedForm("T", ""));
   expect(screen.getByText("Add a description before saving")).toBeInTheDocument();
+});
+
+it("names the requirement a new test will be linked to, also when it loads after the form", () => {
+  const form = changedForm("T", "D");
+  const { rerender } = render(cloneElement(form, { testId: null }));
+  expect(screen.getByText("Not Linked")).toBeInTheDocument();
+  rerender(cloneElement(form, { testId: null, linkedRequirement: { id: "r1", title: "Users can pay" } }));
+  expect(screen.getByRole("link", { name: "Users can pay" })).toBeInTheDocument();
+  expect(screen.queryByText("Not Linked")).not.toBeInTheDocument();
 });
 
 describe("compactStamp", () => {

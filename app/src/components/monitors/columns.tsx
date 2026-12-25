@@ -67,7 +67,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title", fill: true },
+    meta: { label: "Title", fill: true, fillMinClass: "min-w-44" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
