@@ -251,6 +251,18 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(new PgDialect().sqlToQuery(query.orderBy[0]).sql).toContain("'resolved'");
   });
 
+  it("keeps every open outage beyond 50 newer posts", async () => {
+    const newer = Array.from({ length: 50 }, (_, i) => ({
+      ...incident, id: `new-${i}`, name: "New", updates: [],
+      createdAt: new Date("2026-02-01"), scheduledFor: i % 2 ? new Date() : null,
+    }));
+    (db.query.incidents.findMany as jest.Mock).mockImplementation(({ limit }) =>
+      [...newer, incident].slice(0, limit));
+    const body = await (await call()).text();
+    expect(body.match(/<item>/g)).toHaveLength(51);
+    expect(body).toContain("<title>API outage</title>");
+  });
+
   it("names the feed by the public headline, never the internal title", async () => {
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ ...statusPage, name: "Acme internal", headline: "Acme & Co", pageDescription: null });
     const body = await (await call()).text();

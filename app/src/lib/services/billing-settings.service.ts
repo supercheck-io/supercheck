@@ -307,9 +307,8 @@ class BillingSettingsService {
         .from(organization).where(eq(organization.id, organizationId)).for("update");
       if (!org || (periodStart !== undefined &&
         org.usagePeriodStart?.getTime() !== periodStart?.getTime())) return;
-      const settings = await tx.query.billingSettings.findFirst({
-        where: eq(billingSettings.organizationId, organizationId),
-      });
+      const [settings] = await tx.select().from(billingSettings)
+        .where(eq(billingSettings.organizationId, organizationId)).for("update");
       if (!settings) return;
 
       // Positive keys identify quota/resource thresholds; negative keys identify

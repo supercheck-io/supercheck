@@ -27,7 +27,7 @@ jest.mock("@/sre/lib/background-alert-triage", () => ({
   handleSourceRecovery: (...a: unknown[]) => mockHandleRecovery(...a),
   startAutomaticIncidentTriage: (...a: unknown[]) => mockStartTriage(...a),
 }));
-jest.mock("@/lib/sre/source-recovery", () => ({ sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a) }));
+jest.mock("@/lib/sre/source-recovery", () => ({ ...jest.requireActual("@/lib/sre/source-recovery"), sourceRecoveredSince: (...a: unknown[]) => mockRecoveredSince(...a) }));
 const mockFailStale = jest.fn();
 const mockFailStaleRuns = jest.fn();
 jest.mock("@/sre/lib/stale-run-recovery", () => ({

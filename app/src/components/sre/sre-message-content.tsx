@@ -232,7 +232,8 @@ function renderInlineMarkdown(source: string, citations?: CitationContext) {
       return;
     }
 
-    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+    // Only what the pattern matched (the odd parts): a cron expression also starts and ends with an asterisk.
+    if (index % 2 === 1 && part.startsWith("*") && part.endsWith("*")) {
       const inner = part.slice(1, -1);
       nodes.push(<em key={`${part}-${index}`}>{citations ? renderInlineMarkdown(inner, citations) : showEscapes(inner)}</em>);
       return;

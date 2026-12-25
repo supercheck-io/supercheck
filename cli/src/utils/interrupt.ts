@@ -19,6 +19,8 @@ export function exitAfterWrite(exit: () => void): void {
 export async function finishWrite<T>(write: () => Promise<T>): Promise<T> {
   writing = true
   try { return await write() } finally {
+    // An immediate process.exit would discard a buffered one-time ping URL.
+    if (pending) await new Promise<void>((resolve) => process.stdout.write('', () => resolve()))
     writing = false
     const exit = pending?.exit
     pending = undefined

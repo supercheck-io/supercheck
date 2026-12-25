@@ -918,9 +918,13 @@ function describeDuration(ms: number) {
  * In a query on sre_incidents: a recovery at `at` counts for the incident's current open period. A person who reopens
  * an incident has already seen the recovery before it, so only a later one may end it. No alert since the reopen tells
  * their reopen from an automatic one, whose own recovery can be older than the moment its failure was processed.
+ * The same holds for an incident a person opened from an alert that had already recovered.
  */
 export const recoveryInCurrentOpenPeriod = (at: SQL) =>
-  or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`);
+  and(
+    or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`),
+    or(isNull(sreIncidents.createdByUserId), sql`${at} >= ${sreIncidents.createdAt}`),
+  );
 
 /**
  * Handle a recovery signal for a monitor/job: auto-resolve open, unacknowledged

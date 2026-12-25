@@ -5,6 +5,8 @@ import {
   testRequirements,
   tags,
   requirementTags,
+  jobs,
+  k6PerformanceRuns,
   jobTests,
   runs,
 } from "@/db/schema";
@@ -270,7 +272,7 @@ async function recomputeCoverageSnapshot(requirementId: string, executor: Execut
   const linkedTests = await executor
     .selectDistinctOn([testRequirements.testId], {
       testId: testRequirements.testId,
-      // A job run records per-test outcomes in metadata.testStatuses; older and k6 runs use the run status.
+      // A job run records per-test outcomes in metadata.testStatuses; k6 records membership separately.
       status: sql<string | null>`coalesce(${runs.metadata}->'testStatuses'->>${testRequirements.testId}::text, ${runs.status})`,
     })
     .from(testRequirements)
@@ -283,6 +285,9 @@ async function recomputeCoverageSnapshot(requirementId: string, executor: Execut
         liveRunOfLiveJob(runs.jobId),
         inArray(runs.status, ["passed", "failed", "error"]),
         sql`${runs.errorDetails} is distinct from ${RUN_CANCELLATION_MARKER}`,
+        // A k6 job can replace its only test. Its performance record identifies the test at execution time.
+        sql`(not exists (select 1 from ${jobs} j where j.id = ${runs.jobId} and j.job_type = 'k6')
+          or exists (select 1 from ${k6PerformanceRuns} k where k.run_id = ${runs.id} and k.test_id = ${testRequirements.testId}))`,
         // A run that recorded outcomes, but none for this test, did not run it (for example, it joined the job later).
         sql`(coalesce(${runs.metadata}->'testStatuses', '{}'::jsonb) = '{}'::jsonb or ${runs.metadata}->'testStatuses'->>${testRequirements.testId}::text is not null)`
       )

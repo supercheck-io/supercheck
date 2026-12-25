@@ -39,7 +39,7 @@ jest.mock("@/db/schema", () => ({
     createdAt: "usageEvents.createdAt",
     syncError: "usageEvents.syncError",
   },
-  billingSettings: { organizationId: "billingSettings.organizationId" },
+  billingSettings: { updatedAt: "billingSettings.updatedAt", organizationId: "billingSettings.organizationId" },
   overagePricing: { plan: "overagePricing.plan" },
   planLimits: { plan: "planLimits.plan" },
 }));
@@ -137,6 +137,18 @@ describe("PolarUsageService retry idempotency", () => {
     const spending = await polarUsageService.getSpendingStatus("org-1", { database, additionalSreUnits: 2 });
     expect(spending).toMatchObject({ currentSpendingCents: 85, isAtLimit: true });
     expect(mockDb.query.organization.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("scans recent cap edits without new usage", async () => {
+    mockDb.query.usageEvents.findMany.mockResolvedValue([]);
+    const where = jest.fn().mockResolvedValue([{ organizationId: "lowered-cap" }]);
+    mockDb.selectDistinct.mockReturnValue({ from: () => ({ leftJoin: () => ({ where }) }) });
+    await polarUsageService.syncPendingEvents();
+    const predicate = JSON.stringify(where.mock.calls);
+    expect(predicate).toContain("billingSettings.organizationId");
+    expect(predicate).toContain('"op":"gt","left":"billingSettings.updatedAt"');
+    expect(predicate).toContain('"op":"lte","left":"billingSettings.updatedAt"');
+    expect(usageNotificationService.checkAndNotify).toHaveBeenCalledWith("lowered-cap");
   });
 
   it("checks AI-credit-only organizations without ingesting a billable event", async () => {

@@ -74,6 +74,39 @@ suite('DbService.getLinkedTestsWithStatus (PostgreSQL)', () => {
       ...(metadata ? { metadata } : {}),
     } as never);
 
+  it('credits only the executed k6 test and ignores unknown membership', async () => {
+    const ctx = await seed();
+    const { db } = testDb;
+    await db
+      .update(schema.jobs)
+      .set({ jobType: 'k6' })
+      .where(eq(schema.jobs.id, ctx.job.id));
+    await db.insert(schema.testRequirements).values([
+      { testId: ctx.a.id, requirementId: ctx.requirement.id },
+      { testId: ctx.b.id, requirementId: ctx.requirement.id },
+    ]);
+    const [row] = await run(ctx, 'passed', '2026-01-01T00:00:00Z').returning();
+    const statuses = async () =>
+      Object.fromEntries(
+        (await service.getLinkedTestsWithStatus(ctx.requirement.id, 'org')).map(
+          (r) => [r.testId, r.status],
+        ),
+      );
+    expect(await statuses()).toEqual({ [ctx.a.id]: null, [ctx.b.id]: null });
+    await db.insert(schema.k6PerformanceRuns).values({
+      runId: row.id,
+      jobId: ctx.job.id,
+      testId: ctx.a.id,
+      projectId: ctx.project.id,
+      organizationId: ctx.project.organizationId,
+      status: 'passed',
+    });
+    expect(await statuses()).toEqual({
+      [ctx.a.id]: 'passed',
+      [ctx.b.id]: null,
+    });
+  });
+
   it('uses the per-test outcome of the latest run, so one failing test does not fail its siblings', async () => {
     const ctx = await seed();
     await testDb.db.insert(schema.testRequirements).values([

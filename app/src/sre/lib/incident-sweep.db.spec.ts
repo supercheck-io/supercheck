@@ -256,6 +256,17 @@ describe("recovery reconcile", () => {
     expect((await statusOf(id))[id]).toBe("resolved");
   });
 
+  it("leaves an incident a person opened from an alert that had already recovered", async () => {
+    const t = await tenant();
+    await setMonitor(t, "up", 10);
+    const id = await incident(t, { manual: true, alertMinutesAgo: 30, createdMinutesAgo: 1 });
+    expect(await reconcileRecoveries()).toBe(0);
+    expect((await statusOf(id))[id]).toBe("triggered");
+    // The alert ends all the same, so its service no longer counts it as firing.
+    const events = await mockDatabase.select({ status: schema.sreAlertEvents.status }).from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.projectId, t.projectId));
+    expect(events).toEqual([{ status: "resolved" }]);
+  });
+
   it("never touches declared, acknowledged or source-less incidents", async () => {
     const t = await tenant();
     await setMonitor(t, "up", 10);
@@ -264,6 +275,44 @@ describe("recovery reconcile", () => {
     const noSource = await incident(t, { withAlert: false, alertMinutesAgo: 30 });
     expect(await reconcileRecoveries()).toBe(0);
     expect(await statusOf(manual, acked, noSource)).toEqual({ [manual]: "triggered", [acked]: "triggered", [noSource]: "triggered" });
+  });
+
+  it.each(["single", "regional", "closed cycle"])("dates recovery to the third pass when opened mid-streak (%s)", async (mode) => {
+    const t = await tenant();
+    const multi = mode !== "single";
+    const times = [10, 7, 5, 1].map(minutesAgo);
+    await setMonitor(t, "up", 11, { recoveryThreshold: 3 });
+    const id = await incident(t, { manual: true, alertMinutesAgo: 30, createdMinutesAgo: 8 });
+    if (multi) {
+      await mockDatabase.update(schema.monitors).set({
+        config: { aggregatedAlertState: { consecutiveSuccessCount: 4 } } as never,
+      }).where(eq(schema.monitors.id, t.monitorId));
+    }
+    for (const [index, checkedAt] of times.entries()) {
+      const group = randomUUID();
+      const locations = multi ? ["us-east", "eu-central"] as const : ["us-east"] as const;
+      if (mode === "closed cycle") {
+        await mockDatabase.insert(schema.monitorCycles).values({
+          id: group, monitorId: t.monitorId, scheduledFor: checkedAt, deadlineAt: checkedAt,
+          expectedLocations: [...locations], strategy: "any", threshold: 1, status: "closed",
+          evaluation: {
+            previousStatus: index ? "up" : "down", currentStatus: "up", reason: "up", avgResponseTimeMs: 1,
+            observedAt: checkedAt.toISOString(),
+            alertState: { consecutiveSuccessCount: index + 1, consecutiveFailureCount: 0, alertsSentForFailure: 0, alertsSentForRecovery: 0 },
+          },
+        });
+      }
+      await mockDatabase.insert(schema.monitorResults).values(locations.map((location) => ({
+        monitorId: t.monitorId, location, executionGroupId: group,
+        // A late region must not move the time at which the cycle was judged.
+        checkedAt: mode === "closed cycle" && location === "eu-central" ? new Date(checkedAt.getTime() + 5000) : checkedAt,
+        status: "up" as const, isUp: true, consecutiveSuccessCount: index + 1,
+      })));
+    }
+    expect(await reconcileRecoveries()).toBe(1);
+    const [row] = await mockDatabase.select().from(schema.sreIncidents).where(eq(schema.sreIncidents.id, id));
+    expect(row.status).toBe("resolved");
+    expect(row.resolvedAt).toEqual(times[2]);
   });
 
   it("respects autoResolveIncident=false and a recovery threshold above 1 (resolves only once the streak is met)", async () => {
@@ -1052,6 +1101,19 @@ describe("an automatically resolved incident that a person reopened", () => {
       sourceRecovery: { sourceType: source, sourceId: source === "monitor" ? t.monitorId : t.jobId, recoveredAt: minutesAgo(9).toISOString() },
     });
     expect((await statusOf(id))[id]).toBe("investigating");
+  });
+
+  it("ignores a routine job pass after reopen until a fresh failure recovers", async () => {
+    const t = await tenant();
+    await jobRun(t, "failed", 30);
+    const id = await reopened(t, "job");
+    await jobRun(t, "passed", -1);
+    expect(await reconcileRecoveries()).toBe(0);
+    expect((await statusOf(id))[id]).toBe("investigating");
+    await jobRun(t, "failed", -2);
+    await jobRun(t, "passed", -3);
+    expect(await reconcileRecoveries()).toBe(1);
+    expect((await statusOf(id))[id]).toBe("resolved");
   });
 
   it("ends by itself once the check fails and recovers again", async () => {
