@@ -24,6 +24,7 @@ const mockAllow = { allowed: true, remaining: 1 };
 const mockTestLimit = jest.fn();
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkOnCallWriteRateLimit: jest.fn(async () => mockAllow), checkOnCallTestRateLimit: () => mockTestLimit() }));
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
+jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sent") }));
 
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
@@ -85,7 +86,7 @@ beforeEach(async () => {
   mockSubscribed.mockReset().mockResolvedValue(undefined);
   mockTestLimit.mockReset().mockResolvedValue(mockAllow);
   await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 day'`;
-  for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules"]) await client.unsafe(`DELETE FROM ${table}`);
+  for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "escalation_policies", "on_call_schedules", "mobile_devices", "session"]) await client.unsafe(`DELETE FROM ${table}`);
 });
 afterAll(async () => {
   await client?.end({ timeout: 5 });
@@ -99,6 +100,14 @@ async function incident() {
   const id = randomUUID();
   await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title, severity, status) VALUES (${id}, ${org}, ${project}, ${Math.floor(Math.random() * 1e6)}, 'Down', 'sev1', 'triggered')`;
   return id;
+}
+
+async function addPhone(userId: string, opts: { criticalAllowed?: boolean } = {}) {
+  const session = randomUUID();
+  await client`INSERT INTO session (id, token, user_id, expires_at, created_at, updated_at)
+    VALUES (${session}, ${randomUUID()}, ${userId}, ${new Date(Date.now() + 90 * 86_400_000).toISOString()}::timestamptz, now(), now())`;
+  await client`INSERT INTO mobile_devices (id, user_id, session_id, name, platform, push_token, critical_allowed)
+    VALUES (${randomUUID()}, ${userId}, ${session}, 'Phone', 'ios', ${`ExponentPushToken[${randomUUID().slice(0, 16)}]`}, ${opts.criticalAllowed ?? false})`;
 }
 
 describe("schedules", () => {
@@ -291,17 +300,53 @@ it("counts an acknowledgement that came after the last step, so slow answers do 
   expect(ok(await pageLog(actor())).stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: 40 });
 });
 
+it("counts a page once when it went out by email and by phone", async () => {
+  await addPhone(people.you);
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  const deliveries = await client`SELECT method, status FROM on_call_deliveries ORDER BY method`;
+  expect(deliveries.map((row) => `${row.method}:${row.status}`)).toEqual(["email:sent", "push:sent"]);
+  const log = ok(await pageLog(actor()));
+  expect(log.pages.every((page) => page.incident?.id === id)).toBe(true);
+  expect(log.stats.people).toEqual([{ id: people.you, name: "you", pages: 1, nightPages: expect.any(Number) }]);
+});
+
+it("lists people on call whose phone cannot wake them", async () => {
+  const { schedule } = ok(await createSchedule(actor(), weekly));
+  expect(schedule.noPhone.map((person) => person.name).sort()).toEqual(["sam", "you"]);
+  await addPhone(people.you, { criticalAllowed: true });
+  expect(ok(await getSchedule(actor(), schedule.id)).schedule.noPhone.map((person) => person.name)).toEqual(["sam"]);
+  await client`UPDATE mobile_devices SET critical_allowed = false`;
+  expect(ok(await getSchedule(actor(), schedule.id)).schedule.noPhone.map((person) => person.name).sort()).toEqual(["sam", "you"]);
+});
+
 describe("calendar", () => {
   const day = (n: number) => new Date(Date.now() + n * 86_400_000);
 
   it("shows past and future days with cover that ended long ago, and only to its own project", async () => {
     const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Calendar" }));
-    const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20).toISOString()}, ${day(-19).toISOString()}) RETURNING id`;
+    const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20).toISOString()}::timestamptz, ${day(-19).toISOString()}::timestamptz) RETURNING id`;
     const { shifts } = ok(await scheduleCalendar(actor("project_viewer"), schedule.id, { from: day(-25).toISOString(), to: day(30).toISOString() }));
     expect(shifts).toContainEqual(expect.objectContaining({ coverId: cover!.id, person: { id: people.sam, name: "sam" } }));
     expect(shifts.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(day(30).getTime() - 1000);
     expect(await scheduleCalendar(actor("project_admin", otherProject), schedule.id, { from: day(0), to: day(1) })).toMatchObject({ ok: false, code: "not_found" });
     ok(await deleteSchedule(actor(), schedule.id));
+  });
+
+  it("puts handovers at the schedule's own time across Berlin's clock change and on an Auckland schedule", async () => {
+    const { schedule: berlin } = ok(await createSchedule(actor(), { ...weekly, name: "Berlin" }));
+    const berlinHandovers = ok(await scheduleCalendar(actor("project_viewer"), berlin.id, { from: "2026-03-28T00:00:00.000Z", to: "2026-03-31T00:00:00.000Z" })).handovers;
+    expect(berlinHandovers.map((at) => at.toISOString())).toEqual([
+      "2026-03-28T08:00:00.000Z", "2026-03-29T07:00:00.000Z", "2026-03-30T07:00:00.000Z",
+    ]);
+    const { schedule: auckland } = ok(await createSchedule(actor(), {
+      name: "Auckland", timezone: "Pacific/Auckland", rotation: "daily", handoffTime: "09:00", memberIds: [people.you],
+    }));
+    const aucklandHandovers = ok(await scheduleCalendar(actor("project_viewer"), auckland.id, { from: "2026-04-03T00:00:00.000Z", to: "2026-04-07T00:00:00.000Z" })).handovers;
+    expect(aucklandHandovers.map((at) => at.toISOString())).toEqual([
+      "2026-04-03T20:00:00.000Z", "2026-04-04T21:00:00.000Z", "2026-04-05T21:00:00.000Z", "2026-04-06T21:00:00.000Z",
+    ]);
   });
 
   it.each([["no range", {}], ["the end first", { from: day(2), to: day(1) }], ["too many days", { from: day(0), to: day(63) }], ["a time far away", { from: "2099-01-01", to: "2099-01-02" }]])("refuses %s", async (_, range) => {

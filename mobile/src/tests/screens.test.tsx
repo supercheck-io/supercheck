@@ -6,6 +6,8 @@ import { Dimensions } from "react-native";
 import IncidentsScreen from "@/app/(tabs)/incidents";
 import RunsScreen from "@/app/(tabs)/runs";
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
+import OnCallScreen from "@/app/on-call";
+import ScheduleScreen from "@/app/schedule/[id]";
 import IncidentScreen from "@/app/incident/[id]";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
@@ -19,9 +21,10 @@ import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { alertHealth } from "@/lib/phone";
 import { setPreferences, startSession } from "@/lib/session";
-import type { Home, IncidentDetail, Permissions, Run } from "@/lib/types";
+import { shiftTime } from "@/lib/format";
+import type { Home, IncidentDetail, OnCall, Permissions, Paging, Run, ScheduleDetail } from "@/lib/types";
 
-const mockParams: { id: string } = { id: "i1" };
+const mockParams: { id: string; projectId?: string } = { id: "i1" };
 const mockRouter = { push: jest.fn(), replace: jest.fn(), navigate: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams, useFocusEffect: (effect: () => void) => mockUseEffect(effect, [effect]), Stack: { Screen: ({ options }: { options?: { headerRight?: () => ReactNode } }) => ((mockHeaderRight = options?.headerRight), null) } }));
 jest.mock("react-native-safe-area-context", () => jest.requireActual("react-native-safe-area-context/jest/mock").default);
@@ -79,6 +82,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPermission.mockResolvedValue({ granted: true, canAskAgain: true });
   mockParams.id = "i1";
+  delete mockParams.projectId;
   sent = [];
   mockResult = { success: true, runId: "r2" };
   mockHeaderRight = undefined;
@@ -89,7 +93,7 @@ beforeEach(() => {
       sent.push({ method: options.method, path, body: options.body ? JSON.parse(options.body) : undefined });
       return { ok: true, status: 200, text: async () => JSON.stringify(mockResult) };
     }
-    const body = answers[path];
+    const body = answers[path] ?? Object.entries(answers).find(([key]) => key.endsWith("*") && path.startsWith(key.slice(0, -1)))?.[1];
     return { ok: body !== undefined, status: body === undefined ? 404 : 200, text: async () => JSON.stringify(body ?? { error: "Not found" }) };
   });
 });
@@ -365,6 +369,235 @@ describe("Run", () => {
     // The first one is in the sheet, the other in the bar below.
     await fireEvent.press(screen.getAllByRole("button", { name: "Cancel run" })[0]!);
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/runs/r1/cancel", body: undefined }]));
+  });
+});
+
+const HOUR = 3_600_000;
+const DAY = 86_400_000;
+const iso = (date: Date) => date.toISOString();
+
+function scheduleData(change: Partial<OnCall["schedules"][number]> = {}): OnCall["schedules"][number] {
+  const now = Date.now();
+  const end = new Date(now);
+  end.setDate(end.getDate() + 3);
+  end.setHours(15, 0, 0, 0);
+  const endsAt = iso(end);
+  const startsAt = iso(new Date(now - HOUR));
+  return {
+    id: "s1",
+    name: "Payments",
+    timezone: "UTC",
+    onCallNow: { person: { id: "me", name: "Maya" }, startsAt, endsAt, cover: false },
+    next: null,
+    project: { id: "p1", name: "Storefront" },
+    canCover: true,
+    mine: [{ startsAt, endsAt, then: { id: "sam", name: "Sam" } }],
+    ...change,
+  };
+}
+
+function calendarData(person = { id: "me", name: "Maya" }, coverId: string | null = null) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const after = new Date(today);
+  after.setDate(after.getDate() + 2);
+  const shiftStart = iso(new Date(today.getTime() - HOUR));
+  const shiftEnd = iso(new Date(today.getTime() + 4 * DAY));
+  const schedule: ScheduleDetail = {
+    id: "s1",
+    name: "Payments",
+    timezone: "UTC",
+    members: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }],
+    covers: coverId ? [{ id: coverId, person, startsAt: shiftStart, endsAt: shiftEnd }] : [],
+    onCallNow: { person, startsAt: shiftStart, endsAt: shiftEnd, cover: Boolean(coverId) },
+    shifts: [{ person, startsAt: shiftStart, endsAt: shiftEnd, cover: Boolean(coverId) }],
+  };
+  return {
+    schedule,
+    calendar: { shifts: [{ person, startsAt: shiftStart, endsAt: shiftEnd, coverId, coveringFor: [] }], handovers: [] },
+    tomorrow,
+    after,
+    shiftEnd,
+  };
+}
+
+describe("On-call on the phone", () => {
+  it("shows the on-call row and a phone warning while on call on Home", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData()] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText(/^On call until /)).toBeTruthy();
+    expect(screen.getByText("Payments. Then Sam")).toBeTruthy();
+    expect(screen.getByText("You are on call. Fix it in Settings")).toBeTruthy();
+  });
+
+  it("shows a waiting incident from another project without saying all clear", async () => {
+    serve(ALL, {
+      "/api/mobile/on-call": {
+        waiting: [{ id: "i9", number: 9, title: "Payments failing", severity: "sev1", project: { id: "p2", name: "Billing" } }],
+        schedules: [],
+      },
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("Waiting for you: Payments failing")).toBeTruthy();
+    expect(screen.getByText("Storefront is working")).toBeTruthy();
+    expect(screen.getByText("The incident above is in another project.")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+  });
+
+  it("says nothing about on-call without a shift", async () => {
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("All clear")).toBeTruthy();
+    expect(screen.queryByText(/On call/)).toBeNull();
+    expect(screen.queryByText(/Waiting for you/)).toBeNull();
+  });
+
+  it("hands a shift over with the right times", async () => {
+    const data = scheduleData();
+    serve(ALL, {
+      "/api/mobile/on-call": { waiting: [], schedules: [data] },
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] },
+    });
+    await show(<OnCallScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over to Sam" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "sam", endsAt: data.onCallNow!.endsAt },
+    });
+    const body = sent[0]!.body as { startsAt: string };
+    expect(Math.abs(Date.parse(body.startsAt) - Date.now())).toBeLessThan(60_000);
+  });
+
+  it("offers to cover only one day of a longer shift in the calendar", async () => {
+    const { schedule, calendar, tomorrow, after } = calendarData();
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, {
+      "/api/on-call/schedules/s1": { schedule },
+      "/api/on-call/schedules/s1/calendar*": calendar,
+      "/api/on-call/people": { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] },
+    });
+    await show(<ScheduleScreen />);
+    const dayLabel = new RegExp(tomorrow.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }));
+    await fireEvent.press(await screen.findByRole("button", { name: dayLabel }));
+    expect(await screen.findByRole("button", { name: "Hand over" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Hand over" }));
+    expect(await screen.findByText(/^Only /)).toBeTruthy();
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Hand over to Sam" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "sam", startsAt: iso(tomorrow), endsAt: iso(after) },
+    });
+  });
+
+  it("takes over someone else's shift from the calendar", async () => {
+    const sam = { id: "sam", name: "Sam" };
+    const { schedule, calendar, shiftEnd } = calendarData(sam);
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Take over" }));
+    expect(await screen.findByText("Take over from Sam")).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: "Take over" });
+    await fireEvent.press(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: "POST",
+      path: "/api/on-call/schedules/s1/covers",
+      body: { userId: "me", endsAt: shiftEnd },
+    });
+  });
+
+  it("removes cover from the calendar", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(ALL, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    await show(<ScheduleScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Remove cover" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/api/on-call/schedules/s1/covers/c1", body: undefined }]));
+  });
+
+  it("shows no cover buttons without permission", async () => {
+    const { schedule, calendar } = calendarData({ id: "sam", name: "Sam" }, "c1");
+    mockParams.id = "s1";
+    mockParams.projectId = "p1";
+    serve(NONE, { "/api/on-call/schedules/s1": { schedule }, "/api/on-call/schedules/s1/calendar*": calendar });
+    const view = await show(<ScheduleScreen />);
+    await screen.findByText("Sam, cover");
+    for (const name of ["Hand over", "Take over", "Remove cover"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await view.unmount();
+
+    serve(NONE, { "/api/mobile/on-call": { waiting: [], schedules: [scheduleData({ canCover: false })] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText(/^On call until /)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hand over" })).toBeNull();
+  });
+
+  it("shows an error state and an empty state on the on-call screen", async () => {
+    serve(ALL, {});
+    const errored = await show(<OnCallScreen />);
+    expect(await screen.findByText("This could not be loaded")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await errored.unmount();
+
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [] } });
+    await show(<OnCallScreen />);
+    expect(await screen.findByText("You are not on call")).toBeTruthy();
+    expect(screen.getByText("When someone adds you to an on-call schedule, your shifts appear here.")).toBeTruthy();
+  });
+
+  it("shows who is being paged, passes to the next person and to someone else, and hides once acknowledged", async () => {
+    const nextAt = iso(new Date(Date.now() + 180_000));
+    const paging: { paging: Paging } = {
+      paging: { status: "paging", position: 1, pagedNow: { person: { id: "me", name: "Maya" }, channel: null }, next: { at: nextAt, type: "schedule", name: "Sam" } },
+    };
+    const people = { people: [{ id: "me", name: "Maya" }, { id: "sam", name: "Sam" }] };
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
+    const view = await show(<IncidentScreen />);
+    expect(await screen.findByText(/Alerting you\. Sam is next in \d+ min\./)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Pass to Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/paging", body: { action: "escalate", position: 1 } }]));
+    await view.unmount();
+
+    sent = [];
+    serve(ALL, { "/api/mobile/incidents/i1": incident(), "/api/sre/incidents/i1/paging": paging, "/api/on-call/people": people });
+    const second = await show(<IncidentScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: "Someone else" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Sam" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/sre/incidents/i1/paging", body: { action: "pass", userId: "sam" } }]));
+    await second.unmount();
+
+    sent = [];
+    serve(ALL, {
+      "/api/mobile/incidents/i1": incident({ displayStatus: "acknowledged", acknowledgedAt: now }),
+      "/api/sre/incidents/i1/paging": paging,
+    });
+    await show(<IncidentScreen />);
+    expect(await screen.findByText("Checkout fails")).toBeTruthy();
+    expect(screen.queryByText(/Alerting you/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pass to Sam" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Someone else" })).toBeNull();
+  });
+
+  it("names the schedule and time when signing out while on call", async () => {
+    const data = scheduleData();
+    const endsAt = data.mine[0]!.endsAt!;
+    serve(ALL, { "/api/mobile/on-call": { waiting: [], schedules: [data] } });
+    await show(<SettingsScreen />);
+    await fireEvent.press(await screen.findByRole("button", { name: /^Sign out/ }));
+    expect(await screen.findByText("Sign out while on call?")).toBeTruthy();
+    expect(screen.getByText(`You are on call for Payments until ${shiftTime(endsAt)}. This phone will not ring until you sign in again.`)).toBeTruthy();
   });
 });
 

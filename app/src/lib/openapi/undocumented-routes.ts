@@ -118,6 +118,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
       "/api/mobile/home",
       "/api/mobile/incidents/{id}",
       "/api/mobile/me",
+      "/api/mobile/on-call",
       "/api/mobile/runs/{id}",
     ],
   },

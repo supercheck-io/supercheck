@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { alertLine, buildOnCallNotice, buildPushMessage, deviceWants, inQuietHours, type AlertContent, type AlertDevice } from "./push-copy";
+import { alertLine, buildHandledMessage, buildOnCallNotice, buildPushMessage, deviceWants, inQuietHours, type AlertContent, type AlertDevice } from "./push-copy";
 
 const device = {
   id: "d", pushToken: "ExponentPushToken[abcdefghij]", platform: "ios", breakThrough: true, criticalAllowed: false, jobFailures: true, hideDetails: false,
@@ -65,6 +65,28 @@ it("follows the project's alert level and the job switch", () => {
   expect(deviceWants(level("high"), job)).toBe(true);
   expect(deviceWants({ ...device, jobFailures: false }, job)).toBe(false);
   expect(deviceWants({ ...device, pushToken: null }, incident)).toBe(false);
+});
+
+it("rings a page on severity 4 in quiet hours even with breakThrough off", () => {
+  const quiet = { ...device, quietHours: true, breakThrough: false, criticalAllowed: false };
+  expect(buildPushMessage(quiet, { ...minor, event: "paged" }, night)).toMatchObject({
+    channelId: "page", sound: "page_alarm.wav", interruptionLevel: "time-sensitive", priority: "high", ttl: 3600,
+  });
+});
+
+it("hides names on a handled message and keeps on-call notices out of the incident category", () => {
+  const handled = buildHandledMessage(
+    { ...device, hideDetails: true },
+    { id: "i", projectId: "p", title: "Checkout is down" },
+    { text: "Sam has it", hidden: "Someone has it" },
+  );
+  expect(handled).toMatchObject({ title: "Incident update", body: "Someone has it", channelId: "quiet", priority: "high", interruptionLevel: "passive" });
+  expect(JSON.stringify(handled)).not.toContain("Checkout");
+  expect(JSON.stringify(handled)).not.toContain("Sam");
+  const notice = buildOnCallNotice({ ...device, hideDetails: true }, { id: "s", projectId: "p", title: "You are on call now", body: "Until Monday", sound: "normal" }, noon);
+  expect(notice.categoryId).toBeUndefined();
+  expect(notice.data).toEqual({ kind: "on_call" });
+  expect(notice).toMatchObject({ channelId: "alerts", title: "You are on call now", body: "Open Supercheck to see when." });
 });
 
 it("puts text on one line, masks secrets and shortens it", () => {

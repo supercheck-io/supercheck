@@ -9,10 +9,11 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
+jest.mock("@/utils/auth", () => ({ auth: { api: {} } }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 jest.mock("@/lib/sentry-lazy", () => ({ reportProblem: jest.fn() }));
 const mockSend = jest.fn();
-jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(...a) }));
+jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(...a), ringAgain: jest.fn(), sendHandled: jest.fn() }));
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
@@ -105,7 +106,7 @@ beforeEach(async () => {
   jest.mocked(reportProblem).mockClear();
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "sre_services", "escalation_policies", "on_call_schedules", "maintenance_windows", "sre_alert_events"]) await client.unsafe(`DELETE FROM ${table}`);
   await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour', deletion_requested_at = NULL WHERE id = ${org}`;
-  await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
+  await client`UPDATE projects SET status = 'active' WHERE id IN (${project}, ${otherProject})`;
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
 });
 
@@ -787,7 +788,7 @@ describe("shift notices", () => {
     await onCallTick();
     for (let i = 0; i < 3; i += 1) {
       const cover = randomUUID();
-      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${cover}, ${id}, ${people.priya}, now() - interval '1 minute', now() + interval '2 days')`;
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at, created_by_user_id) VALUES (${cover}, ${id}, ${people.priya}, now() - interval '1 minute', now() + interval '2 days', ${people.priya})`;
       await again();
       await client`DELETE FROM on_call_overrides WHERE id = ${cover}`;
       await again();

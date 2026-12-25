@@ -238,14 +238,16 @@ async function claimRing(): Promise<Delivery | undefined> {
   return claimed;
 }
 
-/** Claims a person whose phones still show a page nobody has to answer any more, over all steps they were paged in. Told once: missing it leaves an old alert, never a sound. */
+/** Claims a person whose phones still show a page nobody has to answer any more, over all steps they were paged in. Told once: missing it leaves an old alert, never a sound. Locks the run first, like every other step, so two senders cannot wait for each other. */
 async function claimHandled() {
   const rows = await db.execute<{ organization_id: string; project_id: string; run_id: string; user_id: string | null }>(sql`
-    WITH due AS (
-      SELECT d.id, d.run_id, d.user_id FROM on_call_deliveries d
-      WHERE d.ring_at IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)} LIMIT 1 FOR UPDATE SKIP LOCKED)
-    UPDATE on_call_deliveries d SET ring_at = NULL FROM due
-    WHERE d.id = due.id OR (d.run_id = due.run_id AND d.user_id = due.user_id AND d.ring_at IS NOT NULL)
+    WITH run AS (
+      SELECT done.id FROM on_call_runs done
+      WHERE EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = done.id AND d.ring_at IS NOT NULL) AND NOT ${runStillNeeded(sql`done.id`)}
+      LIMIT 1 FOR UPDATE SKIP LOCKED)
+    UPDATE on_call_deliveries d SET ring_at = NULL FROM run
+    WHERE d.run_id = run.id AND d.ring_at IS NOT NULL
+      AND d.user_id IS NOT DISTINCT FROM (SELECT x.user_id FROM on_call_deliveries x WHERE x.run_id = run.id AND x.ring_at IS NOT NULL ORDER BY x.id LIMIT 1)
     RETURNING d.organization_id, d.project_id, d.run_id, d.user_id`);
   const [row] = rows;
   return row && { organizationId: row.organization_id, projectId: row.project_id, runId: row.run_id, userId: row.user_id };

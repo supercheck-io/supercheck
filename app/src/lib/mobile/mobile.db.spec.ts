@@ -256,6 +256,31 @@ async function addIncident(values: Partial<typeof schema.sreIncidents.$inferInse
   return row;
 }
 
+async function addOnCallPolicy(targetUserId = owner) {
+  await mockDatabase.update(schema.organization).set({ onCallEnabledAt: new Date(Date.now() - 3_600_000) }).where(eq(schema.organization.id, org.id));
+  const [policy] = await mockDatabase.insert(schema.escalationPolicies).values({
+    organizationId: org.id, projectId: org.projectId, name: randomUUID(), repeatCount: 0,
+    steps: [{ targetType: "user", targetId: targetUserId, waitMinutes: 5 }],
+  }).returning();
+  await mockDatabase.insert(schema.notificationPolicies).values({
+    organizationId: org.id, projectId: org.projectId, escalationPolicyId: policy.id, escalationPolicySince: new Date(Date.now() - 3_600_000),
+  });
+  return policy;
+}
+
+async function addOnCallRun(incident: typeof schema.sreIncidents.$inferSelect, pagedUserId: string) {
+  const runId = randomUUID();
+  await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count, status, position, next_step_at)
+    SELECT ${runId}, ${org.id}, ${org.projectId}, id, coalesce(reopened_at, created_at),
+      ${JSON.stringify([{ targetType: "user", targetId: pagedUserId, waitMinutes: 5 }])}::text::jsonb, 0, 'paging', 1, now() + interval '5 minutes'
+    FROM sre_incidents WHERE id = ${incident.id}`;
+  await mockDatabase.insert(schema.onCallDeliveries).values({
+    organizationId: org.id, projectId: org.projectId, kind: "page", runId, position: 0, userId: pagedUserId, method: "push", status: "sent",
+    sentAt: new Date(), ringAt: new Date(Date.now() + 50_000),
+  });
+  return runId;
+}
+
 describe("incident alerts", () => {
   const push = (incidentId: string, event: string, extra = {}) => ({ eventId: randomUUID(), incidentId, organizationId: org.id, projectId: org.projectId, event, ...extra });
 
@@ -475,6 +500,54 @@ describe("incident alerts", () => {
     expect(sentTo().slice(1).map((message) => message.to)).toEqual([other.device.pushToken]);
     await deliverIncidentPush(push(incident.id, "unacknowledged"), new Date(Date.now() + 5 * 60_000));
     expect(sentTo().slice(2).map((message) => message.to).sort()).toEqual([paged.device.pushToken, other.device.pushToken].sort());
+  });
+
+  it("keeps other members on the alerts channel while on-call pages them, even for SEV1", async () => {
+    await addPhone(owner);
+    const viewerPhone = await addPhone(viewer);
+    const incident = await addIncident({ severity: "sev1" });
+    await addOnCallRun(incident, owner);
+    await deliverIncidentPush(push(incident.id, "created"));
+    expect(sentTo()).toEqual([expect.objectContaining({ to: viewerPhone.device.pushToken, channelId: "alerts" })]);
+  });
+
+  it("keeps other members on the alerts channel when on-call is about to page, even for SEV1", async () => {
+    await addPhone(owner);
+    await addPhone(viewer);
+    const incident = await addIncident({ severity: "sev1" });
+    await addOnCallPolicy();
+    await deliverIncidentPush(push(incident.id, "created"));
+    expect(sentTo()).toHaveLength(2);
+    expect(sentTo().every((message) => message.channelId === "alerts")).toBe(true);
+  });
+
+  it("keeps SEV1 urgent when on-call is not paging", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ severity: "sev1" });
+    await deliverIncidentPush(push(incident.id, "created"));
+    expect(sentTo()).toEqual([expect.objectContaining({ channelId: "urgent" })]);
+  });
+
+  it("only lists other incident events for a phone paged in this open period, and alerts it again after a reopen", async () => {
+    const ownerPhone = await addPhone(owner);
+    const viewerPhone = await addPhone(viewer);
+    const incident = await addIncident({ severity: "sev2" });
+    await addOnCallRun(incident, owner);
+    await deliverIncidentPush(push(incident.id, "unacknowledged"));
+    expect(sentTo().map((message) => message.to)).toEqual([viewerPhone.device.pushToken]);
+    const alerts = await mockDatabase.select().from(schema.mobileAlerts);
+    expect(alerts.find((row) => row.userId === owner)).toMatchObject({ event: "unacknowledged", pushedAt: null });
+    await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date() }).where(eq(schema.sreIncidents.id, incident.id));
+    await deliverIncidentPush(push(incident.id, "reopened"));
+    expect(sentTo().slice(1).map((message) => message.to).sort()).toEqual([ownerPhone.device.pushToken, viewerPhone.device.pushToken].sort());
+  });
+
+  it("keeps the assigned event urgent for the assignee even while on-call is paging", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ severity: "sev1", assigneeUserId: owner });
+    await addOnCallPolicy();
+    await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: owner, actorUserId: viewer }));
+    expect(sentTo()).toEqual([expect.objectContaining({ channelId: "urgent" })]);
   });
 
   it("calls a test alert a test, also on a phone that hides details", async () => {
