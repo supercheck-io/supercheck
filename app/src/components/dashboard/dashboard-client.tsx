@@ -182,7 +182,7 @@ function ChartEmpty({ icon, message }: { icon: React.ReactNode; message: string 
 }
 
 /** Chart rows share the remaining viewport height on desktop so the page never scrolls. */
-const rowClass = "grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]";
+const rowClass = "grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]";
 
 const mutedIcon = "h-4 w-4 text-muted-foreground";
 

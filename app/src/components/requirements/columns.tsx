@@ -281,6 +281,9 @@ export const columns: ColumnDef<Requirement>[] = [
                 </div>
             );
         },
+        // Listed from low to high.
+        sortingFn: (a, b) =>
+          priorities.findIndex((p) => p.value === a.original.priority) - priorities.findIndex((p) => p.value === b.original.priority),
         filterFn: (row, id, value) => {
             return value.includes(row.getValue(id));
         },
