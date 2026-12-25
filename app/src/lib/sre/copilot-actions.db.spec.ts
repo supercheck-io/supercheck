@@ -170,6 +170,15 @@ it("reports a refused change as failed, with the MCP message", async () => {
   expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "failed", outcome: "You cannot do this in this project" }));
 });
 
+it("answers not found when the chat, and the action with it, is deleted while the action runs", async () => {
+  const { actionId } = await proposeCopilotAction(ctx(), conversation, "acknowledge_incident", { id: incident });
+  mockHandler.mockImplementation(async () => {
+    await client`DELETE FROM sre_copilot_actions WHERE id = ${actionId}`;
+    return { structuredContent: { changed: true } };
+  });
+  await expect(decideCopilotAction(ctx(), actionId, "confirm")).rejects.toMatchObject({ code: "not_found" });
+});
+
 it("applies the MCP tool's own argument limits before running it", async () => {
   const { actionId } = await proposeCopilotAction(ctx(), conversation, "resolve_incident", { id: incident, resolutionSummary: "longer than ten characters" });
   expect(await decideCopilotAction(ctx(), actionId, "confirm")).toEqual(expect.objectContaining({ status: "failed" }));
