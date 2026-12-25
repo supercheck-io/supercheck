@@ -863,10 +863,36 @@ describe("watchers, policy and fallback", () => {
   it("counts an email channel as delivered when only one of its addresses fails, so the others do not get it again", async () => {
     mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false });
     mockPolicyProviders.mockResolvedValue([{ id: "p9", type: "email", projectId: "project-1", config: { emails: "ops@example.com,gone@example.com" } }]);
-    sendEmailToMultiple.mockResolvedValue({ sentCount: 1, failedAddresses: ["gone@example.com"], errors: {} });
+    sendEmailToMultiple
+      .mockResolvedValueOnce({ sentCount: 1, failedAddresses: ["gone@example.com"], errors: {} })
+      .mockResolvedValue({ sentCount: 0, failedAddresses: ["gone@example.com"], errors: {} });
     selectQueue.push([{ ...incident, assigneeUserId: null }], [], []);
     expect(await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null, actorUserId: null })).toBe(true);
     expect(JSON.stringify(inserted)).toContain('"ok":true');
+    // The connection may only have dropped, so the failed address is tried once more, and nobody else.
+    expect(sendEmailToMultiple.mock.calls.map(([mail]) => mail.recipients)).toEqual([["ops@example.com", "gone@example.com"], ["gone@example.com"]]);
+  });
+
+  it.each(["participant", "watcher", "admin"])("lets the next event email a %s whose address failed, and nobody who got this one", async (who) => {
+    const failed = `${who}@example.com`;
+    sendEmailToMultiple.mockImplementation(async ({ recipients }: { recipients: string[] }) => ({
+      sentCount: recipients.filter((r) => r !== failed).length,
+      failedAddresses: recipients.filter((r) => r === failed),
+      errors: {},
+    }));
+    if (who === "admin") {
+      mockAdmins.mockResolvedValue([{ id: "admin", email: failed }, { id: "other", email: "other@example.com" }]);
+      // Reopened by a monitor whose own alert reached nobody.
+      selectQueue.push([{ ...incident, assigneeUserId: null }], [{ sourceType: "monitor", sourceId: "mon-1", dedupKey: "monitor:mon-1:monitor_failure" }], [{ outageKey: "o-3", runId: null }], [], []);
+      await notifyIncidentEvent({ ...base, event: "reopened", automatic: true, actorUserId: null, assigneeUserId: null, triggerAlertHistoryId: "018f0000-0000-7000-8000-0000000000a3" });
+    } else {
+      mockWatchers.mockResolvedValue([{ id: "watcher", email: "watcher@example.com" }]);
+      selectQueue.push([incident], [{ id: "assignee", name: "Ada", email: "participant@example.com" }], []);
+      await notifyIncidentEvent({ ...base, event: "commented", actorUserId: null, assigneeUserId: null });
+    }
+    await new Promise(setImmediate);
+    const id = who === "participant" ? "assignee" : who;
+    expect(redisDel.mock.calls).toEqual([[expect.stringMatching(new RegExp(`:${id}$`))]]);
   });
 
   it("does not record an email channel as delivered when every address was skipped", async () => {
