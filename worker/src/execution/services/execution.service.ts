@@ -31,6 +31,7 @@ import {
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { limitLiveOutput } from '../../common/utils/live-output-limit';
+import { parseRunJson } from '../../common/utils/run-json';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
   ExecutionAdmissionService,
@@ -1500,7 +1501,8 @@ export class ExecutionService implements OnModuleDestroy {
         } else {
           // Name the failing tests and their errors from the report, so `run get` says why without opening it. The
           // summary line is missing when the runner's output could not be read, or only in part.
-          const summary = execResult.stdout?.match(/(\d+ failed)/)?.[1];
+          // The lookbehind starts one match per number: without it a very long one blocks the worker for minutes.
+          const summary = execResult.stdout?.match(/(?<!\d)(\d+ failed)/)?.[1];
           const failures = await this.playwrightFailures(
             extractedReportsDir,
             runtimeEnvOverrides,
@@ -1554,11 +1556,8 @@ export class ExecutionService implements OnModuleDestroy {
   private async loadPlaywrightReport(
     extractedReportsDir: string,
   ): Promise<PlaywrightReport> {
-    return JSON.parse(
-      await fs.readFile(
-        path.join(extractedReportsDir, 'results.json'),
-        'utf-8',
-      ),
+    return parseRunJson(
+      await fs.readFile(path.join(extractedReportsDir, 'results.json')),
     ) as PlaywrightReport;
   }
 

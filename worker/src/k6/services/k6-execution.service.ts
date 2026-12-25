@@ -19,6 +19,7 @@ import {
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { limitLiveOutput } from '../../common/utils/live-output-limit';
+import { parseRunJson } from '../../common/utils/run-json';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { execa } from 'execa';
@@ -661,8 +662,10 @@ export class K6ExecutionService {
       }
       let summary: Record<string, unknown> | null = null;
       try {
-        const summaryContent = await fs.readFile(summaryPath, 'utf8');
-        summary = JSON.parse(summaryContent) as Record<string, unknown>;
+        summary = parseRunJson(await fs.readFile(summaryPath)) as Record<
+          string,
+          unknown
+        >;
       } catch (error) {
         // A JSON parse error quotes the customer-produced summary.
         this.logger.warn(

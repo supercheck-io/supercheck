@@ -43,6 +43,7 @@ import {
   EXECUTION_QUOTA_ERROR,
   CLUSTER_UNAVAILABLE_ERROR,
 } from '../../common/security/container-executor.service';
+import { MAX_RUN_JSON_VALUES } from '../../common/utils/run-json';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Mock execa
@@ -1987,13 +1988,26 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it('logs summary.json parse text only on a [run-output] line', async () => {
+    it.each<[string, () => string | Buffer, string, string]>([
+      [
+        'logs summary.json parse text only on a [run-output] line',
+        () => 'Welcome John Smith',
+        'SyntaxError',
+        'Welcome',
+      ],
+      [
+        'refuses a summary.json that a script filled with entries',
+        () => Buffer.from(`[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]`),
+        'Error',
+        'too many entries',
+      ],
+    ])('%s', async (_name, summary, errorName, reason) => {
       const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       // Earlier tests can leave queued readFile results behind.
       fs.readFile.mockReset();
-      fs.readFile.mockResolvedValue('Welcome John Smith');
+      fs.readFile.mockResolvedValue(summary());
       fs.rename = jest.fn().mockResolvedValue(undefined);
       fs.copyFile = jest.fn().mockResolvedValue(undefined);
       Object.assign(mockS3Service, {
@@ -2038,9 +2052,9 @@ describe('K6ExecutionService', () => {
           .catch(() => undefined);
         const lines = warnSpy.mock.calls.map(([m]) => String(m));
         expect(lines).toContain(
-          '[run-1] Failed to read summary.json (SyntaxError)',
+          `[run-1] Failed to read summary.json (${errorName})`,
         );
-        const quoting = lines.filter((l) => l.includes('Welcome'));
+        const quoting = lines.filter((l) => l.includes(reason));
         expect(quoting).toHaveLength(1);
         expect(quoting[0].startsWith('[run-output] [run-1]')).toBe(true);
       } finally {

@@ -17,6 +17,7 @@ import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
+import { MAX_RUN_JSON_VALUES } from '../../common/utils/run-json';
 import { redactConsoleText } from '../../common/utils/secret-stream';
 import { ExecutionService } from './execution.service';
 
@@ -620,6 +621,16 @@ describe('ExecutionService per-test statuses for job runs', () => {
       pad: 'x'.repeat(1024 * 1024),
     });
     await expect(read()).resolves.toEqual({ [A]: 'passed' });
+  });
+
+  it('refuses a results.json that a script filled with entries, instead of loading gigabytes', async () => {
+    writeFileSync(
+      path.join(directory, 'results.json'),
+      `{"status":"passed","pad":[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]}`,
+    );
+    await expect(
+      service['evaluatePlaywrightReport'](directory),
+    ).resolves.toEqual({ hasFailures: true, foundReport: false });
   });
 });
 
