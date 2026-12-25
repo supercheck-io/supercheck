@@ -447,8 +447,8 @@ async function publishItem(item: CreateItem, deps: RunnerDeps, lookup: Lookup): 
   const created = deps.getCreated();
   const id = created.statuspage;
   if (!id) return { status: "skipped", note: "The status page was not created" };
-  if (created[item.key]) return { status: "adopted", note: "The page was already there, so this was not changed" };
   if (!(await listStatusPages(deps, lookup)).some((p) => p.id === id)) return { status: "skipped", note: "The status page was deleted" };
+  if (created[item.key]) return { status: "adopted", note: "The page was already there, so this was not changed" };
   const published = await deps.publishStatusPage(id);
   if (!published.success) return { status: "failed", error: `The page is still a draft: ${published.message ?? "publishing failed"}` };
   await deps.recordCreated(item.key, id);

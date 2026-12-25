@@ -105,28 +105,31 @@ function parseSignal(line: string, pages: Set<string>): Signal | undefined {
 }
 
 // What Resume answers in place of the handler: Cancel (undefined), or OK with a plain text.
-// Only the test itself can run a handler that decides or computes something.
-function parseDialogAnswer(handler: acorn.Node): DialogSignal['accept'] {
-  const answers: acorn.CallExpression[] = [];
-  let decides = false;
-  const decision = () => { decides = true; };
-  walk.simple(handler, {
-    CallExpression(call) {
-      if (call.callee.type === 'MemberExpression' && call.callee.property.type === 'Identifier' && ['accept', 'dismiss'].includes(call.callee.property.name))
-        answers.push(call);
-    },
-    IfStatement: decision,
-    ConditionalExpression: decision,
-    LogicalExpression: decision,
-    SwitchStatement: decision,
-  });
-
-  const accept = answers.find(({ callee }) => ((callee as acorn.MemberExpression).property as acorn.Identifier).name === 'accept');
-  if (!accept)
-    return undefined;
-  const [text] = accept.arguments;
-  if (decides || answers.length > 1)
+// Only the test itself can run a handler that does more than log and answer once.
+function parseDialogAnswer(statement: any): DialogSignal['accept'] {
+  const handler = statement.expression.arguments?.[1];
+  if (!handler?.body)
     return { unsupported: true };
+  let answer: { method: string, text: any } | undefined;
+  for (const line of handler.body.type === 'BlockStatement' ? handler.body.body : [handler.body]) {
+    let call = line.type === 'ExpressionStatement' ? line.expression : line;
+    if (call.type === 'AwaitExpression')
+      call = call.argument;
+    if (call.callee?.property?.name === 'catch')
+      call = call.callee.object;
+    if (call.type !== 'CallExpression')
+      return { unsupported: true };
+    if (call.callee.object?.name === 'console')
+      continue;
+    const method = call.callee.property?.name;
+    if (answer || !['accept', 'dismiss'].includes(method))
+      return { unsupported: true };
+    answer = { method, text: call.arguments[0] };
+  }
+
+  if (answer?.method !== 'accept')
+    return undefined;
+  const { text } = answer;
   if (!text)
     return {};
   if (text.type === 'Literal' && typeof text.value === 'string')

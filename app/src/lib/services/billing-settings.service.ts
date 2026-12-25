@@ -182,8 +182,17 @@ class BillingSettingsService {
       if (enabled && (cents === null || cents <= 0)) {
         throw new BillingSettingsValidationError("A positive monthly spending limit is required when spending limits are enabled");
       }
+      // Older app versions stored spending alerts without their cap (-1 to -3), which would mute a changed cap.
+      const sent = current.notificationsSentThisPeriod ?? [];
+      const kept = sent.filter((key) => key < -3 || key > -1);
+      const oldCap = kept.length < sent.length
+        ? (await this.getEffectiveSpendingLimit(organizationId, tx)).limitCents : undefined;
       const [updated] = await tx.update(billingSettings).set(updateData)
         .where(eq(billingSettings.organizationId, organizationId)).returning();
+      if (oldCap !== undefined && oldCap !== (await this.getEffectiveSpendingLimit(organizationId, tx)).limitCents) {
+        await tx.update(billingSettings).set({ notificationsSentThisPeriod: kept })
+          .where(eq(billingSettings.organizationId, organizationId));
+      }
       return this.formatSettings(updated);
     });
   }

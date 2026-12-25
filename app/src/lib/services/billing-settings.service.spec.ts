@@ -152,6 +152,25 @@ describe("BillingSettingsService notification keys", () => {
     else expect(written).not.toHaveProperty("spendingLimitSource");
   });
 
+  it.each([
+    ["a new amount", { monthlySpendingLimitCents: 20_000 }, [80, -200001]],
+    ["the same amount saved again", { monthlySpendingLimitCents: 5_000 }, undefined],
+  ])("forgets alerts stored without a cap only when the cap changes: %s", async (_name, updates, kept) => {
+    let row = { spendingLimitSource: "custom", enableSpendingLimit: true, monthlySpendingLimitCents: 5_000, notificationsSentThisPeriod: [-1, -2, -3, 80, -200001] };
+    (db.query.billingSettings.findFirst as jest.Mock).mockImplementation(async () => row);
+    const set = jest.fn((patch: object) => {
+      row = { ...row, ...patch };
+      return { where: () => ({ returning: async () => [row] }) };
+    });
+    (db.transaction as jest.Mock).mockImplementation(async (callback) => callback({
+      select: () => ({ from: () => ({ where: () => ({ for: async () => [row] }) }) }),
+      update: () => ({ set }),
+      query: { ...db.query, organization: { findFirst: async () => ({ subscriptionPlan: null }) } },
+    }));
+    await billingSettingsService.updateSettings("org_123", updates);
+    expect(row.notificationsSentThisPeriod).toEqual(kept ?? [-1, -2, -3, 80, -200001]);
+  });
+
   it("does not let a Playwright threshold suppress K6, AI or SRE alerts", async () => {
     (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue({
       notificationsSentThisPeriod: [80],

@@ -1200,6 +1200,7 @@ export class ExecutionService implements OnModuleDestroy {
                 ...Object.fromEntries(notRun.map((ts) => [ts.id, 'failed'])),
               }
             : testStatuses,
+          testsNotRun: someNotRun ? notRun.map((ts) => ts.id) : [],
           testRetries,
         })
         .catch((err: unknown) =>
