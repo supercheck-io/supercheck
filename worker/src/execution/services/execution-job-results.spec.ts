@@ -271,6 +271,18 @@ describe('Playwright job results', () => {
     });
   });
 
+  it.each([
+    ['12 failed', `12 failed. ${REPORT_UNREADABLE_ERROR}`],
+    ['done', REPORT_UNREADABLE_ERROR],
+  ])(
+    'says that the report cannot be read when tests failed too (output: %s)',
+    async (stdout, error) => {
+      const result = await runJob('{"status":"failed"', { stdout });
+      expect(result).toMatchObject({ success: false, error });
+      expect(result.results.map((r) => r.error)).toEqual([error, error]);
+    },
+  );
+
   it('keeps the failure of another test as the reason of the run', async () => {
     const result = await runJob(
       { suites: [spec('001-a.spec.ts', 'failed')] },

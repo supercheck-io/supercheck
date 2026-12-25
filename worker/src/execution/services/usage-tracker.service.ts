@@ -18,6 +18,7 @@ import { liveMonitor } from '../../db/deletion-visibility';
 import * as schema from '../../db/schema';
 import { DB_PROVIDER_TOKEN } from './db.service';
 import { resolveSpendingLimit } from './spending-limit';
+import { closedAsStalled } from './run-callback';
 import {
   ExecutionUsageCompletion,
   ExecutionUsageTransaction,
@@ -280,7 +281,8 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
         eq(schema.executionUsageReceipts.runId, runId),
       ),
     });
-    if (!receipt) return false;
+    // No receipt on purpose: the run was closed as stalled, so it is not counted here either.
+    if (!receipt) return closedAsStalled(this.db);
     await this.settleExecutionReceipt(receipt.id);
     return true;
   }

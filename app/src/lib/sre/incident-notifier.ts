@@ -136,6 +136,8 @@ function eventKey(input: IncidentNotifyInput) {
   return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.commanderUserId ?? input.assigneeUserId ?? ""}`;
 }
 
+const RELEASE_SCRIPT = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
 /** When every provider failed, the event was never announced; free the key so a retry can send. Never awaited: without
  * Redis the client queues the command and runs it once Redis is back. */
 async function releaseEvent(input: IncidentNotifyInput, token: string) {
@@ -146,7 +148,7 @@ async function releaseEvent(input: IncidentNotifyInput, token: string) {
       const redis = await getRedisConnection();
       // Compare-and-delete: never free a key another invocation has since claimed (so retrying is safe).
       await redis.eval(
-        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        RELEASE_SCRIPT,
         1,
         eventKey(input),
         token,
@@ -250,26 +252,38 @@ function plainText(message: Message) {
   return `${message.text}\n\n${facts}\n\n${message.url}`;
 }
 
-/** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not). */
-async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS): Promise<number> {
+/** Sends in batches of MAX_EMAIL_RECIPIENTS so nobody who was throttled-in is silently dropped; `max` bounds the total. Resolves how many addresses were accepted (skipped undeliverable ones are not) and which ones failed. */
+async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL_RECIPIENTS): Promise<{ accepted: number; failed: string[] }> {
   const all = [...new Set(recipients.map((r) => r.trim()).filter(Boolean))];
   if (all.length > max) {
     logger.warn({ recipients: all.length, max }, "Incident email recipient list truncated");
   }
   const unique = all.slice(0, max);
-  if (unique.length === 0) return 0;
-  let failures = 0;
+  if (unique.length === 0) return { accepted: 0, failed: [] };
+  let failed: string[] = [];
   let accepted = 0;
   for (let index = 0; index < unique.length; index += MAX_EMAIL_RECIPIENTS) {
     const batch = await sendEmailBatch(unique.slice(index, index + MAX_EMAIL_RECIPIENTS), message);
-    failures += batch.failed;
+    failed.push(...batch.failed);
     accepted += batch.accepted;
   }
-  if (failures > 0) throw new Error(`email failed for ${failures}/${unique.length} recipient(s)`);
-  return accepted;
+  if (failed.length > 0) {
+    // A caller that sees an error sends again, also to everyone who already has the email. So once somebody has it, only
+    // the others are tried again, and only once: a dropped connection fails every address after it.
+    if (accepted === 0) throw new Error(`email failed for ${failed.length}/${unique.length} recipient(s)`);
+    const missed = failed;
+    failed = [];
+    for (let index = 0; index < missed.length; index += MAX_EMAIL_RECIPIENTS) {
+      const batch = await sendEmailBatch(missed.slice(index, index + MAX_EMAIL_RECIPIENTS), message);
+      failed.push(...batch.failed);
+      accepted += batch.accepted;
+    }
+    if (failed.length > 0) logger.warn({ incidentId: message.incident.id }, `Incident email failed for ${failed.length}/${unique.length} recipient(s)`);
+  }
+  return { accepted, failed };
 }
 
-async function sendEmailBatch(unique: string[], message: Message): Promise<{ failed: number; accepted: number }> {
+async function sendEmailBatch(unique: string[], message: Message): Promise<{ failed: string[]; accepted: number }> {
   let rendered: { subject: string; html: string; text: string };
   try {
     rendered = await renderIncidentUpdateEmail({
@@ -305,7 +319,7 @@ async function sendEmailBatch(unique: string[], message: Message): Promise<{ fai
     };
   }
   const result = await EmailService.getInstance().sendEmailToMultiple({ recipients: unique, ...rendered });
-  return { failed: result.failedAddresses.length, accepted: result.sentCount };
+  return { failed: result.failedAddresses, accepted: result.sentCount };
 }
 
 const TEAMS_COLOR: Partial<Record<IncidentNotifyEvent, string>> = {
@@ -326,7 +340,7 @@ async function sendToProvider(
   switch (provider.type) {
     case "email":
       // All addresses skipped as undeliverable: nothing went out, so not delivered.
-      return (await sendEmail(String(config.emails ?? "").split(","), message)) > 0;
+      return (await sendEmail(String(config.emails ?? "").split(","), message)).accepted > 0;
     case "slack":
       await post(String(config.webhookUrl), {
         text: escapeSlack(`${message.headline}: ${heading}`),
@@ -417,6 +431,7 @@ async function participantEmails(
   input: IncidentNotifyInput,
   participantIds: string[],
   person: (id?: string | null) => { email: string } | undefined,
+  token: string,
 ) {
   if (participantIds.length === 0) return { emails: [], claimed: [] };
   try {
@@ -429,7 +444,7 @@ async function participantEmails(
       const email = person(id)?.email;
       if (!email || !(await isAssignableUser(input.organizationId, input.projectId, id))) continue;
       if (throttled) {
-        if (!(await claimRecipient(input, id))) continue;
+        if (!(await claimRecipient(input, id, token))) continue;
         claimed.push(id);
       }
       emails.push(email);
@@ -453,22 +468,23 @@ function recipientKey(input: IncidentNotifyInput, userId: string) {
   return `supercheck:sre:incident-email:${input.incidentId}:${input.event}:${userId}`;
 }
 
-async function claimRecipient(input: IncidentNotifyInput, userId: string) {
+async function claimRecipient(input: IncidentNotifyInput, userId: string, token: string) {
   try {
     const redis = await getRedisConnection();
     const ttl = PEOPLE_ONLY_EVENTS.includes(input.event) ? BURST_EVENT_TTL_SECONDS : DEDUPE_TTL_SECONDS;
-    return (await withRedisDeadline(redis, () => redis.set(recipientKey(input, userId), "1", "EX", ttl, "NX"))) === "OK";
+    return (await withRedisDeadline(redis, () => redis.set(recipientKey(input, userId), token, "EX", ttl, "NX"))) === "OK";
   } catch {
     return true;
   }
 }
 
 /** A failed send must not use up the window, or the next event would be suppressed too. Never awaited, like releaseEvent. */
-async function releaseRecipients(input: IncidentNotifyInput, userIds: string[]) {
+async function releaseRecipients(input: IncidentNotifyInput, userIds: string[], token: string) {
   if (userIds.length === 0) return;
   try {
     const redis = await getRedisConnection();
-    await redis.del(...userIds.map((id) => recipientKey(input, id)));
+    // Compare-and-delete: this claim may have expired during a slow send, and the key be someone else's by now.
+    await Promise.all(userIds.map((id) => redis.eval(RELEASE_SCRIPT, 1, recipientKey(input, id), token)));
   } catch {
     // Best effort; the claim expires on its own.
   }
@@ -559,6 +575,8 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
   let attempted = 0;
   let sent = 0;
   let claim: string | null = null;
+  // Marks the per-person claims of this call.
+  const token = randomUUID();
   try {
     claim = await claimEvent(input);
     if (claim === null) {
@@ -658,7 +676,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const claimedWatchers: string[] = [];
     for (const watcher of watcherCandidates) {
       // A person who is also a participant is claimed once, in participantEmails.
-      if (participantIds.includes(watcher.id) || !(await claimRecipient(input, watcher.id))) continue;
+      if (participantIds.includes(watcher.id) || !(await claimRecipient(input, watcher.id, token))) continue;
       watchers.push(watcher);
       claimedWatchers.push(watcher.id);
     }
@@ -719,19 +737,21 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     const targetPeople = escalateUserIds.length
       ? await db.select({ id: user.id, name: user.name, email: user.email }).from(user).where(inArray(user.id, escalateUserIds)).limit(escalateUserIds.length)
       : [];
-    const direct = await participantEmails(input, [...participantIds, ...escalateUserIds], (id) => person(id) ?? targetPeople.find((row) => row.id === id));
+    const direct = await participantEmails(input, [...participantIds, ...escalateUserIds], (id) => person(id) ?? targetPeople.find((row) => row.id === id), token);
     const directEmails = [...direct.emails, ...watchers.map((watcher) => watcher.email)];
     let emailed = 0;
     if (directEmails.length > 0) {
       attempted += 1;
       try {
-        const accepted = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
+        const { accepted, failed } = await sendEmail(directEmails, message, MAX_DIRECT_RECIPIENTS);
         if (accepted > 0) {
           sent += 1;
           emailed += accepted;
-        } else void releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
+          const missed = [...people, ...targetPeople, ...watchers].filter((row) => failed.includes(row.email)).map((row) => row.id);
+          void releaseRecipients(input, [...direct.claimed, ...claimedWatchers].filter((id) => missed.includes(id)), token);
+        } else void releaseRecipients(input, [...direct.claimed, ...claimedWatchers], token);
       } catch (error) {
-        void releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
+        void releaseRecipients(input, [...direct.claimed, ...claimedWatchers], token);
         logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to participants failed");
       }
     }
@@ -886,7 +906,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         const recipients: typeof candidates = [];
         for (const admin of candidates) {
           if (isThrottledEmail(input)) {
-            if (!(await claimRecipient(input, admin.id))) continue;
+            if (!(await claimRecipient(input, admin.id, token))) continue;
             claimedAdmins.push(admin.id);
           }
           recipients.push(admin);
@@ -895,17 +915,18 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         if (emails.length > 0) {
           attempted += 1;
           await sendEmail(emails, message)
-            .then(async (accepted) => {
+            .then(async ({ accepted, failed }) => {
               if (accepted === 0) {
-                void releaseRecipients(input, claimedAdmins);
+                void releaseRecipients(input, claimedAdmins, token);
                 return;
               }
+              void releaseRecipients(input, recipients.filter((admin) => failed.includes(admin.email) && claimedAdmins.includes(admin.id)).map((admin) => admin.id), token);
               sent += 1;
               emailed += accepted;
               if (addPolicyFallback && input.report && input.report.fallback !== "policy_channels") input.report.fallback = "admins";
             })
             .catch(async (error: unknown) => {
-              void releaseRecipients(input, claimedAdmins);
+              void releaseRecipients(input, claimedAdmins, token);
               logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to project admins failed");
             });
         }

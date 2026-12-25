@@ -9,8 +9,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-// No Redis: the per-org reminder cap fails open.
-jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
+// The per-org reminder cap is never reached here (covered in incident-renotify.spec.ts).
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ get: async () => null, incr: async () => 1, expire: async () => 1 })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 const notifyIncidentEvent = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => notifyIncidentEvent(...a) }));
 
