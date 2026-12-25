@@ -71,6 +71,7 @@ flowchart LR
 ## Input, browser, and network security
 
 - Use shared Zod schemas and size/shape bounds for all untrusted data.
+- A pattern run on text from a customer, a script or an AI answer must take linear time, because one slow match blocks the process for everyone. Avoid two ways to read the same blanks (`\s*;?\s*`), a leading `\s*` without `(?<!\s)`, and `start[\s\S]*?end` on text where `end` may be missing. Add a test with 50,000 repeats of the start.
 - User-controlled outbound URLs use the pinned-public-fetch/SSRF policy. Validate protocol, resolution, every redirect, and final connection target; block private/reserved ranges and metadata endpoints, including IPv4/IPv6 transition forms. There is no single helper; reuse the one for your layer:
   - Worker probes and requests: `worker/src/common/utils/pinned-public-fetch.ts` (`fetchPublicEndpoint`), `pinned-monitor-request.ts`, `pinned-lookup.ts`.
   - App AI SRE connectors: `app/src/lib/sre/connectors/pinned-fetch.ts`, `pinned-lookup.ts`, `endpoint-policy.ts`.
