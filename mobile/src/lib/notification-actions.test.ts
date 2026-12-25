@@ -14,8 +14,8 @@ jest.mock("@/lib/api", () => ({ ...jest.requireActual("@/lib/api"), api: jest.fn
 const apiMock = api as unknown as jest.Mock;
 const notify = Notifications.scheduleNotificationAsync as jest.Mock;
 const incident = { kind: "incident", targetId: "01a2a383-f0ce-700f-8613-2b5f93b01e43", projectId: "01a2a383-ee58-7462-baed-17c5a9c2731b" };
-const tap = (identifier: string, data: Record<string, unknown> = incident, actionIdentifier = "acknowledge") =>
-  acknowledgeFromNotification({ actionIdentifier, notification: { request: { identifier, content: { data } } } } as never);
+const tap = (identifier: string, data: Record<string, unknown> = incident, actionIdentifier = "acknowledge", date = 1) =>
+  acknowledgeFromNotification({ actionIdentifier, notification: { date, request: { identifier, content: { data } } } } as never);
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -30,6 +30,12 @@ it("acknowledges in the incident's own project, once per notification", async ()
   expect(apiMock).toHaveBeenCalledWith(`/api/sre/incidents/${incident.targetId}/acknowledge`, { method: "POST", projectId: incident.projectId });
   expect(Notifications.dismissNotificationAsync).toHaveBeenCalledWith("one");
   expect(notify).not.toHaveBeenCalled();
+});
+
+it("acknowledges again when the incident came back under the same identifier", async () => {
+  await tap("again", incident, "acknowledge", 1);
+  await tap("again", incident, "acknowledge", 2);
+  expect(apiMock).toHaveBeenCalledTimes(2);
 });
 
 it("says so when nothing was acknowledged, and can be tried again", async () => {

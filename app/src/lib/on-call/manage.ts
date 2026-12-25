@@ -22,7 +22,7 @@ import { db } from "@/utils/db";
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { messagesTo, pageablePeople, pageablePerson } from "./people";
-import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, handoversBetween, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 
 export type { OnCallActor };
 
@@ -191,7 +191,7 @@ export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCal
 }
 
 /** Who is on call through a range of days. The past is worked out from today's rotation, so it can differ from who was really paged. */
-export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[] }>> {
+export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[]; handovers: Date[] }>> {
   const parsed = calendarRangeSchema.safeParse(range);
   if (!parsed.success) return invalid(parsed.error);
   const refused = await gate(actor, "view");
@@ -201,7 +201,7 @@ export async function scheduleCalendar(actor: OnCallActor, id: string, range: un
   const shifts = calendarShifts(rotation, parsed.data.from, parsed.data.to);
   const people = await names(shifts.flatMap((shift) => [...(shift.userId ? [shift.userId] : []), ...shift.coveringFor]));
   const person = (userId: string): Person => ({ id: userId, name: people.get(userId) ?? "Unknown" });
-  return { ok: true, shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
+  return { ok: true, handovers: handoversBetween(rotation, parsed.data.from, parsed.data.to), shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
 }
 
 /** A unique index broken by a second save with the same name, wherever drizzle put the Postgres error. */

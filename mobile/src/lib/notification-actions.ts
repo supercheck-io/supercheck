@@ -19,6 +19,9 @@ export function pushTarget(data: Record<string, unknown> | null | undefined): Pu
   return { kind, targetId, projectId };
 }
 
+/** One alert as shown once. A second one about the same incident replaces the first and has the same identifier on Android, so the time tells them apart. */
+export const shownOnce = ({ request, date }: Pick<Notifications.Notification, "request" | "date">) => `${request.identifier}:${date}`;
+
 type ActionResponse = Pick<Notifications.NotificationResponse, "actionIdentifier" | "notification">;
 const handled = new Set<string>();
 
@@ -30,15 +33,16 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
   if (response.actionIdentifier !== ACKNOWLEDGE) return;
   const { identifier, content } = response.notification.request;
   const target = pushTarget(content.data);
-  if (target?.kind !== "incident" || handled.has(identifier)) return;
-  handled.add(identifier);
+  const key = shownOnce(response.notification);
+  if (target?.kind !== "incident" || handled.has(key)) return;
+  handled.add(key);
   try {
     if (!getSession()) throw new ApiError("Sign in to Supercheck again.", 401);
     await api(`/api/sre/incidents/${target.targetId}/acknowledge`, { method: "POST", projectId: target.projectId });
     await Notifications.dismissNotificationAsync(identifier).catch(() => undefined);
     await queryClient.invalidateQueries();
   } catch (error) {
-    handled.delete(identifier);
+    handled.delete(key);
     await Notifications.scheduleNotificationAsync({
       content: {
         title: "Not acknowledged",

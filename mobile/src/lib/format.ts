@@ -33,6 +33,19 @@ export function day(value: When, now = new Date()): string {
 /** "14:05" today, "Yesterday, 14:05" or "21 Dec, 14:05" before that. */
 export const moment = (value: When, now = new Date()) => (day(value, now) === "Today" ? clock(value) : value ? `${day(value, now)}, ${clock(value)}` : "");
 
+/** "Mon, 09:00" in the next six days, else with the date: a bare weekday further away would be ambiguous. */
+export function shiftTime(value: When, now = new Date()): string {
+  const date = toDate(value);
+  if (!date) return "";
+  const near = Math.abs(date.getTime() - now.getTime()) < 6 * 86_400_000;
+  const name = day(date, now) === "Today" ? "" : `${date.toLocaleDateString([], near ? { weekday: "short" } : { weekday: "short", day: "numeric", month: "short" })} `;
+  return `${name}${clock(date)}`;
+}
+export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) => {
+  const at = (value: string) => `${new Date(value).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${clock(value)}`;
+  return `${at(startsAt)} to ${at(endsAt)}`;
+};
+
 export const milliseconds = (value: number) => (value >= 10_000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value).toLocaleString()} ms`);
 
 export const percent = (value: number) => `${value === 100 ? "100" : (Math.floor(value * 100) / 100).toFixed(2)}%`;

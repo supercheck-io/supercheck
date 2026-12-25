@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 
 import { useCheckAndWait } from "@/components/check-now";
 import { CircleCheck, Ellipsis, MessageSquare, RefreshCw, Sparkles, UserRound } from "@/components/icons";
+import { PagingCard } from "@/components/paging-card";
 import { Picture } from "@/components/picture";
 import { PostStatusSheet } from "@/components/post-status-sheet";
 import { MonitorRow, RunRow } from "@/components/rows";
@@ -87,6 +88,7 @@ export default function IncidentScreen() {
             <Txt kind="small" color="mutedText">{incident.resolvedAt ? `Took ${duration(Date.parse(incident.resolvedAt) - Date.parse(incident.createdAt))}` : `${since(incident.createdAt)} so far`}</Txt>
           </View>
           <Txt color="mutedText">{handledBy(data, mine)}</Txt>
+          {open && !incident.acknowledgedAt ? <PagingCard id={id} userId={me.data?.user.id} canUpdate={can.updateIncidents} /> : null}
 
           {incident.rootCause || incident.suggestedFix ? (
             <View style={[styles.copilot, { borderColor: colors.border }]}>

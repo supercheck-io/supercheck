@@ -1,10 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import * as Application from "expo-application";
 import * as WebBrowser from "expo-web-browser";
+import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform } from "react-native";
 
-import { BellRing, Check, ChevronsUpDown, CircleHelp, LogOut, UserX } from "@/components/icons";
+import { BellRing, Check, ChevronsUpDown, CircleHelp, LogOut, PhoneCall, UserX } from "@/components/icons";
 import { AlertHelpSheet } from "@/components/alert-help-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
 import { QuietHoursSheet } from "@/components/quiet-hours-sheet";
@@ -15,17 +16,19 @@ import { Button, Dot, Heading, List, Row, SwitchRow, Txt } from "@/components/ui
 import { api, ApiError } from "@/lib/api";
 import { SERVER_URL } from "@/lib/config";
 import { confirmIdentity } from "@/lib/confirm-identity";
-import { minuteOfDay } from "@/lib/format";
+import { minuteOfDay, shiftTime } from "@/lib/format";
 import { ALERT_LEVEL } from "@/lib/labels";
+import { turns } from "@/lib/on-call";
 import { openAlertSettings, registerDevice, requestAlertPermission } from "@/lib/notifications";
 import { alertHealth, usePhone } from "@/lib/phone";
-import { useDeviceSettings, useProject } from "@/lib/queries";
+import { useDeviceSettings, useOnCall, useProject } from "@/lib/queries";
 import { endSession, setPreferences, useSession } from "@/lib/session";
 import { useColors } from "@/lib/theme";
 import type { AlertLevel, Project } from "@/lib/types";
 
 export default function SettingsScreen() {
   const colors = useColors();
+  const router = useRouter();
   const toast = useToast();
   const { me, project } = useProject();
   const { preferences } = useSession();
@@ -34,6 +37,8 @@ export default function SettingsScreen() {
   const [sheet, setSheet] = useState<"project" | "delete" | "sign-out" | "help" | "quiet" | null>(null);
   const [levelOf, setLevelOf] = useState<Project | null>(null);
   const device = me.data?.device;
+  const onCall = useOnCall().data;
+  const shift = onCall ? turns(onCall).current[0] : undefined;
   const save = (change: Parameters<typeof settings.mutate>[0]) => settings.mutate(change, { onError: toast.failed });
 
   const test = useMutation({
@@ -86,6 +91,7 @@ export default function SettingsScreen() {
             <SwitchRow first title="Break through silent mode" detail="Severity 1 and 2 only" value={device.breakThrough} onChange={(breakThrough) => save({ breakThrough })} />
             <SwitchRow title="When a job fails" detail="A normal alert, never a loud one" value={device.jobFailures} onChange={(jobFailures) => save({ jobFailures })} />
             <SwitchRow title={`Quiet hours, ${minuteOfDay(device.quietStart)} to ${minuteOfDay(device.quietEnd)}`} detail="Only severity 1 and 2 get through" value={device.quietHours} onChange={(quietHours) => save({ quietHours })} />
+            {onCall?.schedules.length ? <Row title="On-call pages always ring" detail="Also in quiet hours and for projects that are off" left={<PhoneCall size={20} color={colors.text} />} onPress={() => router.push("/on-call")} /> : null}
             {device.quietHours ? <Row title="Change quiet hours" onPress={() => setSheet("quiet")} /> : null}
             <SwitchRow title="Hide details on the lock screen" detail="Alerts do not say what is down" value={device.hideDetails} onChange={(hideDetails) => save({ hideDetails })} />
           </List>
@@ -128,7 +134,7 @@ export default function SettingsScreen() {
       {sheet === "help" ? <AlertHelpSheet onClose={() => setSheet(null)} /> : null}
       {sheet === "quiet" && device ? <QuietHoursSheet start={device.quietStart} end={device.quietEnd} onSave={save} onClose={() => setSheet(null)} /> : null}
       {sheet === "sign-out" ? (
-        <Sheet title="Sign out?" text="This phone stops getting alerts until you sign in again." onClose={() => setSheet(null)}>
+        <Sheet title={shift ? "Sign out while on call?" : "Sign out?"} text={shift ? `You are on call for ${shift.schedule.name}${shift.endsAt ? ` until ${shiftTime(shift.endsAt)}` : ""}. This phone will not ring until you sign in again.` : "This phone stops getting alerts until you sign in again."} onClose={() => setSheet(null)}>
           <Button primary label="Sign out" busy={signOut.isPending} onPress={() => signOut.mutate()} />
           <Button label="Stay signed in" onPress={() => setSheet(null)} />
         </Sheet>

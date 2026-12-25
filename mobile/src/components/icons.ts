@@ -4,8 +4,10 @@ export { default as AppWindow } from "lucide-react-native/icons/app-window";
 export { default as ArrowLeftRight } from "lucide-react-native/icons/arrow-left-right";
 export { default as BellRing } from "lucide-react-native/icons/bell-ring";
 export { default as Bot } from "lucide-react-native/icons/bot";
+export { default as CalendarClock } from "lucide-react-native/icons/calendar-clock";
 export { default as Check } from "lucide-react-native/icons/check";
 export { default as ChevronDown } from "lucide-react-native/icons/chevron-down";
+export { default as ChevronLeft } from "lucide-react-native/icons/chevron-left";
 export { default as ChevronRight } from "lucide-react-native/icons/chevron-right";
 export { default as ChevronsUpDown } from "lucide-react-native/icons/chevrons-up-down";
 export { default as CircleAlert } from "lucide-react-native/icons/circle-alert";
@@ -24,6 +26,7 @@ export { default as MessageSquare } from "lucide-react-native/icons/message-squa
 export { default as Minus } from "lucide-react-native/icons/minus";
 export { default as Moon } from "lucide-react-native/icons/moon";
 export { default as Pause } from "lucide-react-native/icons/pause";
+export { default as PhoneCall } from "lucide-react-native/icons/phone-call";
 export { default as Play } from "lucide-react-native/icons/play";
 export { default as Plus } from "lucide-react-native/icons/plus";
 export { default as RefreshCw } from "lucide-react-native/icons/refresh-cw";

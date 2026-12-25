@@ -1,0 +1,108 @@
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+
+import { CoverSheet } from "@/components/cover-sheet";
+import { PhoneCall } from "@/components/icons";
+import { Screen } from "@/components/screen";
+import { Button, Dot, Empty, Heading, List, Row, Txt } from "@/components/ui";
+import { WaitingList } from "@/components/waiting-list";
+import { shiftRange, shiftTime } from "@/lib/format";
+import { nameOf, onCallText, thenText, turns, type Turn } from "@/lib/on-call";
+import { pageProblem, usePhone } from "@/lib/phone";
+import { useOnCall, useProject } from "@/lib/queries";
+import { useColors } from "@/lib/theme";
+import type { OnCallSchedule } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
+
+/** Am I on call, will this phone wake me, and who else is? */
+export default function OnCallScreen() {
+  const colors = useColors();
+  const router = useRouter();
+  const query = useOnCall();
+  const { me } = useProject();
+  const phone = usePhone();
+  const now = useNow(30_000);
+  const [handing, setHanding] = useState<Turn | null>(null);
+  const data = query.data;
+  const userId = me.data?.user.id;
+  const device = me.data?.device;
+  const problem = phone && device ? pageProblem(phone, device) : null;
+  const { current, upcoming } = data ? turns(data, now) : { current: [], upcoming: [] };
+  const projects = new Set(data?.schedules.map((schedule) => schedule.project.id)).size;
+  const open = ({ id, project }: OnCallSchedule) => router.push({ pathname: "/schedule/[id]", params: { id, projectId: project.id } });
+  /** The shift as the schedule has it: the end of a person's own row can be weeks away, or unknown. */
+  const running = (turn: Turn) => turn.schedule.onCallNow;
+
+  return (
+    <Screen query={query}>
+      {data?.waiting.length ? <View style={styles.waiting}><WaitingList waiting={data.waiting} /></View> : null}
+      {current.map((turn) => (
+        <View key={turn.schedule.id} style={[styles.now, { backgroundColor: colors.card }]}>
+          <View style={styles.state}>
+            <PhoneCall size={17} color={colors.cyan} />
+            <Txt kind="strong" color="cyan">{projects > 1 ? turn.schedule.project.name : "On call now"}</Txt>
+          </View>
+          <Txt kind="title" accessibilityRole="header">{onCallText(turn)}</Txt>
+          <Txt color="mutedText">{thenText(turn)}</Txt>
+          {turn.schedule.canCover && running(turn)?.person.id === userId ? <Button label="Hand over" onPress={() => setHanding(turn)} style={styles.hand} /> : null}
+        </View>
+      ))}
+      {data?.schedules.length && phone && device ? (
+        <List>
+          <Row
+            first
+            title={problem?.title ?? "This phone will wake you"}
+            detail={problem?.text ?? "Pages ring every minute, also in quiet hours."}
+            lines={3}
+            left={<Dot color={problem ? "warning" : "success"} />}
+            onPress={problem ? () => router.navigate("/settings") : undefined}
+          />
+        </List>
+      ) : null}
+      {data?.schedules.length ? (
+        <>
+          <Heading>Who is on call</Heading>
+          <List>
+            {data.schedules.map((schedule, index) => (
+              <Row
+                key={schedule.id}
+                first={index === 0}
+                title={schedule.name}
+                detail={[schedule.onCallNow ? `${nameOf(schedule.onCallNow.person, userId)} until ${shiftTime(schedule.onCallNow.endsAt)}` : "Nobody is on call", projects > 1 ? schedule.project.name : ""].filter(Boolean).join(", ")}
+                left={<Dot color={schedule.onCallNow ? "success" : "failure"} />}
+                onPress={() => open(schedule)}
+              />
+            ))}
+          </List>
+        </>
+      ) : null}
+      {upcoming.length ? (
+        <>
+          <Heading>Your next shifts</Heading>
+          <List>
+            {upcoming.slice(0, 5).map((turn, index) => (
+              <Row key={`${turn.schedule.id}${turn.startsAt}`} first={index === 0} title={turn.endsAt ? shiftRange({ startsAt: turn.startsAt, endsAt: turn.endsAt }) : `From ${shiftTime(turn.startsAt)}`} detail={turn.schedule.name} onPress={() => open(turn.schedule)} />
+            ))}
+          </List>
+        </>
+      ) : null}
+      {data && !data.schedules.length && !data.waiting.length ? <Empty title="You are not on call" text="When someone adds you to an on-call schedule, your shifts appear here." /> : null}
+      {handing && userId && running(handing) ? (
+        <CoverSheet
+          schedule={{ id: handing.schedule.id, name: handing.schedule.name, projectId: handing.schedule.project.id }}
+          shift={running(handing)!}
+          userId={userId}
+          onClose={() => setHanding(null)}
+        />
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  waiting: { marginBottom: 14 },
+  now: { borderRadius: 14, padding: 16, gap: 4, marginBottom: 14 },
+  state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
+  hand: { marginTop: 12 },
+});

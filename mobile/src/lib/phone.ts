@@ -29,6 +29,16 @@ export function usePhone(): Phone | null {
   return phone;
 }
 
+/** Whether an on-call page rings here, whatever the alert settings of the app say. Null when it does. */
+export function pageProblem(phone: Pick<Phone, "permission" | "urgent">, device: Pick<DeviceSettings, "pushEnabled">): { title: string; text: string } | null {
+  if (phone.permission !== "granted") return { title: "This phone cannot wake you", text: "Alerts are turned off for Supercheck." };
+  if (!device.pushEnabled) return { title: "This phone cannot wake you", text: "It is not connected yet. Open the app with a connection." };
+  if (phone.urgent) return null;
+  return Platform.OS === "android"
+    ? { title: "This phone may not wake you", text: "Its settings hold On-call pages back in silent mode or Do Not Disturb." }
+    : { title: "The silent switch mutes pages", text: "Keep the ring switch on while you are on call." };
+}
+
 /** Whether an urgent alert will be heard, in one honest sentence. `reached` is false when no alert arrives at all. */
 export function alertHealth(phone: Pick<Phone, "permission" | "urgent">, device: Pick<DeviceSettings, "pushEnabled" | "breakThrough">): { ok: boolean; reached: boolean; title: string; text: string } {
   if (phone.permission !== "granted") return { ok: false, reached: false, title: "This phone does not get alerts", text: "Alerts are turned off for Supercheck on this phone." };

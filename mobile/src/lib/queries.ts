@@ -1,10 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
-import { api, fetchPicture } from "@/lib/api";
+import { api, ApiError, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
 import type {
-  Alert, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, Page, PageStatus,
-  Permissions, Project, Run, RunRow, RunStatus, Severity,
+  Alert, Calendar, DeviceSettings, HistoryRange, Home, IncidentDetail, IncidentRow, IncidentStatus, Me, Monitor, MonitorHistory, MonitorResult, MonitorStats, OnCall, Page, PageStatus, Paging,
+  Permissions, Person, Project, Run, RunRow, RunStatus, ScheduleDetail, Severity,
 } from "@/lib/types";
 
 const LIVE = 30_000;
@@ -111,6 +111,32 @@ export const useRun = (id: string) =>
 
 export const useAlerts = () => useQuery({ queryKey: ["alerts"], queryFn: ({ signal }) => api<{ alerts: Alert[] }>("/api/mobile/alerts", { signal }) });
 
+/** Over all projects: a page can be about one that is not on screen. */
+export const useOnCall = () => useQuery({ queryKey: ["on-call"], queryFn: ({ signal }) => api<OnCall>("/api/mobile/on-call", { signal }), refetchInterval: LIVE });
+
+const schedulePath = (id: string) => `/api/on-call/schedules/${encodeURIComponent(id)}`;
+export const useSchedule = (projectId: string, id: string) =>
+  useQuery({ queryKey: ["on-call", "schedule", id], queryFn: ({ signal }) => api<{ schedule: ScheduleDetail }>(schedulePath(id), { projectId, signal }), refetchInterval: LIVE });
+export const useCalendar = (projectId: string, id: string, from: Date, to: Date) => {
+  const range = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
+  return useQuery({ queryKey: ["on-call", "calendar", id, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }) });
+};
+/** Who can take a shift or a page in a project. */
+export const useOnCallPeople = (projectId: string | undefined) =>
+  useQuery({ queryKey: ["on-call", "people", projectId], queryFn: ({ signal }) => api<{ people: Person[] }>("/api/on-call/people", { projectId, signal }), enabled: Boolean(projectId) });
+
+/** Adds or removes cover on a schedule of any project. Everything about on-call is read again afterwards, also after a failure. */
+export function useCover(projectId: string, scheduleId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: { userId: string; startsAt: string; endsAt: string } | { remove: string }) =>
+      "remove" in change
+        ? api(`${schedulePath(scheduleId)}/covers/${encodeURIComponent(change.remove)}`, { method: "DELETE", projectId })
+        : api(`${schedulePath(scheduleId)}/covers`, { method: "POST", projectId, body: change }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["on-call"] }),
+  });
+}
+
 export type PageComponent = { id: string; name: string; status: string };
 export const usePageComponents = (statusPageId: string | undefined) => {
   const { projectId } = useProject();
@@ -133,7 +159,8 @@ function useProjectMutation<Input, Result = unknown>(send: (input: Input, projec
       if (!projectId) throw new Error("No project");
       return send(input, projectId);
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ["project", projectId] }),
+    // Acknowledging or passing on an incident also changes what waits for this person.
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ["project", projectId] }), client.invalidateQueries({ queryKey: ["on-call"] })]),
   });
 }
 
@@ -148,6 +175,23 @@ export const useResolve = (id: string) =>
   useProjectMutation(({ summary, publish }: { summary: string; publish: boolean }, projectId) =>
     api<{ warning?: string; alreadyResolved?: boolean }>(incidentPath(id, "resolve"), { method: "POST", projectId, body: { resolutionSummary: summary.trim() || RESOLVED_TEXT, ...(publish ? { publishToStatusPages: true } : {}) } }),
   );
+
+export const usePaging = (id: string, live: boolean) => {
+  const { projectId } = useProject();
+  return useQuery({
+    queryKey: ["project", projectId, "incident", id, "paging"],
+    // Without on-call in this organization the server does not know the address.
+    queryFn: ({ signal }) => api<{ paging: Paging | null }>(incidentPath(id, "paging"), { projectId, signal }).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) return { paging: null };
+      throw error;
+    }),
+    enabled: Boolean(projectId) && live,
+    refetchInterval: 15_000,
+  });
+};
+/** Asks the next person now, or someone in particular. `position` stops a second tap from skipping a person. */
+export const usePassPage = (id: string) =>
+  useProjectMutation((to: { action: "escalate"; position: number } | { action: "pass"; userId: string }, projectId) => api(incidentPath(id, "paging"), { method: "POST", projectId, body: to }));
 
 export const useCheckNow = (id: string) => useProjectMutation((_: void, projectId) => api(`${monitorPath(id)}/check`, { method: "POST", projectId }));
 export const useSetPaused = (id: string) => useProjectMutation((paused: boolean, projectId) => api(`${monitorPath(id)}/status`, { method: "PATCH", projectId, body: { status: paused ? "paused" : "pending" } }));

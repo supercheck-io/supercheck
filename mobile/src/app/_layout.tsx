@@ -7,7 +7,7 @@ import { AppState, Platform, useColorScheme } from "react-native";
 
 import { ToastProvider } from "@/components/toast";
 import { usePreviewFonts } from "@/lib/fonts";
-import { ACKNOWLEDGE, pushTarget } from "@/lib/notification-actions";
+import { ACKNOWLEDGE, pushTarget, shownOnce } from "@/lib/notification-actions";
 import { registerDevice } from "@/lib/notifications";
 import { openProject } from "@/lib/queries";
 import { queryClient } from "@/lib/query-client";
@@ -28,13 +28,15 @@ function useNotificationTaps(signedIn: boolean) {
     if (Platform.OS === "web" || !signedIn) return;
     const open = (response: Notifications.NotificationResponse | null) => {
       if (!response || response.actionIdentifier === ACKNOWLEDGE) return;
-      const { identifier, content } = response.notification.request;
-      const target = pushTarget(content.data);
+      const { data } = response.notification.request.content;
+      const target = pushTarget(data);
+      const key = shownOnce(response.notification);
       // The tap that started the app is reported twice.
-      if (!target || openedNotifications.has(identifier)) return;
-      openedNotifications.add(identifier);
+      if ((!target && data?.kind !== "on_call") || openedNotifications.has(key)) return;
+      openedNotifications.add(key);
       // Or a restart of the app opens it once more.
       Notifications.clearLastNotificationResponse();
+      if (!target) return router.push("/on-call");
       openProject(target.projectId);
       const params = { id: target.targetId };
       if (target.kind === "incident") router.push({ pathname: "/incident/[id]", params });
@@ -94,6 +96,8 @@ function Navigation() {
         <Stack.Screen name="incident/[id]" options={{ title: "Incident" }} />
         <Stack.Screen name="monitor/[id]" options={{ title: "Monitor" }} />
         <Stack.Screen name="run/[id]" options={{ title: "Run" }} />
+        <Stack.Screen name="on-call" options={{ title: "On-call" }} />
+        <Stack.Screen name="schedule/[id]" options={{ title: "Schedule" }} />
         <Stack.Screen name="alerts" options={{ title: "Alerts" }} />
         <Stack.Screen name="allow-alerts" options={{ headerShown: false, presentation: "modal" }} />
       </Stack.Protected>

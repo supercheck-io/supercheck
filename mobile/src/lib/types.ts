@@ -133,4 +133,30 @@ export type Alert = {
   severity: Severity | null;
   createdAt: string;
 };
+export type Person = { id: string; name: string };
+export type ShiftView = { person: Person; startsAt: string; endsAt: string; cover: boolean };
+/** One schedule this person is on. `endsAt` is null while no end is in sight. */
+export type OnCallSchedule = {
+  id: string;
+  name: string;
+  timezone: string;
+  onCallNow: ShiftView | null;
+  next: ShiftView | null;
+  project: { id: string; name: string };
+  canCover: boolean;
+  mine: { startsAt: string; endsAt: string | null; then: Person | null }[];
+};
+export type OnCall = {
+  waiting: { id: string; number: number; title: string; severity: Severity; project: { id: string; name: string } }[];
+  schedules: OnCallSchedule[];
+};
+export type ScheduleDetail = { id: string; name: string; timezone: string; members: Person[]; covers: { id: string; person: Person; startsAt: string; endsAt: string }[]; onCallNow: ShiftView | null; shifts?: ShiftView[] };
+export type CalendarShift = { person: Person | null; startsAt: string; endsAt: string; coverId: string | null; coveringFor: Person[] };
+export type Calendar = { shifts: CalendarShift[]; handovers: string[] };
+export type Paging = {
+  status: string;
+  position: number;
+  pagedNow: { person: Person | null; channel: { name: string } | null } | null;
+  next: { at: string; type: "schedule" | "user" | "channel" | "admins"; name: string | null } | null;
+};
 export type Page<T> = { data: T[]; pagination: { page: number; hasNextPage: boolean } };

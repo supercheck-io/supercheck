@@ -13571,7 +13571,7 @@ paths:
     post:
       operationId: sendEscalationPolicyTestPage
       summary: Send a test page from an escalation policy
-      description: Emails everyone the policy would page right now, marked as a test.
+      description: Pages everyone the policy would page right now, marked as a test.
         Notification channels are skipped. Refused when nobody would be paged or
         after 5 test pages in 10 minutes for the project. On-call beta. Needs
         permission to configure incidents.
@@ -13670,7 +13670,7 @@ paths:
       summary: Create an on-call schedule
       description: "Creates a schedule. People take turns in the order of `memberIds`.
         Weekly rotations need `handoffWeekday` (0 is Sunday); daily rotations
-        ignore it. The next person is emailed when their shift starts. On-call
+        ignore it. The next person is told when their shift starts. On-call
         beta: returns 404 while on-call is not switched on. Needs permission to
         configure incidents."
       tags:
@@ -14045,9 +14045,17 @@ paths:
                         - endsAt
                         - coverId
                         - coveringFor
+                  handovers:
+                    type: array
+                    items:
+                      type: string
+                      format: date-time
+                    description: The schedule's handover time on each day of the range, also on days
+                      when the same person stays on call.
                 required:
                   - success
                   - shifts
+                  - handovers
         "400":
           description: Invalid ID or range
         "401":
@@ -18122,6 +18130,12 @@ components:
             $ref: "#/components/schemas/OnCallPerson"
           description: People still in the schedule or on cover who can no longer work on
             this project's incidents. The next person takes their turn.
+        noPhone:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallPerson"
+          description: People in the schedule or on cover without a phone that can wake
+            them. They are paged by email only, or quietly.
         covers:
           type: array
           items:
@@ -18165,6 +18179,7 @@ components:
         - handoffWeekday
         - members
         - unavailable
+        - noPhone
         - covers
         - onCallNow
         - next

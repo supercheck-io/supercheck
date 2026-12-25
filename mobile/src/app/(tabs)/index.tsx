@@ -2,23 +2,27 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
-import { BellRing, ChevronDown, CircleCheck } from "@/components/icons";
+import { BellRing, CalendarClock, ChevronDown, CircleCheck } from "@/components/icons";
 import { PostStatusSheet } from "@/components/post-status-sheet";
 import { ProjectSheet } from "@/components/project-sheet";
 import { IncidentRow, MonitorRow, RunRow } from "@/components/rows";
 import { Screen } from "@/components/screen";
 import { Button, Dot, Empty, Heading, IconButton, List, Row, Txt } from "@/components/ui";
-import { plural, since } from "@/lib/format";
+import { WaitingList } from "@/components/waiting-list";
+import { plural, shiftTime, since } from "@/lib/format";
 import type { MonitorState } from "@/lib/labels";
-import { alertHealth, usePhone } from "@/lib/phone";
-import { useHome, useProject } from "@/lib/queries";
+import { onCallText, thenText, turns } from "@/lib/on-call";
+import { alertHealth, pageProblem, usePhone } from "@/lib/phone";
+import { useHome, useOnCall, useProject } from "@/lib/queries";
 import { TOUCH, useColors, type ColorName } from "@/lib/theme";
 import type { Home, StatusPage } from "@/lib/types";
+import { useNow } from "@/lib/use-now";
 
 type Verdict = { tone: "failure" | "warning" | "success"; state: string; title: string; text: string; incidentId?: string };
 
 /** The one sentence that answers "is something wrong, and is somebody on it?". */
-export function verdict({ monitors, incidents }: Home, userId: string | undefined): Verdict {
+/** `waitingIn`: this project, when an incident of another one waits for this person. Then only this project is well, not everything. */
+export function verdict({ monitors, incidents }: Home, userId: string | undefined, waitingIn?: string): Verdict {
   const down = monitors?.counts.down ?? 0;
   const incident = incidents?.open[0];
   if (incident) {
@@ -41,6 +45,7 @@ export function verdict({ monitors, incidents }: Home, userId: string | undefine
   if (!monitors.counts.up) return monitors.counts.pending
     ? { tone: "warning", state: "Waiting for checks", title: "No results yet", text: "Waiting for the first monitor check." }
     : { tone: "warning", state: "Maintenance", title: "No monitor is running", text: "Monitoring is suspended during planned maintenance." };
+  if (waitingIn) return { tone: "success", state: "Nothing wrong here", title: `${waitingIn} is working`, text: "The incident above is in another project." };
   return { tone: "success", state: "All clear", title: "Everything we watch is working", text: monitors.counts.pending ? `${plural(monitors.counts.pending, "monitor")} still waiting for a first check.` : "No open incidents." };
 }
 
@@ -56,9 +61,14 @@ export default function HomeScreen() {
   const [posting, setPosting] = useState<StatusPage | null>(null);
   const phone = usePhone();
   const device = me.data?.device;
-  const silent = phone && device ? !alertHealth(phone, device).reached : false;
+  const onCall = useOnCall().data;
+  const time = useNow(30_000);
+  const { current, upcoming } = onCall ? turns(onCall, time) : { current: [], upcoming: [] };
+  const shift = current[0] ?? upcoming[0];
+  const problem = phone && device && (current.length ? pageProblem(phone, device) : alertHealth(phone, device).reached ? null : { title: "This phone does not get alerts", text: "" });
   const data = home.data;
-  const now = data && verdict(data, me.data?.user.id);
+  const waiting = onCall?.waiting.filter((incident) => incident.id !== data?.incidents?.open[0]?.id) ?? [];
+  const now = data && verdict(data, me.data?.user.id, waiting.length ? project?.name : undefined);
   const header = (
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Project ${project?.name ?? ""}. Switch project`} onPress={() => setPicking(true)} style={styles.project}>
@@ -80,6 +90,7 @@ export default function HomeScreen() {
     <Screen top header={header} query={project ? home : me}>
       {data && now ? (
         <>
+          {waiting.length ? <View style={styles.waiting}><WaitingList waiting={waiting} /></View> : null}
           <View style={[styles.verdict, { backgroundColor: colors[WASH[now.tone][0]] }]}>
             <View style={styles.state}>
               {now.tone === "success" ? <CircleCheck size={17} color={colors.successText} /> : <Dot color={now.tone} />}
@@ -89,10 +100,19 @@ export default function HomeScreen() {
             <Txt style={styles.verdictText}>{now.text}</Txt>
             {now.incidentId ? <Button primary label="Open incident" onPress={() => router.push({ pathname: "/incident/[id]", params: { id: now.incidentId! } })} style={styles.open} /> : null}
           </View>
-          {silent ? (
+          {problem || shift ? (
             <View style={styles.silent}>
               <List>
-                <Row first title="This phone does not get alerts" detail="Fix it in Settings" left={<Dot color="warning" />} onPress={() => router.navigate("/settings")} />
+                {problem ? <Row first title={problem.title} detail={current.length ? "You are on call. Fix it in Settings" : "Fix it in Settings"} left={<Dot color="warning" />} onPress={() => router.navigate("/settings")} /> : null}
+                {shift ? (
+                  <Row
+                    first={!problem}
+                    title={current.length ? onCallText(shift) : `On call from ${shiftTime(shift.startsAt)}`}
+                    detail={current.length > 1 ? `${thenText(shift)}. On call in ${plural(current.length, "schedule")}` : current.length ? thenText(shift) : shift.schedule.name}
+                    left={<CalendarClock size={20} color={current.length ? colors.cyan : colors.mutedText} />}
+                    onPress={() => router.push("/on-call")}
+                  />
+                ) : null}
               </List>
             </View>
           ) : null}
@@ -184,6 +204,7 @@ const styles = StyleSheet.create({
   state: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
   verdictText: { marginTop: 8 },
   open: { marginTop: 16 },
+  waiting: { marginBottom: 14 },
   silent: { marginTop: 18 },
   tally: { flexDirection: "row", marginTop: 18 },
   count: { flex: 1, minHeight: 54, justifyContent: "center" },
