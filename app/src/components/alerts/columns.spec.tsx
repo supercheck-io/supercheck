@@ -54,6 +54,11 @@ describe("alert history Status column", () => {
     render(<>{cell({ row: { original, getValue: () => original.status } } as unknown as CellContext<AlertHistory, unknown>)}</>);
   };
 
+  it("gives the reason of a failure that has no attempt log", () => {
+    renderStatus({ metadata: { errorMessage: "Slack channel not found" } });
+    expect(screen.getByRole("button", { name: "failed: Slack channel not found" })).toBeInTheDocument();
+  });
+
   it("lists the delivery attempts behind a focusable badge", () => {
     renderStatus({ metadata: { delivery: { attemptLog: [{ n: 1, status: 503, ms: 210 }, { n: 2, error: "timeout", ms: 10000 }] } } });
     expect(screen.getByTestId("delivery-attempts")).toHaveAccessibleName("failed, 2 attempts");
