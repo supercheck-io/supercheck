@@ -236,6 +236,21 @@ describe("GET /api/status-pages/[id]/rss", () => {
     expect(body).toContain(`<atom:link href="https://status.example.test/api/status-pages/${pageId}/rss"`);
   });
 
+  it("keeps an outage that is still going on when many newer incidents fill the feed", async () => {
+    const at = (day: number) => new Date(Date.UTC(2026, 1, day));
+    const resolved = Array.from({ length: 25 }, (_, i) => ({
+      ...incident, id: `resolved-${i}`, name: "Short blip", status: "resolved",
+      updates: [2, 1].map((n) => ({ ...incident.updates[0], id: `r-${i}-${n}`, displayAt: at(i + n) })),
+    }));
+    (db.query.incidents.findMany as jest.Mock).mockResolvedValue([incident, ...resolved]);
+    const body = await (await call()).text();
+    expect(body.match(/<item>/g)).toHaveLength(50);
+    // Still in date order, so the old outage comes last.
+    expect(body.lastIndexOf("<title>API outage</title>")).toBeGreaterThan(body.lastIndexOf("<title>Short blip</title>"));
+    const [query] = (db.query.incidents.findMany as jest.Mock).mock.calls[0];
+    expect(new PgDialect().sqlToQuery(query.orderBy[0]).sql).toContain("'resolved'");
+  });
+
   it("names the feed by the public headline, never the internal title", async () => {
     (db.query.statusPages.findFirst as jest.Mock).mockResolvedValue({ ...statusPage, name: "Acme internal", headline: "Acme & Co", pageDescription: null });
     const body = await (await call()).text();

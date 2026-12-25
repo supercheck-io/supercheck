@@ -594,7 +594,7 @@ export async function updateMaintenanceWindow(
   const state = windowState(row, now);
   if (state === "completed" || state === "cancelled") return { ok: false, code: "conflict", error: "This window is over and cannot be edited" };
   const data = parsed.data;
-  // A body from GET is accepted (its read-only fields are ignored), but one with nothing to change is a mistake.
+  // Fields that cannot be edited are ignored, but a body with nothing to change is a mistake.
   if (Object.values(data).every((value) => value === undefined)) return { ok: false, code: "invalid", error: `Nothing to update. Send at least one of: ${Object.keys(windowUpdateSchema.shape).join(", ")}` };
   const scheduleEdit = Object.keys(scheduleFields).some((key) => data[key as keyof typeof data] !== undefined);
   if (state === "active" && row.recurrence === "once" && scheduleEdit) return { ok: false, code: "conflict", error: "This window is in progress. End or extend it instead of changing its schedule." };
