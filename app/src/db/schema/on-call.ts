@@ -24,7 +24,7 @@ export type OnCallRotation = "daily" | "weekly";
 /** One step: page the target, then wait this long for someone to acknowledge before the next step. */
 export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
-export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "test";
+export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "test";
 /** `push` has no sender yet: it needs the mobile app's device tables. */
 export type OnCallDeliveryMethod = "email" | "push" | "chat";
 export type OnCallDeliveryStatus = "pending" | "sent" | "failed" | "cancelled" | "nobody";
@@ -155,7 +155,7 @@ export const onCallDeliveries = pgTable(
     runId: uuid("run_id").references(() => onCallRuns.id, { onDelete: "cascade" }),
     position: smallint("position"),
     scheduleId: uuid("schedule_id").references(() => onCallSchedules.id, { onDelete: "set null" }),
-    userId: uuid("user_id").references(() => user.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => user.id, { onDelete: "set null" }),
     channelId: uuid("channel_id").references(() => notificationProviders.id, { onDelete: "set null" }),
     method: varchar("method", { length: 10 }).$type<OnCallDeliveryMethod>().notNull(),
     status: varchar("status", { length: 10 }).$type<OnCallDeliveryStatus>().notNull().default("pending"),
@@ -175,7 +175,7 @@ export const onCallDeliveries = pgTable(
     scheduleIdIdx: index("on_call_deliveries_schedule_id_idx").on(table.scheduleId),
     userIdIdx: index("on_call_deliveries_user_id_idx").on(table.userId),
     channelIdIdx: index("on_call_deliveries_channel_id_idx").on(table.channelId),
-    kindCheck: check("on_call_deliveries_kind_check", sql`${table.kind} IN ('page', 'fallback', 'shift', 'test')`),
+    kindCheck: check("on_call_deliveries_kind_check", sql`${table.kind} IN ('page', 'fallback', 'shift', 'upcoming', 'test')`),
     methodCheck: check("on_call_deliveries_method_check", sql`${table.method} IN ('email', 'push', 'chat')`),
     statusCheck: check("on_call_deliveries_status_check", sql`${table.status} IN ('pending', 'sent', 'failed', 'cancelled', 'nobody')`),
   }),

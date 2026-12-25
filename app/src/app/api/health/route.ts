@@ -87,6 +87,7 @@ async function probeS3(): Promise<S3Check> {
  * - Database (PostgreSQL)
  * - Redis (via BullMQ queues) - optional, only if REDIS_HOST is configured
  * - S3-compatible storage - optional, only if S3_ENDPOINT is configured
+ * - On-call paging: whether pages or shift checks are overdue
  * 
  * Returns:
  * - 200 OK: All required services are healthy
@@ -149,6 +150,24 @@ export async function GET() {
       // S3 failure degrades but doesn't make unhealthy (reports can be retried)
       if (overallStatus === 'ok') overallStatus = 'degraded';
     }
+  }
+
+  // Work the on-call timer should have done minutes ago: it runs every 15 seconds, and looks at each schedule at least hourly.
+  if (checks.database.status === 'ok') {
+    try {
+      const late = await db.execute(sql`
+        SELECT 1 FROM on_call_runs WHERE status = 'paging' AND next_step_at < now() - interval '5 minutes'
+        UNION ALL SELECT 1 FROM on_call_deliveries WHERE status = 'pending' AND retry_at < now() - interval '5 minutes'
+        UNION ALL SELECT 1 FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id
+          WHERE s.next_check_at < now() - interval '5 minutes' AND o.on_call_enabled_at < now() - interval '5 minutes' AND o.deletion_requested_at IS NULL
+        LIMIT 1`);
+      checks.onCall = late.length ? { status: 'error', error: 'On-call paging is behind' } : { status: 'ok' };
+    } catch (error) {
+      console.error('Health check: on-call check failed', error);
+      checks.onCall = { status: 'error', error: 'On-call check failed' };
+    }
+    // Never unhealthy: taking the app away would stop paging altogether.
+    if (checks.onCall.status === 'error' && overallStatus === 'ok') overallStatus = 'degraded';
   }
 
   const totalLatencyMs = Date.now() - startTime;

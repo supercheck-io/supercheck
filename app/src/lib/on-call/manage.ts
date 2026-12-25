@@ -19,7 +19,7 @@ import { db } from "@/utils/db";
 
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
-import { pageablePerson } from "./people";
+import { pageablePeople, pageablePerson } from "./people";
 import { anchorFor, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 
 export type { OnCallActor };
@@ -84,6 +84,8 @@ export type ScheduleView = {
   id: string; name: string; timezone: string; rotation: "daily" | "weekly"; handoffTime: string; handoffWeekday: number | null;
   members: Person[];
   covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
+  /** Still listed or covering, but no longer able to work on the project's incidents. Someone else is on call in their turn. */
+  unavailable: Person[];
   onCallNow: ShiftView | null;
   next: ShiftView | null;
   /** The next 30 days, on a single schedule only. */
@@ -130,8 +132,7 @@ const scopedSchedule = (actor: OnCallActor, id: string) => and(eq(onCallSchedule
 const scopedPolicy = (actor: OnCallActor, id: string) => and(eq(escalationPolicies.id, id), eq(escalationPolicies.organizationId, actor.organizationId), eq(escalationPolicies.projectId, actor.project.id));
 
 async function unknownPerson(actor: OnCallActor, ids: string[], executor: Executor) {
-  const allowed = new Set<string>();
-  for (const id of ids) if (await pageablePerson(actor.organizationId, actor.project.id, id, executor as typeof db)) allowed.add(id);
+  const allowed = new Set((await pageablePeople(actor.organizationId, actor.project.id, ids, executor)).map((person) => person.id));
   return ids.some((id) => !allowed.has(id)) ? fail("invalid", "Everyone on call must be able to work on this project's incidents") : null;
 }
 
@@ -154,6 +155,7 @@ async function toScheduleView(row: ScheduleRow, detail: boolean, now = new Date(
     handoffWeekday: row.rotation === "weekly" ? new Date(`${row.anchorDate}T00:00:00Z`).getUTCDay() : null,
     members: rotation.memberIds.map(person),
     covers: covers.map((cover) => ({ id: cover.id, person: person(cover.userId), startsAt: cover.startsAt, endsAt: cover.endsAt })),
+    unavailable: [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])].filter((id) => rotation.unavailable?.has(id)).map(person),
     onCallNow: current,
     next: shifts[current ? 1 : 0] ?? null,
     ...(detail ? { shifts } : {}),
@@ -364,7 +366,7 @@ async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], k
   const unknown = await unknownPerson(actor, of("user"), tx);
   if (unknown) return unknown;
   const channelIds = of("channel");
-  const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds);
+  const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
   if (channels.length !== channelIds.length) return fail("invalid", "A notification channel was not found in this project, or is switched off");
   if (channels.some((c) => isPagingWebhook(c.type, decryptNotificationProviderConfig(c.config, c.projectId ?? undefined) as Record<string, unknown>))) {
     return fail("invalid", "A webhook with a preset or template cannot be an escalation step. Pick a chat, email or plain webhook channel.");

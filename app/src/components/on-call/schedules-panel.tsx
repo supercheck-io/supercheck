@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { TableBadge } from "@/components/ui/table-badge";
 import { UserCell } from "@/components/ui/user-cell";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useSchedules, type Schedule, type Shift } from "@/hooks/use-on-call";
+import { usePolicies, useSchedules, type Schedule, type Shift } from "@/hooks/use-on-call";
 import { useSession } from "@/utils/auth-client";
 
 /** Who has a shift: "You" for the viewer, and whether they cover for someone. */
@@ -37,7 +37,7 @@ const columns: ColumnDef<Schedule>[] = [
     accessorKey: "name",
     header: "Schedule",
     meta: { fill: true },
-    cell: ({ row }) => <Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>,
+    cell: ({ row }) => <div className="flex min-w-0 items-center gap-2"><Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>{row.original.unavailable.length > 0 && <TableBadge tone="warning" compact>Needs a change</TableBadge>}</div>,
   },
   {
     id: "now",
@@ -57,6 +57,7 @@ const columns: ColumnDef<Schedule>[] = [
 export function SchedulesPanel({ canConfigure, header }: PanelProps) {
   const router = useRouter();
   const schedules = useSchedules();
+  const policies = usePolicies();
   const isMobile = useIsMobile();
   const currentUserId = useSession().data?.user?.id;
   const [creating, setCreating] = useState(false);
@@ -86,6 +87,12 @@ export function SchedulesPanel({ canConfigure, header }: PanelProps) {
           />
         )}
       </PanelState>
+      {canConfigure && Boolean(schedules.data?.schedules.length) && policies.data?.policies.length === 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3">
+          <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">Nobody is paged yet. Add an escalation policy that uses this schedule, then send a test page.</p>
+          <Button asChild variant="outline" size="sm"><Link href="/on-call?tab=policies">Set up a policy</Link></Button>
+        </div>
+      )}
       {creating && <ScheduleForm onClose={() => setCreating(false)} onSaved={(id) => router.push(`/on-call/schedules/${id}`)} />}
     </div>
   );

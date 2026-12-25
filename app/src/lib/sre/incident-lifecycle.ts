@@ -70,8 +70,9 @@ export async function listAssignableUsers(
   organizationId: string,
   projectId: string,
   executor: Executor = db,
-  onlyUserId?: string,
+  only?: string | string[],
 ) {
+  const onlyIds = typeof only === "string" ? [only] : only;
   const rows = await executor
     .select({
       id: user.id,
@@ -90,7 +91,7 @@ export async function listAssignableUsers(
     .where(
       and(
         eq(member.organizationId, organizationId),
-        onlyUserId ? eq(member.userId, onlyUserId) : undefined,
+        onlyIds ? inArray(member.userId, onlyIds) : undefined,
         or(
           inArray(member.role, ORG_WIDE_ROLES),
           // lower-of-two: the org role must also allow writes
@@ -102,7 +103,7 @@ export async function listAssignableUsers(
       ),
     )
     .orderBy(asc(user.name))
-    .limit(200);
+    .limit(onlyIds ? onlyIds.length : 200);
   return rows;
 }
 

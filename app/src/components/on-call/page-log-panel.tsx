@@ -32,7 +32,7 @@ export function PageStatus({ page }: { page: Page }) {
 export const paged = (page: Page, currentUserId?: string) => personName(page.person, currentUserId) ?? page.channel?.name ?? "Nobody";
 export const methodText = (page: Page) => METHOD[page.method] ?? page.method;
 
-const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", test: "Test" })[page.kind] ?? page.kind;
+const reason = (page: Page) => ({ page: `Step ${page.step ?? "-"}`, fallback: "Project admins", shift: "Shift start", upcoming: "Shift tomorrow", test: "Test" })[page.kind] ?? page.kind;
 
 const columns: ColumnDef<Page>[] = [
   { accessorKey: "at", header: "Time", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{formatTimestamp(row.original.sentAt ?? row.original.at)}</span> },

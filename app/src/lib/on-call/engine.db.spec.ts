@@ -24,6 +24,7 @@ const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
 let client: ReturnType<typeof postgres>;
+let databaseUrl: string;
 
 const org = randomUUID();
 const project = randomUUID();
@@ -44,6 +45,7 @@ beforeAll(async () => {
     env: { ...process.env, DATABASE_URL: url.toString(), SELF_HOSTED: "true", NODE_ENV: "test" },
     timeout: 90_000,
   });
+  databaseUrl = url.toString();
   client = postgres(url.toString(), { max: 10, onnotice: () => {} });
   mockDatabase = drizzle(client);
   await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
@@ -97,7 +99,7 @@ const notes = async (id: string) =>
 const sentTo = () => mockSend.mock.calls.map(([d]) => nameOf((d as { userId: string }).userId));
 
 beforeEach(async () => {
-  mockSend.mockReset().mockResolvedValue(true);
+  mockSend.mockReset().mockResolvedValue("sent");
   mockNotify.mockClear();
   jest.mocked(reportProblem).mockClear();
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "sre_services", "escalation_policies", "on_call_schedules", "maintenance_windows", "sre_alert_events"]) await client.unsafe(`DELETE FROM ${table}`);
@@ -281,7 +283,7 @@ describe("two apps and crashes", () => {
   it("sends each page once when several apps tick together", async () => {
     await policy([user(people.you), user(people.sam)]);
     const ids = [await incident(), await incident(), await incident()];
-    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(true), 50)));
+    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve("sent"), 50)));
     await Promise.all(Array.from({ length: 5 }, () => onCallTick()));
     expect(mockSend).toHaveBeenCalledTimes(3);
     await waitOver();
@@ -309,7 +311,7 @@ describe("two apps and crashes", () => {
   it("retries a failed page, then gives up and moves on without waiting", async () => {
     await policy([user(people.you, 60), user(people.sam)]);
     const id = await incident();
-    mockSend.mockImplementation(async (d: { userId: string }) => { if (d.userId === people.you) throw new Error("down"); return true; });
+    mockSend.mockImplementation(async (d: { userId: string }) => { if (d.userId === people.you) throw new Error("down"); return "sent"; });
     await onCallTick();
     for (let i = 0; i < 4; i += 1) {
       await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
@@ -334,7 +336,7 @@ describe("two apps and crashes", () => {
     expect(reportProblem).toHaveBeenCalledTimes(2);
     const [wait] = await client`SELECT retry_at <= now() + interval '5 minutes' AS soon FROM on_call_deliveries WHERE status = 'pending'`;
     expect(wait!.soon).toBe(true);
-    mockSend.mockReset().mockResolvedValue(true);
+    mockSend.mockReset().mockResolvedValue("sent");
     await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending'`;
     await onCallTick();
     expect(await log(id)).toEqual(["page:0:sam:failed", "fallback:1:you:sent"]);
@@ -353,7 +355,7 @@ describe("two apps and crashes", () => {
   it("moves on when both people of a step could not be reached at the same moment", async () => {
     await policy([user(people.you, 1440), user(people.sam)]);
     const id = await incident();
-    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(false), 20)));
+    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve("failed"), 20)));
     await client`UPDATE notification_policies SET page_severities = '{sev1}'`;
     for (let round = 0; round < 10; round += 1) {
       await client`DELETE FROM on_call_runs`;
@@ -390,10 +392,124 @@ describe("two apps and crashes", () => {
   it("moves on at once from an address that cannot get mail", async () => {
     await policy([user(people.you, 60), user(people.sam)]);
     const id = await incident();
-    mockSend.mockResolvedValueOnce(false);
+    mockSend.mockResolvedValueOnce("failed");
     await onCallTick();
     await onCallTick();
     expect(await log(id)).toEqual(["page:0:you:failed", "page:1:sam:sent"]);
+  });
+});
+
+describe("sending", () => {
+  it("drops a page the sender found nobody needs, without calling it failed", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockResolvedValueOnce("cancelled");
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:you:cancelled"]);
+    expect((await notes(id)).map((n) => n.state)).toEqual(["paged"]);
+  });
+
+  it("starts the wait when the page is sent, not when it was queued", async () => {
+    await policy([user(people.you, 5), user(people.sam)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() + interval '10 seconds'`;
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second'`;
+    await onCallTick();
+    const [row] = await client`SELECT next_step_at > now() + interval '4 minutes' AS later FROM on_call_runs WHERE incident_id = ${id}`;
+    expect(row!.later).toBe(true);
+  });
+
+  it("keeps Escalate now when the first page is still going out", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await incident();
+    mockSend.mockImplementationOnce(async () => {
+      expect(await escalateRun({ organizationId: org, projectId: project, userId: people.you }, id, 1)).toBe(true);
+      return "sent";
+    });
+    await onCallTick();
+    await onCallTick();
+    expect(sentTo()).toEqual(["you", "sam"]);
+  });
+
+  it("sends at most 5 at the same time, over all ticks", async () => {
+    await policy([user(people.you)]);
+    for (let i = 0; i < 12; i += 1) await incident();
+    let now = 0;
+    let most = 0;
+    mockSend.mockImplementation(async () => {
+      most = Math.max(most, (now += 1));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      now -= 1;
+      return "sent";
+    });
+    await Promise.all([onCallTick(), onCallTick(), onCallTick()]);
+    expect(mockSend).toHaveBeenCalledTimes(12);
+    expect(most).toBe(5);
+  });
+
+  it("does not let many incidents in one organization hold up another", async () => {
+    const other = randomUUID();
+    const theirs = randomUUID();
+    await client`INSERT INTO organization (id, name, slug, created_at, on_call_enabled_at) VALUES (${other}, 'o2', ${other}, now(), now() - interval '1 hour')`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${theirs}, ${other}, 'p', ${theirs})`;
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method, retry_at) SELECT uuidv7(), ${org}, ${project}, 'test', ${people.you}, 'email', now() - interval '1 minute' FROM generate_series(1, 30)`;
+    await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, user_id, method) VALUES (${randomUUID()}, ${other}, ${theirs}, 'test', ${people.you}, 'email')`;
+    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve("sent"), 30)));
+    await onCallTick();
+    const turn = mockSend.mock.calls.findIndex(([d]) => (d as { organizationId: string }).organizationId === other);
+    await client`DELETE FROM organization WHERE id = ${other}`;
+    expect(mockSend).toHaveBeenCalledTimes(31);
+    expect(turn).toBeLessThan(10);
+  });
+
+  it("does not bring back a stopped page when the beta is switched off and on again", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`;
+    await onCallTick();
+    await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour' WHERE id = ${org}`;
+    await waitOver();
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(await run(id)).toMatchObject({ status: "stopped" });
+  });
+
+  it("moves on when the person paged is deleted before the page is sent", async () => {
+    const temp = randomUUID();
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${temp}, 'temp', 'temp@example.test', true, now(), now())`;
+    await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${randomUUID()}, ${org}, ${temp}, 'org_admin', now())`;
+    await policy([user(temp, 1440), user(people.sam)]);
+    await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    await client`DELETE FROM "user" WHERE id = ${temp}`;
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second'`;
+    mockSend.mockImplementation(async (d: { userId: string | null }) => (d.userId ? "sent" : "failed"));
+    await onCallTick();
+    await onCallTick();
+    expect(sentTo().at(-1)).toBe("sam");
+  });
+
+  it("emails the admins who can sign in, and needs only one database connection", async () => {
+    await client`UPDATE member SET role = 'org_admin' WHERE user_id = ${people.priya} AND organization_id = ${org}`;
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.you}`;
+    const single = postgres(databaseUrl, { max: 1, onnotice: () => {} });
+    const pool = mockDatabase;
+    mockDatabase = drizzle(single);
+    try {
+      await policy([user(people.outsider)]);
+      const id = await incident();
+      await onCallTick();
+      expect(await log(id)).toEqual(["page:0:outsider:nobody", "fallback:1:priya:sent"]);
+    } finally {
+      mockDatabase = pool;
+      await single.end({ timeout: 5 });
+      await client`UPDATE member SET role = 'project_editor' WHERE user_id = ${people.priya} AND organization_id = ${org}`;
+    }
   });
 });
 
@@ -496,6 +612,20 @@ describe("maintenance", () => {
     expect(await log(id)).toEqual(["page:0:priya:sent", "page:0:sam:sent"]);
   });
 
+  it("pages a person once when the held page was passed to the policy's own first person", async () => {
+    await policy([user(people.sam), user(people.priya)]);
+    const id = await incident();
+    await failing(id, true);
+    await onCallTick();
+    expect(await passRun({ organizationId: org, projectId: project, userId: people.you }, id, people.sam)).toBe(true);
+    await onCallTick();
+    await client`DELETE FROM maintenance_windows`;
+    await waitOver();
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:sam:sent"]);
+    expect(await run(id)).toMatchObject({ position: 1 });
+  });
+
   it("pages when one failing monitor is not covered", async () => {
     await policy([user(people.you)]);
     const id = await incident();
@@ -520,19 +650,68 @@ describe("the project's own reminders", () => {
     expect(mockNotify).toHaveBeenCalledTimes(2);
     expect(id).toBeTruthy();
   });
+
+  it("does not send the project's one escalation step after on-call went through its own, but still reminds", async () => {
+    await policy([user(people.sam)]);
+    await client`UPDATE notification_policies SET renotify_unacked_minutes = 5, escalate_after_minutes = 5, escalate_user_id = ${people.priya}`;
+    const id = await incident({ opened: "20 minutes" });
+    await onCallTick();
+    await waitOver();
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "exhausted" });
+    await renotifyUnacknowledgedIncidents();
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    const [row] = await client`SELECT escalated_at, renotified_at FROM sre_incidents WHERE id = ${id}`;
+    expect(row).toMatchObject({ escalated_at: null, renotified_at: expect.any(Date) });
+  });
 });
 
 describe("shift notices", () => {
+  /** A daily rotation that changed `hoursAgo` hours ago, to the first of `members`. */
+  async function schedule(members: string[], hoursAgo = 1) {
+    const id = randomUUID();
+    const change = new Date(Date.now() - hoursAgo * 60 * MINUTE).toISOString();
+    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${id}, ${org}, ${project}, ${id}, 'UTC', 'daily', ${change.slice(11, 16)}, ${change.slice(0, 10)})`;
+    for (const [position, member] of members.entries()) await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${id}, ${member}, ${position})`;
+    return id;
+  }
+  const again = async () => { await client`UPDATE on_call_schedules SET next_check_at = now()`; await onCallTick(); };
+  const told = () => mockSend.mock.calls.map(([d]) => `${(d as { kind: string }).kind}:${nameOf((d as { userId: string }).userId)}`).sort();
+
   it("tells the person once when their shift starts", async () => {
-    const schedule = randomUUID();
-    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date) VALUES (${schedule}, ${org}, ${project}, 's', 'UTC', 'weekly', '09:00', '2026-01-05')`;
-    await client`INSERT INTO on_call_schedule_members (id, schedule_id, user_id, position) VALUES (${randomUUID()}, ${schedule}, ${people.sam}, 0)`;
+    const id = await schedule([people.sam]);
     await Promise.all([onCallTick(), onCallTick()]);
-    await client`UPDATE on_call_schedules SET next_check_at = now()`;
-    await onCallTick();
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend.mock.calls[0]![0]).toMatchObject({ kind: "shift", userId: people.sam, scheduleId: schedule });
+    await again();
+    expect(told()).toEqual(["shift:sam"]);
+    expect(mockSend.mock.calls[0]![0]).toMatchObject({ scheduleId: id });
     const [row] = await client`SELECT next_check_at > now() AS later FROM on_call_schedules`;
     expect(row!.later).toBe(true);
+  });
+
+  it("tells the next person once, the day before", async () => {
+    await schedule([people.sam, people.priya]);
+    await onCallTick();
+    await again();
+    expect(told()).toEqual(["shift:sam", "upcoming:priya"]);
+  });
+
+  it("passes over someone who lost access", async () => {
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+    await schedule([people.sam, people.priya]);
+    await onCallTick();
+    expect(told()).toEqual(["shift:priya"]);
+  });
+
+  it("does not mail someone again and again when cover is added and removed", async () => {
+    const id = await schedule([people.sam]);
+    await onCallTick();
+    for (let i = 0; i < 3; i += 1) {
+      const cover = randomUUID();
+      await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${cover}, ${id}, ${people.priya}, now() - interval '1 minute', now() + interval '2 days')`;
+      await again();
+      await client`DELETE FROM on_call_overrides WHERE id = ${cover}`;
+      await again();
+    }
+    expect(told()).toEqual(["shift:priya", "shift:sam"]);
   });
 });

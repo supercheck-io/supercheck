@@ -28,7 +28,7 @@ CREATE TABLE "on_call_deliveries" (
 	"shift_ends_at" timestamp with time zone,
 	"sent_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "on_call_deliveries_kind_check" CHECK ("on_call_deliveries"."kind" IN ('page', 'fallback', 'shift', 'test')),
+	CONSTRAINT "on_call_deliveries_kind_check" CHECK ("on_call_deliveries"."kind" IN ('page', 'fallback', 'shift', 'upcoming', 'test')),
 	CONSTRAINT "on_call_deliveries_method_check" CHECK ("on_call_deliveries"."method" IN ('email', 'push', 'chat')),
 	CONSTRAINT "on_call_deliveries_status_check" CHECK ("on_call_deliveries"."status" IN ('pending', 'sent', 'failed', 'cancelled', 'nobody'))
 );
@@ -97,7 +97,7 @@ ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_organization
 ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_run_id_on_call_runs_id_fk" FOREIGN KEY ("run_id") REFERENCES "public"."on_call_runs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_schedule_id_on_call_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."on_call_schedules"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "on_call_deliveries" ADD CONSTRAINT "on_call_deliveries_channel_id_notification_providers_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."notification_providers"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "on_call_overrides" ADD CONSTRAINT "on_call_overrides_schedule_id_on_call_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."on_call_schedules"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "on_call_overrides" ADD CONSTRAINT "on_call_overrides_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

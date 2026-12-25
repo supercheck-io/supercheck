@@ -36,3 +36,6 @@ export function inMinutes(at: string, now: number): string {
   const ms = Date.parse(at) - now;
   return ms <= 0 ? "now" : `in ${formatDuration(Math.ceil(ms / 60_000))}`;
 }
+
+/** Who a test page went to. */
+export const testPageText = ({ people }: { people: Array<{ name: string }> }) => `Test page on its way to ${people.map((person) => person.name).join(", ")}`;

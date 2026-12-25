@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { emailAppUrl } from "@/emails/base-layout";
 import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } from "@/emails/incident-update";
@@ -13,15 +13,20 @@ import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-pol
 import { db } from "@/utils/db";
 
 import type { Delivery } from "./engine";
+import { loadRotation } from "./load-rotation";
 import { pageablePerson } from "./people";
+import { onCallAt, shiftsBetween } from "./rotation";
+import { runStillNeeded } from "./still-needed";
 
 /** Its own mail connections, so a burst of other mail never makes a page wait. */
 const mail = new EmailService();
 /** Below the engine's claim, so nobody else takes a message that is still going out. */
 const SEND_TIMEOUT_MS = 90_000;
 
-/** True when the message went out, false when it never can (no such person, address or channel). Throws when a retry may help. */
-export async function sendDelivery(delivery: Delivery): Promise<boolean> {
+/** "failed" when it never can go out (no such person, address or channel), "cancelled" when nobody needs it any more. Throws when a retry may help. */
+export type SendOutcome = "sent" | "failed" | "cancelled";
+
+export async function sendDelivery(delivery: Delivery): Promise<SendOutcome> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -33,11 +38,15 @@ export async function sendDelivery(delivery: Delivery): Promise<boolean> {
   }
 }
 
-async function send(delivery: Delivery): Promise<boolean> {
+async function send(delivery: Delivery): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId, runId } = delivery;
   const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
-  if (userId && !person) return false;
-  if (!runId) return person ? email(person.email, await notice(delivery)) : false;
+  if (userId && !person) return "failed";
+  if (!runId) {
+    if (!person) return "failed";
+    const message = await notice(delivery, person.id);
+    return message ? email(person.email, message) : "cancelled";
+  }
 
   const [incident] = await db
     .select({
@@ -48,9 +57,10 @@ async function send(delivery: Delivery): Promise<boolean> {
     .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
-    .where(and(eq(onCallRuns.id, runId), eq(sreIncidents.organizationId, organizationId), eq(sreIncidents.projectId, projectId)))
+    .where(and(eq(onCallRuns.id, runId), eq(sreIncidents.organizationId, organizationId), eq(sreIncidents.projectId, projectId), runStillNeeded(sql`${runId}::uuid`)))
     .limit(1);
-  if (!incident) return false;
+  // Acknowledged, resolved or reopened since this message was claimed.
+  if (!incident) return "cancelled";
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
   // User text sent to email and chat: credentials are masked and the length is bounded.
@@ -67,10 +77,10 @@ async function send(delivery: Delivery): Promise<boolean> {
     return email(person.email, await renderIncidentUpdateEmail({ event, incidentNumber: incident.number, title, incidentUrl: url, ...shared }));
   }
   const [channel] = channelId ? await listPolicyProviders(organizationId, projectId, [channelId]) : [];
-  if (!channel) return false;
+  if (!channel) return "failed";
   const config = decryptNotificationProviderConfig(channel.config, channel.projectId ?? undefined);
-  if (isPagingWebhook(channel.type, config as Record<string, unknown>)) return false;
-  return sendToProvider({ type: channel.type, config }, {
+  if (isPagingWebhook(channel.type, config as Record<string, unknown>)) return "failed";
+  const sent = await sendToProvider({ type: channel.type, config }, {
     title: `Incident #${incident.number} needs someone now`,
     text: `[${incident.severity.toUpperCase()}] Incident #${incident.number} needs someone now: ${title}`,
     url,
@@ -82,25 +92,36 @@ async function send(delivery: Delivery): Promise<boolean> {
     occurredAt: shared.occurredAt,
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
   });
+  return sent ? "sent" : "failed";
 }
 
-async function email(to: string, message: RenderedEmail): Promise<boolean> {
+async function email(to: string, message: RenderedEmail): Promise<SendOutcome> {
   const result = await mail.sendEmail({ to, ...message });
   if (!result.success) throw new Error(result.error ?? "email failed");
-  return !result.skipped;
+  return result.skipped ? "failed" : "sent";
 }
 
-async function notice(delivery: Delivery): Promise<RenderedEmail> {
+/** Null when the shift is not theirs any more, for example after cover was added while the mail server was down. */
+async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail | null> {
   const url = `${emailAppUrl()}/on-call`;
   if (delivery.kind === "test") {
     return renderOnCallNoticeEmail({ title: "Test page", message: "This is a test. Supercheck will page you at this address when an incident needs you. There is nothing to do.", url });
   }
+  const now = new Date();
   const [schedule] = delivery.scheduleId
-    ? await db.select({ name: onCallSchedules.name, timezone: onCallSchedules.timezone }).from(onCallSchedules).where(eq(onCallSchedules.id, delivery.scheduleId)).limit(1)
+    ? await db.select({ name: onCallSchedules.name }).from(onCallSchedules).where(eq(onCallSchedules.id, delivery.scheduleId)).limit(1)
     : [];
-  const until = delivery.shiftEndsAt && schedule
-    ? ` until ${new Intl.DateTimeFormat("en-GB", { timeZone: schedule.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(delivery.shiftEndsAt)}`
-    : "";
-  const name = safeText(schedule?.name, 100);
-  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${name ? ` for ${name}` : ""}${until}. Supercheck pages you when an incident needs someone.`, url });
+  const rotation = delivery.scheduleId && (await loadRotation(delivery, delivery.scheduleId, now));
+  if (!schedule || !rotation) return null;
+  const at = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: rotation.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(date);
+  const name = safeText(schedule.name, 100);
+  const forSchedule = name ? ` for ${name}` : "";
+  const current = onCallAt(rotation, now);
+  if (delivery.kind === "upcoming") {
+    const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
+    if (!shift || current?.userId === userId) return null;
+    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)} until ${at(shift.endsAt)}. If you cannot be, ask someone to cover for you.`, url });
+  }
+  if (current?.userId !== userId) return null;
+  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule} until ${at(current.endsAt)}. Supercheck pages you when an incident needs someone.`, url });
 }

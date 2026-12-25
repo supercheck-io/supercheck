@@ -7,6 +7,7 @@ import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { PageLogPanel } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
+import { ScheduleDetail } from "./schedule-detail";
 import { ScheduleForm } from "./schedule-form";
 import { SchedulesPanel } from "./schedules-panel";
 import type { Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
@@ -25,7 +26,7 @@ jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.su
 const me = { id: "me", name: "Maya" };
 const sam = { id: "sam", name: "Sam" };
 const schedule: Schedule = {
-  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [],
+  id: "sch-1", name: "Primary", timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", handoffWeekday: 1, members: [me, sam], covers: [], unavailable: [],
   onCallNow: { person: me, startsAt: "2099-01-05T08:00:00.000Z", endsAt: "2099-01-12T08:00:00.000Z", cover: false },
   next: { person: sam, startsAt: "2099-01-12T08:00:00.000Z", endsAt: "2099-01-19T08:00:00.000Z", cover: false },
 };
@@ -65,6 +66,27 @@ const pick = async (label: string, option: string) => {
 };
 
 describe("schedules", () => {
+  it("points to the policy step while nobody can be paged, only for people who can set it up", async () => {
+    replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"] };
+    const { unmount } = show(<SchedulesPanel canConfigure header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByRole("link", { name: "Set up a policy" })).toHaveAttribute("href", "/on-call?tab=policies");
+    unmount();
+    show(<SchedulesPanel canConfigure={false} header={(action) => <div>{action}</div>} />);
+    await screen.findByText("Primary");
+    expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
+  });
+
+  it("marks a schedule with someone who lost access, and says who on its page", async () => {
+    const changed = { ...schedule, unavailable: [sam] };
+    replies["/api/on-call/schedules"] = { schedules: [changed] };
+    replies["/api/on-call/schedules/sch-1"] = { schedule: { ...changed, shifts: [] } };
+    show(<SchedulesPanel canConfigure header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByText("Needs a change")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set up a policy" })).not.toBeInTheDocument();
+    show(<ScheduleDetail id="sch-1" canConfigure canCover />);
+    expect(await screen.findByText(/Sam can no longer work on this project's incidents/)).toHaveTextContent("Edit the schedule to replace them.");
+  });
+
   it("names who is on call, with You for the viewer, and hides creation without the permission", async () => {
     show(<SchedulesPanel canConfigure={false} header={(action) => <div>{action}</div>} />);
     expect(await screen.findByText("Primary")).toBeInTheDocument();

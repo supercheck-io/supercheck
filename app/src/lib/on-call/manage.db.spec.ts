@@ -130,6 +130,27 @@ describe("schedules", () => {
     expect(await createSchedule(actor(), input)).toMatchObject({ ok: false, code: "invalid" });
   });
 
+  it("names who lost access and puts the next person on call in their turn", async () => {
+    const { schedule } = ok(await createSchedule(actor(), weekly));
+    expect(schedule).toMatchObject({ onCallNow: { person: { id: people.you } }, unavailable: [] });
+    await client`UPDATE "user" SET banned = true WHERE id = ${people.you}`;
+    try {
+      const after = ok(await getSchedule(actor(), schedule.id)).schedule;
+      expect(after).toMatchObject({ onCallNow: { person: { id: people.sam } }, unavailable: [{ id: people.you }] });
+      expect(after.members.map((member) => member.id)).toEqual([people.you, people.sam]);
+    } finally {
+      await client`UPDATE "user" SET banned = false WHERE id = ${people.you}`;
+    }
+  });
+
+  it("keeps the true start of a shift after cover inside it has ended", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, memberIds: [people.you] }));
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${schedule.id}, ${people.sam}, now() - interval '2 minutes', now() - interval '1 minute')`;
+    const now = ok(await getSchedule(actor(), schedule.id)).schedule;
+    expect(now.covers).toEqual([]);
+    expect(Date.now() - now.onCallNow!.startsAt.getTime()).toBeLessThan(2 * 60_000);
+  });
+
   it("refuses a second schedule with the same name", async () => {
     ok(await createSchedule(actor(), weekly));
     expect(await createSchedule(actor(), weekly)).toMatchObject({ code: "conflict", error: "This project already has a schedule with that name" });

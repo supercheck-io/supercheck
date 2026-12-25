@@ -104,6 +104,10 @@ const skipSql = (column: string, ids: string[]) =>
 /** On-call takes over while it is paging. A run that stopped moving for 5 minutes no longer counts, so its trouble never silences these. */
 const notBeingPaged = sql.raw(`NOT EXISTS (SELECT 1 FROM on_call_runs ocr WHERE ocr.incident_id = i2.id AND ocr.status = 'paging' AND ocr.next_step_at > now() - interval '5 minutes')`);
 
+/** On-call already went through its steps and emails the admins, in this open period: the project's one escalation step would only repeat that. */
+const notEscalatedByOnCall = sql.raw(`NOT EXISTS (SELECT 1 FROM on_call_runs ocr JOIN on_call_deliveries ocd ON ocd.run_id = ocr.id AND ocd.kind = 'fallback' AND ocd.status IN ('pending', 'sent')
+  WHERE ocr.incident_id = i2.id AND ocr.opened_at = coalesce(i2.reopened_at, i2.created_at))`);
+
 /**
  * Claims are atomic (FOR UPDATE SKIP LOCKED plus the lease), so ticks and replicas never send the same page at once.
  * `due` must stay a CTE: as a subquery in FROM the planner may run it once per incident, and each run claims another one.
@@ -178,6 +182,7 @@ async function claimEscalation(at: Date, skip: string[], served: string[]): Prom
         AND i2.escalated_at IS NULL
         AND ${notInPendingOrganization(sql`i2.organization_id`)}
         AND ${notBeingPaged}
+        AND ${notEscalatedByOnCall}
         AND p.escalate_after_minutes IS NOT NULL
         AND (i2.escalate_retry_at IS NULL OR i2.escalate_retry_at <= ${nowTs})
         AND coalesce(i2.reopened_at, i2.created_at) >= ${nowTs} - make_interval(secs => ${MAX_AGE_MS / 1000})

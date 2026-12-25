@@ -13941,7 +13941,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "on_call_deliveries_channel_id_notification_providers_id_fk": {
@@ -13964,7 +13964,7 @@
       "checkConstraints": {
         "on_call_deliveries_kind_check": {
           "name": "on_call_deliveries_kind_check",
-          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'test')"
+          "value": "\"on_call_deliveries\".\"kind\" IN ('page', 'fallback', 'shift', 'upcoming', 'test')"
         },
         "on_call_deliveries_method_check": {
           "name": "on_call_deliveries_method_check",

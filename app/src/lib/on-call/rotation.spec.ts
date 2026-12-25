@@ -132,3 +132,21 @@ describe("for any schedule", () => {
     }), { numRuns: 400 });
   });
 });
+
+describe("people who can no longer be paged", () => {
+  const without = (...ids: string[]) => ({ ...weekly, unavailable: new Set(ids) });
+  const order = (r: Rotation) => shiftsBetween(r, at("2026-12-22T00:00:00Z"), at("2027-01-19T00:00:00Z")).map((s) => s.userId);
+
+  it("gives their turn to the next person and moves nobody else's shift", () => {
+    expect(order(weekly)).toEqual(["you", "sam", "priya", "you"]);
+    expect(order(without("sam"))).toEqual(["you", "priya", "priya", "you"]);
+    expect(order(without("priya"))).toEqual(["you", "sam", "you", "you"]);
+  });
+
+  it("ignores cover by them, and names nobody when everyone is gone", () => {
+    const cover = [{ userId: "priya", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-27T00:00:00Z") }];
+    expect(onCallAt({ ...without("priya"), overrides: cover }, at("2026-12-26T00:00:00Z"))).toMatchObject({ userId: "you", override: false, endsAt: at("2026-12-28T08:00:00Z") });
+    expect(onCallAt(without("you", "sam", "priya"), at("2026-12-26T00:00:00Z"))).toBeNull();
+    expect(shiftsBetween({ ...without("you", "sam", "priya"), overrides: cover }, at("2026-12-22T00:00:00Z"), at("2027-01-19T00:00:00Z"))).toEqual([]);
+  });
+});

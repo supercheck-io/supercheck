@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, Trash2, UserPlus, X } from "lucide-react";
+import { ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
@@ -12,6 +12,7 @@ import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
 import { ShiftPerson } from "@/components/on-call/schedules-panel";
 import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useOnCallSave, useSchedule } from "@/hooks/use-on-call";
 import { ACTION_ICON } from "@/lib/action-icons";
@@ -54,6 +55,12 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
                 <span className="text-sm font-normal text-muted-foreground">until {shiftTime(schedule.onCallNow.endsAt)}</span>
               </div>
             ) : <p className="mt-2 text-sm text-muted-foreground">Nobody. Add people to this schedule, or add cover.</p>}
+            {schedule.unavailable.length > 0 && (
+              <Alert variant="warning" className="mt-3">
+                <TriangleAlert className="h-4 w-4" />
+                <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on this project&apos;s incidents. Someone else is paged in their turn. {canConfigure ? "Edit the schedule to replace them." : "Ask a project admin to change the schedule."}</AlertDescription>
+              </Alert>
+            )}
             {schedule.members.length > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">Order: {schedule.members.map((member) => personName(member, currentUserId)).join(", then ")}</p>
             )}

@@ -13,6 +13,8 @@ export type Rotation = {
   memberIds: string[];
   /** Oldest first: the newest one wins where two overlap. */
   overrides: Cover[];
+  /** People who lost access or are banned: the next one in the rotation takes their turn, so nobody else's shifts move. */
+  unavailable?: ReadonlySet<string>;
 };
 export type Shift = { userId: string; startsAt: Date; endsAt: Date; override: boolean };
 
@@ -35,17 +37,21 @@ function rotationIndex(r: Rotation, at: Date): number {
 
 /** The person on call at `at` and the time around it that nobody else is; null when nobody is. */
 export function onCallAt(r: Rotation, at: Date): Shift | null {
-  const cover = r.overrides.findLastIndex((o) => o.startsAt <= at && o.endsAt > at);
-  const active = r.overrides[cover];
-  if (!active && r.memberIds.length === 0) return null;
+  const away = (userId: string) => Boolean(r.unavailable?.has(userId));
+  const overrides = r.overrides.filter((o) => !away(o.userId));
+  const cover = overrides.findLastIndex((o) => o.startsAt <= at && o.endsAt > at);
+  const active = overrides[cover];
+  if (!active && r.memberIds.every(away)) return null;
   const index = active ? 0 : rotationIndex(r, at);
   let { startsAt, endsAt } = active ?? { startsAt: handoff(r, index), endsAt: handoff(r, index + 1) };
   // Newer cover, or any cover for a rotation shift, cuts the time around `at`.
-  for (const other of r.overrides.slice(cover + 1)) {
+  for (const other of overrides.slice(cover + 1)) {
     if (other.startsAt > at && other.startsAt < endsAt) endsAt = other.startsAt;
     if (other.endsAt <= at && other.endsAt > startsAt) startsAt = other.endsAt;
   }
-  return { userId: active?.userId ?? r.memberIds[mod(index, r.memberIds.length)]!, startsAt, endsAt, override: Boolean(active) };
+  const turn = mod(index, r.memberIds.length);
+  const member = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].find((id) => !away(id));
+  return { userId: active?.userId ?? member!, startsAt, endsAt, override: Boolean(active) };
 }
 
 /** Every shift from the one at `from` until `to`. */
@@ -54,8 +60,8 @@ export function shiftsBetween(r: Rotation, from: Date, to: Date): Shift[] {
   for (let at = from; at < to; ) {
     const shift = onCallAt(r, at);
     if (!shift) {
-      // Nobody without members: jump to the next cover.
-      const next = r.overrides.map((o) => o.startsAt).filter((start) => start > at).sort((a, b) => a.getTime() - b.getTime())[0];
+      // Nobody without members who can be paged: jump to the next cover.
+      const next = r.overrides.filter((o) => !r.unavailable?.has(o.userId)).map((o) => o.startsAt).filter((start) => start > at).sort((a, b) => a.getTime() - b.getTime())[0];
       if (!next) break;
       at = next;
       continue;

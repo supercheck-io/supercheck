@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ListOrdered, Pencil, Plus, Trash2 } from "lucide-react";
+import { ListOrdered, Pencil, Plus, Send, Trash2 } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
-import { stepsText, usedForText } from "@/components/on-call/format";
+import { stepsText, testPageText, usedForText } from "@/components/on-call/format";
 import type { PanelProps } from "@/components/on-call/on-call-tabs";
 import { PanelState } from "@/components/on-call/panel-state";
 import { PolicyForm } from "@/components/on-call/policy-form";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { TableBadge } from "@/components/ui/table-badge";
-import { useOnCallSave, usePolicies, type Policy } from "@/hooks/use-on-call";
+import { useOnCallSave, usePolicies, type Person, type Policy } from "@/hooks/use-on-call";
 
 const SEVERITIES = ["sev1", "sev2", "sev3", "sev4"];
 
@@ -73,6 +73,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
                     <RowActionsMenu
                       label={`Actions for ${policy.name}`}
                       actions={[
+                        { label: "Send test page", icon: Send, disabled: pending, onSelect: () => void save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy.id}/test`, undefined, { success: testPageText }) },
                         { label: "Edit", icon: Pencil, tone: "edit", onSelect: () => setEditing(policy) },
                         { label: "Delete", icon: Trash2, destructive: true, onSelect: () => setDeleting(policy) },
                       ]}

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronsUpDown, Loader2, Plus, Send, X } from "lucide-react";
 
 import { getSreServices } from "@/actions/sre-services";
+import { testPageText } from "@/components/on-call/format";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormSheet, FormSheetBody, FormSheetContent, FormSheetDescription, FormSheetFooter, FormSheetForm, FormSheetHeader, FormSheetTitle } from "@/components/ui/form-sheet";
@@ -72,9 +73,9 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
     event.preventDefault();
     if (blocker || pending) return;
     if (!changed) return onClose();
-    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", values, { success: policy ? "Policy saved" : "Policy created" })) onClose();
+    if (await save(policy ? "PATCH" : "POST", policy ? `/api/on-call/policies/${policy.id}` : "/api/on-call/policies", values, { success: policy ? "Policy saved" : "Policy created. Send a test page from its menu." })) onClose();
   };
-  const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: (result) => `Test page on its way to ${result.people.map((person) => person.name).join(", ")}` });
+  const test = () => save<{ people: Person[] }>("POST", `/api/on-call/policies/${policy!.id}/test`, undefined, { success: testPageText });
 
   const waitInput = (index: number, label: string) => (
     <Input type="number" inputMode="numeric" min={1} max={1440} className="h-8 w-16" aria-label={label} value={steps[index]!.wait} onChange={(event) => update(index, { wait: event.target.value })} />
