@@ -218,25 +218,6 @@ describe("BillingSettingsService notification keys", () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ notificationsSentThisPeriod: [-100001, 2080] }));
   });
 
-  it.each([
-    [10000, [-100001, -100002, -100003, 80, -50001]],
-    [null, [80, -50001]],
-  ] as const)("binds legacy warnings to the previous cap (%s) on a cap edit", async (amount, expected) => {
-    const current = { spendingLimitSource: "custom", enableSpendingLimit: amount !== null,
-      monthlySpendingLimitCents: amount, notificationsSentThisPeriod: [-1, -2, -3, 80, -50001] };
-    (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue(current);
-    const set = jest.fn(() => ({ where: () => ({ returning: async () => [current] }) }));
-    (db.transaction as jest.Mock).mockImplementation(async (callback) => callback({
-      select: () => ({ from: () => ({ where: () => ({ for: async () => [current] }) }) }),
-      query: { billingSettings: db.query.billingSettings, organization: { findFirst: async () => ({}) } },
-      update: () => ({ set }),
-    }));
-    await billingSettingsService.setSpendingLimit("org_123", 80, true);
-    expect(set).toHaveBeenCalledWith(expect.objectContaining({
-      notificationsSentThisPeriod: expected,
-    }));
-  });
-
   it("stores resource-qualified threshold keys", async () => {
     (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue({
       notificationsSentThisPeriod: [],

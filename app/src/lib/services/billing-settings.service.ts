@@ -165,22 +165,12 @@ class BillingSettingsService {
         .where(eq(billingSettings.organizationId, organizationId)).for("update");
       if (!current) throw new Error("Billing settings are unavailable");
       // Leaving the plan default with a partial edit starts from the plan default, never from "off".
-      const leavingDefault = current.spendingLimitSource !== "custom" && updateData.spendingLimitSource === "custom";
-      const sent = current.notificationsSentThisPeriod;
-      const legacy = (key: number) => key === -1 || key === -2 || key === -3;
-      const migrateKeys = updateData.spendingLimitSource && sent?.some(legacy);
-      if (leavingDefault || migrateKeys) {
-        const { limitCents } = await this.getEffectiveSpendingLimit(organizationId, tx);
-        if (leavingDefault && limitCents !== null) {
+      if (current.spendingLimitSource !== "custom" && updateData.spendingLimitSource === "custom") {
+        const planCap = await this.getEffectiveSpendingLimit(organizationId, tx);
+        if (planCap.limitCents !== null) {
           updateData.enableSpendingLimit ??= true;
-          if (updateData.monthlySpendingLimitCents === undefined) updateData.monthlySpendingLimitCents = limitCents;
+          if (updateData.monthlySpendingLimitCents === undefined) updateData.monthlySpendingLimitCents = planCap.limitCents;
           updateData.hardStopOnLimit ??= true;
-        }
-        // Bind old amount-less warnings to the previous cap before changing it.
-        if (migrateKeys && sent) {
-          updateData.notificationsSentThisPeriod = limitCents
-            ? sent.map((key) => legacy(key) ? key - limitCents * 10 : key)
-            : sent.filter((key) => !legacy(key));
         }
       }
       const enabled = updateData.enableSpendingLimit ?? current.enableSpendingLimit;
