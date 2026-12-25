@@ -114,7 +114,8 @@ describe("buildCreateItems", () => {
 
   it("adds a status page with one component per monitor, unless opted out or skipped", () => {
     const d = draft({ statusPage: { name: "Acme status", publish: true } });
-    expect(build(d).map((i) => i.kind)).toEqual(["website", "http_request", "status_page", "component", "component"]);
+    expect(build(d).map((i) => i.kind)).toEqual(["website", "http_request", "status_page", "component", "component", "publish"]);
+    expect(build({ ...d, statusPage: { name: "Acme status", publish: false } }).some((i) => i.kind === "publish")).toBe(false);
     expect(build({ ...d, statusPage: { name: "x", optOut: true } }).map((i) => i.kind)).toEqual(["website", "http_request"]);
     expect(build(d, { skipped: ["statusPage"] }).some((i) => i.kind === "status_page")).toBe(false);
   });
@@ -319,6 +320,8 @@ describe("status page, components and repeat policy", () => {
     expect(deps.createStatusPage).toHaveBeenCalledWith({ name: "Acme status" });
     expect(deps.publishStatusPage).toHaveBeenCalledWith("sp-1");
     expect(deps.createComponent).toHaveBeenCalledTimes(2);
+    // The server refuses to publish a page without components.
+    expect((deps.publishStatusPage as jest.Mock).mock.invocationCallOrder[0]).toBeGreaterThan((deps.createComponent as jest.Mock).mock.invocationCallOrder[1]);
     expect(deps.createComponent).toHaveBeenCalledWith({ statusPageId: "sp-1", name: "app.example.com", monitorIds: [created[items[0].key]] });
   });
 
@@ -339,30 +342,41 @@ describe("status page, components and repeat policy", () => {
     expect((await runItem(sp, deleted.deps)).status).toBe("skipped");
   });
 
-  it("retries a failed publish on the next run, then records it so it is not published twice", async () => {
-    const sp = build(spDraft()).find((i) => i.kind === "status_page") as CreateItem;
+  it("retries a failed publish, then records it so it is not published twice", async () => {
+    const publishStep = build(spDraft()).find((i) => i.kind === "publish") as CreateItem;
     const publish = jest.fn().mockResolvedValueOnce({ success: false, message: "nope" }).mockResolvedValue({ success: true });
-    const pages: Array<{ id: string; name: string }> = [];
-    const run = makeDeps({
-      publishStatusPage: publish,
-      getStatusPages: jest.fn(async () => ({ success: true, statusPages: pages })),
-      createStatusPage: jest.fn(async () => { pages.push({ id: "sp-1", name: "Acme status" }); return { success: true, statusPage: { id: "sp-1" } }; }),
-    });
-    expect((await runItem(sp, run.deps)).status).toBe("failed");
-    expect(run.created[sp.key]).toBe("sp-1");
+    const pages = [{ id: "sp-1", name: "Acme status" }];
+    const run = makeDeps({ publishStatusPage: publish, getStatusPages: jest.fn(async () => ({ success: true, statusPages: pages })) });
+    expect(await runItem(publishStep, run.deps)).toEqual({ status: "skipped", note: "The status page was not created" });
+    run.created.statuspage = "sp-1";
+    expect(await runItem(publishStep, run.deps)).toEqual({ status: "failed", error: "The page is still a draft: nope" });
     expect(run.created["statuspage:publish"]).toBeUndefined();
-    expect((await runItem(sp, run.deps)).status).toBe("done");
+    expect((await runItem(publishStep, run.deps)).status).toBe("done");
+    expect((await runItem(publishStep, run.deps)).status).toBe("adopted");
     expect(publish).toHaveBeenCalledTimes(2);
-    expect(run.deps.createStatusPage).toHaveBeenCalledTimes(1);
-    expect((await runItem(sp, run.deps)).status).toBe("adopted");
-    expect(publish).toHaveBeenCalledTimes(2);
+    delete run.created["statuspage:publish"];
+    pages.length = 0;
+    expect(await runItem(publishStep, run.deps)).toEqual({ status: "skipped", note: "The status page was deleted" });
+  });
+
+  it("publishes after the components when a failed status page is retried", async () => {
+    const items = build(spDraft());
+    const createStatusPage = jest.fn().mockResolvedValueOnce({ success: false, message: "Limit reached" }).mockResolvedValue({ success: true, statusPage: { id: "sp-1" } });
+    // The monitors the first run creates, as the server lists them for the retry.
+    const { deps } = makeDeps({ createStatusPage }, ["m-1", "m-2"].map((id) => ({ id, type: "website", target: "t", name: id })));
+    const results = new Map<string, string>();
+    const update = (key: string, result: { status: string }) => { results.set(key, result.status); };
+    await runAll(items, deps, update);
+    expect(results.get("statuspage:publish")).toBe("skipped");
+    await retryWithDependents(items.find((i) => i.kind === "status_page") as CreateItem, items, deps, update, (key) => results.get(key) === "skipped");
+    expect(results.get("statuspage:publish")).toBe("done");
+    expect(deps.createComponent).toHaveBeenCalledTimes(2);
   });
 
   it("never publishes a page it only adopted by name", async () => {
     const adopt = makeDeps({ getStatusPages: jest.fn(async () => ({ success: true, statusPages: [{ id: "sp-old", name: "Acme status" }] })) });
-    const sp = build(spDraft()).find((i) => i.kind === "status_page") as CreateItem;
-    await runItem(sp, adopt.deps);
-    expect((await runItem(sp, adopt.deps)).status).toBe("adopted");
+    await runAll(build(spDraft()), adopt.deps, () => undefined);
+    expect(adopt.created.statuspage).toBe("sp-old");
     expect(adopt.deps.publishStatusPage).not.toHaveBeenCalled();
   });
 
@@ -380,12 +394,10 @@ describe("status page, components and repeat policy", () => {
     expect(noPage.deps.createComponent).not.toHaveBeenCalled();
   });
 
-  it("reports status page failures and a draft left behind when publishing fails", async () => {
+  it("reports status page failures", async () => {
     const sp = build(spDraft()).find((i) => i.kind === "status_page") as CreateItem;
     const failed = makeDeps({ createStatusPage: jest.fn(async () => ({ success: false, message: "Limit reached" })) });
     expect(await runItem(sp, failed.deps)).toMatchObject({ status: "failed", error: "Limit reached" });
-    const publish = makeDeps({ publishStatusPage: jest.fn(async () => ({ success: false, message: "nope" })) });
-    expect((await runItem(sp, publish.deps)).error).toContain("Created as a draft");
     const unreadable = makeDeps({ getStatusPages: jest.fn(async () => ({ success: false, statusPages: [] })) });
     expect((await runItem(sp, unreadable.deps)).error).toBe("Could not read status pages");
   });
