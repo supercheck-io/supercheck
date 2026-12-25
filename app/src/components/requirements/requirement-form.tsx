@@ -502,7 +502,6 @@ export function RequirementForm({
                                                                 {...field}
                                                                 placeholder="User should be able to..."
                                                                 disabled={isSubmitting}
-                                                                className="text-muted-foreground"
                                                             />
                                                         </FormControl>
                                                         <FormMessage />

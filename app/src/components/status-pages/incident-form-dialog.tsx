@@ -608,7 +608,12 @@ export function IncidentFormDialog({
               )}
             </div>
 
-            {affectedComponentIds.length > 0 && (
+            {affectedComponentIds.length > 0 && status === "scheduled" && (
+              <p className="text-xs text-muted-foreground">
+                Affected components show Under maintenance during the window.
+              </p>
+            )}
+            {affectedComponentIds.length > 0 && status !== "scheduled" && (
               <div className="space-y-1.5 sm:max-w-[50%]">
                 <div className="flex items-center gap-1.5">
                   <Label htmlFor="incident-component-status">

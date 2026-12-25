@@ -115,7 +115,7 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     accessorKey: "title",
-    meta: { fill: true },
+    meta: { fill: true, fillMinClass: "min-w-44" },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Title" />,
     cell: ({ row }) => (
       <div className="flex min-w-0">
