@@ -407,7 +407,7 @@ During a window:
 - Checks keep running and results are stored, marked as maintenance. The monitors list shows a **Maintenance** badge next to the real status.
 - No alerts are sent and no incidents open. Incidents declared by a person still page.
 - Uptime on monitor pages, the dashboard and status pages leaves those checks out.
-- Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that recovers during the window recovers without a notification.
+- Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that fails and recovers during the window sends nothing. One that alerted before the window and recovers in it is reported as recovered when the window ends.
 
 **End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time. **Cancel** stops a scheduled window or the rest of a series. **Delete** removes a window that is not active.
 
