@@ -330,4 +330,37 @@ describe('execution reservation lease (embedded PostgreSQL)', () => {
     release();
     await running;
   });
+
+  it.each([
+    ['a check', 'monitor:1', 0],
+    ['any other run', 'run-1', 1],
+  ])(
+    'charges %s for the time until a shutdown or crash cut it off: %s',
+    async (_name, runId, charged) => {
+      let release!: () => void;
+      const running = service.run(
+        orgId,
+        runId,
+        'playwright',
+        60_000,
+        async () => {
+          await new Promise<void>((resolveRun) => (release = resolveRun));
+          return { billableMs: 50 };
+        },
+      );
+      await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+      await service.onApplicationShutdown();
+      release();
+      await running;
+      expect(Math.sign(await playwrightUsedMs())).toBe(charged);
+
+      await pg.exec('UPDATE execution_entitlements SET playwright_used_ms = 0');
+      await service.reserve(orgId, `${runId}-crash`, 'playwright', 60_000);
+      await pg.exec(
+        "UPDATE execution_reservations SET started_at = now() - interval '10 minutes', lease_expires_at = now() - interval '1 second' WHERE finished_at IS NULL",
+      );
+      await service.reserve(orgId, 'next', 'playwright', 60_000);
+      expect(Math.sign(await playwrightUsedMs())).toBe(charged);
+    },
+  );
 });

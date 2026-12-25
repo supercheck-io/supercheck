@@ -206,6 +206,25 @@ describe.each([
   });
 });
 
+it.each([
+  ['a check', true, undefined, /^monitor:/],
+  ['a test without a run', false, undefined, /^test:/],
+  ['a test of a run', false, 'run-1', /^run-1$/],
+])('reserves the time of %s under its own id', async (_n, check, runId, id) => {
+  const { service } = createService();
+  const admission = { run: jest.fn().mockResolvedValue({}) };
+  Object.assign(service, { admissionService: admission });
+  await service.runSingleTest({ ...singleTask, runId }, true, check);
+  expect(admission.run).toHaveBeenCalledWith(
+    'org-1',
+    expect.stringMatching(id),
+    'playwright',
+    expect.any(Number),
+    expect.any(Function),
+  );
+  service.onModuleDestroy();
+});
+
 describe('ExecutionService post-container failures of a single test', () => {
   it.each([
     ['plain failure', 'result could not be saved'],

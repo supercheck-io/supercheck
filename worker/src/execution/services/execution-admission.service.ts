@@ -71,6 +71,13 @@ export const RESERVATION_RENEW_INTERVAL_MS = 60 * 1000;
 /** Finished reservations are kept this long for diagnosis, then pruned. */
 export const RESERVATION_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const PRUNE_BATCH = 50;
+/**
+ * Starts the reservation id of a synthetic check. A check that our own restart or crash cut off is free, so only a
+ * time it reports itself is charged. Other runs are charged for the time until they were cut off.
+ */
+export const CHECK_RESERVATION_PREFIX = 'monitor:';
+const cutOffMs = (runId: string, elapsedMs: number) =>
+  runId.startsWith(CHECK_RESERVATION_PREFIX) ? 0 : elapsedMs;
 export interface ExecutionReservation {
   runId: string;
   organizationId: string;
@@ -299,7 +306,9 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
           row.startedAt.getTime(),
       );
       const chargedMs =
-        row.tier === 'trial' ? Math.min(aliveMs, row.reservedMs) : 0;
+        row.tier === 'trial'
+          ? Math.min(cutOffMs(row.runId, aliveMs), row.reservedMs)
+          : 0;
       // Re-check the lease in the UPDATE itself: an owner whose renewal just landed is alive and
       // must neither be closed nor charged.
       const closed = await tx
@@ -593,7 +602,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
   /**
    * A deploy stops this process while runs may still hold reservations. Release them now so the
    * organization's capacity does not stay blocked for a lease; the runs are retried by the queue.
-   * Time is charged from the reservation start, capped at what was reserved.
+   * Time is charged from the reservation start, capped at what was reserved; a check is free.
    */
   async onApplicationShutdown(): Promise<void> {
     const reservations = [...this.held.values()];
@@ -602,7 +611,10 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
       reservations.map((reservation) =>
         this.finish(
           reservation,
-          Date.now() - (reservation.startedAtMs ?? Date.now()),
+          cutOffMs(
+            reservation.runId,
+            Date.now() - (reservation.startedAtMs ?? Date.now()),
+          ),
         ).catch((error: unknown) =>
           this.logger.error(
             `Unable to settle execution reservation ${reservation.runId} at shutdown: ${String(error)}`,

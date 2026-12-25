@@ -33,6 +33,7 @@ import {
 import { limitLiveOutput } from '../../common/utils/live-output-limit';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
+  CHECK_RESERVATION_PREFIX,
   ExecutionAdmissionService,
   type ExecutionReservation,
   LIMITED_RUN_OVERHEAD_MS,
@@ -406,7 +407,8 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<TestResult> {
     return this.admissionService.run(
       task.organizationId,
-      task.runId ?? `test:${crypto.randomUUID()}`,
+      task.runId ??
+        `${isMonitorExecution ? CHECK_RESERVATION_PREFIX : 'test:'}${crypto.randomUUID()}`,
       'playwright',
       this.testExecutionTimeoutMs,
       (reservation) =>
