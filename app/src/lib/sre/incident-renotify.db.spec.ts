@@ -9,7 +9,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-// The per-org reminder cap is never reached here (covered in incident-renotify.spec.ts).
+// Each org in the batch test stays within the per-org reminder cap (the cap itself is covered in incident-renotify.spec.ts).
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ get: async () => null, incr: async () => 1, expire: async () => 1 })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 const notifyIncidentEvent = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => notifyIncidentEvent(...a) }));
@@ -26,9 +26,9 @@ const plainProject = randomUUID();
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const ids = { due: randomUUID(), young: randomUUID(), acked: randomUUID(), resolved: randomUUID(), noPolicy: randomUUID(), ancient: randomUUID() };
 
-async function incident(number: number, id: string, project: string, createdMinutesAgo: number, extra: { ack?: boolean; status?: string } = {}) {
+async function incident(number: number, id: string, project: string, createdMinutesAgo: number, extra: { ack?: boolean; status?: string; organizationId?: string } = {}) {
   await client`INSERT INTO sre_incidents (incident_number, id, organization_id, project_id, title, severity, status, acknowledged_at, created_at)
-    VALUES (${number}, ${id}, ${org}, ${project}, 't', 'sev2', ${extra.status ?? "triggered"}, ${extra.ack ? minutesAgo(1) : null}, ${minutesAgo(createdMinutesAgo)})`;
+    VALUES (${number}, ${id}, ${extra.organizationId ?? org}, ${project}, 't', 'sev2', ${extra.status ?? "triggered"}, ${extra.ack ? minutesAgo(1) : null}, ${minutesAgo(createdMinutesAgo)})`;
 }
 
 beforeAll(async () => {
@@ -104,11 +104,17 @@ it("gives the claim back when a send throws, and keeps going with the rest", asy
 
 it("sends at most 50 reminders per tick, claiming one at a time", async () => {
   await client`UPDATE sre_incidents SET renotified_at = now() WHERE project_id = ${policyProject}`;
+  // Two fresh orgs: each reminder cap is 30 per org per hour, so 50 in one tick needs both.
   const batch: string[] = [];
-  for (let i = 0; i < 60; i++) {
-    const id = randomUUID();
-    batch.push(id);
-    await incident(100 + i, id, policyProject, 40);
+  for (const [index, organizationId, project] of [[0, randomUUID(), randomUUID()], [1, randomUUID(), randomUUID()]] as const) {
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${organizationId}, 'b', ${organizationId}, ${new Date().toISOString()})`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${organizationId}, 'p', ${project})`;
+    await client`INSERT INTO notification_policies (organization_id, project_id, renotify_unacked_minutes) VALUES (${organizationId}, ${project}, 30)`;
+    for (let i = 0; i < 30; i++) {
+      const id = randomUUID();
+      batch.push(id);
+      await incident(100 + index * 30 + i, id, project, 40, { organizationId });
+    }
   }
   notifyIncidentEvent.mockClear();
   // Recorded inside the mock: an expect there would be swallowed by the send try/catch.
