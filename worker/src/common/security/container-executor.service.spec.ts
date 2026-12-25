@@ -4672,6 +4672,32 @@ describe('ContainerExecutorService', () => {
           expect(result.billableMs).toBeGreaterThanOrEqual(5_000);
         });
 
+        it('is billed when it had timed out before its reservation was lost', async () => {
+          const now = Date.now();
+          const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+          let stop!: (ourOutage: boolean) => void;
+          try {
+            const result = await run(
+              {
+                startKubernetesCancellationPoller: jest.fn(
+                  (_runId, _jobName, onCancelled) => {
+                    stop = onCancelled;
+                  },
+                ),
+                ...outcome({ exitCode: 124, timedOut: true }, now - 5_000),
+                fetchPodLogsSnapshot: jest.fn(() => {
+                  stop(true);
+                  return Promise.resolve({ stdout: '' });
+                }),
+              },
+              { runId: 'run-timed-out' },
+            );
+            expect(result).toMatchObject({ timedOut: true, billableMs: 5_000 });
+          } finally {
+            clock.mockRestore();
+          }
+        });
+
         const copyFailed = {
           waitForExecutionOutcome: jest.fn(
             (_pod, _workspace, _timeout, seen) => {

@@ -1203,10 +1203,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let killed = false;
     // We stopped it ourselves because of our own outage.
     let killedByOutage = false;
-    // If the user had cancelled it as well, it is billed like any cancelled run.
-    const stoppedByOutage = async () =>
-      killedByOutage && !(await this.cancellationRequested(options.runId!));
     let timedOut = false;
+    // If it had timed out before, or the user had cancelled it as well, it is billed like any such run.
+    const stoppedByOutage = async () =>
+      killedByOutage &&
+      !timedOut &&
+      !(await this.cancellationRequested(options.runId!));
     let podStartupDurationMs = 0;
     let artifactExtractionDurationMs = 0;
     let artifactsExtracted = false;
