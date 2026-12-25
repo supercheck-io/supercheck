@@ -13,7 +13,7 @@ import { plural, shiftTime, since } from "@/lib/format";
 import type { MonitorState } from "@/lib/labels";
 import { onCallText, thenText, turns } from "@/lib/on-call";
 import { alertHealth, pageProblem, usePhone } from "@/lib/phone";
-import { useHome, useOnCall, useProject } from "@/lib/queries";
+import { useHome, useOnCall, useProject, useRefreshOnCall } from "@/lib/queries";
 import { TOUCH, useColors, type ColorName } from "@/lib/theme";
 import type { Home, StatusPage } from "@/lib/types";
 import { useNow } from "@/lib/use-now";
@@ -61,7 +61,10 @@ export default function HomeScreen() {
   const [posting, setPosting] = useState<StatusPage | null>(null);
   const phone = usePhone();
   const device = me.data?.device;
-  const onCall = useOnCall().data;
+  const { data: onCall, isError } = useOnCall();
+  // Without it Home cannot know that a page is waiting.
+  const unknown = isError && !onCall;
+  const refresh = useRefreshOnCall();
   const time = useNow(30_000);
   const { current, upcoming } = onCall ? turns(onCall, time) : { current: [], upcoming: [] };
   const shift = current[0] ?? upcoming[0];
@@ -87,7 +90,7 @@ export default function HomeScreen() {
     );
   }
   return (
-    <Screen top header={header} query={project ? home : me}>
+    <Screen top header={header} query={project ? home : me} refresh={refresh}>
       {data && now ? (
         <>
           {waiting.length ? <View style={styles.waiting}><WaitingList waiting={waiting} /></View> : null}
@@ -100,13 +103,14 @@ export default function HomeScreen() {
             <Txt style={styles.verdictText}>{now.text}</Txt>
             {now.incidentId ? <Button primary label="Open incident" onPress={() => router.push({ pathname: "/incident/[id]", params: { id: now.incidentId! } })} style={styles.open} /> : null}
           </View>
-          {problem || shift ? (
+          {problem || shift || unknown ? (
             <View style={styles.silent}>
               <List>
-                {problem ? <Row first title={problem.title} detail={current.length ? "You are on call. Fix it in Settings" : "Fix it in Settings"} left={<Dot color="warning" />} onPress={() => router.navigate("/settings")} /> : null}
+                {unknown ? <Row first title="On-call could not be loaded" detail="Someone may be waiting for you. Pull down to try again" left={<Dot color="warning" />} /> : null}
+                {problem ? <Row first={!unknown} title={problem.title} detail={current.length ? "You are on call. Fix it in Settings" : "Fix it in Settings"} left={<Dot color="warning" />} onPress={() => router.navigate("/settings")} /> : null}
                 {shift ? (
                   <Row
-                    first={!problem}
+                    first={!problem && !unknown}
                     title={current.length ? onCallText(shift) : `On call from ${shiftTime(shift.startsAt)}`}
                     detail={current.length > 1 ? `${thenText(shift)}. On call in ${plural(current.length, "schedule")}` : current.length ? thenText(shift) : shift.schedule.name}
                     left={<CalendarClock size={20} color={current.length ? colors.cyan : colors.mutedText} />}

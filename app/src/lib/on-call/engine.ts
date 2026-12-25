@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -188,6 +188,12 @@ async function announceShift(): Promise<boolean> {
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number, since?: Date) => {
       const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(MAX_SHIFT_NOTICES);
+      // Someone else was told it is theirs after that: this person must hear that they have it back.
+      if (!since && kind === "shift") {
+        const [other] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
+          .where(and(eq(onCallDeliveries.scheduleId, schedule.id), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
+        since = other?.at;
+      }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
       if (!told) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
@@ -261,7 +267,10 @@ async function nextWork(lane: Lane): Promise<(() => Promise<unknown>) | undefine
   if (delivery) return () => deliver(delivery);
   if (lane === "mail") return undefined;
   const page = await claimRing();
-  if (page) return () => logged(ringAgain(page), page.id);
+  if (page) return () => logged(ringAgain(page).then(async () => {
+    // Someone may have acknowledged during a slow send: then the phone must be told again, after this ring.
+    await db.update(onCallDeliveries).set({ ringAt: sql`now()` }).where(and(eq(onCallDeliveries.id, page.id), sql`NOT ${runStillNeeded(sql`${page.runId}::uuid`)}`));
+  }), page.id);
   const handled = await claimHandled();
   return handled && (() => logged(sendHandled(handled)));
 }
@@ -296,6 +305,7 @@ async function deliver(delivery: Delivery): Promise<void> {
   const lastResort = delivery.kind === "fallback" && Date.now() - delivery.createdAt.getTime() < MAX_AGE_DAYS * DAY_MS;
   let outcome: Awaited<ReturnType<typeof sendDelivery>> = "failed";
   let retry = lastResort || delivery.attempts < MAX_ATTEMPTS;
+  let unreachable = false;
   try {
     // Past the last attempt when earlier ones never finished (the app died each time).
     if (lastResort || delivery.attempts <= MAX_ATTEMPTS) {
@@ -304,6 +314,7 @@ async function deliver(delivery: Delivery): Promise<void> {
       retry = false;
     }
   } catch (error) {
+    unreachable = true;
     logger.error({ err: error, deliveryId: delivery.id }, "On-call message failed");
     if (delivery.attempts === MAX_ATTEMPTS) reportProblem("On-call message could not be sent", ["on-call-message-failed"], { deliveryId: delivery.id, kind: delivery.kind });
   }
@@ -330,7 +341,11 @@ async function deliver(delivery: Delivery): Promise<void> {
       return;
     }
     const saved = await tx.update(onCallDeliveries)
-      .set(retry ? { retryAt: sql`now() + make_interval(secs => ${retrySeconds(delivery.attempts)})` } : { status: "failed" })
+      .set(retry ? { retryAt: sql`now() + make_interval(secs => ${retrySeconds(delivery.attempts)})` } : {
+        status: "failed",
+        // The push service was away, not the phone: keep ringing while the step lasts, so the phone wakes once it is back.
+        ...(unreachable && run && delivery.method === "push" && delivery.kind === "page" ? { ringAt: ringAgainAt } : {}),
+      })
       .where(mine).returning({ id: onCallDeliveries.id });
     if (!saved.length || !run || delivery.position === null) return;
     // The timeline said this person was paged. Once per message, also for one that is still tried. A phone comes on top of the email, which has its own note.
@@ -398,10 +413,17 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
     const run = await lockRun(tx, scope, incidentId);
     if (!run || !(await pageablePerson(scope.organizationId, scope.projectId, userId, tx))) return false;
     const position = Math.max(run.position - 1, 0);
-    if (await alreadyPaged(tx, run.id, position, userId)) return "already";
-    await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position }, tx));
+    if (await alreadyPaged(tx, run.id, position, userId)) {
+      // They passed it on earlier and now get it back: their phone rings again.
+      const back = await tx.update(onCallDeliveries).set({ ringAt: sql`now()` })
+        .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.position, position), eq(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} = 'infinity'`)).returning({ id: onCallDeliveries.id });
+      if (!back.length) return "already";
+    } else {
+      await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position }, tx));
+    }
     // Whoever passed it on is done: their phone stops ringing, and is told later who has it.
-    await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), sql`${onCallDeliveries.ringAt} IS NOT NULL`));
+    await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} IS NOT NULL`));
+    await tx.update(onCallDeliveries).set({ status: "cancelled" }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "pending")));
     const wait = run.steps[position % run.steps.length]!.waitMinutes;
     // Before the first step (held for maintenance) that step stays due, so the policy's own person is still paged.
     // So does the next one when someone just chose "Escalate now".

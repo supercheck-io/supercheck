@@ -372,6 +372,37 @@ describe("sending on its own lanes", () => {
     expect(new Date((await run(id)).next_step_at as Date).getTime()).toBeLessThanOrEqual(firstWait);
   });
 
+  it("rings the phone once the push service is back, also after the last retry", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you, 30)]);
+    const id = await incident();
+    mockPush.mockRejectedValue(new Error("push service offline"));
+    for (let i = 0; i < 5; i += 1) {
+      await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+      await onCallTick();
+    }
+    expect((await deliveries(id)).find((row) => row.method === "push")).toMatchObject({ status: "failed", ring_at: expect.any(String) });
+    mockPush.mockReset().mockResolvedValue([{ ok: true, id: "t" }]);
+    await client`UPDATE on_call_deliveries SET ring_at = now() - interval '1 second' WHERE method = 'push'`;
+    await onCallTick();
+    expect(rings()).toHaveLength(1);
+  });
+
+  it("tells the phone again when someone acknowledged during a slow ring", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const id = await incident();
+    await onCallTick();
+    await client`UPDATE on_call_deliveries SET ring_at = now() - interval '1 second' WHERE method = 'push'`;
+    mockPush.mockImplementationOnce(async () => {
+      await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${id}`;
+      await client`UPDATE on_call_deliveries SET ring_at = NULL`;
+      return [{ ok: true, id: "t" }];
+    });
+    await onCallTick();
+    expect(pushed().map((message) => message.channelId)).toEqual(["page", "page", "quiet"]);
+  });
+
   it("marks a phone that is gone failed, still emails, and does not make the run jump ahead", async () => {
     await addPhone(people.you);
     await policy([user(people.you, 15), user(people.sam)]);
@@ -412,6 +443,38 @@ describe("passing the page on", () => {
       expect.objectContaining({ to: youToken, body: "Sam has it" }),
       expect.objectContaining({ to: samToken, body: "You have it" }),
     ]));
+  });
+});
+
+describe("passing on and back", () => {
+  const actor = (userId: string): OnCallActor => ({ userId, organizationId: org, orgPendingDeletion: false, project: { id: project, userRole: "project_editor" } });
+
+  it("drops a first push that is still being retried when its person passes the page on", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockPush.mockRejectedValueOnce(new Error("push service offline"));
+    await onCallTick();
+    expect(await passTo(actor(people.you), id, people.sam)).toMatchObject({ ok: true });
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+    mockPush.mockClear();
+    await onCallTick();
+    expect(rings()).toEqual([]);
+  });
+
+  it("rings the first person again when the page is passed back", async () => {
+    const youToken = await addPhone(people.you);
+    await addPhone(people.sam);
+    await policy([user(people.you)]);
+    const id = await incident();
+    await onCallTick();
+    expect(await passTo(actor(people.you), id, people.sam)).toMatchObject({ ok: true });
+    await onCallTick();
+    mockPush.mockClear();
+    expect(await passTo(actor(people.sam), id, people.you)).toMatchObject({ ok: true });
+    await onCallTick();
+    expect(rings().map((message) => message.to)).toEqual([youToken]);
+    expect(await passTo(actor(people.sam), id, people.you)).toMatchObject({ code: "conflict" });
   });
 });
 

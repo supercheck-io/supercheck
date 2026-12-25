@@ -432,6 +432,17 @@ describe("On-call on the phone", () => {
     expect(screen.getByText("You are on call. Fix it in Settings")).toBeTruthy();
   });
 
+  it("says so on Home when on-call could not be loaded", async () => {
+    serve(ALL, {});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, options: never) => {
+      if (url.endsWith("/api/mobile/on-call")) throw new TypeError("Network request failed");
+      return answer(url, options);
+    });
+    await show(<HomeScreen />);
+    expect(await screen.findByText("On-call could not be loaded")).toBeTruthy();
+  });
+
   it("shows a waiting incident from another project without saying all clear", async () => {
     serve(ALL, {
       "/api/mobile/on-call": {

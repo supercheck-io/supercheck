@@ -119,11 +119,17 @@ export const useSchedule = (projectId: string, id: string) =>
   useQuery({ queryKey: ["on-call", "schedule", id], queryFn: ({ signal }) => api<{ schedule: ScheduleDetail }>(schedulePath(id), { projectId, signal }), refetchInterval: LIVE });
 export const useCalendar = (projectId: string, id: string, from: Date, to: Date) => {
   const range = `from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`;
-  return useQuery({ queryKey: ["on-call", "calendar", id, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }) });
+  return useQuery({ queryKey: ["on-call", "calendar", id, range], queryFn: ({ signal }) => api<Calendar>(`${schedulePath(id)}/calendar?${range}`, { projectId, signal }), refetchInterval: LIVE });
 };
 /** Who can take a shift or a page in a project. */
 export const useOnCallPeople = (projectId: string | undefined) =>
   useQuery({ queryKey: ["on-call", "people", projectId], queryFn: ({ signal }) => api<{ people: Person[] }>("/api/on-call/people", { projectId, signal }), enabled: Boolean(projectId) });
+
+/** For pulling down: reads everything about on-call again. */
+export function useRefreshOnCall() {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: ["on-call"] });
+}
 
 /** Adds or removes cover on a schedule of any project. Everything about on-call is read again afterwards, also after a failure. */
 export function useCover(projectId: string, scheduleId: string) {

@@ -5,7 +5,7 @@ import { Screen } from "@/components/screen";
 import { Dot, Heading, List, Row } from "@/components/ui";
 import { shiftRange, shiftTime } from "@/lib/format";
 import { nameOf } from "@/lib/on-call";
-import { useProject, useSchedule } from "@/lib/queries";
+import { useProject, useRefreshOnCall, useSchedule } from "@/lib/queries";
 import { useNow } from "@/lib/use-now";
 
 /** One schedule: who is on call now, a two-week calendar, and what comes next. Changing the rotation itself is done on the web. */
@@ -13,13 +13,14 @@ export default function ScheduleScreen() {
   const { id, projectId } = useLocalSearchParams<{ id: string; projectId: string }>();
   const { me } = useProject();
   const query = useSchedule(projectId, id);
+  const refresh = useRefreshOnCall();
   const now = useNow(30_000);
   const schedule = query.data?.schedule;
   const userId = me.data?.user.id;
   const canCover = me.data?.projects.find((project) => project.id === projectId)?.can.updateIncidents ?? false;
   const later = schedule?.shifts?.filter((shift) => Date.parse(shift.startsAt) > now).slice(0, 8) ?? [];
   return (
-    <Screen query={query}>
+    <Screen query={query} refresh={refresh}>
       <Stack.Screen options={{ title: schedule?.name ?? "Schedule" }} />
       {schedule ? (
         <>
