@@ -1530,11 +1530,18 @@ export class ExecutionService implements OnModuleDestroy {
                 ? `First failure: ${failures[0]}`
                 : undefined,
           ].filter(Boolean);
-          extractedError = reasons.length
-            ? `${reasons.join('. ')}. See the report for details.`
-            : execResult.stdout
-              ? 'Script execution failed. See the report for details.'
-              : 'Script execution failed with no error message.';
+          const unreadable =
+            !failures.length &&
+            (await this.evaluatePlaywrightReport(extractedReportsDir))
+              .reportError === REPORT_UNREADABLE_ERROR;
+          if (unreadable)
+            extractedError = [...reasons, REPORT_UNREADABLE_ERROR].join('. ');
+          else
+            extractedError = reasons.length
+              ? `${reasons.join('. ')}. See the report for details.`
+              : execResult.stdout
+                ? 'Script execution failed. See the report for details.'
+                : 'Script execution failed with no error message.';
         }
       }
 
