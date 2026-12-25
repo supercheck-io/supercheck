@@ -180,18 +180,22 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
   let recipients = (await findRecipients(push, "sre_incident", only?.filter((id): id is string => Boolean(id)), now)).filter(
     (recipient) => recipient.userId !== push.actorUserId,
   );
-  if (push.event === "severity_changed" && recipients.length) {
-    // Raised to SEV1 or SEV2: only news for people whose phone has not rung for this incident yet.
-    const paged = await db
+  // Raised to SEV1 or SEV2: only news for people whose phone has not rung for this incident yet.
+  // A reminder: it would replace the alarm on a phone that has just been paged, and cut it off.
+  const alreadyTold = push.event === "severity_changed" ? isNotNull(mobileAlerts.pushedAt)
+    : push.event === "unacknowledged" ? and(eq(mobileAlerts.event, "escalated"), gt(mobileAlerts.createdAt, new Date(now.getTime() - 60_000)))
+    : undefined;
+  if (alreadyTold && recipients.length) {
+    const told = await db
       .select({ userId: mobileAlerts.userId })
       .from(mobileAlerts)
       .where(and(
         eq(mobileAlerts.projectId, push.projectId),
         eq(mobileAlerts.targetId, push.incidentId),
-        isNotNull(mobileAlerts.pushedAt),
+        alreadyTold,
         inArray(mobileAlerts.userId, recipients.map((row) => row.userId)),
       ));
-    const already = new Set(paged.map((row) => row.userId));
+    const already = new Set(told.map((row) => row.userId));
     recipients = recipients.filter((row) => !already.has(row.userId));
   }
   if (!recipients.length) return [];
@@ -246,7 +250,7 @@ export async function sendSignOutWarnings(phones: { device: AlertDevice & { push
   return sent;
 }
 
-/** A test alert to one phone, sent as the most urgent kind so the person hears what an outage sounds like. */
+/** A test alert to one phone, sent as an urgent one so the person hears what an outage sounds like. */
 export async function sendTestPush(device: AlertDevice & { pushToken: string }, now = new Date()): Promise<SentTicket | "gone" | "failed"> {
   const message = buildPushMessage(
     device,

@@ -67,6 +67,13 @@ it("tells the server that an Android phone can wake its owner only once both lou
   expect(await urgentAlertsAllowed()).toBe(false);
 });
 
+it("still registers an Android phone whose channels cannot be read", async () => {
+  channel.mockRejectedValue(new Error("unavailable"));
+  await registerDevice();
+  expect(api).toHaveBeenCalledWith("/api/mobile/device", expect.objectContaining({ method: "PATCH" }));
+  expect(reported()).toBeUndefined();
+});
+
 it("still reports Apple's own answer on an iPhone", async () => {
   jest.replaceProperty(Platform, "OS", "ios");
   await registerDevice();

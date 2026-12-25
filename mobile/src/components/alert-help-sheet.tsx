@@ -9,7 +9,7 @@ const CAUSES: [string, string][] =
     ? [
         ["Battery saving", "Set battery use to Unrestricted. Some phones also keep a list of sleeping apps: leave Supercheck off it."],
         ["An app you rarely open", "Turn off the setting that pauses Supercheck when it is unused. Android can stop its alerts after a few months."],
-        ["Do Not Disturb", "Let the urgent alerts override it. All other alerts wait."],
+        ["Do Not Disturb", "Let On-call pages and Urgent override it. All other alerts wait."],
         ["Volume", "Urgent alerts use the alarm volume, other alerts the notification volume."],
         ["A work profile", "While it is paused, the apps in it stay silent."],
       ]

@@ -291,6 +291,18 @@ describe("incident alerts", () => {
     expect(sentTo().slice(1).map((message) => message.to)).toEqual([quiet.device.pushToken]);
   });
 
+  it("does not let a reminder replace the alarm on the phone it was just escalated to", async () => {
+    const paged = await addPhone(owner);
+    const other = await addPhone(viewer);
+    const incident = await addIncident();
+    await deliverIncidentPush(push(incident.id, "escalated", { escalatedToUserIds: [owner] }));
+    expect(sentTo()).toEqual([expect.objectContaining({ to: paged.device.pushToken, channelId: "page" })]);
+    await deliverIncidentPush(push(incident.id, "unacknowledged"));
+    expect(sentTo().slice(1).map((message) => message.to)).toEqual([other.device.pushToken]);
+    await deliverIncidentPush(push(incident.id, "unacknowledged"), new Date(Date.now() + 5 * 60_000));
+    expect(sentTo().slice(2).map((message) => message.to).sort()).toEqual([paged.device.pushToken, other.device.pushToken].sort());
+  });
+
   it("forgets a dead token, but not one the phone registered since", async () => {
     const { device } = await addPhone(owner);
     const token = async () => (await mockDatabase.select().from(schema.mobileDevices).where(eq(schema.mobileDevices.id, device.id)))[0].pushToken;

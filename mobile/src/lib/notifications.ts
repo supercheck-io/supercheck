@@ -93,7 +93,8 @@ export async function registerDevice(): Promise<void> {
     method: "PATCH",
     body: {
       ...(pushToken === undefined ? {} : { pushToken }),
-      criticalAllowed: await urgentAlertsAllowed(),
+      // Never a reason to miss the push token: without an answer the server keeps the last one.
+      criticalAllowed: await urgentAlertsAllowed().catch(() => undefined),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
     },
