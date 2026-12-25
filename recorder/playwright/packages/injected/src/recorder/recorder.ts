@@ -238,10 +238,9 @@ class RecordActionTool implements RecorderTool {
       return;
     }
 
-    this._cancelPendingClickAction();
-
     // Stall click in case we are observing double-click.
     if (event.detail === 1) {
+      this._cancelPendingClickAction();
       this._pendingClickAction = {
         action: {
           name: 'click',
@@ -268,6 +267,8 @@ class RecordActionTool implements RecorderTool {
     if (this._consumedDueToNoModel(event, this._hoveredModel))
       return;
 
+    // Without a pending click the first one was performed already, so only the second is left.
+    const clickCount = this._pendingClickAction ? event.detail : 1;
     this._cancelPendingClickAction();
 
     this._performAction({
@@ -277,7 +278,7 @@ class RecordActionTool implements RecorderTool {
       signals: [],
       button: buttonForEvent(event),
       modifiers: modifiersForEvent(event),
-      clickCount: event.detail
+      clickCount
     });
   }
 
@@ -346,7 +347,8 @@ class RecordActionTool implements RecorderTool {
 
   onMouseMove(event: MouseEvent) {
     const target = this._recorder.deepEventTarget(event);
-    if (this._hoveredElement === target)
+    // An action drops the model, and the element can have a new name by the time it is pressed again.
+    if (this._hoveredElement === target && this._hoveredModel && event.type === 'mousemove')
       return;
     this._hoveredElement = target;
     this._updateModelForHoveredElement();

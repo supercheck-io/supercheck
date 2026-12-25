@@ -17,6 +17,7 @@
 import fs from 'fs';
 import path from 'path';
 import { test, expect } from './crxRecorderTest';
+import { getCode } from './utils';
 
 test('should record @smoke', async ({ page, attachRecorder, recordAction, baseURL }) => {
   const recorderPage = await attachRecorder(page);
@@ -121,6 +122,74 @@ test('test', async ({ page }) => {
 
   await expect(recorderPage.locator('.CodeMirror-line')).toHaveText(code.split('\n'));
   await recorderPage.getByTitle('Record', { exact: true }).click();
+});
+
+test('should record every click on the same element', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+  // the browser's own menu would keep the window from closing
+  await mockPaths({
+    'clicks.html': `<body oncontextmenu="return false"><button id="add">Add</button><button id="menu" onclick="this.textContent = this.textContent === 'Open' ? 'Close' : 'Open'">Open</button>
+      <script>window.seen = []; for (const type of ['click', 'dblclick', 'contextmenu']) document.addEventListener(type, e => seen.push(type + ' ' + e.target.id));</script>`,
+  });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/clicks.html`));
+
+  // the pointer stays on the button after its first click
+  for (let i = 0; i < 3; i++)
+    await recordAction(() => page.locator('#add').click());
+  for (let i = 0; i < 3; i++)
+    await recordAction(() => page.locator('#menu').click());
+  for (let i = 0; i < 2; i++)
+    await recordAction(() => page.locator('#add').dblclick());
+  for (let i = 0; i < 2; i++)
+    await recordAction(() => page.locator('#add').click({ button: 'right' }));
+
+  const code = `import { test, expect } from '@playwright/test';
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/clicks.html');
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Add' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Add' }).dblclick();
+  await page.getByRole('button', { name: 'Add' }).dblclick();
+  await page.getByRole('button', { name: 'Add' }).click({
+    button: 'right'
+  });
+  await page.getByRole('button', { name: 'Add' }).click({
+    button: 'right'
+  });
+});`;
+
+  await expect(recorderPage.locator('.CodeMirror-line')).toHaveText(code.split('\n'));
+  expect(await page.evaluate(() => (window as any).seen)).toEqual([
+    ...Array(3).fill('click add'),
+    ...Array(3).fill('click menu'),
+    'click add', 'click add', 'dblclick add',
+    'click add', 'click add', 'dblclick add',
+    'contextmenu add', 'contextmenu add',
+  ]);
+});
+
+test('should record two clicks when the second is too slow for a double-click', async ({ page, attachRecorder, baseURL, mockPaths, recordAction }) => {
+  await mockPaths({
+    'clicks.html': `<button onclick="this.dataset.clicks = +(this.dataset.clicks || 0) + 1">Add</button>`,
+  });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/clicks.html`));
+
+  const button = page.locator('button');
+  await recordAction(() => button.click());
+  // the browser still counts this click as the second of a double-click
+  await recordAction(async () => {
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+  });
+
+  expect((await getCode(recorderPage)).split('\n').slice(4, -1)).toEqual(Array(2).fill(`  await page.getByRole('button', { name: 'Add' }).click();`));
+  await expect(button).toHaveAttribute('data-clicks', '2');
 });
 
 test('should record with all supported actions and assertions', async ({ context, page, recorderPage, baseURL, mockPaths, recordAction, recordAssertion, attachRecorder, basePath }) => {
