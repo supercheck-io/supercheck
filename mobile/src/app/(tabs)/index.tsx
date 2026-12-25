@@ -62,8 +62,8 @@ export default function HomeScreen() {
   const phone = usePhone();
   const device = me.data?.device;
   const { data: onCall, isError } = useOnCall();
-  // Without it Home cannot know that a page is waiting.
-  const unknown = isError && !onCall;
+  // Without a fresh answer Home cannot know that a page is waiting.
+  const unknown = isError;
   const refresh = useRefreshOnCall();
   const time = useNow(30_000);
   const { current, upcoming } = onCall ? turns(onCall, time) : { current: [], upcoming: [] };

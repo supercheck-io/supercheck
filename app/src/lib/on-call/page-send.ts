@@ -19,7 +19,7 @@ import { loadRotation } from "./load-rotation";
 import { pagingHeld } from "./held";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
-import { runStillNeeded } from "./still-needed";
+import { runStillNeeded, stepStillRuns } from "./still-needed";
 
 /** Its own mail connections, so a burst of other mail never makes a page wait. */
 const mail = new EmailService();
@@ -49,6 +49,12 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
   const { organizationId, projectId, userId, channelId, runId } = delivery;
   const person = userId ? await pageablePerson(organizationId, projectId, userId) : null;
   if (userId && !person) return "failed";
+  // Claimed a moment ago, but someone may have passed it on, or the step ended, meanwhile.
+  if (delivery.method === "push" && delivery.kind === "page") {
+    const [rings] = await db.execute(sql`SELECT 1 FROM on_call_deliveries d JOIN on_call_runs r ON r.id = d.run_id
+      WHERE d.id = ${delivery.id}::uuid AND d.status <> 'cancelled' AND (d.ring_at IS NULL OR d.ring_at < 'infinity') AND ${stepStillRuns}`);
+    if (!rings) return "cancelled";
+  }
   if (!runId) {
     if (!person) return "failed";
     const message = await notice(delivery, person.id);

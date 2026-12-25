@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { promisify } from "node:util";
+import { eq } from "drizzle-orm";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 
@@ -47,7 +48,10 @@ jest.mock("@/lib/mobile/enabled", () => ({ isMobileAppEnabled: () => true }));
 import type { PushMessage } from "@/lib/mobile/push-client";
 import { passTo, sendTestPage, type OnCallActor } from "@/lib/on-call/manage";
 
+import { onCallDeliveries } from "@/db/schema";
+
 import { onCallTick } from "./engine";
+import { sendDelivery } from "./page-send";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
 const databaseName = `oncall_${randomUUID().replaceAll("-", "")}`;
@@ -388,6 +392,19 @@ describe("sending on its own lanes", () => {
     expect(rings()).toHaveLength(1);
   });
 
+  it("drops a push that never went out once the next person's step runs", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you), user(people.sam)]);
+    const id = await incident();
+    mockPush.mockRejectedValue(new Error("push service offline"));
+    await onCallTick();
+    mockPush.mockReset().mockResolvedValue([{ ok: true, id: "t" }]);
+    await waitOver();
+    await onCallTick();
+    expect(rings()).toEqual([]);
+    expect(await log(id)).toEqual(expect.arrayContaining(["page:0:you:push:cancelled", "page:1:sam:email:sent"]));
+  });
+
   it("tells the phone again when someone acknowledged during a slow ring", async () => {
     await addPhone(people.you);
     await policy([user(people.you)]);
@@ -460,6 +477,32 @@ describe("passing on and back", () => {
     mockPush.mockClear();
     await onCallTick();
     expect(rings()).toEqual([]);
+  });
+
+  it("starts a first push again when the page comes back before it ever went out", async () => {
+    const token = await addPhone(people.you);
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockPush.mockRejectedValueOnce(new Error("push service offline"));
+    await onCallTick();
+    expect(await passTo(actor(people.you), id, people.sam)).toMatchObject({ ok: true });
+    expect(await passTo(actor(people.sam), id, people.you)).toMatchObject({ ok: true });
+    mockPush.mockClear();
+    await onCallTick();
+    expect(rings().map((message) => message.to)).toEqual([token]);
+  });
+
+  it("does not ring for a page that was passed on after it was claimed", async () => {
+    await addPhone(people.you);
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockPush.mockRejectedValueOnce(new Error("push service offline"));
+    await onCallTick();
+    mockPush.mockClear();
+    const [page] = await mockDatabase.select().from(onCallDeliveries).where(eq(onCallDeliveries.method, "push"));
+    expect(await passTo(actor(people.you), id, people.sam)).toMatchObject({ ok: true });
+    expect(await sendDelivery(page!)).toBe("cancelled");
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("rings the first person again when the page is passed back", async () => {

@@ -558,7 +558,7 @@ describe("On-call on the phone", () => {
   });
 
   it("shows an error state and an empty state on the on-call screen", async () => {
-    serve(ALL, {});
+    serve(ALL, { "/api/mobile/on-call": undefined });
     const errored = await show(<OnCallScreen />);
     expect(await screen.findByText("This could not be loaded")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();

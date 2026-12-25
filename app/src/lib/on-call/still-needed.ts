@@ -15,6 +15,9 @@ export const runStillNeeded = (runId: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
   WHERE r.id = ${runId} AND ${stillNeeded})`;
 
+/** A phone rings for the step that is running, not for one that is over. `d` is the page, `r` its run. A page passed on before the first step has position 0 too. */
+export const stepStillRuns = sql`(r.status = 'paging' AND d.position >= r.position - 1)`;
+
 /** An incident older than this is not news, for example after a long outage of ours. Same as the reminders. */
 export const MAX_AGE_DAYS = 2;
 

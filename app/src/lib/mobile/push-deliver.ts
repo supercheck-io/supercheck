@@ -3,7 +3,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { member, mobileAlerts, mobileDeliveries, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
-import { incidentsToPage } from "@/lib/on-call/still-needed";
+import { incidentsToPage, stepStillRuns } from "@/lib/on-call/still-needed";
 import { alertLine, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
 import { getPushReceipts, MESSAGES_PER_REQUEST, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
@@ -204,7 +204,7 @@ async function onCallPaging(incidentId: string): Promise<{ active: boolean; peop
         OR EXISTS (SELECT 1 ${incidentsToPage} AND i.id = i0.id) AS active,
       (SELECT array_agg(DISTINCT d.user_id::text) FROM on_call_runs r JOIN on_call_deliveries d ON d.run_id = r.id
         WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND d.method = 'push'
-          AND (d.status = 'pending' OR (r.status = 'paging' AND d.position = r.position - 1 AND d.ring_at < 'infinity'))) AS people
+          AND ((d.status = 'pending' AND d.kind = 'fallback') OR (${stepStillRuns} AND (d.status = 'pending' OR d.ring_at < 'infinity')))) AS people
     FROM sre_incidents i0 WHERE i0.id = ${incidentId}::uuid`);
   return { active: Boolean(row?.active), people: new Set(row?.people ?? []) };
 }

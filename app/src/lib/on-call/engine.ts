@@ -20,7 +20,7 @@ import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { messagesTo, pageablePerson } from "./people";
 import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
-import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stillNeeded } from "./still-needed";
+import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stepStillRuns, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -190,10 +190,10 @@ async function announceShift(): Promise<boolean> {
       const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
         .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(MAX_SHIFT_NOTICES);
       // Someone else was told it is theirs after that: this person must hear that they have it back.
-      if (!since && kind === "shift") {
+      if (kind === "shift") {
         const [other] = await tx.select({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
           .where(and(eq(onCallDeliveries.scheduleId, schedule.id), ne(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind))).orderBy(desc(onCallDeliveries.createdAt)).limit(1);
-        since = other?.at;
+        if (other && (!since || other.at > since)) since = other.at;
       }
       const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
       if (!told) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
@@ -213,7 +213,8 @@ async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (org.on_call_enabled_at IS NULL OR NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
+      AND (org.on_call_enabled_at IS NULL OR NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)})
+        OR (d.method = 'push' AND d.kind = 'page' AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.id = d.run_id AND ${stepStillRuns})))`);
 }
 
 async function claimDelivery(lane: Lane): Promise<Delivery | undefined> {
@@ -268,7 +269,7 @@ async function nextWork(lane: Lane): Promise<(() => Promise<unknown>) | undefine
   if (delivery) return () => deliver(delivery);
   if (lane === "mail") return undefined;
   const page = await claimRing();
-  if (page) return () => logged(ringAgain(page).then(async () => {
+  if (page) return () => logged(ringAgain(page).finally(async () => {
     // Someone may have acknowledged during a slow send: then the phone must be told again, after this ring.
     await db.update(onCallDeliveries).set({ ringAt: sql`now()` }).where(and(eq(onCallDeliveries.id, page.id), sql`NOT ${runStillNeeded(sql`${page.runId}::uuid`)}`));
   }), page.id);
@@ -335,6 +336,8 @@ async function deliver(delivery: Delivery): Promise<void> {
     // The run first, as its own statement: when two messages of one step fail together, the second sees the first as failed.
     const [run] = delivery.runId ? await tx.select().from(onCallRuns).where(eq(onCallRuns.id, delivery.runId)).for("update") : [];
     if (outcome === "sent") {
+      // Passed on while it was being sent: that phone did ring, so it is told later who has it.
+      await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "cancelled"), eq(onCallDeliveries.method, "push"), sql`${onCallDeliveries.runId} IS NOT NULL`));
       const saved = await tx.update(onCallDeliveries).set({
         status: "sent", sentAt: sql`now()`,
         // The admins' phones ring once. Theirs too are told later who has it.
@@ -427,7 +430,10 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
       // They passed it on earlier and now get it back: their phone rings again.
       const back = await tx.update(onCallDeliveries).set({ ringAt: sql`now()` })
         .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.position, position), eq(onCallDeliveries.userId, userId), sql`${onCallDeliveries.ringAt} = 'infinity'`)).returning({ id: onCallDeliveries.id });
-      if (!back.length) return "already";
+      // Their first push may never have gone out: it starts again.
+      const again = await tx.update(onCallDeliveries).set({ status: "pending", attempts: 0, retryAt: sql`now()`, ringAt: null })
+        .where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.position, position), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.method, "push"), eq(onCallDeliveries.status, "cancelled"))).returning({ id: onCallDeliveries.id });
+      if (!back.length && !again.length) return "already";
     } else {
       await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position }, tx));
     }
