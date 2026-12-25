@@ -1808,6 +1808,45 @@ describe('PlaywrightExecutionProcessor', () => {
         ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: false }));
       });
 
+      it('keeps the run time of a test that our own restart cut off, although it is free', async () => {
+        // A clock that stands still, also for `new Date()`. Timers stay real.
+        jest.useFakeTimers({
+          now: 1_800_000_000_000,
+          doNotFake: [
+            'nextTick',
+            'queueMicrotask',
+            'setImmediate',
+            'clearImmediate',
+            'setInterval',
+            'clearInterval',
+            'setTimeout',
+            'clearTimeout',
+          ],
+        });
+        mockExecutionService.runSingleTest.mockImplementation(() => {
+          jest.setSystemTime(1_800_000_042_500);
+          return Promise.reject(
+            new UnrecoverableError('Interrupted by worker restart'),
+          );
+        });
+        try {
+          await expect(
+            processor.process(createMockJob(mockTestTask)),
+          ).rejects.toThrow('Interrupted by worker restart');
+        } finally {
+          jest.useRealTimers();
+        }
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          runId,
+          'failed',
+          '42',
+          'Interrupted by worker restart',
+        );
+        expect(
+          mockUsageTrackerService.completeRunWithUsage,
+        ).not.toHaveBeenCalled();
+      });
+
       it('should not treat regular errors as cancellation', async () => {
         mockExecutionService.runSingleTest.mockRejectedValue(
           new Error('Timeout exceeded'),

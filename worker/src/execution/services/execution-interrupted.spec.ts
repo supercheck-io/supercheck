@@ -141,7 +141,7 @@ describe.each([
     );
   });
 
-  it('ends a started run as an interrupted failure, not a cancellation', async () => {
+  it('ends a started run as an interrupted failure that is free, not as a cancellation', async () => {
     jest
       .spyOn(service, '_executePlaywrightNativeRunner' as never)
       .mockResolvedValue({
@@ -150,7 +150,8 @@ describe.each([
         error: WORKER_INTERRUPTED_ERROR,
         stdout: '',
         stderr: '',
-        billableMs: 42_000,
+        started: true,
+        billableMs: 0,
       } as never);
 
     const outcome = await run().then(
@@ -165,13 +166,13 @@ describe.each([
       // A single test throws so the processor records it; BullMQ must not re-run it.
       expect(outcome.error).toBeInstanceOf(UnrecoverableError);
       expect((outcome.error as Error).message).toBe(WORKER_INTERRUPTED_ERROR);
-      expect(getBillableMs(outcome.error)).toBe(42_000);
+      expect(getBillableMs(outcome.error)).toBe(0);
     } else {
       expect(outcome.value).toMatchObject({
         success: false,
         interrupted: true,
         error: WORKER_INTERRUPTED_ERROR,
-        billableMs: 42_000,
+        billableMs: 0,
       });
       expect(outcome.value.error).not.toBe(RUN_CANCELLATION_MARKER);
     }
