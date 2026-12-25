@@ -2762,6 +2762,17 @@ describe('native k6 allocation evidence', () => {
     for (const character of output) tracker.write(character);
     expect(tracker.value()).toBe(2);
   });
+  it('ignores more virtual users than a k6 container can hold', () => {
+    const tracker = createK6AllocationTracker();
+    tracker.write(
+      'running (00m30.0s), 50/50 VUs, 9 complete and 0 interrupted iterations\n' +
+        'running (00m30.0s), 1/15001 VUs, 0 complete\n' +
+        'running (00m30.0s), 1/9000000000000000 VUs, 0 complete\n',
+    );
+    expect(tracker.value()).toBe(50);
+    tracker.write('running (00m30.0s), 1/15000 VUs, 0 complete\n');
+    expect(tracker.value()).toBe(15_000);
+  });
   it('bounds partial lines and reports unavailable allocation instead of guessing', () => {
     const tracker = createK6AllocationTracker();
     tracker.write('x'.repeat(2_000_000));

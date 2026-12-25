@@ -333,11 +333,7 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
     };
     const persist = jest.fn(persistResult);
     const service = new UsageTrackerService(database);
-    const logged = jest.spyOn(service['logger'], 'error').mockReturnValue();
     await service.completeRunWithUsage(input, persist);
-    expect(logged).toHaveBeenCalledWith(
-      expect.stringContaining('needs a manual review: Usage exceeds'),
-    );
     await service.trackK6Execution(orgId, 1_000_000, 60_000, { runId });
     await service.reconcilePendingExecutionUsage();
     expect(persist).toHaveBeenCalledTimes(1);

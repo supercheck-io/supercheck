@@ -686,9 +686,10 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         containerStarted &&
         !usagePersisted &&
         !(caught instanceof UnrecoverableError);
+      // Cut, because a database error repeats the query's values: here the whole summary.
       const error: unknown = resultNotSaved
         ? new UnrecoverableError(
-            `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
+            `k6 finished but its result could not be saved: ${getErrorMessage(caught).slice(0, 1_000)}`,
           )
         : caught;
       if (error instanceof ExecutionCapacityError) {

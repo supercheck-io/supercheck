@@ -583,13 +583,18 @@ describe('k6 container-start metering', () => {
       error: null,
     });
     const { processor, usage } = build(runK6Test);
-    usage.completeRunWithUsage.mockRejectedValueOnce(new Error('db down'));
+    // A database error repeats the query's values, so here the whole summary.
+    usage.completeRunWithUsage.mockRejectedValueOnce(
+      new Error(`db down, params: ${'x'.repeat(1_000_000)}`),
+    );
     const queued = Object.assign(job(), { opts: { attempts: 3 } });
 
     const failure = processor.process(queued);
 
     await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
-    await expect(failure).rejects.toThrow(/could not be saved.*db down/);
+    await expect(failure).rejects.toThrow(
+      /^k6 finished but its result could not be saved: db down, params: x{900,1000}$/,
+    );
     expect(runK6Test).toHaveBeenCalledTimes(1);
     // The unsaved result is not metered: only the failed save attempt reached the usage tracker.
     expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(1);
