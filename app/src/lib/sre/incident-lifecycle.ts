@@ -789,6 +789,26 @@ export const incidentHasFailingCheck = () =>
   );
 
 /**
+ * True when an alert opened this incident and every check behind it is paused, disabled or deleted. An alert from anything
+ * but a monitor or job (a webhook) cannot be switched off here, so it always counts.
+ */
+export async function incidentChecksSwitchedOff(incidentId: string): Promise<boolean> {
+  const counting = db
+    .select({ id: sreIncidentAlerts.id })
+    .from(sreIncidentAlerts)
+    .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
+    .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
+    .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
+    .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(notInArray(sreAlertEvents.sourceType, ["monitor", "job"]), sourceStillCounts())));
+  const [off] = await db
+    .select({ id: sreIncidents.id })
+    .from(sreIncidents)
+    .where(and(eq(sreIncidents.id, incidentId), openedByAlert(), not(exists(counting))))
+    .limit(1);
+  return !!off;
+}
+
+/**
  * The checks grouped into this incident that are still failing. An alert fires until its check has recovered by its own
  * recovery threshold, so one early pass does not count. A check that failed again since its alert ended counts too.
  * A paused, disabled or deleted check no longer counts.

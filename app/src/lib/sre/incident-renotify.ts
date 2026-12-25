@@ -27,8 +27,8 @@ const MAX_PER_TICK = 50;
 /** Hard bound on claims per tick, including ones given straight back (maintenance, org cap). */
 const MAX_CLAIMS_PER_TICK = 500;
 
-/** Incidents found held for maintenance are skipped by this process's claims for a few minutes, so a large held
- * backlog cannot fill every tick's claim budget for the length of the window. Per process; a recheck after the TTL. */
+/** Incidents found held (maintenance, or every check switched off) are skipped by this process's claims for a few
+ * minutes, so a large held backlog cannot fill every tick's claim budget. Per process; a recheck after the TTL. */
 const HELD_TTL_MS = 5 * 60_000;
 const HELD_MAX = 2_000;
 const heldUntil = new Map<string, number>();
@@ -266,7 +266,7 @@ async function clearFailures(id: string, kind: SendKind) {
 /**
  * Sends the one escalation step and due reminders (first after N minutes, then every M minutes, at most K) to incidents
  * still unacknowledged. Escalations go first and have their own budget and org cap. Each send is claimed before it goes
- * out; a held (maintenance) or rate-limited send gives the claim back without using anything up. A failed send is
+ * out; a held or rate-limited send gives the claim back without using anything up. A failed send is
  * retried with backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count
  * toward the per-tick budget, and an org over its hourly cap is skipped for the rest of the tick, so one busy or held
  * org cannot starve the others. Returns the number of send attempts; `stats.failed` counts those that failed everywhere.
@@ -276,7 +276,9 @@ export async function renotifyUnacknowledgedIncidents(now = new Date(), stats?: 
   const cappedOrgs: Record<SendKind, string[]> = { reminder: [], escalation: [] };
   /** Held or capped: the claim goes back unused. Returns true when the send must not happen now. */
   const holdBack = async (incident: { id: string; organizationId: string }, kind: SendKind) => {
-    if (await incidentHeldForMaintenance(incident.id, now).catch(() => false)) {
+    // Lazy import: incident-lifecycle imports the notifier.
+    const { incidentChecksSwitchedOff } = await import("./incident-lifecycle");
+    if ((await incidentHeldForMaintenance(incident.id, now).catch(() => false)) || (await incidentChecksSwitchedOff(incident.id).catch(() => false))) {
       rememberHeld(incident.id, now);
       return true;
     }
