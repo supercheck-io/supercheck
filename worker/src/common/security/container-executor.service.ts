@@ -273,8 +273,8 @@ export interface ContainerExecutionResult {
    */
   runnerFault?: 'cluster' | 'output';
   /**
-   * With `cluster`, after the container started: Kubernetes itself did not answer, so the fault is proven to be
-   * ours. The run's own code can cause the other cluster faults, so only this one may make a check free.
+   * With `cluster`, after the container started: Kubernetes itself did not answer during the run or right after
+   * the fault. The run's own code can cause the other cluster faults, so only this one makes a check free.
    */
   clusterOutage?: boolean;
   error?: string;
@@ -1533,6 +1533,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         );
         reason = CLUSTER_LOST_ERROR;
       }
+      // Before the read below, whose wait is not the run's.
+      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
+      const duration = Date.now() - startTime;
       const clusterOutage =
         !outputFault &&
         !deletedByShutdown &&
@@ -1544,8 +1547,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         exitCode: 1,
         ...logCollector.getOutput(),
         stderr: deletedByShutdown ? '' : reason,
-        duration: Date.now() - startTime,
-        billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+        duration,
+        billableMs,
         timedOut,
         // After the Secrets exist an unobserved start cannot be ruled out, so it is not deferred.
         started:

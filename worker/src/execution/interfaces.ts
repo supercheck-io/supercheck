@@ -21,7 +21,6 @@ export interface TestResult {
   billableMs?: number; // Container run time evidenced by Kubernetes; 0 when no container started
   agent?: AgentTestSummary[]; // Agent test numbers parsed from the report (single tests)
   runnerFault?: 'cluster' | 'output'; // See ContainerExecutionResult: the failure is no verdict on the test
-  clusterOutage?: boolean; // See ContainerExecutionResult: the runner fault is proven to be ours
 }
 
 // Represents a test script to be executed as part of a job

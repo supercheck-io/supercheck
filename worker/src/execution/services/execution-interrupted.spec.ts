@@ -397,7 +397,6 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
           timedOut: false,
           started: false,
           runnerFault: 'cluster',
-          clusterOutage: true,
           error: 'network isolation not enforced',
         }),
       },
@@ -410,10 +409,75 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
     expect(result).toMatchObject({
       success: false,
       runnerFault: 'cluster',
-      clusterOutage: true,
       error: 'network isolation not enforced',
     });
     service.onModuleDestroy();
+  });
+
+  describe('the time a run is charged for, on a trial and on a paid plan', () => {
+    const fault = {
+      success: false,
+      exitCode: 1,
+      stdout: '',
+      stderr: '',
+      duration: 30_000,
+      billableMs: 30_000,
+      timedOut: false,
+      started: true,
+    };
+    const outage = { ...fault, runnerFault: 'cluster', clusterOutage: true };
+    const restart = {
+      ...fault,
+      interrupted: true,
+      error: WORKER_INTERRUPTED_ERROR,
+    };
+
+    it.each<[string, object, boolean, number]>([
+      ['a check that an outage cut off', outage, true, 0],
+      ['a check that a worker restart cut off', restart, true, 0],
+      [
+        'a check whose script may have caused the fault',
+        { ...fault, runnerFault: 'cluster' },
+        true,
+        30_000,
+      ],
+      ['a check that failed', fault, true, 30_000],
+      ['a test run that an outage cut off', outage, false, 30_000],
+      ['a test run that a restart cut off', restart, false, 30_000],
+    ])('%s', async (_name, container, isMonitor, charged) => {
+      const { service } = createService();
+      Object.assign(service, {
+        reportUploadService: {
+          uploadReport: async () => ({ success: false, error: 'no report' }),
+        },
+        containerExecutorService: {
+          resolveWorkerDir: async () => '/worker',
+          resolveBrowsersPath: async () => '/browsers',
+          executeInContainer: async () => container,
+        },
+      });
+      const run = (
+        service as unknown as {
+          runSingleTestReserved: (
+            task: unknown,
+            bypassConcurrencyCheck: boolean,
+            isMonitor: boolean,
+          ) => Promise<{ billableMs?: number }>;
+        }
+      ).runSingleTestReserved(singleTask, isMonitor, isMonitor);
+      // The trial allowance and paid usage both take the time from here, or from the error.
+      const ms = await run
+        .then(
+          (result) => result.billableMs,
+          (error: unknown) => {
+            // It ran in part, so it must not run again.
+            expect(error).toBeInstanceOf(UnrecoverableError);
+            return getBillableMs(error);
+          },
+        )
+        .finally(() => service.onModuleDestroy());
+      expect(ms).toBe(charged);
+    });
   });
 
   it('passes the cluster-unavailable flag from the container through to the run', async () => {

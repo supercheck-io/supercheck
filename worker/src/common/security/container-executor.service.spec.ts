@@ -4330,6 +4330,20 @@ describe('ContainerExecutorService', () => {
           },
         );
 
+        it('does not charge any run for the time that check takes', async () => {
+          const now = Date.now();
+          const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+          try {
+            const result = await after(() => {
+              clock.mockReturnValue(now + 5_000);
+              return readable();
+            }, copyStalled());
+            expect(result.billableMs).toBe(5_000);
+          } finally {
+            clock.mockRestore();
+          }
+        });
+
         it('does not for files the test itself made too large', async () => {
           const result = await after(
             () => Promise.reject(refused()),

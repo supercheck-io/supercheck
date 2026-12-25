@@ -569,6 +569,12 @@ export class ExecutionService implements OnModuleDestroy {
       billableMs = execResult.billableMs ?? 0;
       // Without start evidence the pod never ran, so a retry cannot hit the target twice.
       containerRan = execResult.started === true || billableMs > 0;
+      // A check that our own outage or restart cut off is free. Its trial allowance is charged from this too.
+      if (
+        isMonitorExecution &&
+        (execResult.clusterOutage || execResult.interrupted)
+      )
+        billableMs = 0;
       execResult.stdout = redactConsoleText(
         execResult.stdout,
         redactionSecrets,
@@ -737,7 +743,6 @@ export class ExecutionService implements OnModuleDestroy {
           ...(execResult.runnerFault
             ? { runnerFault: execResult.runnerFault }
             : {}),
-          ...(execResult.clusterOutage ? { clusterOutage: true } : {}),
         };
         this.logger.error(
           `[run-output] [Playwright Test] ${testId} failed: ${specificError} (${execResult.executionTimeMs ?? 0}ms)`,
