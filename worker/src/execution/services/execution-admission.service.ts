@@ -527,7 +527,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     kind: 'playwright' | 'k6',
     timeoutMs: number,
     callback: (reservation: ExecutionReservation | undefined) => Promise<T>,
-  ): Promise<T> {
+  ): Promise<T & { finishedAtMs: number }> {
     const reservation = await this.reserve(
       organizationId,
       runId,
@@ -542,7 +542,8 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     try {
       const result = await callback(reservation);
       usedMs = result.billableMs ?? 0;
-      return result;
+      // Taken here, because settling below may wait for the database.
+      return Object.assign(result, { finishedAtMs: Date.now() });
     } catch (error) {
       usedMs = getBillableMs(error);
       throw error;

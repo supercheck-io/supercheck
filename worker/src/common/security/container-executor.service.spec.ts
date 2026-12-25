@@ -2067,9 +2067,13 @@ describe('ContainerExecutorService', () => {
       },
     );
 
-    it.each([gone, ended(137, 'Error')])(
-      'dates the end from before the second look, so the wait cannot pass the Job deadline',
-      async (second) => {
+    it.each([
+      ['a container that ended', ended(137, 'Error'), 0],
+      // Seen gone only now: past the Job deadline, the deadline may have removed it.
+      ['a pod that is gone', gone, undefined],
+    ])(
+      'dates the end of %s for the Job deadline',
+      async (_name, second, expected) => {
         const endedAt = Date.now();
         const clock = jest.spyOn(Date, 'now').mockReturnValue(endedAt);
         const readNamespacedPod = jest
@@ -2092,7 +2096,9 @@ describe('ContainerExecutorService', () => {
             { startedAtMs: null, finishedAtMs: null },
             jest.fn(),
           );
-          expect(outcome.endedAtMs).toBe(endedAt);
+          expect(outcome.endedAtMs).toBe(
+            expected === undefined ? undefined : endedAt + expected,
+          );
         } finally {
           clock.mockRestore();
         }
