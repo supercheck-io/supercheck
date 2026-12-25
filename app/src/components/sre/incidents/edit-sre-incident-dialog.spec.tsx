@@ -130,6 +130,8 @@ describe("EditSreIncidentDialog", () => {
   it("warns that saving reopens a resolved incident", () => {
     render(<EditSreIncidentDialog incident={incident("resolved")} services={[]} canUpdate open onOpenChange={jest.fn()} />);
     expect(screen.queryByText(/Saving reopens the incident/)).not.toBeInTheDocument();
+    // Before a choice, too: "Use Resolve incident to close it" says nothing about an incident that is closed.
+    expect(screen.getByText("Choosing another status reopens the incident.")).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText("Status"), { key: "Enter" });
     fireEvent.click(screen.getByRole("option", { name: "Investigating" }));
     expect(screen.getByText(/Saving reopens the incident/)).toBeInTheDocument();

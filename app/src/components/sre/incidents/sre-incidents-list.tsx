@@ -200,7 +200,8 @@ const columns: ColumnDef<SreIncidentListItem>[] = [
   },
   {
     id: "createdAt",
-    accessorFn: (incident) => new Date(incident.createdAt).getTime(),
+    // Time open, as shown: until now, or until it was resolved.
+    accessorFn: (incident) => new Date(incident.resolvedAt ?? Date.now()).getTime() - new Date(incident.createdAt).getTime(),
     // Age is how long the incident has been open, not a secondary "created" date.
     meta: { keepVisible: true },
     header: ({ column }) => <DataTableColumnHeader column={column} title="Age" />,
