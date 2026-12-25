@@ -205,25 +205,34 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
     ).toBeCloseTo((2 * 61) / 60, 3);
   });
 
+  // The processors complete the run and then track the same usage again.
   it.each([
     [true, 0],
     [false, 1],
   ])(
-    'writes no receipt when recovery already closed the run (closed: %s)',
-    async (closed, receipts) => {
+    'counts nothing when recovery already closed the run (closed: %s)',
+    async (closed, counted) => {
       const spy = jest
         .spyOn(runCallback, 'closedAsStalled')
         .mockResolvedValue(closed);
       const persist = jest.fn().mockResolvedValue(undefined);
+      const service = new UsageTrackerService(database);
       try {
-        await persistExecutionReceipt(database, completion, persist);
+        await service.completeRunWithUsage(completion, persist);
+        await service.trackPlaywrightExecution(orgId, 61000, { runId });
+        await service.trackK6Execution(orgId, closed ? 5 : 0, 61000, { runId });
       } finally {
         spy.mockRestore();
       }
       expect(persist).toHaveBeenCalledTimes(1);
       expect(
         await database.select().from(schema.executionUsageReceipts),
-      ).toHaveLength(receipts);
+      ).toHaveLength(counted);
+      const events = await database.select().from(schema.usageEvents);
+      expect(
+        events.filter((event) => event.eventType === 'playwright_execution'),
+      ).toHaveLength(counted);
+      if (closed) expect(events).toHaveLength(0);
     },
   );
 

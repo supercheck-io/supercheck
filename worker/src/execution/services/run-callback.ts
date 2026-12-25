@@ -50,7 +50,7 @@ export async function canPersistRunCallback(
  * Deleting a run fences it too, but then its row is gone: a customer cannot use that to run for free.
  */
 export async function closedAsStalled(
-  tx: ExecutionUsageTransaction,
+  tx: Pick<ExecutionUsageTransaction, 'select'>,
 ): Promise<boolean> {
   const scope = callbacks.getStore();
   if (!scope) return false;
