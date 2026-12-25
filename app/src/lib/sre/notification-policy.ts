@@ -119,7 +119,10 @@ export async function saveNotificationPolicy(
   input: unknown,
 ): Promise<SaveResult> {
   const parsed = notificationPolicyInputSchema.safeParse(input);
-  if (!parsed.success) return { success: false, error: "Invalid notification policy" };
+  if (!parsed.success) {
+    const { path, message } = parsed.error.issues[0]!;
+    return { success: false, error: `Invalid notification policy: ${[path.join("."), message].filter(Boolean).join(": ")}` };
+  }
   const { organizationId, projectId } = scope;
   // A client that predates repeat and escalation (an open tab during a deploy) omits these fields: keep the stored
   // values, and validate the schedule that will actually be saved.

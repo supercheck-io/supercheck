@@ -3459,6 +3459,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -6536,7 +6539,7 @@
       "get": {
         "operationId": "getReportFile",
         "summary": "Get a report file",
-        "description": "Returns one file of a run's report, such as the HTML report, a screenshot, a trace or the console log. The `Range` header is supported. Run and k6 responses link to these paths.",
+        "description": "Returns one file of a run's report, such as the HTML report, a screenshot, a trace or the console log. The `Range` header is supported, except for a report's `index.html`, which is always sent whole. Run and k6 responses link to these paths.",
         "tags": [
           "Runs"
         ],
@@ -10218,7 +10221,7 @@
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "Alert history entry created",
             "content": {
               "application/json": {

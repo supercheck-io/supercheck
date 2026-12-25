@@ -122,6 +122,18 @@ describe("POST /api/monitors/[id]/notifications channel cap", () => {
     expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1", organizationId: "o1", action: "monitor_channel_linked", resourceId: MONITOR_ID }));
   });
 
+  it("unlinks the channel named in the documented query parameter, without a body", async () => {
+    deleteReturning.mockResolvedValueOnce([{ id: "link-1" }]);
+    const unlink = (query: string) =>
+      DELETE(new NextRequest(`http://localhost/api/monitors/x/notifications?notificationProviderId=${query}`, { method: "DELETE" }), {
+        params: Promise.resolve({ id: MONITOR_ID }),
+      });
+    expect((await unlink("4b8e7c62-2f1d-4e5a-9c3b-8a7d6e5f4c3b")).status).toBe(200);
+    const malformed = await unlink("not-an-id");
+    expect(malformed.status).toBe(400);
+    expect((await malformed.json()).error).toBe("Notification provider ID is required");
+  });
+
   it("mirrors an unlink into alertConfig, and skips it when no link was removed", async () => {
     const unlink = () =>
       DELETE(
