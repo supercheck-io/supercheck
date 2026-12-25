@@ -66,7 +66,9 @@ describe("safeText", () => {
     const started = Date.now();
     safeText("a-".repeat(32_000));
     expect(Date.now() - started).toBeLessThan(500);
-    expect(safeText("see x-http://user:pass-word@host")).not.toContain("pass-word");
+    for (const before of ["see ", "x-", "deadbeef".repeat(5), "1"]) {
+      expect(safeText(`${before}postgres://user:pass-word@host`)).not.toContain("pass-word");
+    }
   });
   it("truncates long text", () => {
     expect(safeText("x".repeat(5000))!.endsWith("[truncated]")).toBe(true);

@@ -43,8 +43,9 @@ interface FixDecision {
 }
 
 // A test script writes the lines read here. A pattern such as /element.*is.*not.*clickable/ takes seconds on a line of a
-// few thousand characters, so patterns only see the start of each line.
+// few thousand characters, so patterns only see the start of each line, and only the first error lines are classified.
 const MAX_MATCHED_CHARS = 500;
+const MAX_ERROR_LINES = 50;
 
 export class PlaywrightMarkdownParser {
   private static readonly ERROR_CLASSIFICATIONS: Record<
@@ -75,7 +76,6 @@ export class PlaywrightMarkdownParser {
         /multiple.*elements/i,
         /element.*is.*not.*clickable/i,
         /waiting.*for.*element/i,
-        /page\\..*\\(.*\\).*failed/i,
       ],
       severity: "medium",
     },
@@ -100,7 +100,6 @@ export class PlaywrightMarkdownParser {
         /element not visible within timeout/i,
         /test.*timeout/i,
         /expect.*timeout/i,
-        /page\\.waitFor/i,
       ],
       severity: "medium",
     },
@@ -287,6 +286,7 @@ export class PlaywrightMarkdownParser {
       const errorSections = markdownContent.split(/^#+ /gm);
 
       for (const section of errorSections) {
+        if (errors.length >= MAX_ERROR_LINES) break;
         const lines = section.split("\n").filter((line) => line.trim());
         if (lines.length === 0) continue;
 
@@ -332,7 +332,7 @@ export class PlaywrightMarkdownParser {
         const location = this.extractLocation(lines) || "Unknown";
         const stackTrace = this.extractStackTrace(section);
 
-        for (const errorLine of errorLines) {
+        for (const errorLine of errorLines.slice(0, MAX_ERROR_LINES - errors.length)) {
           const error: MarkdownError = {
             message: errorLine.trim(),
             location,

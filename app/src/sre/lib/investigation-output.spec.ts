@@ -147,6 +147,10 @@ describe("evidence id lists in text", () => {
     const start = performance.now();
     expect(stripEvidenceIdLists(open)).toBe(open);
     expect(stripEvidenceIdLists(`a${" ".repeat(50_000)}b`)).toBe("a b");
+    for (const text of ["([log id", "(evidence id"].map((label) => `${label}${" ".repeat(50_000)}x`)) {
+      expect(stripEvidenceIdLists(text)).toBe(`${text.slice(0, text.indexOf(" id"))} id x`);
+    }
+    expect(parseInvestigationOutput(`\`\`\`${" ".repeat(150_000)}x`, known).ok).toBe(false);
     expect(performance.now() - start).toBeLessThan(1_000);
   });
 });

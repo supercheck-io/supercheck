@@ -302,7 +302,7 @@ const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
  * Fetch an object from S3/MinIO and return its content as a string
  * @param bucket - S3 bucket name
  * @param key - S3 object key
- * @param range - HTTP byte range, when only a part of the file is needed
+ * @param range - HTTP byte range of at most 5 MB, when only a part of the file is needed
  * @returns The file content as a string, or null if the file doesn't exist, is larger than 5 MB or an error occurs
  */
 export async function getS3FileContent(
@@ -314,7 +314,7 @@ export async function getS3FileContent(
     const command = new GetObjectCommand({
       Bucket: bucket,
       Key: key,
-      ...(range && { Range: range }),
+      Range: range ?? `bytes=0-${MAX_TEXT_FILE_BYTES}`,
     });
 
     const response = await s3Client.send(command);
@@ -330,6 +330,7 @@ export async function getS3FileContent(
     }
 
     const buffer = await streamToUint8Array(response.Body);
+    if (buffer.length > MAX_TEXT_FILE_BYTES) return null;
     return new TextDecoder().decode(buffer);
   } catch (error) {
     // Log error but return null for graceful degradation

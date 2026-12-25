@@ -53,6 +53,47 @@ import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report'
 import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
+/** k6's own names in summary.json that the run's numbers are read from. */
+const K6_SUMMARY_FIELDS: JsonFieldNames = {
+  metrics: {
+    http_reqs: { count: {}, rate: {} },
+    http_req_duration: { avg: {}, 'p(95)': {}, 'p(99)': {} },
+    http_req_failed: { passes: {}, rate: {} },
+    vus: { max: {}, value: {} },
+    vus_max: { max: {}, value: {} },
+  },
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The parsed summary.json without the parts that have another type than k6 writes; null when it is no object. A script
+ * can write this file itself, and later code reads it by field: one long text read as an object takes gigabytes.
+ */
+export function toK6Summary(parsed: unknown): Record<string, unknown> | null {
+  if (!isObject(parsed)) return null;
+  if (!['string', 'number'].includes(typeof parsed.runId)) delete parsed.runId;
+  if (!isObject(parsed.metrics)) {
+    delete parsed.metrics;
+    return parsed;
+  }
+  for (const [name, metric] of Object.entries(parsed.metrics)) {
+    if (!isObject(metric)) {
+      delete parsed.metrics[name];
+      continue;
+    }
+    if (!isObject(metric.thresholds)) delete metric.thresholds;
+    const numbers =
+      name === 'checks'
+        ? ['fails']
+        : Object.keys(K6_SUMMARY_FIELDS.metrics[name] ?? {});
+    for (const field of numbers)
+      if (typeof metric[field] !== 'number') delete metric[field];
+  }
+  return parsed;
+}
+
 /** Names the crossed thresholds and failed checks of a finished k6 run; null when neither is why it failed. */
 export function k6FailureReason(
   summary: Record<string, unknown>,
@@ -149,17 +190,6 @@ export interface K6ExecutionResult {
   error: string | null;
   consoleOutput: string | null;
 }
-
-/** k6's own names in summary.json that the run's numbers are read from. */
-const K6_SUMMARY_FIELDS: JsonFieldNames = {
-  metrics: {
-    http_reqs: { count: {}, rate: {} },
-    http_req_duration: { avg: {}, 'p(95)': {}, 'p(99)': {} },
-    http_req_failed: { passes: {}, rate: {} },
-    vus: { max: {}, value: {} },
-    vus_max: { max: {}, value: {} },
-  },
-};
 
 /** Reject nonsense env values (e.g. "60m" parses to 60) that would kill runs instantly. */
 const MIN_EXECUTION_TIMEOUT_MS = 1000;
@@ -662,10 +692,7 @@ export class K6ExecutionService {
       }
       let summary: Record<string, unknown> | null = null;
       try {
-        summary = parseRunJson(await fs.readFile(summaryPath)) as Record<
-          string,
-          unknown
-        >;
+        summary = toK6Summary(parseRunJson(await fs.readFile(summaryPath)));
       } catch (error) {
         // A JSON parse error quotes the customer-produced summary.
         this.logger.warn(

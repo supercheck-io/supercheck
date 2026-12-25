@@ -33,6 +33,7 @@ import {
   K6ExecutionTask,
   K6ExecutionResult,
   k6FailureReason,
+  toK6Summary,
 } from './k6-execution.service';
 import { k6DeadlineFromScript } from '../k6-deadline';
 import { S3Service } from '../../execution/services/s3.service';
@@ -135,6 +136,83 @@ describe('k6FailureReason', () => {
   it('leaves passing runs and crashes to their own message', () => {
     expect(k6FailureReason({ metrics: {} }, 0)).toBeNull();
     expect(k6FailureReason(failing, 137)).toBeNull();
+  });
+});
+
+describe('toK6Summary', () => {
+  it.each([
+    [
+      '--summary-export',
+      {
+        metrics: {
+          http_reqs: { count: 5, rate: 0.5, thresholds: { 'rate>1': true } },
+          checks: { passes: 1, fails: 2, value: 0.3 },
+        },
+        root_group: { name: '' },
+      },
+    ],
+    [
+      'handleSummary',
+      {
+        metrics: {
+          http_req_duration: {
+            type: 'trend',
+            values: { avg: 1, 'p(95)': 2 },
+            thresholds: { 'p(95)<1': { ok: false } },
+          },
+        },
+        runId: 'cloud-7',
+      },
+    ],
+  ])('keeps a summary that k6 wrote with %s', (_name, summary) => {
+    expect(toK6Summary(structuredClone(summary))).toEqual(summary);
+  });
+
+  it('drops parts that have another type than k6 writes', () => {
+    expect(
+      toK6Summary({
+        metrics: {
+          a: 'text',
+          b: null,
+          c: { value: 1, thresholds: 'text' },
+          http_reqs: { count: ['5'], rate: '1' },
+          http_req_duration: { avg: null, 'p(95)': 3 },
+          checks: { passes: 1, fails: [[2]] },
+        },
+        runId: ['x'],
+      }),
+    ).toEqual({
+      metrics: {
+        c: { value: 1 },
+        http_reqs: {},
+        http_req_duration: { 'p(95)': 3 },
+        checks: { passes: 1 },
+      },
+    });
+    expect(toK6Summary({ metrics: ['text'], other: 1 })).toEqual({ other: 1 });
+    for (const parsed of ['text', 5, null, [1]])
+      expect(toK6Summary(parsed)).toBeNull();
+  });
+
+  it.each([
+    ['metrics', (text: unknown) => ({ metrics: text })],
+    [
+      'thresholds',
+      (text: unknown) => ({ metrics: { a: { thresholds: text } } }),
+    ],
+    [
+      'a failed check count',
+      (_text: unknown, nested: unknown) => ({
+        metrics: { checks: { fails: nested } },
+      }),
+    ],
+  ])('stays fast on a long text as %s', (_name, build) => {
+    const text = 'a'.repeat(3_000_000);
+    let nested: unknown = text;
+    for (let i = 0; i < 2_000; i++) nested = ['b', nested];
+    const start = performance.now();
+    k6FailureReason(toK6Summary(build(text, nested))!, 99);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
 
@@ -1988,26 +2066,13 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it.each<[string, () => string | Buffer, string, string]>([
-      [
-        'logs summary.json parse text only on a [run-output] line',
-        () => 'Welcome John Smith',
-        'SyntaxError',
-        'Welcome',
-      ],
-      [
-        'refuses a summary.json that a script filled with entries',
-        () => Buffer.from(`[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]`),
-        'Error',
-        'too many entries',
-      ],
-    ])('%s', async (_name, summary, errorName, reason) => {
-      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    /** Runs a script that left this text as its summary.json. */
+    const runWithSummary = async (summary: string | Buffer) => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       // Earlier tests can leave queued readFile results behind.
       fs.readFile.mockReset();
-      fs.readFile.mockResolvedValue(summary());
+      fs.readFile.mockResolvedValue(summary);
       fs.rename = jest.fn().mockResolvedValue(undefined);
       fs.copyFile = jest.fn().mockResolvedValue(undefined);
       Object.assign(mockS3Service, {
@@ -2039,7 +2104,7 @@ describe('K6ExecutionService', () => {
         cancelled: false,
       } as never);
       try {
-        await service
+        return await service
           .runK6Test({
             runId: 'run-1',
             testId: 'test-1',
@@ -2050,6 +2115,30 @@ describe('K6ExecutionService', () => {
             location: 'local',
           })
           .catch(() => undefined);
+      } finally {
+        fs.access.mockResolvedValue(undefined);
+        fs.readFile.mockReset();
+        fs.readFile.mockResolvedValue('{}');
+      }
+    };
+
+    it.each<[string, () => string | Buffer, string, string]>([
+      [
+        'logs summary.json parse text only on a [run-output] line',
+        () => 'Welcome John Smith',
+        'SyntaxError',
+        'Welcome',
+      ],
+      [
+        'refuses a summary.json that a script filled with entries',
+        () => Buffer.from(`[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]`),
+        'Error',
+        'too many entries',
+      ],
+    ])('%s', async (_name, summary, errorName, reason) => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      try {
+        await runWithSummary(summary());
         const lines = warnSpy.mock.calls.map(([m]) => String(m));
         expect(lines).toContain(
           `[run-1] Failed to read summary.json (${errorName})`,
@@ -2058,11 +2147,15 @@ describe('K6ExecutionService', () => {
         expect(quoting).toHaveLength(1);
         expect(quoting[0].startsWith('[run-output] [run-1]')).toBe(true);
       } finally {
-        fs.access.mockResolvedValue(undefined);
-        fs.readFile.mockReset();
-        fs.readFile.mockResolvedValue('{}');
         warnSpy.mockRestore();
       }
+    });
+
+    it('reads a summary.json of the wrong shape as one without metrics', async () => {
+      const summary = JSON.stringify({ metrics: 'text', runId: { a: 1 } });
+      const result = await runWithSummary(summary);
+      expect(result).toMatchObject({ success: true, error: null });
+      expect(result!.summary).toEqual({});
     });
 
     it('keeps the restart classification when the report of an interrupted run cannot be stored', async () => {

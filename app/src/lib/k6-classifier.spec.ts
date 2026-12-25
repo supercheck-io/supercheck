@@ -118,6 +118,24 @@ describe("K6LogParser.parseSummaryJSON", () => {
     expect(errors[2].location).toBe("check");
   });
 
+  it("reads the file k6 writes for --summary-export: true is a crossed threshold, checks and groups are listed by name", () => {
+    const summary = {
+      metrics: {
+        http_req_duration: { avg: 700, thresholds: { "p(95)<500": true, "p(99)<1000": false } },
+        checks: { passes: 4, fails: 5 },
+      },
+      root_group: {
+        checks: { "status is 200": { name: "status is 200", passes: 1, fails: 3 }, "body present": { name: "body present", passes: 3, fails: 0 } },
+        groups: { login: { name: "login", checks: { "has token": { name: "has token", passes: 0, fails: 2 } }, groups: {} } },
+      },
+    };
+    expect(K6LogParser.parseSummaryJSON(JSON.stringify(summary)).map((error) => error.message)).toEqual([
+      "Threshold failed: http_req_duration - p(95)<500",
+      "Check failed: status is 200 (3 failures)",
+      "Check failed: has token (2 failures)",
+    ]);
+  });
+
   it("returns an empty list for malformed JSON and logs the parse error", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -148,6 +166,19 @@ describe("k6 text written by a test script", () => {
     expect(K6LogParser.parseConsoleLog("failed\n".repeat(5_000))).toHaveLength(1_000);
     const checks = Array.from({ length: 5_000 }, () => ({ name: "c", fails: 1 }));
     expect(K6LogParser.parseSummaryJSON(JSON.stringify({ root_group: { checks } }))).toHaveLength(1_000);
+  });
+
+  it.each([
+    ["metrics", (text: unknown) => ({ metrics: text })],
+    ["thresholds", (text: unknown) => ({ metrics: { a: { thresholds: text } } })],
+    ["a nested check name", (_: unknown, nested: unknown) => ({ root_group: { checks: [{ name: nested, fails: 1 }] } })],
+    ["a nested check count", (_: unknown, nested: unknown) => ({ root_group: { checks: [{ name: "c", fails: nested }] } })],
+  ])("stays fast on a long text as %s", (_name, build) => {
+    const text = "a".repeat(3_000_000);
+    let nested: unknown = text;
+    for (let i = 0; i < 2_000; i++) nested = ["b", nested];
+    const summary = JSON.stringify(build(text, nested));
+    expect(elapsed(() => K6LogParser.parseSummaryJSON(summary))).toBeLessThan(1_000);
   });
 
   it("shortens a very long threshold, metric or check name", () => {

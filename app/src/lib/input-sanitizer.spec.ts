@@ -37,17 +37,17 @@ describe('InputSanitizer', () => {
       });
     });
 
-    it.each([
+    it.each<[string, string, string, number?]>([
       ['blanks', ' '.repeat(99_000) + 'x', 'x'],
       ['blanks between words', 'a' + ' '.repeat(99_000) + 'b', 'a' + ' '.repeat(99_000) + 'b'],
       ['tags that are never closed', '<script '.repeat(12_000), '<script '.repeat(12_000).trim()],
       ['opened tags without an end', '<script>'.repeat(12_000), ''],
       ['expressions that are never closed', '${'.repeat(49_000), '${'.repeat(49_000)],
-      ['calls that are never closed', 'expression('.repeat(9_000), 'expression('.repeat(9_000)],
-    ])('stays fast on %s', (_name, input, expected) => {
+      ['calls that are never closed', 'expression('.repeat(9_000), 'expression('.repeat(9_000), 200],
+    ])('stays fast on %s', (_name, input, expected, limitMs = 500) => {
       const start = performance.now();
       expect(sanitizeString(input)).toBe(expected);
-      expect(performance.now() - start).toBeLessThan(500);
+      expect(performance.now() - start).toBeLessThan(limitMs);
     });
 
     describe('XSS prevention - script tags', () => {

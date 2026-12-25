@@ -80,7 +80,7 @@ describe("streaming AI Fix artifact access", () => {
     const { __send: send } = jest.requireMock("@aws-sdk/client-s3") as { __send: jest.Mock };
     expect(send.mock.calls.map(([command]) => command.input)).toEqual([
       { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/console.log", Range: "bytes=-500000" },
-      { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/summary.json" },
+      { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/summary.json", Range: `bytes=0-${5 * 1024 * 1024}` },
     ]);
   });
   describe("without a markdown report", () => {
@@ -120,6 +120,19 @@ describe("streaming AI Fix artifact access", () => {
       expect(markdownContent.match(/Error: expect\(received\)/g)).toHaveLength(1);
       expect(markdownContent).toContain("> 2 | expect(a)\n    at a.spec.ts:2:81");
       expect(markdownContent).not.toContain("[31m");
+    });
+
+    it("stays fast on nested lists where Playwright writes a text", async () => {
+      let nested: unknown = "a".repeat(2_000_000);
+      for (let i = 0; i < 2_000; i++) nested = ["b", nested];
+      const failure = { status: "failed", error: { message: "real", stack: nested } };
+      serve({ "results.json": { text: JSON.stringify({ suites: [{ title: nested, specs: [{ title: "adds", tests: [{ results: [failure, { status: "failed", error: { message: 5 } }] }] }] }] }) } });
+      const start = performance.now();
+      expect((await browserFix(POST)).status).toBe(200);
+      expect(performance.now() - start).toBeLessThan(1_000);
+      const { markdownContent } = jest.mocked(AIPromptBuilder.buildMarkdownContextPrompt).mock.calls[0][0];
+      expect(markdownContent).toContain("## Error 1: adds\n\n**Message**: real\n");
+      expect(markdownContent).toContain("## Error 2: adds\n\n**Message**: Test failed\n");
     });
 
     it("keeps the text it builds small when a run reports huge failures", async () => {

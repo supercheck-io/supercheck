@@ -145,6 +145,25 @@ describe('ExecutionService report evaluation', () => {
     });
   });
 
+  it('stays fast when a script writes nested lists as the test name', async () => {
+    let nested: unknown = 'a'.repeat(3_000_000);
+    for (let i = 0; i < 2_000; i++) nested = ['b', nested];
+    const report = Promise.resolve({
+      suites: [
+        {
+          specs: [
+            { tests: [{ titlePath: nested, results: [{ status: 'failed' }] }] },
+          ],
+        },
+      ],
+    });
+    const start = performance.now();
+    await expect(
+      service['evaluatePlaywrightReport'](directory, report as never),
+    ).resolves.toEqual({ hasFailures: true, foundReport: true });
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('falls back to the summary counters when no test tree is present', async () => {
     writeResults(directory, { summary: { failed: 2, passed: 10 } });
 

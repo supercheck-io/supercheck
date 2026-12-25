@@ -446,15 +446,15 @@ async function getPlaywrightResultsJSON(testId: string): Promise<{
     }
 
     const errors: Array<{ message: string; stackTrace?: string; testName: string }> = [];
-    const clip = (text: unknown, length = MAX_ERROR_TEXT_LENGTH) => String(text).slice(0, length);
-    // Playwright writes its terminal colour codes into the file.
-    const plain = (text: unknown) => clip(text).replace(/\u001b\[[0-9;]*m/g, "");
+    // A script can write this file itself, so a value counts only when it is a text. Playwright puts its colour codes in.
+    const plain = (text: unknown) =>
+      typeof text === "string" ? text.slice(0, MAX_ERROR_TEXT_LENGTH).replace(/\u001b\[[0-9;]*m/g, "") : "";
     const addError = (error: unknown, testName: string) => {
       if (!error || typeof error !== "object" || errors.length >= MAX_REPORTED_ERRORS) return;
       const { message, stack } = error as Record<string, unknown>;
       errors.push({
-        message: plain(message || "Test failed"),
-        stackTrace: stack ? plain(stack) : undefined,
+        message: plain(message) || "Test failed",
+        stackTrace: plain(stack) || undefined,
         testName: testName || "Unknown test",
       });
     };
@@ -481,8 +481,8 @@ async function getPlaywrightResultsJSON(testId: string): Promise<{
       }
 
       // Build test title path
-      const title = obj.title ? String(obj.title) : "";
-      const fullTitle = clip(parentTitle ? `${parentTitle} > ${title}` : title, MAX_TEST_NAME_LENGTH);
+      const title = typeof obj.title === "string" ? obj.title : "";
+      const fullTitle = (parentTitle ? `${parentTitle} > ${title}` : title).slice(0, MAX_TEST_NAME_LENGTH);
 
       // Recurse into nested structures
       if (Array.isArray(obj.suites)) {

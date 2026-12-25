@@ -76,7 +76,7 @@ export type ParsedInvestigationOutput =
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
   const candidates = [trimmed];
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const fenced = /```(?:json)?([\s\S]*?)```/i.exec(trimmed);
   if (fenced) candidates.push(fenced[1].trim());
   const first = trimmed.indexOf("{");
   const last = trimmed.lastIndexOf("}");
@@ -147,7 +147,7 @@ const EVIDENCE_ID_LIST = new RegExp(
 );
 
 // Placeholder references with no real target, e.g. "(Evidence ID:(#))" and "([Log ID: <uuid>](#))".
-const ID_LABEL = String.raw`(?:evidence|log)\s+ids?\s*:?`;
+const ID_LABEL = String.raw`(?:evidence|log)\s+ids?(?:\s*:)?`;
 const EMPTY_ID_REFERENCE = new RegExp(
   [
     String.raw`(?<!\s)\s*\(\s*${ID_LABEL}\s*\(#\)\s*\)`,

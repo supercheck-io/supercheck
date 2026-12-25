@@ -1608,10 +1608,7 @@ export class ExecutionService implements OnModuleDestroy {
 
       if (collectedTests.length > 0) {
         const summarized = collectedTests.slice(0, 5).map((test) => ({
-          title:
-            Array.isArray(test?.titlePath) && test.titlePath.length > 0
-              ? test.titlePath.join(' › ')
-              : (test?.title ?? test?.name ?? 'unknown'),
+          title: typeof test?.title === 'string' ? test.title : 'unknown',
           outcome: this.determinePlaywrightTestOutcome(test),
           attempts: Array.isArray(test?.results)
             ? test.results.map((result: PlaywrightTestResult) => result?.status)

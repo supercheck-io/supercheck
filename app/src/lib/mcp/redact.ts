@@ -6,7 +6,7 @@ const MAX_FIELD_CHARS = 4 * 1024;
 
 /** Extra patterns the shared connector redactor does not cover. */
 const EXTRA_PATTERNS: [RegExp, string][] = [
-  [/\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/@:]+:[^\s/@]+@/gi, "[REDACTED_URL_CREDENTIALS]@"],
+  [/[a-z0-9+.-]{1,31}:\/\/[^\s/@:]+:[^\s/@]+@/gi, "[REDACTED_URL_CREDENTIALS]@"],
   // Digest parameters are quoted strings that may hold escaped quotes, so the rest of the line is masked.
   [/\b(authorization|proxy-authorization)\s*[:=]\s*digest\s[^\r\n]*/gi, "$1: Digest [REDACTED]"],
   [/\b(authorization|proxy-authorization)\s*[:=]\s*(basic|bearer)\s+(?:"[^"\n]*"|'[^'\n]*'|\S+)/gi, "$1: [REDACTED]"],

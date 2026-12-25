@@ -1,8 +1,8 @@
-/** Far more than any real report holds, and at most about 200 MB of memory. */
+/** Far more than any real report holds, and at most a few hundred MB of memory. */
 export const MAX_RUN_JSON_VALUES = 2_000_000;
 
 /**
- * Parses JSON that a customer's script can write. Each value costs up to 100 bytes of memory, however short its text,
+ * Parses JSON that a customer's script can write. Each value costs up to about 200 bytes of memory, however short its text,
  * so a file within the size limit could take gigabytes and block the worker. Long text, such as logs, is cheap.
  */
 export function parseRunJson(file: Buffer): unknown {

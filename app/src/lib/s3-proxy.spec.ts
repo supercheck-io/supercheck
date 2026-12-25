@@ -68,6 +68,8 @@ describe("getS3FileContent", () => {
   it("returns the text of a file", async () => {
     mockSend.mockResolvedValue(file("hello"));
     expect(await getS3FileContent("b", "k")).toBe("hello");
+    // One byte over the limit is enough to see that a file is too large, also when the answer names no size.
+    expect(mockSend.mock.calls[0][0].input).toEqual({ Bucket: "b", Key: "k", Range: `bytes=0-${5 * 1024 * 1024}` });
   });
 
   it("asks only for the part the caller needs", async () => {
@@ -84,6 +86,8 @@ describe("getS3FileContent", () => {
     expect(await getS3FileContent("b", "k")).toBeNull();
     expect(read).not.toHaveBeenCalled();
     expect(large.Body.destroy).toHaveBeenCalled();
+    mockSend.mockResolvedValue(file("x".repeat(5 * 1024 * 1024 + 1), { ContentLength: undefined }));
+    expect(await getS3FileContent("b", "k")).toBeNull();
     warn.mockRestore();
   });
 });

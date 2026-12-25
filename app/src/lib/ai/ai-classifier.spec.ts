@@ -558,6 +558,8 @@ describe('AI Classifier', () => {
     it.each([
       ['one long line', 'element is not '.repeat(400)],
       ['many error lines next to a line that looks like a location', 'error:\n'.repeat(7_000) + 'at '.repeat(16_000)],
+      ['many long error lines', `error:${'element'.repeat(24)}${'is'.repeat(80)}${'not'.repeat(50)}\n`.repeat(200)],
+      ['many lines of backslashes', `error:${'page\\a'.repeat(20)}${'\\'.repeat(400)}\n`.repeat(200)],
     ])('stays fast on %s', (_name, markdown) => {
       expect(elapsed(markdown)).toBeLessThan(2_000);
     });

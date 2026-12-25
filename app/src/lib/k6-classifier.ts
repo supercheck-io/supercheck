@@ -327,33 +327,33 @@ export class K6LogParser {
       if (errors.length >= MAX_ERRORS) return;
       errors.push({ message, location, classification: K6ErrorClassifier.classifyError(message) });
     };
-    const short = (name: unknown) => String(name).slice(0, MAX_NAME_CHARS);
+    // A script can write this file itself, so every value is used only when it has the type k6 writes.
+    const fields = (value: unknown) => (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    const short = (name: unknown) => (typeof name === "string" ? name : "unknown").slice(0, MAX_NAME_CHARS);
 
     try {
-      const summary = JSON.parse(summaryContent);
+      const summary = fields(JSON.parse(summaryContent));
 
-      // Check for threshold failures
-      if (summary.metrics) {
-        for (const [metricName, metricData] of Object.entries(summary.metrics)) {
-          const metric = metricData as { thresholds?: Record<string, { ok: boolean }> };
-          if (metric.thresholds) {
-            for (const [thresholdName, thresholdData] of Object.entries(metric.thresholds)) {
-              if (!thresholdData.ok) {
-                add(`Threshold failed: ${short(metricName)} - ${short(thresholdName)}`, "threshold");
-              }
-            }
+      for (const [metricName, metric] of Object.entries(fields(summary.metrics))) {
+        for (const [thresholdName, threshold] of Object.entries(fields(fields(metric).thresholds))) {
+          // `--summary-export` writes true for a crossed threshold; handleSummary data has { ok: false }.
+          if (threshold === true || fields(threshold).ok === false) {
+            add(`Threshold failed: ${short(metricName)} - ${short(thresholdName)}`, "threshold");
           }
         }
       }
 
-      // Check for root group checks
-      if (summary.root_group && summary.root_group.checks) {
-        for (const check of summary.root_group.checks) {
-          if (check.fails && check.fails > 0) {
-            add(`Check failed: ${short(check.name)} (${check.fails} failures)`, "check");
+      // `--summary-export` lists checks and groups by name; handleSummary data has arrays.
+      const addFailedChecks = (group: unknown) => {
+        for (const check of Object.values(fields(fields(group).checks))) {
+          const { name, fails } = fields(check);
+          if (typeof fails === "number" && fails > 0) {
+            add(`Check failed: ${short(name)} (${fails} failures)`, "check");
           }
         }
-      }
+        Object.values(fields(fields(group).groups)).forEach(addFailedChecks);
+      };
+      addFailedChecks(summary.root_group);
     } catch (error) {
       console.error("Error parsing K6 summary JSON:", error);
     }
