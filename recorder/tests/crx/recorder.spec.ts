@@ -192,6 +192,24 @@ test('should record two clicks when the second is too slow for a double-click', 
   await expect(button).toHaveAttribute('data-clicks', '2');
 });
 
+test('should record a file on the hidden input that a button opens', async ({ page, attachRecorder, baseURL, basePath, mockPaths, recordAction }) => {
+  await mockPaths({
+    'upload.html': `<button onclick="avatar.click()">Upload</button><input type="file" id="avatar" style="display: none">`,
+  });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/upload.html`));
+
+  const fileChooserPromise = page.waitForEvent('filechooser');
+  await recordAction(() => page.locator('button').click());
+  const fileChooser = await fileChooserPromise;
+  await recordAction(() => fileChooser.setFiles(`${basePath}/file-to-upload.txt`));
+
+  expect((await getCode(recorderPage)).split('\n').slice(4, -1)).toEqual([
+    `  await page.getByRole('button', { name: 'Upload' }).click();`,
+    `  await page.locator('#avatar').setInputFiles('file-to-upload.txt');`,
+  ]);
+});
+
 test('should record with all supported actions and assertions', async ({ context, page, recorderPage, baseURL, mockPaths, recordAction, recordAssertion, attachRecorder, basePath }) => {
   await mockPaths({
     'root.html': `<html>
