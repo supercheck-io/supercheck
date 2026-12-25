@@ -1398,8 +1398,10 @@ const Playground: React.FC<PlaygroundProps> = ({
     setStreamingCreateContent(extractCodeFromResponse(content));
   };
 
-  const handleAICreateStreamingEnd = () => {
+  const handleAICreateStreamingEnd = (generated: boolean) => {
     setIsStreamingAICreate(false);
+    // An empty viewer would offer to replace the editor's script with nothing.
+    if (!generated) setShowAICreateDiff(false);
   };
 
   const handleAICreateSuccess = (
