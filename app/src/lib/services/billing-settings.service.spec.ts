@@ -204,6 +204,20 @@ describe("BillingSettingsService notification keys", () => {
     ).resolves.toBe(false);
   });
 
+  it("records a resource warning from the locked settings after a cap edit", async () => {
+    const locked = jest.fn().mockResolvedValueOnce([{ usagePeriodStart: null }])
+      .mockResolvedValueOnce([{ notificationsSentThisPeriod: [-100001] }]);
+    (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue({ notificationsSentThisPeriod: [-1] });
+    const set = jest.fn(() => ({ where: async () => undefined }));
+    (db.transaction as jest.Mock).mockImplementation(async (callback) => callback({
+      select: () => ({ from: () => ({ where: () => ({ for: locked }) }) }),
+      query: db.query, update: () => ({ set }),
+    }));
+    await billingSettingsService.markNotificationSent("org_123", "80", "ai");
+    expect(locked.mock.calls).toEqual([["update"], ["update"]]);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ notificationsSentThisPeriod: [-100001, 2080] }));
+  });
+
   it("stores resource-qualified threshold keys", async () => {
     (db.query.billingSettings.findFirst as jest.Mock).mockResolvedValue({
       notificationsSentThisPeriod: [],

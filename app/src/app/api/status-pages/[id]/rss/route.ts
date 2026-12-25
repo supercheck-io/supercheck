@@ -77,12 +77,16 @@ export async function GET(
       );
     }
 
-    // Fetch recent incidents (last 30 days or 50 most recent)
+    // Keep all open incidents, but only look back through the latest 50 resolved ones.
     const recentIncidents = await db.query.incidents.findMany({
-      where: eq(incidents.statusPageId, statusPageId),
-      // Open ones first, so the limits here and below never cut an outage that is still going on.
+      where: and(
+        eq(incidents.statusPageId, statusPageId),
+        sql`(${incidents.status} <> 'resolved' or ${incidents.id} in (
+          select i.id from ${incidents} i where i.status_page_id = ${statusPageId}
+          and i.status = 'resolved' order by i.updated_at desc limit 50
+        ))`,
+      ),
       orderBy: [sql`${incidents.status} = 'resolved'`, desc(incidents.updatedAt)],
-      limit: 50,
       with: {
         updates: { where: (updates, { lte }) => lte(updates.displayAt, new Date()), orderBy: (updates, { desc }) => [desc(updates.createdAt)], limit: 50 },
         affectedComponents: {
@@ -114,7 +118,10 @@ export async function GET(
       const updates = incident.updates.length ? incident.updates : [{ id: incident.id, body: incident.body, status: incident.status, createdAt: incident.createdAt, displayAt: incident.createdAt }];
       // The latest update of an open incident always gets a place.
       return updates.map((update, index) => ({ incident, update, keep: incident.status !== "resolved" && index === 0 }));
-    }).sort((a, b) => Number(b.keep) - Number(a.keep) || time(b) - time(a)).slice(0, 50).sort((a, b) => time(b) - time(a));
+    })
+      .sort((a, b) => Number(b.keep) - Number(a.keep) || time(b) - time(a))
+      .filter((entry, index) => entry.keep || index < 50)
+      .sort((a, b) => time(b) - time(a));
     const rssItems = entries.map(({ incident, update }) => {
       const incidentUrl = `${statusPageUrl}/incidents/${incident.id}`;
       const description = `<p><strong>${escapeXml(t.status)}:</strong> ${escapeXml(translateIncidentStatus(update.status, t))}</p><p><strong>${escapeXml(t.impact)}:</strong> ${escapeXml(translateIncidentImpact(incident.impact, t))}</p><div>${escapeXml(update.body || "")}</div>`;

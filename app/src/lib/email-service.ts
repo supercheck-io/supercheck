@@ -91,9 +91,9 @@ function wasNotDelivered(error: unknown): boolean {
   if (typeof responseCode === "number" && responseCode >= 400) return true;
   // EMESSAGE: refused by the server, or before sending for its size.
   if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "EMESSAGE", "ETLS"].includes(code ?? "")) return true;
-  // A failed TLS handshake comes as ESOCKET with OpenSSL's text. "retries after" is nodemailer's pool giving up on a
+  // A failed TLS handshake comes as ESOCKET with OpenSSL's text; its other errors can also come mid-send. "retries after" is nodemailer's pool giving up on a
   // message it never handed over.
-  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed|certificate|SSL routines|before secure TLS connection/.test(message ?? "");
+  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed|certificate|wrong version number|handshake failure|unsupported protocol|alert protocol version|before secure TLS connection/.test(message ?? "");
 }
 
 /**

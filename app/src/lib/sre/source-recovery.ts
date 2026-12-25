@@ -1,7 +1,8 @@
-import { and, desc, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, sql, type SQL } from "drizzle-orm";
 
-import { monitorCycles, monitorResults, monitors, runs } from "@/db/schema";
-import { liveMonitor, liveRunOfLiveJob } from "@/lib/deletion/visibility";
+import { jobs, monitorCycles, monitorResults, monitors, runs } from "@/db/schema";
+import { liveJob, liveMonitor } from "@/lib/deletion/visibility";
+import { runCancelledSql } from "@/lib/run-status-filter";
 import { db } from "@/utils/db";
 
 // Written as ${monitors}.column: a single-table select drops the table name of a plain column, which is wrong inside a subquery.
@@ -38,13 +39,41 @@ export const monitorPassCount = sql<number>`(case when ${isMultiLocationMonitor}
     else coalesce((select r.consecutive_success_count from ${monitorResults} r
       where r.monitor_id = ${monitors}.id and ${notSuperseded("r")} order by r.checked_at desc limit 1), 0) end)::float`;
 
-/**
- * When the source is already back up after this failure fired, the time it recovered.
- * Covers a failure processed after its recovery (a retry, or a queue backlog), and the sweep's lost-signal case.
- * Honours the recovery threshold N like the worker: a job's last N runs since the failure all passed; a monitor is
- * up since the failure with at least N passes in a row (the worker's own counter: the aggregated state for a
- * multi-location monitor, the latest result row otherwise).
- */
+// A routine pass must never move the recovery into a later, manually reopened period.
+// The alert itself establishes a failure even if its run is no longer retained.
+export const jobRecoveryAt = (firedAt: SQL, needed: SQL | number) => sql<string | null>`(
+  select p.completed_at from ${runs} p
+  where p.job_id = ${jobs}.id and p.status = 'passed'
+    and p.completed_at > greatest(${firedAt}, (
+      select max(completed_at) from ${runs}
+      where job_id = ${jobs}.id and status in ('failed', 'error')
+        and completed_at > ${firedAt} and not ${runCancelledSql}
+    ))
+  order by p.completed_at, p.id offset (${needed}::int - 1) limit 1
+)`;
+
+// One pass sets the status to up. For larger thresholds use the worker's pass counter,
+// counting a regional group only once on older monitors without cycle evaluations.
+export const monitorRecoveryAt = (needed: SQL | number) => sql<string | null>`(case
+  when ${needed}::int = 1 then ${monitors}.last_status_change_at
+  when ${isMultiLocationMonitor} then coalesce(
+    (select (c.evaluation->>'observedAt')::timestamptz from ${monitorCycles} c
+      where c.monitor_id = ${monitors}.id and c.status = 'closed'
+        and (c.evaluation->>'observedAt')::timestamptz >= ${monitors}.last_status_change_at
+        and (c.evaluation->'alertState'->>'consecutiveSuccessCount')::int = ${needed}
+      order by c.scheduled_for limit 1),
+    (select max(g.checked_at) from ${monitorResults} g
+      left join ${monitorCycles} c on c.id = g.execution_group_id and c.monitor_id = g.monitor_id
+      where g.monitor_id = ${monitors}.id and g.checked_at >= ${monitors}.last_status_change_at
+        and ${notSuperseded("g")} and (c.id is null or c.status = 'closed')
+      group by coalesce(g.execution_group_id, g.id::text)
+      order by max(g.checked_at) offset (${needed}::int - 1) limit 1))
+  else (select min(r.checked_at) from ${monitorResults} r
+    where r.monitor_id = ${monitors}.id and r.checked_at >= ${monitors}.last_status_change_at
+      and ${notSuperseded("r")} and r.consecutive_success_count = ${needed})
+  end)`;
+
+/** Recover a delayed failure or lost recovery signal only while the current streak still qualifies. */
 export async function sourceRecoveredSince(
   sourceType: "monitor" | "job",
   sourceId: string,
@@ -53,22 +82,18 @@ export async function sourceRecoveredSince(
   executor: Pick<typeof db, "select"> = db,
 ): Promise<Date | null> {
   const needed = Math.max(1, Math.floor(recoveryThreshold ?? 1) || 1);
-  // Compared in SQL: these are timestamps without time zone.
   if (sourceType === "monitor") {
     const [row] = await executor
-      .select({ at: monitors.lastStatusChangeAt, passes: monitorPassCount })
+      .select({ at: monitorRecoveryAt(needed), passes: monitorPassCount })
       .from(monitors)
       .where(and(eq(monitors.id, sourceId), liveMonitor(), eq(monitors.status, "up"), gt(monitors.lastStatusChangeAt, firedAt)))
       .limit(1);
-    // One pass is what set the status to up.
-    return row?.at && (needed === 1 || row.passes >= needed) ? row.at : null;
+    return row?.at && (needed === 1 || row.passes >= needed) ? new Date(row.at) : null;
   }
-  const latest = await executor
-    .select({ status: runs.status, at: runs.completedAt })
-    .from(runs)
-    .where(and(eq(runs.jobId, sourceId), liveRunOfLiveJob(runs.jobId), gt(runs.completedAt, firedAt)))
-    .orderBy(desc(runs.completedAt))
-    .limit(needed);
-  // shortcut: a cancelled run inside the streak blocks this check (the worker skips it); the worker signal still resolves.
-  return latest.length === needed && latest.every((run) => run.status === "passed") ? latest[0].at : null;
+  const [row] = await executor
+    .select({ at: jobRecoveryAt(sql`${firedAt.toISOString()}::timestamptz`, needed) })
+    .from(jobs)
+    .where(and(eq(jobs.id, sourceId), liveJob()))
+    .limit(1);
+  return row?.at ? new Date(row.at) : null;
 }

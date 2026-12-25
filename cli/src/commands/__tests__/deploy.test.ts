@@ -62,6 +62,29 @@ describe('deploy heartbeat monitors', () => {
     expect(JSON.stringify(record.mock.calls)).not.toContain(TOKEN)
   })
 
+  it('drains buffered stdout before honoring an interrupt', async () => {
+    const events: string[] = []
+    const stdout = jest.spyOn(process.stdout, 'write').mockImplementation((chunk, callback: unknown) => {
+      setImmediate(() => {
+        events.push(String(chunk))
+        if (typeof callback === 'function') callback()
+      })
+      return false
+    })
+    try {
+      output.mockImplementationOnce((line) => process.stdout.write(String(line)))
+      post.mockImplementationOnce(async () => {
+        exitAfterWrite(() => { events.push('exit'); throw new Error('stopped') })
+        return { data: { id: M1, heartbeat: { pingUrl: PING_URL } } }
+      })
+      await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('stopped')
+      expect(events.at(0)).toContain(PING_URL)
+      expect(events.at(-1)).toBe('exit')
+    } finally {
+      stdout.mockRestore()
+    }
+  })
+
   it('saves the ID and shows the ping URL before a Ctrl+C during the request takes effect', async () => {
     post.mockImplementationOnce(async () => {
       exitAfterWrite(() => { throw new Error('stopped') })

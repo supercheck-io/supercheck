@@ -41,6 +41,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import TestSelector from "@/components/shared/test-selector";
+import { holdNavigation } from "@/hooks/use-unsaved-navigation-guard";
 import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import CronScheduler from "./cron-scheduler";
 
@@ -140,6 +141,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
     customMessage: "",
   });
   const [currentStep, setCurrentStep] = useState<'job' | 'alerts' | 'cicd'>(stepFromUrl || 'job');
+  // Already saved by CicdSettings, so leaving the page loses nothing.
   const [apiKeysChanged, setApiKeysChanged] = useState(false);
 
   // Sync URL with current step
@@ -397,9 +399,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       notificationProviders: [...initialFormState.alertConfig.notificationProviders].sort()
     });
 
-    const hasChanges = formFieldsChanged || testsChanged || alertConfigChanged || apiKeysChanged;
+    const hasChanges = formFieldsChanged || testsChanged || alertConfigChanged;
     setFormChanged(hasChanges);
-  }, [watchedValues, selectedTests, alertConfig, initialFormState, isLoading, apiKeysChanged]);
+  }, [watchedValues, selectedTests, alertConfig, initialFormState, isLoading]);
 
   // Handle job deletion
   const handleDeleteJob = async () => {
@@ -524,7 +526,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               </Button>
               <Button
                 onClick={handleFinalSubmit}
-                disabled={isSubmitting || !formChanged || !canEditJob}
+                disabled={isSubmitting || !(formChanged || apiKeysChanged) || !canEditJob}
                 title={canEditJob ? undefined : "Insufficient permissions to edit jobs"}
                 className="flex items-center"
               >
@@ -656,7 +658,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               <div className="flex justify-end space-x-4 mt-6">
                 <Button
                   variant="outline"
-                  onClick={() => router.push("/jobs")}
+                  onClick={() => {
+                    if (!holdNavigation("/jobs")) router.push("/jobs");
+                  }}
                   type="button"
                 >
                   Cancel

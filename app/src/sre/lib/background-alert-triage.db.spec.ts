@@ -645,7 +645,7 @@ describe("an incident that groups two failing checks", () => {
   });
 
   it("ends an incident a person opened from an alert when the joined check recovers last", async () => {
-    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId, createdAt: minutes(2) });
     await recovery(monitorId, minutes(5));
     expect((await incidents())[0].status).toBe("triggered");
     await recovery(secondId, minutes(8));
