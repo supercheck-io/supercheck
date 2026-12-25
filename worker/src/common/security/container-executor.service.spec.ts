@@ -4717,6 +4717,8 @@ describe('ContainerExecutorService', () => {
               return readable();
             }, copyStalled());
             expect(result.billableMs).toBe(5_000);
+            // Kubernetes needs a moment to show that a machine shut down.
+            expect(service['sleep']).toHaveBeenCalledWith(5_000);
           } finally {
             clock.mockRestore();
           }
