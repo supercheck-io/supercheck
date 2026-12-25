@@ -6,7 +6,7 @@ import { sql, type SQL } from "drizzle-orm";
  */
 export const stillNeeded = sql.raw(`(i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
   AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND r.status IN ('paging', 'exhausted')
-  AND o.on_call_enabled_at <= r.opened_at AND o.deletion_requested_at IS NULL)`);
+  AND o.on_call_enabled_at IS NOT NULL AND o.on_call_enabled_at <= r.opened_at AND o.deletion_requested_at IS NULL)`);
 
 export const runStillNeeded = (runId: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id

@@ -209,7 +209,7 @@ async function claimDelivery(): Promise<Delivery | undefined> {
     .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
     .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`)
     .returning();
-  if (claimed) served = [...served.filter((id) => id !== claimed.organizationId), claimed.organizationId].slice(-100);
+  if (claimed) served = [...served.filter((id) => id !== claimed.organizationId), claimed.organizationId];
   return claimed;
 }
 
