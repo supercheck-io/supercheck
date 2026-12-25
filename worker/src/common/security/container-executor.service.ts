@@ -1376,7 +1376,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !killed &&
         !deletedByShutdown &&
         hasStartEvidence(startEvidence) &&
-        Date.now() >= jobEndsAt &&
+        (outcome.endedAtMs ?? Date.now()) >= jobEndsAt &&
         (outcome.podLost ||
           ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
             outcome.message !== 'OOMKilled'));
@@ -2739,6 +2739,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     /** Lost because its machine ran short of memory or disk, which the script can cause. */
     evicted?: boolean;
     message?: string;
+    /** When the container was first seen ended. */
+    endedAtMs?: number;
   }> {
     const startedAt = Date.now();
     // Before the execution container starts, allow for the egress wait. Once it
@@ -2858,6 +2860,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         const timedOut =
           terminated.reason === 'DeadlineExceeded' ||
           terminated.message?.includes('DeadlineExceeded') === true;
+        const endedAtMs = Date.now();
         // The mark of a machine shutdown can come after the end of the container. A pod that we delete is not marked.
         if (
           !artifactsCollected &&
@@ -2881,10 +2884,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
                 timedOut: false,
                 podLost: true,
                 message: 'Pod deleted during execution',
+                endedAtMs,
               };
           }
         }
         return {
+          endedAtMs,
           exitCode: terminated.exitCode ?? (timedOut ? 124 : 1),
           timedOut,
           // Eviction, preemption or a node shutdown killed it. A script that already finished keeps its

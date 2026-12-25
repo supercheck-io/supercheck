@@ -215,7 +215,11 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
       const spy = jest
         .spyOn(runCallback, 'closedAsStalled')
         .mockResolvedValue(closed);
-      const persist = jest.fn().mockResolvedValue(undefined);
+      // The save locks the job before the run; checking the run first could deadlock with deleting the job.
+      const persist = jest.fn(() => {
+        expect(spy).not.toHaveBeenCalled();
+        return Promise.resolve();
+      });
       const service = new UsageTrackerService(database);
       try {
         await service.completeRunWithUsage(completion, persist);

@@ -69,6 +69,8 @@ export async function persistExecutionReceipt(
       ),
     });
     const id = existing?.id ?? uuidv7();
+    // First, because saving a k6 result locks the job before the run, like deleting that job does.
+    await persistResult(tx);
     // Without a receipt there is nothing to settle under this id.
     if (!existing && !(await closedAsStalled(tx))) {
       const now = new Date();
@@ -98,7 +100,6 @@ export async function persistExecutionReceipt(
             : null,
       });
     }
-    await persistResult(tx);
     return id;
   });
 }
