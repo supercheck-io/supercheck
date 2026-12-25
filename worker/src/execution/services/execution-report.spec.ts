@@ -395,6 +395,14 @@ describe('ExecutionService variable and secret transport', () => {
       }
     }
 
+    it('keeps the line numbers of the script, and helpers that work from its first line', () => {
+      const script =
+        'const url = getVariable("BASE_URL");\nthrow new Error(url);';
+      const prepared = service['prependVariableRuntimeHelpers'](script);
+      expect(prepared.split('\n')[1]).toBe('throw new Error(url);');
+      expect(() => evaluateScript(prepared)).toThrow('https://example.test');
+    });
+
     it('reads plain variables with defaults and type coercion', () => {
       expect(evaluateScript('getVariable("BASE_URL")')).toBe(
         'https://example.test',

@@ -2422,7 +2422,7 @@ export class ExecutionService implements OnModuleDestroy {
 
   private prependVariableRuntimeHelpers(script: string): string {
     const runtimeHelpers = `
-(() => {
+function __scInstallHelpers() {
   const env = (typeof process !== 'undefined' && process.env) ? process.env : {};
 
   function parseMap(key) {
@@ -2556,10 +2556,11 @@ export class ExecutionService implements OnModuleDestroy {
     const fs = require('fs');
     return fs.readFileSync(fullPath, encoding || 'utf-8');
   };
-})();
+}
 `;
 
-    return `${runtimeHelpers}\n${script}`;
+    // Hoisted from below the script, so reports and stack traces keep the user's own line numbers.
+    return `__scInstallHelpers(); ${script}\n${runtimeHelpers}`;
   }
 
   private decodeRuntimeSecretsFromEnv(
