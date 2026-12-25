@@ -341,30 +341,4 @@ EXPLANATION:
       throw new Error(`AI_FIX_ERROR: ${sanitizedMessage}`);
     }
   }
-
-  // Health check method for monitoring
-  static async healthCheck(): Promise<{
-    status: "healthy" | "unhealthy";
-    details?: string;
-  }> {
-    try {
-      const testPrompt = "Test prompt for health check";
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      await generateText({
-        model: this.getProviderModel(),
-        prompt: testPrompt,
-        abortSignal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-      return { status: "healthy" };
-    } catch (error) {
-      return {
-        status: "unhealthy",
-        details: error instanceof Error ? error.message : "Unknown error",
-      };
-    }
-  }
 }

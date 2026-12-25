@@ -4,6 +4,7 @@ import { streamText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
 import { getActualModelName, getProviderModel, validateAIConfiguration } from "@/lib/ai/ai-provider";
 import { assertSreDailyTokenLimit, recordSreTokenUsage } from "@/lib/sre/sre-daily-token-limit";
 import { isSreEnabled } from "./feature-gates";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { logger } from "@/lib/logger/index";
 import { assertSreAgentPromptWithinBudget, resolveSreAgentBudget, type SreAgentBudgetInput } from "./budget-manager";
 
@@ -102,6 +103,8 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
       : {}),
     maxOutputTokens: budget.maxOutputTokens,
     abortSignal,
+    // The SDK's default prints the raw error, which holds the whole prompt.
+    onError: ({ error }) => logger.error({ module: "sre-agent", modelId, error: safeErrorFields(error) }, "SRE model call failed"),
     onStepFinish: async (event) => {
       stepIndex += 1;
       // Record counts only, never prompts, evidence, tool arguments, or responses.

@@ -42,10 +42,10 @@ import {
   getServiceConfiguration,
   getActualModelName,
   getProviderGenerationOptions,
-  mapProviderError,
 } from "@/lib/ai/ai-provider";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
+import { safeErrorFields } from "@/lib/log-safe-error";
 const BUCKET_NAME =
   process.env.S3_REQUIREMENTS_BUCKET_NAME || "test-requirement-artifacts";
 
@@ -565,9 +565,9 @@ async function extractWithAI(
 
     return { requirements: validated, truncated };
   } catch (error) {
-    console.error("[AI Extraction] Error:", error);
-    // Map provider errors to user-friendly messages
-    throw mapProviderError(error);
+    // The provider's own message stays in the server log: it can name the account.
+    console.error("[AI Extraction] Error:", safeErrorFields(error));
+    throw new Error("The AI could not read requirements from this document. Try again, or upload a shorter document.");
   }
 }
 
