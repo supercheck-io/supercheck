@@ -23,7 +23,7 @@ import { statusPageToDefinition } from '../utils/status-pages.js'
 import { detectPackageManager, ensurePackageJson, installDependencies } from '../utils/package-manager.js'
 import { extractUuidFromFilename, setScriptMetadata } from '../utils/slug.js'
 import { isUuid, resolveWithin, testRelativePath, testTypeToFolder } from '../utils/paths.js'
-import { decodeStoredTestScript } from '../utils/script.js'
+import { decodeStoredTestScript, terminalText } from '../utils/script.js'
 import { redact, templateHoldsCredential } from '../utils/redact.js'
 
 import pc from '../utils/colors.js'
@@ -1178,7 +1178,7 @@ export const pullCommand = new Command('pull')
       for (const [label, items] of [['On-call schedules', onCall.schedules], ['Escalation policies', onCall.policies]] as const) {
         if (items.length === 0) continue
         logger.info(pc.cyan(`  ${label} (${items.length}):`))
-        for (const item of items) logger.info(`    ${item.name}`)
+        for (const item of items) logger.info(`    ${terminalText(item.name)}`)
       }
 
       logger.newline()

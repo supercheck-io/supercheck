@@ -159,6 +159,18 @@ describe('pull output and local file effects', () => {
     expect(output()).not.toContain('(playwright)')
   })
 
+  it('strips terminal control sequences from on-call names in the dry-run preview', async () => {
+    resources['/api/on-call/schedules'] = [{ id: '019a0000-0000-7000-8000-000000000021', name: 'Primary\x1b[31m\x1b]52;c;ZGF0YQ==\x07', timezone: 'UTC', rotation: 'weekly', handoffTime: '09:00', handoffWeekday: 1, members: [] }]
+    resources['/api/on-call/policies'] = [{ id: '019a0000-0000-7000-8000-000000000022', name: 'Prod\x07', wholeProject: true, services: [], steps: [] }]
+    await pull('--dry-run')
+    expect(output()).toContain('On-call schedules (1):')
+    expect(output()).toContain('Primary')
+    expect(Array.from(output()).some((char) => {
+      const code = char.codePointAt(0) ?? 0
+      return (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f)
+    })).toBe(false)
+  })
+
   it('discloses dependency installation before confirmation', async () => {
     unlinkSync(resolve(cwd, 'package.json'))
     await expect(pull()).rejects.toThrow('ABORTED')

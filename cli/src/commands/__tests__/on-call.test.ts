@@ -8,11 +8,12 @@ const mockDelete = jest.fn<(...args: unknown[]) => Promise<{ data: unknown }>>()
 const mockOutput = jest.fn<(...args: unknown[]) => void>()
 const mockOutputDetail = jest.fn<(...args: unknown[]) => void>()
 const mockWarn = jest.fn<(...args: unknown[]) => void>()
+const mockSuccess = jest.fn<(...args: unknown[]) => void>()
 const mockConfirm = jest.fn<(...args: unknown[]) => Promise<void>>()
 
 jest.unstable_mockModule('../../api/authenticated-client.js', () => ({ createAuthenticatedClient: () => ({ get: mockGet, post: mockPost, patch: mockPatch, put: mockPut, delete: mockDelete }) }))
 jest.unstable_mockModule('../../output/formatter.js', () => ({ output: mockOutput, outputDetail: mockOutputDetail, getOutputFormat: () => 'json' }))
-jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.fn(), success: jest.fn(), warn: mockWarn, error: jest.fn(), newline: jest.fn(), header: jest.fn() } }))
+jest.unstable_mockModule('../../utils/logger.js', () => ({ logger: { info: jest.fn(), success: mockSuccess, warn: mockWarn, error: jest.fn(), newline: jest.fn(), header: jest.fn() } }))
 jest.unstable_mockModule('../../utils/spinner.js', () => ({ withSpinner: async (_t: string, fn: () => Promise<unknown>) => fn() }))
 jest.unstable_mockModule('../../utils/prompt.js', () => ({ confirmPrompt: mockConfirm }))
 
@@ -114,5 +115,16 @@ describe('on-call CLI', () => {
     expect(mockPost).toHaveBeenLastCalledWith(`/api/sre/incidents/${id(9)}/paging`, { action: 'pass', userId: id(2) }, { retries: 0 })
     mockGet.mockResolvedValue({ data: { paging: null } })
     await expect(incidentCommand.parseAsync(['node', 'incident', 'escalate', id(9)])).rejects.toThrow('Nobody is being paged')
+  })
+
+  it('strips terminal control sequences from people names in the test-page message', async () => {
+    mockPost.mockResolvedValueOnce({ data: { people: [{ id: id(2), name: 'Sam\x1b[31m\x1b]52;c;ZGF0YQ==\x07' }] } })
+    await run('policy', 'test', id(6))
+    const message = String(mockSuccess.mock.calls[0]?.[0])
+    expect(message).toContain('Test page on its way to Sam')
+    expect(Array.from(message).some((char) => {
+      const code = char.codePointAt(0) ?? 0
+      return (code < 0x20 && code !== 0x09 && code !== 0x0a) || (code >= 0x7f && code <= 0x9f)
+    })).toBe(false)
   })
 })

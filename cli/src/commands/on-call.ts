@@ -7,6 +7,7 @@ import { confirmPrompt } from '../utils/prompt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, withRouteCheck } from '../utils/errors.js'
 import { serviceResolver } from '../utils/services.js'
+import { terminalText } from '../utils/script.js'
 import { parseDuration, parseInstant } from './maintenance.js'
 
 type Named = { id: string; name: string }
@@ -247,7 +248,7 @@ policyCommand.command('delete <policy>')
 policyCommand.command('test <policy>').description('Send a real test page to everyone the policy would page right now').action(async (value: string) => {
   const id = await resolveOnCall('policy', value)
   const { people } = await send('Sending test page', () => api().post<{ people: Named[] }>(`${policyPath(id)}/test`, {}, { retries: 0 }))
-  logger.success(`Test page on its way to ${people.map((person) => person.name).join(', ')}`)
+  logger.success(`Test page on its way to ${people.map((person) => terminalText(person.name)).join(', ')}`)
   outputDetail({ people })
 })
 
