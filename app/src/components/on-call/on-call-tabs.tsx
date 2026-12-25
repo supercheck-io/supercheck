@@ -1,0 +1,51 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { CalendarClock, History, ListOrdered } from "lucide-react";
+
+import { PageLogPanel } from "@/components/on-call/page-log-panel";
+import { PoliciesPanel } from "@/components/on-call/policies-panel";
+import { SchedulesPanel } from "@/components/on-call/schedules-panel";
+import { PageHeader } from "@/components/shared/page-header";
+import { SectionTabs } from "@/components/shared/section-tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { NAV } from "@/lib/nav-areas";
+
+const TABS = [
+  { value: "schedules", label: "Schedules", icon: CalendarClock },
+  { value: "policies", label: "Escalation policies", icon: ListOrdered },
+  { value: "log", label: "Page log", icon: History },
+];
+
+export type PanelProps = {
+  canConfigure: boolean;
+  /** The page title row with the tabs; `action` is the panel's own create button. */
+  header: (action?: ReactNode) => ReactNode;
+};
+
+/** The On-call page: schedules, escalation policies (?tab=policies) and the page log (?tab=log). */
+export function OnCallTabs({ canConfigure }: { canConfigure: boolean }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const requested = useSearchParams().get("tab");
+  const tab = TABS.some(({ value }) => value === requested) ? requested! : "schedules";
+  const select = (value: string) => router.replace(value === "schedules" ? pathname : `${pathname}?tab=${value}`, { scroll: false });
+
+  const header = (action?: ReactNode) => (
+    <PageHeader
+      title={NAV.onCall.title}
+      icon={NAV.onCall.icon}
+      tone={NAV.onCall.tone}
+      description="Who Supercheck pages when an incident needs someone"
+      actions={<><SectionTabs tabs={TABS} value={tab} onValueChange={select} />{action}</>}
+    />
+  );
+  return (
+    <Tabs value={tab} onValueChange={select} activationMode="manual">
+      <TabsContent value="schedules" className="mt-0"><SchedulesPanel canConfigure={canConfigure} header={header} /></TabsContent>
+      <TabsContent value="policies" className="mt-0"><PoliciesPanel canConfigure={canConfigure} header={header} /></TabsContent>
+      <TabsContent value="log" className="mt-0"><PageLogPanel header={header} /></TabsContent>
+    </Tabs>
+  );
+}

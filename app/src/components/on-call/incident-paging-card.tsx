@@ -1,0 +1,101 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronsRight, Loader2, UserRoundPlus } from "lucide-react";
+
+import { inMinutes, personName } from "@/components/on-call/format";
+import { methodText, paged, PageStatus } from "@/components/on-call/page-log-panel";
+import { useShellBootstrap } from "@/components/shell-bootstrap";
+import { useNow } from "@/components/sre/incidents/incident-age";
+import { PANEL_CARD, PANEL_CONTENT, PANEL_HEADER, SectionTitle } from "@/components/sre/incidents/incident-ui";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useIncidentPaging, useOnCallPeople, useOnCallSave, type Paging } from "@/hooks/use-on-call";
+import { formatTimestamp } from "@/lib/date-utils";
+import { NAV } from "@/lib/nav-areas";
+import { useSession } from "@/utils/auth-client";
+
+const SHOWN = 5;
+
+/** "Paging Sam. Priya in 4 min". */
+export function pagingText(paging: Paging, now: number, currentUserId?: string): string {
+  if (paging.status === "exhausted") return "Every step was tried and nobody acknowledged.";
+  if (paging.status !== "paging" || !paging.next) return "Paging has stopped.";
+  if (paging.position === 0 && !paging.pagedNow) return "Nobody has been paged yet.";
+  const { pagedNow, next } = paging;
+  const current = pagedNow ? `Paging ${pagedNow.person?.id === currentUserId ? "you" : paged(pagedNow)}.` : "The last page did not go out.";
+  const who = next.type === "admins" ? "Project admins" : (next.name ?? "Next step");
+  return `${current} ${who} ${inMinutes(next.at, now)}.`;
+}
+
+/** Who is being paged for this incident, who is next, and the pages so far. Nothing without the beta or before the first page. */
+export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
+  incidentId: string;
+  /** Open and not acknowledged. The incident says so, not the run: the run ends up to 15 seconds later. */
+  needsSomeone: boolean;
+  canUpdate: boolean;
+}) {
+  const enabled = Boolean(useShellBootstrap()?.onCall);
+  const currentUserId = useSession().data?.user?.id;
+  const { data } = useIncidentPaging(incidentId, { enabled, live: needsSomeone });
+  const paging = enabled ? data?.paging : null;
+  const live = needsSomeone && paging?.status === "paging";
+  const people = useOnCallPeople(Boolean(live && canUpdate));
+  const { save, pending } = useOnCallSave();
+  const now = useNow(15_000);
+  const [all, setAll] = useState(false);
+  if (!paging) return null;
+
+  const path = `/api/sre/incidents/${incidentId}/paging`;
+  // Oldest first, like the story it tells.
+  const pages = [...paging.pages].reverse();
+  const movingOn = Boolean(paging.next && Date.parse(paging.next.at) <= now);
+  return (
+    <Card className={PANEL_CARD} data-testid="incident-paging">
+      <CardHeader className={PANEL_HEADER}>
+        <SectionTitle
+          as="h2"
+          icon={NAV.onCall.icon}
+          tone={NAV.onCall.tone}
+          action={live && canUpdate ? (
+            <div className="flex flex-wrap gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
+                  {(people.data?.people ?? []).map((person) => (
+                    <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}</DropdownMenuItem>
+                  ))}
+                  {!people.data && <DropdownMenuItem disabled>{people.error ? "People could not be loaded" : "Loading people..."}</DropdownMenuItem>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {paging.position > 0 && (
+                <Button type="button" size="sm" variant="outline" disabled={pending || movingOn} onClick={() => void save("POST", path, { action: "escalate", position: paging.position }, { success: "Moving to the next step", incidentId })}>
+                  {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChevronsRight className="h-4 w-4" />}Escalate now
+                </Button>
+              )}
+            </div>
+          ) : undefined}
+        >
+          Paging
+        </SectionTitle>
+      </CardHeader>
+      <CardContent className={`space-y-3 ${PANEL_CONTENT}`}>
+        {(live || (needsSomeone && paging.status === "exhausted")) && <p className="text-sm font-medium" role="status">{pagingText(paging, now, currentUserId)}</p>}
+        {pages.length > 0 && (
+          <ol className="space-y-1.5 text-sm">
+            {(all ? pages : pages.slice(-SHOWN)).map((page) => (
+              <li key={page.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span className="tabular-nums text-muted-foreground max-sm:basis-full">{formatTimestamp(page.sentAt ?? page.at)}</span>
+                <span className="min-w-0 truncate font-medium">{paged(page, currentUserId)}</span>
+                <span className="text-muted-foreground">{methodText(page)}</span>
+                <PageStatus page={page} />
+              </li>
+            ))}
+          </ol>
+        )}
+        {pages.length > SHOWN && <Button type="button" variant="link" className="h-auto p-0 text-xs" aria-expanded={all} onClick={() => setAll((value) => !value)}>{all ? "Show fewer" : `Show all ${pages.length} pages`}</Button>}
+      </CardContent>
+    </Card>
+  );
+}

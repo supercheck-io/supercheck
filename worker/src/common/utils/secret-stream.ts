@@ -456,7 +456,8 @@ function markSecretsAcrossAnsi(
   bordersOf: (secret: string) => number[],
 ): void {
   const overlap = Math.max(...variants.map((variant) => variant.length)) - 1;
-  const size = Math.max(REPORT_WINDOW, overlap * 4);
+  // No larger than the text: a k6 summary can hold a hundred thousand short ones.
+  const size = Math.min(Math.max(REPORT_WINDOW, overlap * 4), text.length);
   const chars = new Uint16Array(size);
   const places = new Uint32Array(size);
   let length = 0;

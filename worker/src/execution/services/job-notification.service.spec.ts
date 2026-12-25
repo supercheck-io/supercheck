@@ -6,6 +6,10 @@ import {
 } from './job-notification.service';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
 import { CLOUD_JOB_FAILURE_REASON } from '../../common/run-failure-reason';
+import { SUMMARY_UNREADABLE_ERROR } from '../../k6/services/k6-execution.service';
+import { REPORT_UNREADABLE_ERROR } from './execution.service';
+
+jest.mock('execa', () => ({ execa: jest.fn() }));
 
 describe('JobNotificationService', () => {
   function createService() {
@@ -405,6 +409,8 @@ describe('JobNotificationService', () => {
         'Interrupted by worker restart',
         'Interrupted by worker restart',
       ],
+      [undefined, REPORT_UNREADABLE_ERROR, REPORT_UNREADABLE_ERROR],
+      [undefined, SUMMARY_UNREADABLE_ERROR, SUMMARY_UNREADABLE_ERROR],
       [
         undefined,
         'Execution timed out after 300000ms',

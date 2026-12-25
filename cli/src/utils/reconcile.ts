@@ -12,7 +12,7 @@ import { unsupportedField } from './unsupported.js'
 export interface LocalResource {
   /** Database UUID if this resource already exists on the server. Absent for new resources. */
   id?: string
-  type: 'test' | 'monitor' | 'job' | 'variable' | 'tag' | 'statusPage' | 'notificationProvider' | 'requirement'
+  type: 'test' | 'monitor' | 'job' | 'variable' | 'tag' | 'statusPage' | 'notificationProvider' | 'requirement' | 'onCallSchedule' | 'escalationPolicy'
   name: string
   definition: Record<string, unknown>
 }
@@ -22,7 +22,7 @@ export interface LocalResource {
  */
 export interface RemoteResource {
   id: string
-  type: 'test' | 'monitor' | 'job' | 'variable' | 'tag' | 'statusPage' | 'notificationProvider' | 'requirement'
+  type: 'test' | 'monitor' | 'job' | 'variable' | 'tag' | 'statusPage' | 'notificationProvider' | 'requirement' | 'onCallSchedule' | 'escalationPolicy'
   name: string
   raw: Record<string, unknown>
 }

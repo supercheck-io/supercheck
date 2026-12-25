@@ -113,11 +113,13 @@ export class PlaywrightExecutionProcessor
     job: Job<JobExecutionTask | TestExecutionTask>,
   ): Promise<TestExecutionResult | TestResult> {
     try {
-      return await trackInFlight(() =>
+      const result = await trackInFlight(() =>
         withRunCallback(this.dbService.db, job.data.runId, () =>
           runJobInSpan(job, 'playwright', () => this.processOwned(job)),
         ),
       );
+      // The queue keeps this value in Redis and sends it to every app server, which reads only the outcome.
+      return { ...result, stdout: '', stderr: '' };
     } catch (error) {
       if (error instanceof RunCallbackBusyError) {
         await job.moveToDelayed(Date.now() + 10_000, job.token);
@@ -483,7 +485,12 @@ export class PlaywrightExecutionProcessor
             : this.dbService.updateRunStatus(
                 runId,
                 errorStatus,
-                '0',
+                // It ran, but is free because our own restart cut it off.
+                error instanceof UnrecoverableError
+                  ? String(
+                      Math.floor((Date.now() - startTime.getTime()) / 1000),
+                    )
+                  : '0',
                 errorDetails,
               )
         ).catch((err: Error) =>

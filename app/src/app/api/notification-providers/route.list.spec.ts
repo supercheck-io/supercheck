@@ -67,12 +67,13 @@ it("each channel carries its newest test result and what sends to it", async () 
     [{ id: PROVIDER, n: 2 }],
     [{ id: PROVIDER, n: 1 }],
     [{ channelIds: [OTHER], escalateChannelId: PROVIDER }],
+    [{ steps: [{ targetType: "channel", targetId: PROVIDER, waitMinutes: 5 }, { targetType: "user", targetId: OTHER, waitMinutes: 5 }] }],
   );
   mget.mockResolvedValueOnce([JSON.stringify({ ok: false, responseStatus: 401, at: testedAt.toISOString() }), null]);
   const rows = await (await GET()).json();
   const byId = (id: string) => rows.find((r: { id: string }) => r.id === id);
   expect(byId(PROVIDER).lastTest).toEqual({ state: "auth_failed", at: testedAt.toISOString() });
-  expect(byId(PROVIDER).usage).toEqual({ monitors: 2, jobs: 1, policy: true });
+  expect(byId(PROVIDER).usage).toEqual({ monitors: 2, jobs: 1, policy: true, onCall: true });
   expect(byId(OTHER).lastTest).toBeNull();
   expect(byId(OTHER).usage).toEqual({ monitors: 0, jobs: 0, policy: true });
 });
@@ -83,6 +84,7 @@ it("last used is the newer of the alert delivery and an incident-policy page", a
   queue.push(
     [{ id: PROVIDER, type: "webhook", config: {}, projectId: "proj-1" }],
     [{ provider: PROVIDER, status: "sent", sentAt: alertAt, responseStatus: 200, terminal: false }],
+    [],
     [],
     [],
     [],

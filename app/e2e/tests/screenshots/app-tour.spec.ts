@@ -57,6 +57,8 @@ const PAGES: Array<{ route: string; name: string; path?: (s: Seed, api: APIReque
   { route: '/monitors/[id]/edit', name: 'monitor-edit', path: (s) => `/monitors/${s.monitor}/edit` },
   { route: '/notifications', name: 'notifications' },
   { route: '/alerts', name: 'notifications-history', path: () => '/notifications?tab=history' },
+  { route: '/on-call', name: 'on-call', dark: true },
+  { route: '/on-call/schedules/[id]', name: 'on-call-schedule', path: async (_, api) => `/on-call/schedules/${await firstId(api, '/api/on-call/schedules', 'schedules')}` },
   { route: '/org-admin', name: 'org-admin' },
   { route: '/org-admin/integrations', name: 'org-admin-integrations', path: () => '/org-admin?tab=integrations' },
   { route: '/org-admin/private-agents', name: 'org-admin-private-agents', path: () => '/org-admin?tab=private-agents' },

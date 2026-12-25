@@ -16,8 +16,8 @@ Every colour has one job. New code uses the token, never a raw palette class or 
 | Secondary action | `variant="outline"` / `variant="ghost"` | Everything else that is clickable |
 | Link, focus | blue (`--color-fd-primary` on the site, the `ring` token in the app) | Text links, focus rings |
 | Dashboard (home page) | `type-sky` (the Browser test blue) | Sidebar, Cmd+K, page header |
-| Area: Respond (incidents, saved queries) | `respond` (orange) | Same |
-| Connected apps (MCP clients) | `type-orchid` (the MCP monitor colour) | Page header, Cmd+K. Each app row also gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), the one place a type tone marks identity rather than type. Granted permissions show as small bordered chips with the approval screen's icon and label (violet icon only for AI SRE). |
+| Area: Respond (incidents, on-call, saved queries) | `respond` (orange) | Same |
+| Connected apps (MCP clients) | `type-orchid` (the MCP monitor colour) | Page header, Cmd+K. Each app row also gets a letter tile tinted by a hash of its name (teal, cobalt, aqua, lime, clay, olive), which marks identity rather than type, as the on-call calendar does for people. Granted permissions show as small bordered chips with the approval screen's icon and label (violet icon only for AI SRE). |
 | Area: Automate (tests, jobs, runs, requirements, variables) | `automate` (sky) | Icon chips, eyebrows, area labels |
 | Area: Monitor (monitors) | `monitor` (electric blue) | Same |
 | Area: Communicate (notifications, delivery history) | `communicate` (indigo) | Same |
@@ -75,6 +75,7 @@ Action icons:
 | Callout (info, success, warning, error box) | `Alert` with `variant="info" | "success" | "warning" | "error"` (`destructive` for blocking errors) | `app/src/components/ui/alert.tsx` |
 | Sign-in, sign-up, password, verify-email, invitation, CLI device and OAuth consent screens | One card (`AuthCard`, `max-w-md`) with `AuthHeader` (logo, optional status icon, `text-2xl` title), `AuthCallout` for every error, success and warning, `InviteBanner` for the invited organization and role, `AuthBackLink` and `AuthLegal` for links and terms, `size="lg"` buttons. Never a bare `<p>` error or a hand-built green box. Permissions to grant (MCP consent) are one bordered, divided list of `Checkbox` rows like the project picker: label, one muted line, and a `<details>` list of what it unlocks; a locked row stays ticked and says **Always on** in words. | `app/src/components/auth/auth-shell.tsx` |
 | People | `UserCell` and `UserAvatar` | `app/src/components/ui/user-cell.tsx` |
+| Calendar of who is on call | One bar per shift, a steady type tone per person (cobalt, teal, orchid, olive, sky, slate) as a tint with a solid left edge, always with the name. A gap is dashed, red and says **Nobody**; red never marks a person. Today has an outline. Days are buttons in a grid (arrow keys), and the picked day lists exact times and actions below. A month, or two weeks below the mobile breakpoint. | `app/src/components/on-call/schedule-calendar.tsx` |
 | Free tool icon (site) | `ToolChip` and `TOOL_LOOK`: one type tone per tool, `ai` for the agent check only. The site copies the type tokens it uses from the app; `docs/scripts/area-tokens.spec.mjs` fails if an area or type token differs from `app/src/app/globals.css` | `docs/src/components/tools/tool-chip.tsx` |
 | Buttons | `Button` variants (`default`, `secondary`, `outline`, `ghost`, `link`, `destructive`). Never override a button's colour with a `className`. | `app/src/components/ui/button.tsx` |
 

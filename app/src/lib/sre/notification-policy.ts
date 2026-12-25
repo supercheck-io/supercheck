@@ -87,9 +87,9 @@ export function isPagingWebhook(type: string, config: Record<string, unknown>) {
 }
 
 /** Enabled providers of this project that the policy names; ids of other projects or deleted channels drop out. */
-export async function listPolicyProviders(organizationId: string, projectId: string, channelIds: string[]) {
+export async function listPolicyProviders(organizationId: string, projectId: string, channelIds: string[], executor: Pick<typeof db, "select"> = db) {
   if (channelIds.length === 0) return [];
-  return db
+  return executor
     .select({
       id: notificationProviders.id,
       type: notificationProviders.type,

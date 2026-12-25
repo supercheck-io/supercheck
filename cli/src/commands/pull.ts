@@ -18,12 +18,12 @@ import { unsupportedField } from '../utils/unsupported.js'
 import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode, ApiRequestError } from '../utils/errors.js'
 import { compactLocationConfig } from '../utils/location-config.js'
-import { fetchAllPages, fetchRemoteRequirements, fetchStatusPagesWithComponents, type RemoteRequirement } from '../utils/resources.js'
+import { escalationPolicyToDefinition, fetchAllPages, fetchEscalationPolicies, fetchOnCallSchedules, fetchRemoteRequirements, fetchStatusPagesWithComponents, onCallScheduleToDefinition, type RemoteEscalationPolicy, type RemoteOnCallSchedule, type RemoteRequirement } from '../utils/resources.js'
 import { statusPageToDefinition } from '../utils/status-pages.js'
 import { detectPackageManager, ensurePackageJson, installDependencies } from '../utils/package-manager.js'
 import { extractUuidFromFilename, setScriptMetadata } from '../utils/slug.js'
 import { isUuid, resolveWithin, testRelativePath, testTypeToFolder } from '../utils/paths.js'
-import { decodeStoredTestScript } from '../utils/script.js'
+import { decodeStoredTestScript, terminalText } from '../utils/script.js'
 import { redact, templateHoldsCredential } from '../utils/redact.js'
 
 import pc from '../utils/colors.js'
@@ -121,6 +121,8 @@ interface PullSummary {
   notificationProviders: number
   statusPages: number
   requirements: number
+  onCallSchedules: number
+  escalationPolicies: number
   skipped: number
   /** Remote resources left out of the config because this CLI's schema does not accept them. */
   skippedResources: SkippedResource[]
@@ -305,6 +307,19 @@ async function fetchStatusPages(client: ApiClient): Promise<RemoteStatusPage[]> 
   } catch (err) {
     if (err instanceof ApiRequestError && err.statusCode === 404) return []
     throw err
+  }
+}
+
+/** Nothing while the beta is off, or for a role that cannot see incidents, unless the config declares on-call. */
+async function fetchOnCall(client: ApiClient, configured: boolean): Promise<{ schedules: RemoteOnCallSchedule[]; policies: RemoteEscalationPolicy[] }> {
+  try {
+    const [schedules, policies] = await Promise.all([fetchOnCallSchedules(client), fetchEscalationPolicies(client)])
+    return { schedules, policies }
+  } catch (err) {
+    if (!(err instanceof ApiRequestError && (err.statusCode === 404 || err.statusCode === 403))) throw err
+    // Treating it as "no on-call" would drop the configured schedules and policies from the rewritten config.
+    if (configured) throw new CLIError('On-call could not be read, but supercheck.config.ts declares it. Check that on-call is switched on for this organization and your role can see incidents, or use --tests-only. No files were written.', ExitCode.ApiError)
+    return { schedules: [], policies: [] }
   }
 }
 
@@ -734,6 +749,8 @@ export function generateConfigContent(opts: {
   notificationProviders: Record<string, unknown>[]
   statusPages: Record<string, unknown>[]
   requirements?: Record<string, unknown>[]
+  onCallSchedules?: Record<string, unknown>[]
+  escalationPolicies?: Record<string, unknown>[]
   tests?: { playwright?: { testMatch?: string; browser?: string }; k6?: { testMatch?: string } }
 }): string {
   const parts: string[] = []
@@ -819,6 +836,18 @@ export function generateConfigContent(opts: {
     parts.push('')
     parts.push('  // Status Pages — public dashboards showing monitor health')
     parts.push(`  statusPages: ${formatArray(opts.statusPages, 2)},`)
+  }
+
+  // On-call
+  if (opts.onCallSchedules && opts.onCallSchedules.length > 0) {
+    parts.push('')
+    parts.push('  // On-call schedules — who is on call in turn (`supercheck on-call people` lists the user IDs)')
+    parts.push(`  onCallSchedules: ${formatArray(opts.onCallSchedules, 2)},`)
+  }
+  if (opts.escalationPolicies && opts.escalationPolicies.length > 0) {
+    parts.push('')
+    parts.push('  // Escalation policies — who is paged, in order, until someone acknowledges')
+    parts.push(`  escalationPolicies: ${formatArray(opts.escalationPolicies, 2)},`)
   }
 
   parts.push('})')
@@ -979,7 +1008,7 @@ export const pullCommand = new Command('pull')
     if (existing) await verifyContext(client, existing.config, true, existing.declaredBaseUrl)
 
     // ── Fetch project/org context and all remote resources in parallel ──
-    const [context, tests, monitors, jobs, variables, tags, notificationProviders, statusPages, requirements] = await withSpinner(
+    const [context, tests, monitors, jobs, variables, tags, notificationProviders, statusPages, requirements, onCall] = await withSpinner(
       'Fetching remote resources...',
       async () => {
         const results = await Promise.all([
@@ -992,8 +1021,9 @@ export const pullCommand = new Command('pull')
           options.testsOnly ? Promise.resolve([]) : fetchNotificationProviders(client),
           options.testsOnly ? Promise.resolve([]) : fetchStatusPages(client),
           options.testsOnly ? Promise.resolve([]) : fetchRequirements(client, existing?.config?.requirements !== undefined),
+          options.testsOnly ? Promise.resolve({ schedules: [], policies: [] }) : fetchOnCall(client, Boolean(existing?.config?.onCallSchedules?.length || existing?.config?.escalationPolicies?.length)),
         ])
-        return results as [RemoteContext, RemoteTest[], RemoteMonitor[], RemoteJob[], RemoteVariable[], RemoteTag[], RemoteNotificationProvider[], RemoteStatusPage[], RemoteRequirement[]]
+        return results as [RemoteContext, RemoteTest[], RemoteMonitor[], RemoteJob[], RemoteVariable[], RemoteTag[], RemoteNotificationProvider[], RemoteStatusPage[], RemoteRequirement[], Awaited<ReturnType<typeof fetchOnCall>>]
       },
       { successText: 'Fetched remote resources' },
     )
@@ -1037,7 +1067,7 @@ export const pullCommand = new Command('pull')
     logger.info('Pull only copies remote resources to local files.')
     logger.info('Local-only test scripts are preserved; `supercheck deploy` can create them remotely. Run `supercheck diff` to preview.')
 
-    const totalResources = tests.length + monitors.length + jobs.length + variables.length + tags.length + notificationProviders.length + statusPages.length + requirements.length
+    const totalResources = tests.length + monitors.length + jobs.length + variables.length + tags.length + notificationProviders.length + statusPages.length + requirements.length + onCall.schedules.length + onCall.policies.length
     if (totalResources === 0) {
       if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: 'no_change', context, files: [], backups: [], errors: [] }))
       logger.warn(options.testsOnly ? 'No test scripts found on the remote project.'
@@ -1055,6 +1085,8 @@ export const pullCommand = new Command('pull')
       notificationProviders.length > 0 ? `${notificationProviders.length} notification provider(s)` : '',
       statusPages.length > 0 ? `${statusPages.length} status page(s)` : '',
       requirements.length > 0 ? `${requirements.length} requirement(s)` : '',
+      onCall.schedules.length > 0 ? `${onCall.schedules.length} on-call schedule(s)` : '',
+      onCall.policies.length > 0 ? `${onCall.policies.length} escalation policy(ies)` : '',
     ].filter(Boolean)
     logger.info(`Found ${pc.bold(String(totalResources))} remote resource(s): ${resourceCounts.join(', ')}.`)
     if (options.configOnly) logger.info('Test scripts are excluded (--config-only).')
@@ -1143,6 +1175,11 @@ export const pullCommand = new Command('pull')
         logger.info(pc.cyan(`  Requirements (${shownRequirements.length}):`))
         for (const r of shownRequirements) logger.info(`    ${r.title}${r.priority ? ` (${r.priority})` : ''}`)
       }
+      for (const [label, items] of [['On-call schedules', onCall.schedules], ['Escalation policies', onCall.policies]] as const) {
+        if (items.length === 0) continue
+        logger.info(pc.cyan(`  ${label} (${items.length}):`))
+        for (const item of items) logger.info(`    ${terminalText(item.name)}`)
+      }
 
       logger.newline()
       if (getOutputFormat() === 'json') logger.output(JSON.stringify({ ...preview, skippedResources: previewSkips.skippedResources, warnings: previewWarnings }))
@@ -1169,6 +1206,8 @@ export const pullCommand = new Command('pull')
       notificationProviders: 0,
       statusPages: 0,
       requirements: 0,
+      onCallSchedules: 0,
+      escalationPolicies: 0,
       skipped: 0,
       skippedResources: [],
       warnings: [],
@@ -1291,6 +1330,8 @@ export const pullCommand = new Command('pull')
       summary.notificationProviders = notificationProviderDefs.length
       summary.statusPages = statusPageDefs.length
       summary.requirements = requirementDefs.length
+      summary.onCallSchedules = onCall.schedules.length
+      summary.escalationPolicies = onCall.policies.length
 
       const fileVariableCount = skipFileVariables(variables, summary)
       if (fileVariableCount > 0) {
@@ -1327,6 +1368,8 @@ export const pullCommand = new Command('pull')
         notificationProviders: notificationProviderDefs,
         statusPages: statusPageDefs,
         requirements: requirementDefs,
+        onCallSchedules: onCall.schedules.map(onCallScheduleToDefinition),
+        escalationPolicies: onCall.policies.map(escalationPolicyToDefinition),
         tests: existing?.config.tests,
       })
 
@@ -1342,6 +1385,8 @@ export const pullCommand = new Command('pull')
         if (notificationProviderDefs.length > 0) logger.info(pc.green(`  + ${notificationProviderDefs.length} notification provider(s)`))
         if (statusPageDefs.length > 0) logger.info(pc.green(`  + ${statusPageDefs.length} status page(s)`))
         if (requirementDefs.length > 0) logger.info(pc.green(`  + ${requirementDefs.length} requirement(s)`))
+        if (onCall.schedules.length > 0) logger.info(pc.green(`  + ${onCall.schedules.length} on-call schedule(s)`))
+        if (onCall.policies.length > 0) logger.info(pc.green(`  + ${onCall.policies.length} escalation policy(ies)`))
         logger.success('Updated supercheck.config.ts')
       } else {
         logger.info('supercheck.config.ts is already up to date')
@@ -1354,7 +1399,7 @@ export const pullCommand = new Command('pull')
     // ── Summary ──
     logger.newline()
 
-    const totalWritten = summary.tests + summary.monitors + summary.jobs + summary.variables + summary.tags + summary.notificationProviders + summary.statusPages + summary.requirements
+    const totalWritten = summary.tests + summary.monitors + summary.jobs + summary.variables + summary.tags + summary.notificationProviders + summary.statusPages + summary.requirements + summary.onCallSchedules + summary.escalationPolicies
     const totalErrors = summary.errors.length
 
     if (getOutputFormat() === 'json') logger.output(JSON.stringify({ status: totalErrors ? 'partial' : 'success', ...summary, configPath: options.testsOnly ? null : existing?.configPath ?? resolve(cwd, options.config ?? 'supercheck.config.ts') }))
@@ -1375,6 +1420,8 @@ export const pullCommand = new Command('pull')
       if (summary.notificationProviders > 0) resultParts.push(`${summary.notificationProviders} notification provider(s)`)
       if (summary.statusPages > 0) resultParts.push(`${summary.statusPages} status page(s)`)
       if (summary.requirements > 0) resultParts.push(`${summary.requirements} requirement(s)`)
+      if (summary.onCallSchedules > 0) resultParts.push(`${summary.onCallSchedules} on-call schedule(s)`)
+      if (summary.escalationPolicies > 0) resultParts.push(`${summary.escalationPolicies} escalation policy(ies)`)
       if (summary.skipped > 0) resultParts.push(`${summary.skipped} skipped`)
 
       if (resultParts.length > 0) {

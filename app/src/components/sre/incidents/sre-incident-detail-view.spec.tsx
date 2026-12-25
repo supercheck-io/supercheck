@@ -48,6 +48,10 @@ jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
   ),
 }));
 
+jest.mock("@/components/on-call/incident-paging-card", () => ({
+  IncidentPagingCard: ({ needsSomeone, canUpdate }: { needsSomeone: boolean; canUpdate: boolean }) => <div data-testid="paging" data-can-update={canUpdate}>{needsSomeone ? "live" : "over"}</div>,
+}));
+
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({
   AcknowledgeSreIncidentButton: () => <button type="button">Acknowledge</button>,
 }));
@@ -194,6 +198,20 @@ describe("SreIncidentDetailView", () => {
     render(<SreIncidentDetailView detail={detail} services={[]} initialTab="investigation" />);
     expect(screen.getByText("Mock AI investigation panel")).toHaveAttribute("data-has-service", "true");
   });
+  it("treats paging as live only while the incident is open and not acknowledged", () => {
+    const live = (change: Partial<ReturnType<typeof detailFixture>["incident"]>) => {
+      const detail = detailFixture();
+      Object.assign(detail.incident, change);
+      const { unmount } = render(<SreIncidentDetailView detail={detail} services={[]} />);
+      const text = screen.getByTestId("paging").textContent;
+      unmount();
+      return text;
+    };
+    expect(live({})).toBe("live");
+    expect(live({ acknowledgedAt: new Date() })).toBe("over");
+    expect(live({ status: "resolved" })).toBe("over");
+  });
+
   it("hides resolution after the incident is resolved", () => {
     const detail = detailFixture();
     detail.incident.status = "resolved";

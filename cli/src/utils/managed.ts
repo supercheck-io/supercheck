@@ -8,6 +8,7 @@ import type { SupercheckConfig } from '../config/schema.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import { CLIError, ExitCode } from './errors.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
+import { withStepTargets } from './escalation-steps.js'
 
 const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().guid())) }).strict()
 export type ProjectContext = {
@@ -204,6 +205,9 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
         }
         if (item.type === 'job' && Array.isArray(item.definition.tests)) {
           return { ...item, definition: { ...item.definition, tests: item.definition.tests.map((ref) => lookup('test', String(ref)) ?? ref) } }
+        }
+        if (item.type === 'escalationPolicy') {
+          return { ...item, definition: { ...item.definition, steps: withStepTargets(item.definition, (type, ref) => lookup(type, ref)?.toLowerCase() ?? ref) } }
         }
         const config = item.definition.config
         if (item.type === 'monitor' && item.definition.type === 'synthetic_test' && config && typeof config === 'object' && 'testId' in config && typeof config.testId === 'string') {

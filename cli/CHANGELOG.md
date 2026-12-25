@@ -8,6 +8,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Added
 
+- **On-call commands (beta).** `supercheck on-call` manages schedules, cover, escalation policies, paged severities and the page log, and `incident paging`, `incident escalate` and `incident pass` show and move the pages for an incident. On-call is a beta that Supercheck switches on for your organization; contact support to enable it. `onCallSchedules` and `escalationPolicies` in `supercheck.config.ts` manage schedules and escalation policies as code with `pull`, `diff`, `deploy` and `destroy`.
 - **`job get --include-script`.** Prints the decoded script of each of the job's tests. Supercheck tokens and credentials in URLs are masked unless you add `--show-secrets`; other secrets written in a script are not, so treat the output as sensitive.
 - **More fields in `monitor update`.** `--port` and `--protocol` change a port check, and `--test-id` links a synthetic monitor to another test.
 - **Service names in `maintenance`.** `--service` takes a service name or ID in `maintenance create`, `update` and `list`.
@@ -27,6 +28,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Terminal control characters.** Names from the server are printed without terminal control characters.
 - **Job schedules that never run.** `validate`, `diff` and `deploy` now refuse a `cronSchedule` for a day that does not exist, such as `0 0 31 4 *`. The server refuses it too.
 - **Local Playwright runs in folders with special characters.** `test run` and `job run --local` find the tests when the folder name contains characters such as `(`, `[` or `+`, and with Windows paths. They used to stop with "No tests found".
 - **Windows line endings.** `diff` and `deploy` no longer list a test as changed only because its file has Windows line endings.

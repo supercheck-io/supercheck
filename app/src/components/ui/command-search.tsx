@@ -28,11 +28,12 @@ import {
   createActionsFor,
   type CreateCapabilities,
 } from "@/lib/create-actions";
+import { useShellBootstrap } from "@/components/shell-bootstrap";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { useAppConfig } from "@/hooks/use-app-config";
 
 type NavId = keyof typeof NAV;
-type Gate = "investigate" | "orgAdmin" | "superAdmin" | "mcp";
+type Gate = "investigate" | "orgAdmin" | "superAdmin" | "mcp" | "onCall";
 
 /** The sidebar's Search entry opens the same palette by dispatching this event. */
 const OPEN_COMMAND_MENU_EVENT = "supercheck:open-command-menu";
@@ -56,6 +57,7 @@ export const COMMAND_NAV_SECTIONS: Array<{ heading: string; items: Array<{ id: N
     heading: "Respond",
     items: [
       { id: "incidents", url: "/incidents" },
+      { id: "onCall", url: "/on-call", gate: "onCall" },
       { id: "copilot", url: "/copilot" },
     ],
   },
@@ -104,12 +106,14 @@ export function CommandSearch({
   const router = useRouter();
   const { isAdmin, isOrgAdmin } = useAdminStatus();
   const { isMcpEnabled } = useAppConfig();
+  const onCall = Boolean(useShellBootstrap()?.onCall);
 
   const allowed: Record<Gate, boolean> = {
     investigate: canInvestigateSre,
     orgAdmin: Boolean(isOrgAdmin),
     superAdmin: Boolean(isAdmin),
     mcp: isMcpEnabled,
+    onCall,
   };
 
   // On mobile the sidebar is a modal sheet; close it so the destination is not left covered.

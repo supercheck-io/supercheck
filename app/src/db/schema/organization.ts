@@ -69,6 +69,9 @@ export const organization = pgTable("organization", {
   usagePeriodStart: timestamp("usage_period_start", { withTimezone: true }),
   usagePeriodEnd: timestamp("usage_period_end", { withTimezone: true }),
 
+  // On-call beta, switched on by a super admin. Null = off; incidents opened before this time are never paged.
+  onCallEnabledAt: timestamp("on_call_enabled_at", { withTimezone: true }),
+
   // Pending deletion: set when an owner (or an admin) requests it; purged after deletionPurgeAfter unless cancelled.
   // Read-only for members while set. No foreign key on the requester: the user may be deleted before the purge.
   deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { sql } from 'drizzle-orm';
+import { onCallIsBehind } from '@/lib/on-call/health';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 
 type S3Check = { status: 'ok' | 'error'; latencyMs?: number; error?: string };
@@ -11,6 +12,14 @@ const REDIS_PROBE_TIMEOUT_MS = 5000;
 // in-flight probe and reuse the result briefly instead of hitting storage per request.
 const S3_CHECK_TTL_MS = 8000;
 let s3CheckCache: { key: string; at: number; result: S3Check } | null = null;
+// Public like the rest, so one query serves everyone for a while.
+let onCallCache: { at: number; behind: Promise<boolean> } | null = null;
+
+function onCallCheck(): Promise<boolean> {
+  if (!onCallCache || Date.now() - onCallCache.at > 15_000) onCallCache = { at: Date.now(), behind: onCallIsBehind() };
+  return onCallCache.behind;
+}
+
 let s3CheckInflight: { key: string; promise: Promise<S3Check> } | null = null;
 
 function getS3Check(): Promise<S3Check> {
@@ -87,6 +96,7 @@ async function probeS3(): Promise<S3Check> {
  * - Database (PostgreSQL)
  * - Redis (via BullMQ queues) - optional, only if REDIS_HOST is configured
  * - S3-compatible storage - optional, only if S3_ENDPOINT is configured
+ * - On-call paging: whether pages or shift checks are overdue
  * 
  * Returns:
  * - 200 OK: All required services are healthy
@@ -149,6 +159,17 @@ export async function GET() {
       // S3 failure degrades but doesn't make unhealthy (reports can be retried)
       if (overallStatus === 'ok') overallStatus = 'degraded';
     }
+  }
+
+  if (checks.database.status === 'ok') {
+    try {
+      checks.onCall = (await onCallCheck()) ? { status: 'error', error: 'On-call paging is behind' } : { status: 'ok' };
+    } catch (error) {
+      console.error('Health check: on-call check failed', error);
+      checks.onCall = { status: 'error', error: 'On-call check failed' };
+    }
+    // Never unhealthy: taking the app away would stop paging altogether.
+    if (checks.onCall.status === 'error' && overallStatus === 'ok') overallStatus = 'degraded';
   }
 
   const totalLatencyMs = Date.now() - startTime;

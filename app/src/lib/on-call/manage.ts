@@ -1,0 +1,642 @@
+/** Schedules, cover, escalation policies and the page log. Shared by the pages, the API and MCP: each call checks permission, the beta switch and the project itself. */
+import { and, asc, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+
+import {
+  escalationPolicies, notificationPolicies, notificationProviders, onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules,
+  organization, sreIncidents, sreServices, user, type EscalationStep,
+} from "@/db/schema";
+import { logAuditEvent } from "@/lib/audit-logger";
+import { isValidTimeZone } from "@/lib/maintenance/occurrence";
+import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
+import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
+import { lapsedWriteBlock, type SubscriptionRequiredResult } from "@/lib/sre/lapsed-org-gate";
+import { isPagingWebhook, listPolicyProviders } from "@/lib/sre/notification-policy";
+import { checkOnCallTestRateLimit, checkOnCallWriteRateLimit } from "@/lib/sre/sre-rate-limiter";
+import type { StatusPageIncidentActor as OnCallActor } from "@/lib/status-page-incident-core";
+import { db } from "@/utils/db";
+
+import { escalateRun, passRun } from "./engine";
+import { loadRotation } from "./load-rotation";
+import { pageablePeople, pageablePerson } from "./people";
+import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+
+export type { OnCallActor };
+
+export const MAX_SCHEDULES = 50;
+export const MAX_POLICIES = 50;
+export const MAX_UPCOMING_COVERS = 100;
+const DAY = 86_400_000;
+
+export type OnCallResult<T> =
+  | ({ ok: true } & T)
+  | { ok: false; code: "invalid" | "forbidden" | "not_found" | "conflict"; error: string }
+  | { ok: false; code: "rate_limited"; error: string; retryAfterSeconds: number }
+  | SubscriptionRequiredResult;
+type Failure = Extract<OnCallResult<object>, { ok: false }>;
+const fail = (code: "invalid" | "forbidden" | "not_found" | "conflict", error: string) => ({ ok: false, code, error }) as const;
+
+const uuid = z.string().guid().transform((value) => value.toLowerCase());
+const name = z.string().trim().min(1, "Name is required").max(100, "Name must be at most 100 characters");
+const unique = (ids: string[]) => new Set(ids).size === ids.length;
+
+const scheduleFields = {
+  name,
+  timezone: z.string().trim().min(1).max(64).refine(isValidTimeZone, "Unknown time zone"),
+  rotation: z.enum(["daily", "weekly"]),
+  handoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM"),
+  /** Weekly only: 0 is Sunday. */
+  handoffWeekday: z.number().int().min(0).max(6).nullish(),
+  memberIds: z.array(uuid).min(1, "Add at least one person").max(50).refine(unique, "List each person once"),
+};
+export const scheduleInputSchema = z.strictObject(scheduleFields);
+export const scheduleUpdateSchema = z.strictObject(scheduleFields).partial();
+export const coverInputSchema = z.strictObject({ userId: uuid, startsAt: z.coerce.date(), endsAt: z.coerce.date() })
+  .refine((cover) => cover.endsAt > cover.startsAt, "Cover must end after it starts")
+  .refine((cover) => cover.endsAt.getTime() - cover.startsAt.getTime() <= 366 * DAY, "Cover can last at most a year");
+
+export const calendarRangeSchema = z.object({ from: z.coerce.date(), to: z.coerce.date() })
+  .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= 62 * DAY, "Ask for at most 62 days, with the end after the start")
+  .refine(({ from }) => Math.abs(from.getTime() - Date.now()) <= 2 * 366 * DAY, "Ask for a time within two years of today");
+
+const step = z.strictObject({
+  targetType: z.enum(["schedule", "user", "channel"]),
+  targetId: uuid,
+  waitMinutes: z.number().int().min(1, "Wait at least 1 minute").max(1440, "Wait at most 24 hours"),
+});
+const policyFields = {
+  name,
+  steps: z.array(step).min(1, "Add at least one step").max(5, "A policy has at most 5 steps"),
+  repeatCount: z.number().int().min(0).max(5),
+  /** Use it for every incident of the project that has no policy of its own through its service. */
+  wholeProject: z.boolean(),
+  serviceIds: z.array(uuid).max(500).refine(unique, "List each service once"),
+};
+export const policyInputSchema = z.strictObject({ ...policyFields, repeatCount: policyFields.repeatCount.default(1), wholeProject: policyFields.wholeProject.default(false), serviceIds: policyFields.serviceIds.default([]) });
+export const policyUpdateSchema = z.strictObject(policyFields).partial();
+export const settingsSchema = z.strictObject({ severities: z.array(z.enum(["sev1", "sev2", "sev3", "sev4"])).min(1, "Pick at least one severity").max(4).refine(unique, "List each severity once") });
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = Pick<typeof db, "select">;
+type Person = { id: string; name: string };
+type ScheduleRow = typeof onCallSchedules.$inferSelect;
+type PolicyRow = typeof escalationPolicies.$inferSelect;
+
+export type ShiftView = { person: Person; startsAt: Date; endsAt: Date; cover: boolean };
+export type ScheduleView = {
+  id: string; name: string; timezone: string; rotation: "daily" | "weekly"; handoffTime: string; handoffWeekday: number | null;
+  members: Person[];
+  covers: Array<{ id: string; person: Person; startsAt: Date; endsAt: Date }>;
+  /** Still listed or covering, but no longer able to work on the project's incidents. Someone else is on call in their turn. */
+  unavailable: Person[];
+  onCallNow: ShiftView | null;
+  next: ShiftView | null;
+  /** The next 30 days, on a single schedule only. */
+  shifts?: ShiftView[];
+};
+/** `person` is null while nobody is on call. */
+export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
+export type PolicyView = {
+  id: string; name: string; repeatCount: number; wholeProject: boolean;
+  steps: Array<EscalationStep & { targetName: string | null }>;
+  services: Array<{ id: string; name: string }>;
+};
+
+export async function onCallEnabled(organizationId: string): Promise<boolean> {
+  const [row] = await db.select({ at: organization.onCallEnabledAt }).from(organization).where(eq(organization.id, organizationId)).limit(1);
+  return Boolean(row?.at);
+}
+
+/** Reads need `view`; cover and moving a page on need `update`; schedules, policies and settings need `configure`. */
+async function gate(actor: OnCallActor, action: "view" | "update" | "configure", options: { paid?: boolean } = {}): Promise<Failure | null> {
+  if (!checkPermissionWithContext("sre_incident", action, actor)) return fail("forbidden", "Insufficient permissions for on-call");
+  if (!(await onCallEnabled(actor.organizationId))) return fail("not_found", "On-call is not switched on for this organization");
+  if (action === "view") return null;
+  if (options.paid !== false) {
+    const lapsed = await lapsedWriteBlock(actor.organizationId);
+    if (lapsed) return lapsed;
+  }
+  return limited(await checkOnCallWriteRateLimit(actor.userId), "Too many on-call changes. Try again shortly.");
+}
+
+function limited(limit: { allowed: boolean; resetTime?: number }, error: string): Failure | null {
+  if (limit.allowed) return null;
+  return { ok: false, code: "rate_limited", error, retryAfterSeconds: limit.resetTime ? Math.max(1, Math.ceil((limit.resetTime - Date.now()) / 1000)) : 60 };
+}
+
+const invalid = (error: z.ZodError) => fail("invalid", error.issues[0]?.message ?? "Invalid request");
+
+function audit(actor: OnCallActor, action: string, resource: string, resourceId: string, metadata: Record<string, unknown> = {}) {
+  return logAuditEvent({ userId: actor.userId, organizationId: actor.organizationId, action, resource, resourceId, metadata: { projectId: actor.project.id, ...metadata }, success: true });
+}
+
+const scopeOf = (actor: OnCallActor) => ({ organizationId: actor.organizationId, projectId: actor.project.id });
+const lockProject = (tx: Tx, actor: OnCallActor) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`on-call:${actor.project.id}`}))`);
+
+const scopedSchedule = (actor: OnCallActor, id: string) => and(eq(onCallSchedules.id, id), eq(onCallSchedules.organizationId, actor.organizationId), eq(onCallSchedules.projectId, actor.project.id));
+const scopedPolicy = (actor: OnCallActor, id: string) => and(eq(escalationPolicies.id, id), eq(escalationPolicies.organizationId, actor.organizationId), eq(escalationPolicies.projectId, actor.project.id));
+
+async function unknownPerson(actor: OnCallActor, ids: string[], executor: Executor) {
+  const allowed = new Set((await pageablePeople(actor.organizationId, actor.project.id, ids, executor)).map((person) => person.id));
+  return ids.some((id) => !allowed.has(id)) ? fail("invalid", "Everyone on call must be able to work on this project's incidents") : null;
+}
+
+async function names(ids: Iterable<string>): Promise<Map<string, string>> {
+  const list = [...new Set(ids)];
+  if (!list.length) return new Map();
+  const rows = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, list));
+  return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+async function toScheduleView(row: ScheduleRow, detail: boolean, now = new Date()): Promise<ScheduleView> {
+  const rotation = (await loadRotation(row, row.id, now)) ?? { timezone: row.timezone, rotation: row.rotation, handoffTime: row.handoffTime.slice(0, 5), anchorDate: row.anchorDate, memberIds: [], overrides: [] };
+  const covers = await db.select().from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, row.id), gt(onCallOverrides.endsAt, now))).orderBy(asc(onCallOverrides.startsAt));
+  const people = await names([...rotation.memberIds, ...covers.map((cover) => cover.userId)]);
+  const person = (id: string): Person => ({ id, name: people.get(id) ?? "Unknown" });
+  const shifts = shiftsBetween(rotation, now, new Date(now.getTime() + 30 * DAY)).map((shift) => ({ person: person(shift.userId), startsAt: shift.startsAt, endsAt: shift.endsAt, cover: shift.override }));
+  const current = onCallAt(rotation, now) ? shifts[0]! : null;
+  return {
+    id: row.id, name: row.name, timezone: row.timezone, rotation: row.rotation, handoffTime: rotation.handoffTime,
+    handoffWeekday: row.rotation === "weekly" ? new Date(`${row.anchorDate}T00:00:00Z`).getUTCDay() : null,
+    members: rotation.memberIds.map(person),
+    covers: covers.map((cover) => ({ id: cover.id, person: person(cover.userId), startsAt: cover.startsAt, endsAt: cover.endsAt })),
+    unavailable: [...new Set([...rotation.memberIds, ...covers.map((cover) => cover.userId)])].filter((id) => rotation.unavailable?.has(id)).map(person),
+    onCallNow: current,
+    next: shifts[current ? 1 : 0] ?? null,
+    ...(detail ? { shifts } : {}),
+  };
+}
+
+export async function listSchedules(actor: OnCallActor): Promise<OnCallResult<{ schedules: ScheduleView[] }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rows = await db.select().from(onCallSchedules).where(and(eq(onCallSchedules.organizationId, actor.organizationId), eq(onCallSchedules.projectId, actor.project.id))).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
+  return { ok: true, schedules: await Promise.all(rows.map((row) => toScheduleView(row, false))) };
+}
+
+export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const [row] = await db.select().from(onCallSchedules).where(scopedSchedule(actor, id)).limit(1);
+  return row ? { ok: true, schedule: await toScheduleView(row, true) } : fail("not_found", "Schedule not found");
+}
+
+/** Who is on call through a range of days. The past is worked out from today's rotation, so it can differ from who was really paged. */
+export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[] }>> {
+  const parsed = calendarRangeSchema.safeParse(range);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rotation = await loadRotation(scopeOf(actor), id, parsed.data.from);
+  if (!rotation) return fail("not_found", "Schedule not found");
+  const shifts = calendarShifts(rotation, parsed.data.from, parsed.data.to);
+  const people = await names(shifts.flatMap((shift) => [...(shift.userId ? [shift.userId] : []), ...shift.coveringFor]));
+  const person = (userId: string): Person => ({ id: userId, name: people.get(userId) ?? "Unknown" });
+  return { ok: true, shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
+}
+
+/** A unique index broken by a second save with the same name, wherever drizzle put the Postgres error. */
+const isDuplicate = (error: unknown): boolean => {
+  const e = error as { code?: string; cause?: unknown } | null | undefined;
+  return Boolean(e) && (e!.code === "23505" || isDuplicate(e!.cause));
+};
+
+async function saved<T extends object>(work: () => Promise<OnCallResult<T>>, what: string): Promise<OnCallResult<T>> {
+  try {
+    return await work();
+  } catch (error) {
+    if (isDuplicate(error)) return fail("conflict", `This project already has ${what} with that name`);
+    throw error;
+  }
+}
+
+const weekdayError = (input: { rotation: string; handoffWeekday?: number | null }) =>
+  input.rotation === "weekly" && (input.handoffWeekday === null || input.handoffWeekday === undefined) ? fail("invalid", "Pick the weekday a weekly rotation changes") : null;
+const dailyError = (rotation: string, handoffWeekday: number | null | undefined) => (rotation === "daily" && typeof handoffWeekday === "number" ? fail("invalid", "A daily rotation changes every day and has no weekday") : null);
+
+const setMembers = async (tx: Tx, scheduleId: string, memberIds: string[]) => {
+  await tx.delete(onCallScheduleMembers).where(eq(onCallScheduleMembers.scheduleId, scheduleId));
+  await tx.insert(onCallScheduleMembers).values(memberIds.map((userId, position) => ({ scheduleId, userId, position })));
+};
+
+export async function createSchedule(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+  const parsed = scheduleInputSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure"));
+  if (refused) return refused;
+  const { memberIds, handoffWeekday, ...fields } = parsed.data;
+  return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
+    const result = await db.transaction(async (tx) => {
+      await lockProject(tx, actor);
+      const [total] = await tx.select({ n: count() }).from(onCallSchedules).where(eq(onCallSchedules.projectId, actor.project.id));
+      if (total!.n >= MAX_SCHEDULES) return fail("conflict", `A project can have at most ${MAX_SCHEDULES} schedules`);
+      const unknown = await unknownPerson(actor, memberIds, tx);
+      if (unknown) return unknown;
+      const [row] = await tx.insert(onCallSchedules).values({ ...scopeOf(actor), ...fields, anchorDate: anchorFor({ ...fields, memberIds, handoffWeekday }, null, new Date()) }).returning();
+      await setMembers(tx, row!.id, memberIds);
+      return row!;
+    });
+    if ("ok" in result) return result;
+    await audit(actor, "on_call_schedule_created", "on_call_schedule", result.id, { name: result.name });
+    return { ok: true, schedule: await toScheduleView(result, true) };
+  }, "a schedule");
+}
+
+export async function updateSchedule(actor: OnCallActor, id: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+  const parsed = scheduleUpdateSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "configure");
+  if (refused) return refused;
+  return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
+    const result = await db.transaction(async (tx) => {
+      const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, id)).for("update");
+      if (!row) return fail("not_found", "Schedule not found");
+      const now = new Date();
+      const before = (await loadRotation(row, id, now, tx)) as Rotation;
+      const storedWeekday = row.rotation === "weekly" ? new Date(`${row.anchorDate}T00:00:00Z`).getUTCDay() : null;
+      const next = {
+        name: parsed.data.name ?? row.name,
+        timezone: parsed.data.timezone ?? row.timezone,
+        rotation: parsed.data.rotation ?? row.rotation,
+        handoffTime: parsed.data.handoffTime ?? before.handoffTime,
+        handoffWeekday: parsed.data.handoffWeekday ?? storedWeekday,
+        memberIds: parsed.data.memberIds ?? before.memberIds,
+      };
+      const weekday = weekdayError(next) ?? dailyError(next.rotation, parsed.data.handoffWeekday);
+      if (weekday) return weekday;
+      // Only new people: someone who has lost access since must not block an unrelated change, and is skipped when paging.
+      const unknown = await unknownPerson(actor, next.memberIds.filter((userId) => !before.memberIds.includes(userId)), tx);
+      if (unknown) return unknown;
+      const timing = ["timezone", "rotation", "handoffTime", "handoffWeekday", "memberIds"].some((key) => key in parsed.data);
+      const { memberIds, handoffWeekday: _weekday, ...fields } = next;
+      const [updated] = await tx.update(onCallSchedules)
+        .set({ ...fields, ...(timing ? { anchorDate: anchorFor(next, before.memberIds.length ? before : null, now), nextCheckAt: sql`now()` } : {}), updatedAt: now })
+        .where(eq(onCallSchedules.id, id)).returning();
+      if (parsed.data.memberIds) await setMembers(tx, id, memberIds);
+      return updated!;
+    });
+    if ("ok" in result) return result;
+    await audit(actor, "on_call_schedule_updated", "on_call_schedule", id, { fields: Object.keys(parsed.data) });
+    return { ok: true, schedule: await toScheduleView(result, true) };
+  }, "a schedule");
+}
+
+export async function deleteSchedule(actor: OnCallActor, id: string): Promise<OnCallResult<object>> {
+  const refused = await gate(actor, "configure", { paid: false });
+  if (refused) return refused;
+  const result = await db.transaction(async (tx) => {
+    // Waits for a policy save that is adding this schedule, and makes a later one miss it.
+    await lockProject(tx, actor);
+    const [row] = await tx.select({ name: onCallSchedules.name }).from(onCallSchedules).where(scopedSchedule(actor, id)).for("update");
+    if (!row) return fail("not_found", "Schedule not found");
+    const [used] = await tx.select({ name: escalationPolicies.name }).from(escalationPolicies)
+      .where(and(eq(escalationPolicies.projectId, actor.project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "schedule", targetId: id }])}::text::jsonb`)).limit(1);
+    if (used) return fail("conflict", `The escalation policy "${used.name}" uses this schedule. Remove it there first.`);
+    await tx.delete(onCallSchedules).where(eq(onCallSchedules.id, id));
+    return row;
+  });
+  if ("ok" in result) return result;
+  await audit(actor, "on_call_schedule_deleted", "on_call_schedule", id, { name: result.name });
+  return { ok: true };
+}
+
+/** Someone else takes over for a while. The newest cover wins where two overlap. */
+export async function addCover(actor: OnCallActor, scheduleId: string, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+  const parsed = coverInputSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  if (parsed.data.endsAt <= new Date()) return fail("invalid", "Cover must end in the future");
+  const refused = await gate(actor, "update");
+  if (refused) return refused;
+  const result = await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
+    if (!row) return fail("not_found", "Schedule not found");
+    const unknown = await unknownPerson(actor, [parsed.data.userId], tx);
+    if (unknown) return unknown;
+    const [upcoming] = await tx.select({ n: count() }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date())));
+    if (upcoming!.n >= MAX_UPCOMING_COVERS) return fail("conflict", `A schedule can have at most ${MAX_UPCOMING_COVERS} upcoming covers`);
+    await tx.insert(onCallOverrides).values({ scheduleId, ...parsed.data, createdByUserId: actor.userId });
+    await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, scheduleId));
+    return row;
+  });
+  if ("ok" in result) return result;
+  await audit(actor, "on_call_cover_added", "on_call_schedule", scheduleId, { coverUserId: parsed.data.userId, startsAt: parsed.data.startsAt.toISOString(), endsAt: parsed.data.endsAt.toISOString() });
+  return { ok: true, schedule: await toScheduleView(result, true) };
+}
+
+export async function removeCover(actor: OnCallActor, scheduleId: string, coverId: string): Promise<OnCallResult<{ schedule: ScheduleView }>> {
+  const refused = await gate(actor, "update", { paid: false });
+  if (refused) return refused;
+  const result = await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(onCallSchedules).where(scopedSchedule(actor, scheduleId)).for("update");
+    const removed = row ? await tx.delete(onCallOverrides).where(and(eq(onCallOverrides.id, coverId), eq(onCallOverrides.scheduleId, scheduleId))).returning({ id: onCallOverrides.id }) : [];
+    if (!row || !removed.length) return fail("not_found", "Cover not found");
+    await tx.update(onCallSchedules).set({ nextCheckAt: sql`now()` }).where(eq(onCallSchedules.id, scheduleId));
+    return row;
+  });
+  if ("ok" in result) return result;
+  await audit(actor, "on_call_cover_removed", "on_call_schedule", scheduleId, { coverId });
+  return { ok: true, schedule: await toScheduleView(result, true) };
+}
+
+async function toPolicyViews(actor: OnCallActor, rows: PolicyRow[]): Promise<PolicyView[]> {
+  if (!rows.length) return [];
+  const ids = (type: EscalationStep["targetType"]) => [...new Set(rows.flatMap((row) => row.steps.filter((s) => s.targetType === type).map((s) => s.targetId)))];
+  const [people, schedules, channels, services, project] = await Promise.all([
+    names(ids("user")),
+    ids("schedule").length ? db.select({ id: onCallSchedules.id, name: onCallSchedules.name }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, ids("schedule")), eq(onCallSchedules.projectId, actor.project.id))) : [],
+    ids("channel").length ? db.select({ id: notificationProviders.id, name: notificationProviders.name }).from(notificationProviders).where(and(inArray(notificationProviders.id, ids("channel")), eq(notificationProviders.projectId, actor.project.id))) : [],
+    db.select({ id: sreServices.id, name: sreServices.name, policyId: sreServices.escalationPolicyId }).from(sreServices).where(and(eq(sreServices.projectId, actor.project.id), inArray(sreServices.escalationPolicyId, rows.map((row) => row.id)))).orderBy(asc(sreServices.name)),
+    db.select({ policyId: notificationPolicies.escalationPolicyId }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
+  ]);
+  const targets = new Map([...people, ...schedules.map((s) => [s.id, s.name] as const), ...channels.map((c) => [c.id, c.name] as const)]);
+  return rows.map((row) => ({
+    id: row.id, name: row.name, repeatCount: row.repeatCount, wholeProject: project[0]?.policyId === row.id,
+    steps: row.steps.map((s) => ({ ...s, targetName: targets.get(s.targetId) ?? null })),
+    services: services.filter((service) => service.policyId === row.id).map(({ id, name }) => ({ id, name })),
+  }));
+}
+
+export async function listPolicies(actor: OnCallActor): Promise<OnCallResult<{ policies: PolicyView[]; severities: string[] }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const [rows, [settings]] = await Promise.all([
+    db.select().from(escalationPolicies).where(and(eq(escalationPolicies.organizationId, actor.organizationId), eq(escalationPolicies.projectId, actor.project.id))).orderBy(asc(escalationPolicies.name)).limit(MAX_POLICIES),
+    db.select({ severities: notificationPolicies.pageSeverities }).from(notificationPolicies).where(eq(notificationPolicies.projectId, actor.project.id)).limit(1),
+  ]);
+  return { ok: true, policies: await toPolicyViews(actor, rows), severities: settings?.severities ?? ["sev1", "sev2"] };
+}
+
+export async function getPolicy(actor: OnCallActor, id: string): Promise<OnCallResult<{ policy: PolicyView }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rows = await db.select().from(escalationPolicies).where(scopedPolicy(actor, id)).limit(1);
+  const [policy] = await toPolicyViews(actor, rows);
+  return policy ? { ok: true, policy } : fail("not_found", "Escalation policy not found");
+}
+
+/** Each target must be of this project. `kept`: targets the policy already had, which may have been switched off since. */
+async function stepsError(actor: OnCallActor, tx: Tx, steps: EscalationStep[], kept: EscalationStep[] = []): Promise<Failure | null> {
+  const fresh = steps.filter((s) => !kept.some((k) => k.targetType === s.targetType && k.targetId === s.targetId));
+  const of = (type: EscalationStep["targetType"]) => [...new Set(fresh.filter((s) => s.targetType === type).map((s) => s.targetId))];
+  const scheduleIds = of("schedule");
+  if (scheduleIds.length) {
+    const found = await tx.select({ id: onCallSchedules.id }).from(onCallSchedules).where(and(inArray(onCallSchedules.id, scheduleIds), eq(onCallSchedules.projectId, actor.project.id)));
+    if (found.length !== scheduleIds.length) return fail("invalid", "A schedule was not found in this project");
+  }
+  const unknown = await unknownPerson(actor, of("user"), tx);
+  if (unknown) return unknown;
+  const channelIds = of("channel");
+  const channels = await listPolicyProviders(actor.organizationId, actor.project.id, channelIds, tx);
+  if (channels.length !== channelIds.length) return fail("invalid", "A notification channel was not found in this project, or is switched off");
+  if (channels.some((c) => isPagingWebhook(c.type, decryptNotificationProviderConfig(c.config, c.projectId ?? undefined) as Record<string, unknown>))) {
+    return fail("invalid", "A webhook with a preset or template cannot be an escalation step. Pick a chat, email or plain webhook channel.");
+  }
+  return null;
+}
+
+/** Links the policy to the project and to services. The moment is kept: incidents opened before it are not paged. */
+async function link(tx: Tx, actor: OnCallActor, policyId: string, wholeProject: boolean | undefined, serviceIds: string[] | undefined): Promise<Failure | null> {
+  if (wholeProject) {
+    const linked = { escalationPolicyId: policyId, escalationPolicySince: sql`now()` };
+    await tx.insert(notificationPolicies).values({ ...scopeOf(actor), ...linked })
+      .onConflictDoUpdate({ target: notificationPolicies.projectId, set: linked, setWhere: sql`${notificationPolicies.escalationPolicyId} IS DISTINCT FROM ${policyId}::uuid` });
+  } else if (wholeProject === false) {
+    await tx.update(notificationPolicies).set({ escalationPolicyId: null, escalationPolicySince: null }).where(and(eq(notificationPolicies.projectId, actor.project.id), eq(notificationPolicies.escalationPolicyId, policyId)));
+  }
+  if (!serviceIds) return null;
+  const mine = and(eq(sreServices.organizationId, actor.organizationId), eq(sreServices.projectId, actor.project.id));
+  if (serviceIds.length) {
+    const found = await tx.select({ id: sreServices.id }).from(sreServices).where(and(mine, inArray(sreServices.id, serviceIds)));
+    if (found.length !== serviceIds.length) return fail("invalid", "A service was not found in this project");
+    await tx.update(sreServices).set({ escalationPolicyId: policyId, escalationPolicySince: sql`now()` }).where(and(mine, inArray(sreServices.id, serviceIds), sql`${sreServices.escalationPolicyId} IS DISTINCT FROM ${policyId}::uuid`));
+  }
+  await tx.update(sreServices).set({ escalationPolicyId: null, escalationPolicySince: null })
+    .where(and(mine, eq(sreServices.escalationPolicyId, policyId), serviceIds.length ? sql`${sreServices.id} <> ALL(${`{${serviceIds.join(",")}}`}::uuid[])` : undefined));
+  return null;
+}
+
+/** Undoes the transaction and returns the reason. */
+class Refused extends Error {
+  constructor(readonly failure: Failure) { super(failure.error); }
+}
+const orRefuse = (failure: Failure | null) => { if (failure) throw new Refused(failure); };
+const refusable = async <T extends object>(work: () => Promise<OnCallResult<T>>): Promise<OnCallResult<T>> => {
+  try { return await saved(work, "an escalation policy"); } catch (error) { if (error instanceof Refused) return error.failure; throw error; }
+};
+
+export async function createPolicy(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ policy: PolicyView }>> {
+  const parsed = policyInputSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "configure");
+  if (refused) return refused;
+  const { wholeProject, serviceIds, ...fields } = parsed.data;
+  return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
+    const row = await db.transaction(async (tx) => {
+      await lockProject(tx, actor);
+      const [total] = await tx.select({ n: count() }).from(escalationPolicies).where(eq(escalationPolicies.projectId, actor.project.id));
+      if (total!.n >= MAX_POLICIES) orRefuse(fail("conflict", `A project can have at most ${MAX_POLICIES} escalation policies`));
+      orRefuse(await stepsError(actor, tx, fields.steps));
+      const [created] = await tx.insert(escalationPolicies).values({ ...scopeOf(actor), ...fields }).returning();
+      orRefuse(await link(tx, actor, created!.id, wholeProject, serviceIds));
+      return created!;
+    });
+    await audit(actor, "escalation_policy_created", "escalation_policy", row.id, { name: row.name });
+    return { ok: true, policy: (await toPolicyViews(actor, [row]))[0]! };
+  });
+}
+
+/** A page in progress keeps the steps it started with. */
+export async function updatePolicy(actor: OnCallActor, id: string, input: unknown): Promise<OnCallResult<{ policy: PolicyView }>> {
+  const parsed = policyUpdateSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "configure");
+  if (refused) return refused;
+  const { wholeProject, serviceIds, ...fields } = parsed.data;
+  return refusable(async (): Promise<OnCallResult<{ policy: PolicyView }>> => {
+    const row = await db.transaction(async (tx) => {
+      await lockProject(tx, actor);
+      const [before] = await tx.select().from(escalationPolicies).where(scopedPolicy(actor, id)).for("update");
+      if (!before) throw new Refused(fail("not_found", "Escalation policy not found"));
+      if (fields.steps) orRefuse(await stepsError(actor, tx, fields.steps, before.steps));
+      const [updated] = await tx.update(escalationPolicies).set({ ...fields, updatedAt: new Date() }).where(eq(escalationPolicies.id, id)).returning();
+      orRefuse(await link(tx, actor, id, wholeProject, serviceIds));
+      return updated!;
+    });
+    await audit(actor, "escalation_policy_updated", "escalation_policy", id, { fields: Object.keys(parsed.data) });
+    return { ok: true, policy: (await toPolicyViews(actor, [row]))[0]! };
+  });
+}
+
+export async function deletePolicy(actor: OnCallActor, id: string): Promise<OnCallResult<object>> {
+  const refused = await gate(actor, "configure", { paid: false });
+  if (refused) return refused;
+  const [row] = await db.delete(escalationPolicies).where(scopedPolicy(actor, id)).returning({ name: escalationPolicies.name });
+  if (!row) return fail("not_found", "Escalation policy not found");
+  await audit(actor, "escalation_policy_deleted", "escalation_policy", id, { name: row.name });
+  return { ok: true };
+}
+
+/** Which severities page. One setting for the project, whichever policy an incident uses. */
+export async function saveSettings(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ severities: string[] }>> {
+  const parsed = settingsSchema.safeParse(input);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "configure");
+  if (refused) return refused;
+  const pageSeverities = [...parsed.data.severities].sort();
+  await db.insert(notificationPolicies).values({ ...scopeOf(actor), pageSeverities }).onConflictDoUpdate({ target: notificationPolicies.projectId, set: { pageSeverities } });
+  await audit(actor, "on_call_settings_updated", "project", actor.project.id, { severities: pageSeverities });
+  return { ok: true, severities: pageSeverities };
+}
+
+/** Emails everyone the policy would page right now, marked as a test. Channels are tested on their own page. */
+export async function sendTestPage(actor: OnCallActor, policyId: string): Promise<OnCallResult<{ people: Person[] }>> {
+  const refused = await gate(actor, "configure");
+  if (refused) return refused;
+  const [policy] = await db.select().from(escalationPolicies).where(scopedPolicy(actor, policyId)).limit(1);
+  if (!policy) return fail("not_found", "Escalation policy not found");
+  const people = new Map<string, Person>();
+  const now = new Date();
+  for (const { targetType, targetId } of policy.steps) {
+    if (targetType === "channel") continue;
+    const rotation = targetType === "schedule" ? await loadRotation(policy, targetId, now) : null;
+    const userId = targetType === "user" ? targetId : rotation && onCallAt(rotation, now)?.userId;
+    const person = userId && (await pageablePerson(actor.organizationId, actor.project.id, userId));
+    if (person) people.set(person.id, { id: person.id, name: person.name });
+  }
+  if (!people.size) return fail("conflict", "Nobody would be paged right now");
+  const tooMany = limited(await checkOnCallTestRateLimit(actor.project.id), "Too many test pages. Try again in a few minutes.");
+  if (tooMany) return tooMany;
+  await db.insert(onCallDeliveries).values([...people.keys()].map((userId) => ({ ...scopeOf(actor), kind: "test" as const, method: "email" as const, userId })));
+  await audit(actor, "on_call_test_page_sent", "escalation_policy", policyId, { people: people.size });
+  return { ok: true, people: [...people.values()] };
+}
+
+/** People who can be put on call in this project. */
+export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Person[] }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const members = await listAssignableUsers(actor.organizationId, actor.project.id);
+  const people = new Set((await pageablePeople(actor.organizationId, actor.project.id, members.map((member) => member.id))).map((person) => person.id));
+  return { ok: true, people: members.filter((member) => people.has(member.id)).map(({ id, name }) => ({ id, name })) };
+}
+
+export type PageView = {
+  id: string; kind: string; method: string; status: string; at: Date; sentAt: Date | null;
+  /** 1 is the first step. Null for a test or a shift notice. */
+  step: number | null;
+  person: Person | null; channel: { id: string; name: string } | null;
+  incident: { id: string; number: number; title: string } | null;
+};
+
+async function pages(where: ReturnType<typeof and>, limit: number): Promise<PageView[]> {
+  const rows = await db.select({
+    id: onCallDeliveries.id, kind: onCallDeliveries.kind, method: onCallDeliveries.method, status: onCallDeliveries.status, at: onCallDeliveries.createdAt, sentAt: onCallDeliveries.sentAt,
+    position: onCallDeliveries.position, steps: onCallRuns.steps, personId: user.id, personName: user.name, channelId: notificationProviders.id, channelName: notificationProviders.name,
+    incidentId: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title,
+  }).from(onCallDeliveries)
+    .leftJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId)).leftJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
+    .leftJoin(user, eq(user.id, onCallDeliveries.userId)).leftJoin(notificationProviders, eq(notificationProviders.id, onCallDeliveries.channelId))
+    .where(where).orderBy(desc(onCallDeliveries.createdAt), desc(onCallDeliveries.id)).limit(limit);
+  return rows.map((row) => ({
+    id: row.id, kind: row.kind, method: row.method, status: row.status, at: row.at, sentAt: row.sentAt,
+    step: row.kind === "page" && row.position !== null && row.steps ? (row.position % row.steps.length) + 1 : null,
+    person: row.personId ? { id: row.personId, name: row.personName! } : null,
+    channel: row.channelId ? { id: row.channelId, name: row.channelName! } : null,
+    incident: row.incidentId ? { id: row.incidentId, number: row.number!, title: row.title! } : null,
+  }));
+}
+
+export type OnCallStats = { acknowledged: number; medianAcknowledgeMinutes: number | null; people: Array<Person & { pages: number; nightPages: number }> };
+
+/** The newest pages, and how the last 30 days went. Night is 22:00 to 07:00 in the schedule's time zone (UTC without one). */
+export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallResult<{ pages: PageView[]; stats: OnCallStats }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const [list, [ack], people] = await Promise.all([
+    pages(and(eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId)), Math.min(Math.max(limit, 1), 200)),
+    // Whatever way the run ended: an answer after the last step counts too. Only the current opening, since acknowledged_at is its own.
+    db.execute<{ n: number; median: number | null }>(sql`
+      SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM i.acknowledged_at - r.opened_at) / 60)::float AS median
+      FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
+      WHERE r.project_id = ${actor.project.id}::uuid AND r.created_at > now() - interval '30 days' AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND i.acknowledged_at >= r.opened_at`),
+    db.execute<{ id: string; name: string; pages: number; night: number }>(sql`
+      SELECT u.id, u.name, count(*)::int AS pages,
+        count(*) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night
+      FROM on_call_deliveries d JOIN "user" u ON u.id = d.user_id LEFT JOIN on_call_schedules s ON s.id = d.schedule_id
+      WHERE d.project_id = ${actor.project.id}::uuid AND d.created_at > now() - interval '30 days' AND d.kind IN ('page', 'fallback') AND d.status = 'sent'
+      GROUP BY u.id, u.name ORDER BY pages DESC, u.name LIMIT 50`),
+  ]);
+  return {
+    ok: true, pages: list,
+    stats: {
+      acknowledged: ack!.n, medianAcknowledgeMinutes: ack!.median === null ? null : Math.round(ack!.median * 10) / 10,
+      people: people.map((row) => ({ id: row.id, name: row.name, pages: row.pages, nightPages: row.night })),
+    },
+  };
+}
+
+export type IncidentPaging = {
+  status: string;
+  /** Send this back to move on: it stops a second click from skipping a step. */
+  position: number;
+  pagedNow: PageView | null;
+  next: { at: Date; type: EscalationStep["targetType"] | "admins"; name: string | null } | null;
+  pages: PageView[];
+};
+
+/** The incident's newest page run; `paging` is null when nobody was ever paged for it. */
+export async function incidentPaging(actor: OnCallActor, incidentId: string): Promise<OnCallResult<{ paging: IncidentPaging | null }>> {
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const [run] = await db.select().from(onCallRuns)
+    .where(and(eq(onCallRuns.incidentId, incidentId), eq(onCallRuns.organizationId, actor.organizationId), eq(onCallRuns.projectId, actor.project.id))).orderBy(desc(onCallRuns.openedAt)).limit(1);
+  if (!run) {
+    const [incident] = await db.select({ id: sreIncidents.id }).from(sreIncidents)
+      .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
+    return incident ? { ok: true, paging: null } : fail("not_found", "Incident not found");
+  }
+  const list = await pages(eq(onCallDeliveries.runId, run.id), 100);
+  let next: IncidentPaging["next"] = null;
+  if (run.status === "paging") {
+    const upcoming = run.position < run.steps.length * (run.repeatCount + 1) ? run.steps[run.position % run.steps.length]! : null;
+    let target: string | null = null;
+    if (upcoming?.targetType === "schedule") {
+      const rotation = await loadRotation(run, upcoming.targetId, run.nextStepAt);
+      const userId = rotation && onCallAt(rotation, run.nextStepAt)?.userId;
+      target = userId ? ((await names([userId])).get(userId) ?? null) : null;
+    } else if (upcoming?.targetType === "user") {
+      target = (await names([upcoming.targetId])).get(upcoming.targetId) ?? null;
+    } else if (upcoming) {
+      const [channel] = await db.select({ name: notificationProviders.name }).from(notificationProviders).where(and(eq(notificationProviders.id, upcoming.targetId), eq(notificationProviders.projectId, actor.project.id))).limit(1);
+      target = channel?.name ?? null;
+    }
+    next = { at: run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
+  }
+  const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
+  return { ok: true, paging: { status: run.status, position: run.position, pagedNow, next, pages: list } };
+}
+
+const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
+
+export async function escalateNow(actor: OnCallActor, incidentId: string, position: unknown): Promise<OnCallResult<object>> {
+  const parsed = z.number().int().min(0).max(1000).safeParse(position);
+  if (!parsed.success) return fail("invalid", "position is required: send the one you read");
+  const refused = await gate(actor, "update", { paid: false });
+  if (refused) return refused;
+  if (!(await escalateRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data))) return fail("conflict", NOT_PAGING);
+  await audit(actor, "on_call_escalated_now", "sre_incident", incidentId);
+  return { ok: true };
+}
+
+export async function passTo(actor: OnCallActor, incidentId: string, userId: unknown): Promise<OnCallResult<object>> {
+  const parsed = uuid.safeParse(userId);
+  if (!parsed.success) return fail("invalid", "Pick a person");
+  const refused = await gate(actor, "update", { paid: false });
+  if (refused) return refused;
+  const unknown = await unknownPerson(actor, [parsed.data], db);
+  if (unknown) return unknown;
+  if (!(await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data))) return fail("conflict", NOT_PAGING);
+  await audit(actor, "on_call_passed", "sre_incident", incidentId, { toUserId: parsed.data });
+  return { ok: true };
+}

@@ -6,7 +6,7 @@ const MAX_FIELD_CHARS = 4 * 1024;
 
 /** Extra patterns the shared connector redactor does not cover. */
 const EXTRA_PATTERNS: [RegExp, string][] = [
-  [/\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]+:[^\s/@]+@/gi, "[REDACTED_URL_CREDENTIALS]@"],
+  [/[a-z0-9+.-]{1,31}:\/\/[^\s/@:]+:[^\s/@]+@/gi, "[REDACTED_URL_CREDENTIALS]@"],
   // Digest parameters are quoted strings that may hold escaped quotes, so the rest of the line is masked.
   [/\b(authorization|proxy-authorization)\s*[:=]\s*digest\s[^\r\n]*/gi, "$1: Digest [REDACTED]"],
   [/\b(authorization|proxy-authorization)\s*[:=]\s*(basic|bearer)\s+(?:"[^"\n]*"|'[^'\n]*'|\S+)/gi, "$1: [REDACTED]"],
@@ -53,6 +53,10 @@ export function safeJson(value: unknown, max = MAX_FIELD_CHARS): string {
   const text = JSON.stringify(redact(value));
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
 }
+
+/** A view as plain JSON: text people typed is redacted, dates become ISO strings (safeJson alone would drop them). */
+export const redactedJson = (value: Record<string, unknown>) =>
+  JSON.parse(safeJson(JSON.parse(JSON.stringify(value)), Infinity)) as Record<string, unknown>;
 
 /** A link to an external tracker (Jira, GitHub): origin and path only. Credentials, query and fragment are dropped. */
 export function safeExternalUrl(value: string): string | null {

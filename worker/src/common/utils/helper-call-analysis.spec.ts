@@ -171,6 +171,18 @@ describe('helper-call-analysis', () => {
       expect(calls).toHaveLength(0);
     });
 
+    it.each([
+      ['imports that are never closed', 'import { a '.repeat(20_000)],
+      [
+        'one long import without a module',
+        `import { ${'readFile '.repeat(20_000)}}`,
+      ],
+    ])('should stay fast on %s', (_name, script) => {
+      const start = performance.now();
+      collect(script);
+      expect(performance.now() - start).toBeLessThan(1_000);
+    });
+
     it('should detect globalThis.readFile in regex fallback', () => {
       // Force regex fallback with TypeScript syntax
       const script = `

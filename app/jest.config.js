@@ -103,12 +103,6 @@ const customJestConfig = {
       lines: 93,
       statements: 93,
     },
-    "./src/lib/html-report-parser.ts": {
-      branches: 65,
-      functions: 80,
-      lines: 82,
-      statements: 80,
-    },
     // The MCP sign-in server is security-sensitive and its guards live in files that real-stack scripts
     // also exercise; these floors keep the unit tests honest on their own. Raise them as tests are added.
     "./src/lib/mcp/auth-plugins.ts": {

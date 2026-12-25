@@ -2835,7 +2835,7 @@
       "get": {
         "operationId": "getHealth",
         "summary": "Health check",
-        "description": "Returns the health status of the API and its dependencies.",
+        "description": "Returns the health status of the API and its dependencies. Overdue on-call paging shows as `degraded`, never `unhealthy`.",
         "tags": [
           "System"
         ],
@@ -2914,6 +2914,21 @@
                             },
                             "latencyMs": {
                               "type": "integer"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "onCall": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "error"
+                              ]
                             },
                             "error": {
                               "type": "string"
@@ -3018,6 +3033,21 @@
                             },
                             "latencyMs": {
                               "type": "integer"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "onCall": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "error"
+                              ]
                             },
                             "error": {
                               "type": "string"
@@ -18426,6 +18456,1769 @@
           }
         }
       }
+    },
+    "/api/sre/incidents/{id}/paging": {
+      "get": {
+        "operationId": "getSreIncidentPaging",
+        "summary": "Show who is being paged for an incident",
+        "description": "Shows who is being paged now, who is next and when, and every page so far. `paging` is null when nobody was paged for the incident. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paging state, or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "paging": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/OnCallPaging"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "paging"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          }
+        }
+      },
+      "post": {
+        "operationId": "escalateOrPassSreIncident",
+        "summary": "Escalate an incident page or pass it to someone else",
+        "description": "Moves the page on now. `escalate` pages the next escalation step instead of waiting; pass the `position` you read from get, above 0. `pass` pages `userId` now and starts the current wait again. Both send a real page. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to update incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "escalate"
+                        ]
+                      },
+                      "position": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000,
+                        "description": "The position read from GET; must be above 0."
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "position"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "pass"
+                        ]
+                      },
+                      "userId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "A person from the on-call people list."
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "userId"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Page moved on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID, JSON body, position or person"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          },
+          "409": {
+            "description": "Nobody is being paged for this incident, or paging already moved on"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/people": {
+      "get": {
+        "operationId": "listOnCallPeople",
+        "summary": "List people who can be on call",
+        "description": "People who can be on call in the active project: members who can work on the project's incidents. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "responses": {
+          "200": {
+            "description": "People",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OnCallPerson"
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "people"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          }
+        }
+      }
+    },
+    "/api/on-call/pages": {
+      "get": {
+        "operationId": "getOnCallPageLog",
+        "summary": "List recent pages and on-call statistics",
+        "description": "Pages, tests and shift notices of the active project, newest first, with who received them and their status. `sent` means the message left Supercheck, not that someone saw it. `stats` covers the last 30 days; night is 22:00 to 07:00 in the schedule's time zone. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "description": "How many recent entries to return. Defaults to 50 and is clamped to 1 to 200."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent pages and statistics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "pages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OnCallPage"
+                      }
+                    },
+                    "stats": {
+                      "$ref": "#/components/schemas/OnCallPageLogStats"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "pages",
+                    "stats"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          }
+        }
+      }
+    },
+    "/api/on-call/settings": {
+      "put": {
+        "operationId": "updateOnCallSettings",
+        "summary": "Choose which severities page people",
+        "description": "Sets which incident severities page people for the whole project. At least one severity is required and each may appear once. This also applies to unacknowledged incidents of an added severity opened in the last 2 days. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "severities": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "sev1",
+                        "sev2",
+                        "sev3",
+                        "sev4"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "severities"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved severities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "severities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "sev1",
+                          "sev2",
+                          "sev3",
+                          "sev4"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "severities"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or field value"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/policies": {
+      "get": {
+        "operationId": "listEscalationPolicies",
+        "summary": "List escalation policies",
+        "description": "Escalation policies of the active project with their steps, which services they are used for, whether one is used for the whole project, and the project's paged severities. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "responses": {
+          "200": {
+            "description": "Escalation policies and paged severities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "policies": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OnCallPolicy"
+                      }
+                    },
+                    "severities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "sev1",
+                          "sev2",
+                          "sev3",
+                          "sev4"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "policies",
+                    "severities"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createEscalationPolicy",
+        "summary": "Create an escalation policy",
+        "description": "Creates an escalation policy. Steps run in order until someone acknowledges the incident. Each step waits its `waitMinutes` after it before the next step runs. `repeatCount` is how many more times all steps run before project admins are emailed. `wholeProject` and `serviceIds` set what the policy is used for; only incidents that open after linking are paged. On-call beta: returns 404 while on-call is not switched on. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "targetType": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "user",
+                            "channel"
+                          ]
+                        },
+                        "targetId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "waitMinutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1440
+                        }
+                      },
+                      "required": [
+                        "targetType",
+                        "targetId",
+                        "waitMinutes"
+                      ]
+                    }
+                  },
+                  "repeatCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "default": 1,
+                    "description": "How many more times all steps run before project admins are emailed."
+                  },
+                  "wholeProject": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "serviceIds": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "default": []
+                  }
+                },
+                "required": [
+                  "name",
+                  "steps"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Escalation policy created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "policy": {
+                      "$ref": "#/components/schemas/OnCallPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "policy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or field value"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          },
+          "409": {
+            "description": "An escalation policy with that name already exists, or the project has reached 50 policies"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/policies/{id}": {
+      "get": {
+        "operationId": "getEscalationPolicy",
+        "summary": "Get an escalation policy",
+        "description": "Shows one escalation policy of the active project. On-call beta. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Escalation policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "policy": {
+                      "$ref": "#/components/schemas/OnCallPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "policy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Escalation policy not found, or on-call is not switched on for the organization"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateEscalationPolicy",
+        "summary": "Change an escalation policy",
+        "description": "Changes only the fields sent. A page already in progress keeps the steps it started with. On-call beta. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 5,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "targetType": {
+                          "type": "string",
+                          "enum": [
+                            "schedule",
+                            "user",
+                            "channel"
+                          ]
+                        },
+                        "targetId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "waitMinutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1440
+                        }
+                      },
+                      "required": [
+                        "targetType",
+                        "targetId",
+                        "waitMinutes"
+                      ]
+                    }
+                  },
+                  "repeatCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "default": 1,
+                    "description": "How many more times all steps run before project admins are emailed."
+                  },
+                  "wholeProject": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "serviceIds": {
+                    "type": "array",
+                    "maxItems": 500,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "default": []
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Escalation policy saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "policy": {
+                      "$ref": "#/components/schemas/OnCallPolicy"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "policy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Escalation policy not found, or on-call is not switched on for the organization"
+          },
+          "409": {
+            "description": "An escalation policy with that name already exists"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteEscalationPolicy",
+        "summary": "Delete an escalation policy",
+        "description": "Deletes an escalation policy. Pages already in progress finish. On-call beta. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Escalation policy deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Escalation policy not found, or on-call is not switched on for the organization"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/policies/{id}/test": {
+      "post": {
+        "operationId": "sendEscalationPolicyTestPage",
+        "summary": "Send a test page from an escalation policy",
+        "description": "Emails everyone the policy would page right now, marked as a test. Notification channels are skipped. Refused when nobody would be paged or after 5 test pages in 10 minutes for the project. On-call beta. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Test page on its way",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OnCallPerson"
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "people"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Escalation policy not found, or on-call is not switched on for the organization"
+          },
+          "409": {
+            "description": "Nobody would be paged right now"
+          },
+          "429": {
+            "description": "Too many test pages (5 per 10 minutes per project) or on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/schedules": {
+      "get": {
+        "operationId": "listOnCallSchedules",
+        "summary": "List on-call schedules",
+        "description": "Schedules of the active project with who is on call now, until when, who is next and upcoming cover. On-call beta: returns 404 while on-call is not switched on for the organization. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OnCallSchedule"
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedules"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createOnCallSchedule",
+        "summary": "Create an on-call schedule",
+        "description": "Creates a schedule. People take turns in the order of `memberIds`. Weekly rotations need `handoffWeekday` (0 is Sunday); daily rotations ignore it. The next person is emailed when their shift starts. On-call beta: returns 404 while on-call is not switched on. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "IANA time zone, for example Europe/Berlin."
+                  },
+                  "rotation": {
+                    "type": "string",
+                    "enum": [
+                      "daily",
+                      "weekly"
+                    ]
+                  },
+                  "handoffTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "description": "HH:MM."
+                  },
+                  "handoffWeekday": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 6,
+                    "description": "Weekly rotations need this. 0 is Sunday."
+                  },
+                  "memberIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "People in rotation order. Each must be able to work on the project's incidents."
+                  }
+                },
+                "required": [
+                  "name",
+                  "timezone",
+                  "rotation",
+                  "handoffTime",
+                  "memberIds"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Schedule created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedule": {
+                      "$ref": "#/components/schemas/OnCallSchedule"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or field value"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "On-call is not switched on for this organization"
+          },
+          "409": {
+            "description": "A schedule with that name already exists, or the project has reached 50 schedules"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/schedules/{id}": {
+      "get": {
+        "operationId": "getOnCallSchedule",
+        "summary": "Get an on-call schedule",
+        "description": "Shows a schedule with its cover and the next 30 days of shifts. On-call beta. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedule": {
+                      "$ref": "#/components/schemas/OnCallSchedule"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateOnCallSchedule",
+        "summary": "Change an on-call schedule",
+        "description": "Changes only the fields sent. The person on call now stays on call. On-call beta. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "IANA time zone, for example Europe/Berlin."
+                  },
+                  "rotation": {
+                    "type": "string",
+                    "enum": [
+                      "daily",
+                      "weekly"
+                    ]
+                  },
+                  "handoffTime": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "description": "HH:MM."
+                  },
+                  "handoffWeekday": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0,
+                    "maximum": 6,
+                    "description": "Weekly rotations need this. 0 is Sunday."
+                  },
+                  "memberIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "description": "People in rotation order. Each must be able to work on the project's incidents."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Schedule saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedule": {
+                      "$ref": "#/components/schemas/OnCallSchedule"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          },
+          "409": {
+            "description": "A schedule with that name already exists"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteOnCallSchedule",
+        "summary": "Delete an on-call schedule",
+        "description": "Deletes a schedule that no escalation policy uses. On-call beta. Needs permission to configure incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schedule deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "success"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          },
+          "409": {
+            "description": "An escalation policy uses this schedule. Remove it there first."
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/schedules/{id}/calendar": {
+      "get": {
+        "operationId": "getOnCallCalendar",
+        "summary": "Get an on-call calendar",
+        "description": "Shows who is on call through a range of days, with cover and the time nobody is on call. Past days follow the current rotation, so they can differ from who was paged. On-call beta. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start of the range, within two years of today."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End of the range, at most 62 days after the start."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "shifts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "description": "Null while nobody is on call."
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "endsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "coverId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid",
+                            "description": "Set when this is cover."
+                          },
+                          "coveringFor": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ]
+                            },
+                            "description": "Whose turns the cover takes."
+                          }
+                        },
+                        "required": [
+                          "person",
+                          "startsAt",
+                          "endsAt",
+                          "coverId",
+                          "coveringFor"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "shifts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or range"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          }
+        }
+      }
+    },
+    "/api/on-call/schedules/{id}/covers": {
+      "post": {
+        "operationId": "addOnCallCover",
+        "summary": "Add cover to an on-call schedule",
+        "description": "Puts someone on call instead of the rotation for a time. Cover must end in the future, end after it starts, and last at most a year. The newest cover wins where two overlap. A schedule can have at most 100 upcoming covers. On-call beta. Needs permission to update incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "userId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Who covers. Must be able to work on the project's incidents."
+                  },
+                  "startsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "endsAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "userId",
+                  "startsAt",
+                  "endsAt"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cover added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedule": {
+                      "$ref": "#/components/schemas/OnCallSchedule"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or body"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "description": "Needs an active subscription or trial (Supercheck Cloud only). Body: `{ error, code: \"subscription_required\" }`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "subscription_required"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          },
+          "409": {
+            "description": "The schedule already has 100 upcoming covers"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
+    },
+    "/api/on-call/schedules/{id}/covers/{coverId}": {
+      "delete": {
+        "operationId": "removeOnCallCover",
+        "summary": "Remove cover from an on-call schedule",
+        "description": "Removes cover, so the rotation applies again. On-call beta. Needs permission to update incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "coverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cover removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "schedule": {
+                      "$ref": "#/components/schemas/OnCallSchedule"
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "schedule"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Cover not found, or on-call is not switched on for the organization"
+          },
+          "429": {
+            "description": "Too many on-call changes. Retry after the Retry-After delay."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -23717,6 +25510,499 @@
           }
         },
         "description": "A single monitor including its most recent results. List rows add inMaintenance instead."
+      },
+      "OnCallPerson": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OnCallShift": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/OnCallPerson"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cover": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "person",
+          "startsAt",
+          "endsAt",
+          "cover"
+        ]
+      },
+      "OnCallSchedule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "rotation": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ]
+          },
+          "handoffTime": {
+            "type": "string",
+            "description": "Time of day the shift changes, HH:MM."
+          },
+          "handoffWeekday": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 6,
+            "description": "Weekly rotations only: 0 is Sunday."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallPerson"
+            },
+            "description": "People in rotation order."
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallPerson"
+            },
+            "description": "People still in the schedule or on cover who can no longer work on this project's incidents. The next person takes their turn."
+          },
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "person": {
+                  "$ref": "#/components/schemas/OnCallPerson"
+                },
+                "startsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "endsAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "person",
+                "startsAt",
+                "endsAt"
+              ]
+            }
+          },
+          "onCallNow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnCallShift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnCallShift"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shifts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallShift"
+            },
+            "description": "Next 30 days of shifts. On a single schedule only."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "timezone",
+          "rotation",
+          "handoffTime",
+          "handoffWeekday",
+          "members",
+          "unavailable",
+          "covers",
+          "onCallNow",
+          "next"
+        ]
+      },
+      "OnCallPolicy": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "repeatCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "wholeProject": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "targetType": {
+                  "type": "string",
+                  "enum": [
+                    "schedule",
+                    "user",
+                    "channel"
+                  ]
+                },
+                "targetId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "waitMinutes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1440
+                },
+                "targetName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "targetType",
+                "targetId",
+                "waitMinutes",
+                "targetName"
+              ]
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "repeatCount",
+          "wholeProject",
+          "steps",
+          "services"
+        ]
+      },
+      "OnCallPage": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "page",
+              "fallback",
+              "shift",
+              "upcoming",
+              "test"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "email",
+              "push",
+              "chat"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "cancelled",
+              "nobody"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "step": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "1 is the first step. Null for a test or shift notice."
+          },
+          "person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnCallPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "incident": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "number": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "number",
+                  "title"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "method",
+          "status",
+          "at",
+          "sentAt",
+          "step",
+          "person",
+          "channel",
+          "incident"
+        ]
+      },
+      "OnCallPaging": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "paging",
+              "acknowledged",
+              "resolved",
+              "exhausted",
+              "stopped"
+            ]
+          },
+          "position": {
+            "type": "integer"
+          },
+          "pagedNow": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnCallPage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "schedule",
+                      "user",
+                      "channel",
+                      "admins"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "at",
+                  "type",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallPage"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "position",
+          "pagedNow",
+          "next",
+          "pages"
+        ]
+      },
+      "OnCallPageLogStats": {
+        "type": "object",
+        "properties": {
+          "acknowledged": {
+            "type": "integer"
+          },
+          "medianAcknowledgeMinutes": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "pages": {
+                  "type": "integer"
+                },
+                "nightPages": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "pages",
+                "nightPages"
+              ]
+            }
+          }
+        },
+        "required": [
+          "acknowledged",
+          "medianAcknowledgeMinutes",
+          "people"
+        ]
       }
     }
   }
