@@ -1462,6 +1462,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
                 : undefined,
       };
     } catch (error) {
+      // The wait for the read below is not the run's.
+      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
+      const duration = Date.now() - startTime;
+      const outputFault = error instanceof ExecutionOutputError;
+      // Before the checks for a shutdown and a cancel, because either can come in during the read.
+      const clusterOutage =
+        !outputFault &&
+        podName !== null &&
+        hasStartEvidence(startEvidence) &&
+        (startEvidence.apiFailed ||
+          (options.checkForOutage === true &&
+            !this.shutdownDeletedRunIds.has(trackKey) &&
+            (await this.isPodLost(podName, jobEndsAt))));
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
       const message = error instanceof Error ? error.message : String(error);
@@ -1472,8 +1485,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           exitCode: 137,
           ...(podName ? logCollector.getOutput() : { stdout: '' }),
           stderr: '',
-          duration: Date.now() - startTime,
-          billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+          duration,
+          billableMs,
           timedOut,
           started: hasStartEvidence(startEvidence),
           cancelled: true,
@@ -1530,7 +1543,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             : EXECUTION_QUOTA_UNCONFIRMED_ERROR,
         };
       }
-      const outputFault = error instanceof ExecutionOutputError;
       const clusterLost = !outputFault && isTransientClusterError(error);
       let reason = message;
       if (clusterLost && !deletedByShutdown) {
@@ -1539,17 +1551,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         );
         reason = CLUSTER_LOST_ERROR;
       }
-      // Before the read below, whose wait is not the run's.
-      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
-      const duration = Date.now() - startTime;
-      const clusterOutage =
-        !outputFault &&
-        !deletedByShutdown &&
-        podName !== null &&
-        hasStartEvidence(startEvidence) &&
-        (startEvidence.apiFailed ||
-          (options.checkForOutage === true &&
-            (await this.isPodLost(podName, jobEndsAt))));
       return {
         success: false,
         exitCode: 1,
@@ -1565,7 +1566,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...(deletedByShutdown
           ? { interrupted: true }
           : { runnerFault: outputFault ? 'output' : 'cluster' }),
-        ...(clusterOutage ? { clusterOutage } : {}),
+        ...(clusterOutage && !deletedByShutdown ? { clusterOutage } : {}),
         error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : reason,
       };
     } finally {

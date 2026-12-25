@@ -4384,11 +4384,41 @@ describe('ContainerExecutorService', () => {
           },
         );
 
+        it('reports an interruption when the worker shuts down while it asks', async () => {
+          const result = await after(() => {
+            for (const key of service['runningJobs'].keys())
+              service['shutdownDeletedRunIds'].add(key);
+            return deleting();
+          }, copyStalled());
+          expect(result).toMatchObject({
+            interrupted: true,
+            error: WORKER_INTERRUPTED_ERROR,
+          });
+          expect(result).not.toHaveProperty('runnerFault');
+        });
+
         it('does not ask Kubernetes for a run that is billed either way', async () => {
           const read = jest.fn(() => Promise.reject(refused()));
           const result = await after(read, copyStalled(), undefined, false);
           expect(result.runnerFault).toBe('cluster');
           expect(result).not.toHaveProperty('clusterOutage');
+          expect(read).not.toHaveBeenCalled();
+        });
+
+        it('does not ask once the worker shutdown has stopped the run', async () => {
+          const read = jest.fn(deleting);
+          usePodReads(read);
+          const result = await run({
+            waitForExecutionOutcome: jest.fn(
+              (_pod, _workspace, _timeout, seen) => {
+                Object.assign(seen, { startedAtMs: Date.now() });
+                for (const key of service['runningJobs'].keys())
+                  service['shutdownDeletedRunIds'].add(key);
+                return Promise.reject(copyStalled());
+              },
+            ),
+          });
+          expect(result.interrupted).toBe(true);
           expect(read).not.toHaveBeenCalled();
         });
 
