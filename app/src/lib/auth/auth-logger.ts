@@ -7,6 +7,6 @@ export const authLogger: NonNullable<BetterAuthOptions["logger"]> = {
   log: (level, message, ...args) =>
     console[level](
       `[Better Auth] ${scrubString(String(message))}`,
-      ...args.map((arg) => (arg instanceof Error ? safeErrorFields(arg) : arg)),
+      ...args.map((arg) => (arg instanceof Error ? safeErrorFields(arg) : typeof arg === "string" ? scrubString(arg) : arg)),
     ),
 };

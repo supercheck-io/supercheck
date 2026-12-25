@@ -176,7 +176,7 @@ async function extractTextFromPdf(file: File): Promise<string> {
     );
     
     if (!extractedText || extractedText.length < 20) {
-      console.warn(`[PDF Extraction] Insufficient text extracted: "${extractedText.substring(0, 100)}..."`);
+      console.warn("[PDF Extraction] Insufficient text extracted");
       throw new Error(
         "PDF appears to be image-based or contains no extractable text. " +
         "Please use a text-based PDF or convert to a different format."

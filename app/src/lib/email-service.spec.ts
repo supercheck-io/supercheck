@@ -209,6 +209,28 @@ describe("EmailService", () => {
   });
 });
 
+describe("a failed send", () => {
+  it("names neither the mail server nor the rejected address", async () => {
+    process.env.SMTP_HOST = "smtp.mail-host.com";
+    process.env.SMTP_FROM_EMAIL = "alerts@example.com";
+    const failing = { sendMail: jest.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND smtp.mail-host.com for a@x.io")) };
+    (nodemailer.createTransport as jest.Mock).mockReturnValue(failing);
+    const service = EmailService.getInstance();
+    (service as unknown as { transporter?: unknown }).transporter = undefined;
+    const email = { subject: "s", text: "t", html: "h" };
+    const texts = [
+      (await service.sendEmail({ to: "a@x.io", ...email })).error,
+      (await service.sendEmailToMultiple({ recipients: ["a@x.io"], ...email })).errors["a@x.io"],
+    ];
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_FROM_EMAIL;
+    for (const text of texts) {
+      expect(text).toContain("getaddrinfo ENOTFOUND");
+      expect(text).not.toMatch(/mail-host|a@x\.io/);
+    }
+  });
+});
+
 describe("smtpSender", () => {
   const env = (e: Record<string, string>) => e as unknown as NodeJS.ProcessEnv;
 

@@ -218,8 +218,7 @@ EXPLANATION:
       };
     } catch (error) {
       console.error(
-        "AI Response parsing failed, raw response:",
-        response.substring(0, 500)
+        `AI response parsing failed (${response.length} characters)`
       );
       throw new Error(
         `Failed to parse AI response: ${
