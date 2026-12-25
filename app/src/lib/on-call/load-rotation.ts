@@ -32,7 +32,7 @@ export async function loadRotation(
     .where(eq(onCallScheduleMembers.scheduleId, scheduleId))
     .orderBy(asc(onCallScheduleMembers.position));
   const overrides = await executor
-    .select({ userId: onCallOverrides.userId, startsAt: onCallOverrides.startsAt, endsAt: onCallOverrides.endsAt })
+    .select({ id: onCallOverrides.id, userId: onCallOverrides.userId, startsAt: onCallOverrides.startsAt, endsAt: onCallOverrides.endsAt })
     .from(onCallOverrides)
     .where(and(eq(onCallOverrides.scheduleId, scheduleId), gt(onCallOverrides.endsAt, new Date(from.getTime() - PAST_COVER_MS))))
     .orderBy(asc(onCallOverrides.createdAt), asc(onCallOverrides.id));

@@ -19808,6 +19808,151 @@
         }
       }
     },
+    "/api/on-call/schedules/{id}/calendar": {
+      "get": {
+        "operationId": "getOnCallCalendar",
+        "summary": "Get an on-call calendar",
+        "description": "Shows who is on call through a range of days, with cover and the time nobody is on call. Past days follow the current rotation, so they can differ from who was paged. On-call beta. Needs permission to view incidents.",
+        "tags": [
+          "AI SRE"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Start of the range, within two years of today."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "End of the range, at most 62 days after the start."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "shifts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "description": "Null while nobody is on call."
+                          },
+                          "startsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "endsAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "coverId": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "format": "uuid",
+                            "description": "Set when this is cover."
+                          },
+                          "coveringFor": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ]
+                            },
+                            "description": "Whose turns the cover takes."
+                          }
+                        },
+                        "required": [
+                          "person",
+                          "startsAt",
+                          "endsAt",
+                          "coverId",
+                          "coveringFor"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "shifts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid ID or range"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "Schedule not found, or on-call is not switched on for the organization"
+          }
+        }
+      }
+    },
     "/api/on-call/schedules/{id}/covers": {
       "post": {
         "operationId": "addOnCallCover",

@@ -22,14 +22,17 @@ const instant = (value: string, timeZone: string) => {
 };
 
 /** Someone else takes over for a while. Times are entered in the schedule's zone, whatever the browser's is. */
-export function CoverDialog({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
+export function CoverDialog({ schedule, shift, onClose }: { schedule: Schedule; /** The times to start from. */ shift?: { startsAt: string; endsAt: string }; onClose: () => void }) {
   const people = useOnCallPeople();
   const currentUserId = useSession().data?.user?.id;
   const { save, pending } = useOnCallSave();
   const [now] = useState(() => new Date());
   const [userId, setUserId] = useState("");
-  const [from, setFrom] = useState(() => localInputValue(now, schedule.timezone));
-  const [until, setUntil] = useState(() => localInputValue(schedule.onCallNow ? new Date(schedule.onCallNow.endsAt) : new Date(now.getTime() + 86_400_000), schedule.timezone));
+  const [from, setFrom] = useState(() => localInputValue(shift && new Date(shift.startsAt) > now ? new Date(shift.startsAt) : now, schedule.timezone));
+  const [until, setUntil] = useState(() => {
+    const end = shift?.endsAt ?? schedule.onCallNow?.endsAt;
+    return localInputValue(end ? new Date(end) : new Date(now.getTime() + 86_400_000), schedule.timezone);
+  });
   const startsAt = instant(from, schedule.timezone);
   const endsAt = instant(until, schedule.timezone);
   const blocker = !userId ? "Pick who covers." : !startsAt || !endsAt ? "Fill in both times." : endsAt <= startsAt ? "The end must be after the start." : endsAt <= now ? "The end must be in the future." : null;

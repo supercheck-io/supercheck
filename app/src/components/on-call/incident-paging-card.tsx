@@ -22,7 +22,7 @@ const SHOWN = 5;
 export function pagingText(paging: Paging, now: number, currentUserId?: string): string {
   if (paging.status === "exhausted") return "Every step was tried and nobody acknowledged.";
   if (paging.status !== "paging" || !paging.next) return "Paging has stopped.";
-  if (paging.position === 0) return "Nobody has been paged yet.";
+  if (paging.position === 0 && !paging.pagedNow) return "Nobody has been paged yet.";
   const { pagedNow, next } = paging;
   const current = pagedNow ? `Paging ${pagedNow.person?.id === currentUserId ? "you" : paged(pagedNow)}.` : "The last page did not go out.";
   const who = next.type === "admins" ? "Project admins" : (next.name ?? "Next step");

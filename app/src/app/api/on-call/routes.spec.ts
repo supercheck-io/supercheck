@@ -9,7 +9,7 @@ jest.mock("@/app/api/sre/_auth", () => ({
 }));
 jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
 jest.mock("@/lib/on-call/manage", () => Object.fromEntries(
-  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
+  ["createSchedule", "listSchedules", "updateSchedule", "removeCover", "scheduleCalendar", "sendTestPage", "pageLog", "escalateNow", "passTo", "incidentPaging"].map((name) => [name, jest.fn(async () => ({ ok: true, from: name }))]),
 ));
 
 import * as manage from "@/lib/on-call/manage";
@@ -18,6 +18,7 @@ import { POST as moveOn } from "../sre/incidents/[id]/paging/route";
 import { GET as log } from "./pages/route";
 import { POST as test } from "./policies/[id]/test/route";
 import { DELETE as uncover } from "./schedules/[id]/covers/[coverId]/route";
+import { GET as calendar } from "./schedules/[id]/calendar/route";
 import { PATCH } from "./schedules/[id]/route";
 import { GET, POST } from "./schedules/route";
 
@@ -43,6 +44,8 @@ it("asks for the right permission and passes the caller, ids and body on", async
   expect((await test(request("POST"), params({ id: ID }))).status).toBe(202);
   await log(request("GET", undefined, "http://localhost/x?limit=10"), params({}));
   expect(manage.pageLog).toHaveBeenCalledWith(context, 10);
+  await calendar(request("GET", undefined, "http://localhost/x?from=2026-12-01T00:00:00.000Z"), params({ id: ID }));
+  expect(manage.scheduleCalendar).toHaveBeenCalledWith(context, ID.toLowerCase(), { from: "2026-12-01T00:00:00.000Z", to: undefined });
 });
 
 it("stops at a missing sign-in, another site, a bad id and a bad body", async () => {

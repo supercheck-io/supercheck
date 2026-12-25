@@ -20,7 +20,7 @@ import { db } from "@/utils/db";
 import { escalateRun, passRun } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pageablePeople, pageablePerson } from "./people";
-import { anchorFor, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 
 export type { OnCallActor };
 
@@ -55,6 +55,10 @@ export const scheduleUpdateSchema = z.strictObject(scheduleFields).partial();
 export const coverInputSchema = z.strictObject({ userId: uuid, startsAt: z.coerce.date(), endsAt: z.coerce.date() })
   .refine((cover) => cover.endsAt > cover.startsAt, "Cover must end after it starts")
   .refine((cover) => cover.endsAt.getTime() - cover.startsAt.getTime() <= 366 * DAY, "Cover can last at most a year");
+
+export const calendarRangeSchema = z.object({ from: z.coerce.date(), to: z.coerce.date() })
+  .refine(({ from, to }) => to > from && to.getTime() - from.getTime() <= 62 * DAY, "Ask for at most 62 days, with the end after the start")
+  .refine(({ from }) => Math.abs(from.getTime() - Date.now()) <= 2 * 366 * DAY, "Ask for a time within two years of today");
 
 const step = z.strictObject({
   targetType: z.enum(["schedule", "user", "channel"]),
@@ -91,6 +95,8 @@ export type ScheduleView = {
   /** The next 30 days, on a single schedule only. */
   shifts?: ShiftView[];
 };
+/** `person` is null while nobody is on call. */
+export type CalendarShiftView = { person: Person | null; startsAt: Date; endsAt: Date; coverId: string | null; coveringFor: Person[] };
 export type PolicyView = {
   id: string; name: string; repeatCount: number; wholeProject: boolean;
   steps: Array<EscalationStep & { targetName: string | null }>;
@@ -176,6 +182,20 @@ export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCal
   return row ? { ok: true, schedule: await toScheduleView(row, true) } : fail("not_found", "Schedule not found");
 }
 
+/** Who is on call through a range of days. The past is worked out from today's rotation, so it can differ from who was really paged. */
+export async function scheduleCalendar(actor: OnCallActor, id: string, range: unknown): Promise<OnCallResult<{ shifts: CalendarShiftView[] }>> {
+  const parsed = calendarRangeSchema.safeParse(range);
+  if (!parsed.success) return invalid(parsed.error);
+  const refused = await gate(actor, "view");
+  if (refused) return refused;
+  const rotation = await loadRotation(scopeOf(actor), id, parsed.data.from);
+  if (!rotation) return fail("not_found", "Schedule not found");
+  const shifts = calendarShifts(rotation, parsed.data.from, parsed.data.to);
+  const people = await names(shifts.flatMap((shift) => [...(shift.userId ? [shift.userId] : []), ...shift.coveringFor]));
+  const person = (userId: string): Person => ({ id: userId, name: people.get(userId) ?? "Unknown" });
+  return { ok: true, shifts: shifts.map(({ userId, coveringFor, ...shift }) => ({ ...shift, person: userId ? person(userId) : null, coveringFor: coveringFor.map(person) })) };
+}
+
 /** A unique index broken by a second save with the same name, wherever drizzle put the Postgres error. */
 const isDuplicate = (error: unknown): boolean => {
   const e = error as { code?: string; cause?: unknown } | null | undefined;
@@ -193,6 +213,7 @@ async function saved<T extends object>(work: () => Promise<OnCallResult<T>>, wha
 
 const weekdayError = (input: { rotation: string; handoffWeekday?: number | null }) =>
   input.rotation === "weekly" && (input.handoffWeekday === null || input.handoffWeekday === undefined) ? fail("invalid", "Pick the weekday a weekly rotation changes") : null;
+const dailyError = (rotation: string, handoffWeekday: number | null | undefined) => (rotation === "daily" && typeof handoffWeekday === "number" ? fail("invalid", "A daily rotation changes every day and has no weekday") : null);
 
 const setMembers = async (tx: Tx, scheduleId: string, memberIds: string[]) => {
   await tx.delete(onCallScheduleMembers).where(eq(onCallScheduleMembers.scheduleId, scheduleId));
@@ -202,7 +223,7 @@ const setMembers = async (tx: Tx, scheduleId: string, memberIds: string[]) => {
 export async function createSchedule(actor: OnCallActor, input: unknown): Promise<OnCallResult<{ schedule: ScheduleView }>> {
   const parsed = scheduleInputSchema.safeParse(input);
   if (!parsed.success) return invalid(parsed.error);
-  const refused = weekdayError(parsed.data) ?? (await gate(actor, "configure"));
+  const refused = weekdayError(parsed.data) ?? dailyError(parsed.data.rotation, parsed.data.handoffWeekday) ?? (await gate(actor, "configure"));
   if (refused) return refused;
   const { memberIds, handoffWeekday, ...fields } = parsed.data;
   return saved(async (): Promise<OnCallResult<{ schedule: ScheduleView }>> => {
@@ -242,7 +263,7 @@ export async function updateSchedule(actor: OnCallActor, id: string, input: unkn
         handoffWeekday: parsed.data.handoffWeekday ?? storedWeekday,
         memberIds: parsed.data.memberIds ?? before.memberIds,
       };
-      const weekday = weekdayError(next);
+      const weekday = weekdayError(next) ?? dailyError(next.rotation, parsed.data.handoffWeekday);
       if (weekday) return weekday;
       // Only new people: someone who has lost access since must not block an unrelated change, and is skipped when paging.
       const unknown = await unknownPerson(actor, next.memberIds.filter((userId) => !before.memberIds.includes(userId)), tx);
@@ -495,7 +516,9 @@ export async function sendTestPage(actor: OnCallActor, policyId: string): Promis
 export async function listOnCallPeople(actor: OnCallActor): Promise<OnCallResult<{ people: Person[] }>> {
   const refused = await gate(actor, "view");
   if (refused) return refused;
-  return { ok: true, people: (await listAssignableUsers(actor.organizationId, actor.project.id)).map(({ id, name }) => ({ id, name })) };
+  const members = await listAssignableUsers(actor.organizationId, actor.project.id);
+  const people = new Set((await pageablePeople(actor.organizationId, actor.project.id, members.map((member) => member.id))).map((person) => person.id));
+  return { ok: true, people: members.filter((member) => people.has(member.id)).map(({ id, name }) => ({ id, name })) };
 }
 
 export type PageView = {

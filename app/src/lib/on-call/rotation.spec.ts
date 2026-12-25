@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import fc from "fast-check";
 
-import { anchorFor, onCallAt, shiftsBetween, type Rotation } from "./rotation";
+import { anchorFor, calendarShifts, onCallAt, shiftsBetween, type Rotation } from "./rotation";
 
 const weekly: Rotation = {
   timezone: "Europe/Berlin", rotation: "weekly", handoffTime: "09:00", anchorDate: "2026-12-21", memberIds: ["you", "sam", "priya"], overrides: [],
@@ -47,6 +47,26 @@ describe("onCallAt", () => {
     const empty = { ...weekly, memberIds: [] };
     expect(onCallAt(empty, at("2026-12-25T12:00:00Z"))).toBeNull();
     expect(onCallAt({ ...empty, overrides: [{ userId: "sam", startsAt: at("2026-12-25T00:00:00Z"), endsAt: at("2026-12-26T00:00:00Z") }] }, at("2026-12-25T12:00:00Z"))?.userId).toBe("sam");
+  });
+});
+
+describe("calendarShifts", () => {
+  const cover = (userId: string, from: string, to: string) => ({ id: `c-${userId}`, userId, startsAt: at(from), endsAt: at(to) });
+  const seen = (r: Rotation, from: string, to: string) => calendarShifts(r, at(from), at(to)).map((s) => [s.userId, s.startsAt.toISOString().slice(0, 13), s.endsAt.toISOString().slice(0, 13), s.coverId, s.coveringFor.join()]);
+
+  it("names whose turns a cover takes, over a handover too, and never the person themselves", () => {
+    const r = { ...weekly, overrides: [cover("priya", "2026-12-27T08:00:00Z", "2026-12-29T08:00:00Z"), cover("sam", "2026-12-30T08:00:00Z", "2026-12-31T08:00:00Z")] };
+    expect(seen(r, "2026-12-26T00:00:00Z", "2027-01-01T00:00:00Z")).toEqual([
+      ["you", "2026-12-21T08", "2026-12-27T08", null, ""], ["priya", "2026-12-27T08", "2026-12-29T08", "c-priya", "you,sam"],
+      ["sam", "2026-12-29T08", "2026-12-30T08", null, ""], ["sam", "2026-12-30T08", "2026-12-31T08", "c-sam", ""], ["sam", "2026-12-31T08", "2027-01-04T08", null, ""],
+    ]);
+  });
+
+  it("fills the time around cover with nobody when the rotation is empty", () => {
+    const r = { ...weekly, memberIds: [], overrides: [cover("sam", "2026-12-26T00:00:00Z", "2026-12-27T00:00:00Z")] };
+    expect(seen(r, "2026-12-25T00:00:00Z", "2026-12-28T00:00:00Z")).toEqual([
+      [null, "2026-12-25T00", "2026-12-26T00", null, ""], ["sam", "2026-12-26T00", "2026-12-27T00", "c-sam", ""], [null, "2026-12-27T00", "2026-12-28T00", null, ""],
+    ]);
   });
 });
 

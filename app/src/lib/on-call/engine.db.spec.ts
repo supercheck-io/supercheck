@@ -228,6 +228,7 @@ describe("stopping", () => {
     ["resolved", "resolved", async (id: string) => { await client`UPDATE sre_incidents SET status = 'resolved', resolved_at = now() WHERE id = ${id}`; }],
     ["lowered in severity", "stopped", async (id: string) => { await client`UPDATE sre_incidents SET renotify_stopped_at = now() WHERE id = ${id}`; }],
     ["in an organization whose beta was switched off", "stopped", async () => { await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`; }],
+    ["in a deleted project", "stopped", async () => { await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`; }],
   ])("pages nobody else once %s", async (_, status, change) => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();

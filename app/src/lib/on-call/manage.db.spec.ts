@@ -30,8 +30,8 @@ import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-servi
 
 import { onCallTick } from "./engine";
 import {
-  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, incidentPaging, listPolicies, listSchedules, pageLog, passTo,
-  removeCover, saveSettings, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
+  addCover, createPolicy, createSchedule, deletePolicy, deleteSchedule, escalateNow, getSchedule, incidentPaging, listOnCallPeople, listPolicies, listSchedules, pageLog, passTo,
+  removeCover, saveSettings, scheduleCalendar, sendTestPage, updatePolicy, updateSchedule, type OnCallActor,
 } from "./manage";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -122,6 +122,7 @@ describe("schedules", () => {
 
   it.each([
     ["a weekly rotation without a weekday", { ...weekly, handoffWeekday: null }],
+    ["a daily rotation with a weekday", { ...weekly, rotation: "daily" }],
     ["an unknown time zone", { ...weekly, timezone: "Mars/Base" }],
     ["the same person twice", { ...weekly, memberIds: [people.you, people.you] }],
     ["a person who can only view", { ...weekly, memberIds: [people.viewer] }],
@@ -273,4 +274,31 @@ it("counts an acknowledgement that came after the last step, so slow answers do 
   expect(ok(await pageLog(actor())).stats).toMatchObject({ acknowledged: 0, medianAcknowledgeMinutes: null });
   await client`UPDATE sre_incidents SET acknowledged_at = created_at + interval '40 minutes' WHERE id = ${id}`;
   expect(ok(await pageLog(actor())).stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: 40 });
+});
+
+describe("calendar", () => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000);
+
+  it("shows past and future days with cover that ended long ago, and only to its own project", async () => {
+    const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Calendar" }));
+    const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20)}, ${day(-19)}) RETURNING id`;
+    const { shifts } = ok(await scheduleCalendar(actor("project_viewer"), schedule.id, { from: day(-25).toISOString(), to: day(30).toISOString() }));
+    expect(shifts).toContainEqual(expect.objectContaining({ coverId: cover!.id, person: { id: people.sam, name: "sam" } }));
+    expect(shifts.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(day(30).getTime() - 1000);
+    expect(await scheduleCalendar(actor("project_admin", otherProject), schedule.id, { from: day(0), to: day(1) })).toMatchObject({ ok: false, code: "not_found" });
+    ok(await deleteSchedule(actor(), schedule.id));
+  });
+
+  it.each([["no range", {}], ["the end first", { from: day(2), to: day(1) }], ["too many days", { from: day(0), to: day(63) }], ["a time far away", { from: "2099-01-01", to: "2099-01-02" }]])("refuses %s", async (_, range) => {
+    expect(await scheduleCalendar(actor(), randomUUID(), range)).toMatchObject({ ok: false, code: "invalid" });
+  });
+});
+
+it("does not offer a banned person", async () => {
+  await client`UPDATE "user" SET banned = true WHERE id = ${people.sam}`;
+  try {
+    expect(ok(await listOnCallPeople(actor())).people.map((person) => person.id)).not.toContain(people.sam);
+  } finally {
+    await client`UPDATE "user" SET banned = false WHERE id = ${people.sam}`;
+  }
 });

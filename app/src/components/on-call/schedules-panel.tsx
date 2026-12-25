@@ -87,9 +87,9 @@ export function SchedulesPanel({ canConfigure, header }: PanelProps) {
           />
         )}
       </PanelState>
-      {canConfigure && Boolean(schedules.data?.schedules.length) && policies.data?.policies.length === 0 && (
+      {canConfigure && Boolean(schedules.data?.schedules.length) && policies.data?.policies.every((policy) => !policy.wholeProject && policy.services.length === 0) && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3">
-          <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">Nobody is paged yet. Add an escalation policy that uses this schedule, then send a test page.</p>
+          <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">Nobody is paged yet. Set up an escalation policy for the project or a service, then send a test page.</p>
           <Button asChild variant="outline" size="sm"><Link href="/on-call?tab=policies">Set up a policy</Link></Button>
         </div>
       )}

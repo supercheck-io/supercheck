@@ -4,9 +4,9 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, eq, gt, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, ne, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallRuns, onCallSchedules, organization, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -164,6 +164,7 @@ async function announceShift(): Promise<boolean> {
       .select({ id: onCallSchedules.id, organizationId: onCallSchedules.organizationId, projectId: onCallSchedules.projectId, announced: onCallSchedules.announcedUserId })
       .from(onCallSchedules)
       .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
+      .innerJoin(projects, and(eq(projects.id, onCallSchedules.projectId), ne(projects.status, "deleted")))
       .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, sql`${organization.deletionRequestedAt} IS NULL`))
       .orderBy(onCallSchedules.nextCheckAt)
       .limit(1)
@@ -188,12 +189,12 @@ async function announceShift(): Promise<boolean> {
   });
 }
 
-/** Drops messages nobody needs any more: acknowledged, resolved, reopened, or the beta switched off. */
+/** Drops messages nobody needs any more: acknowledged, resolved, reopened, the beta switched off, or the project deleted. */
 async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
+      AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
 async function claimDelivery(): Promise<Delivery | undefined> {

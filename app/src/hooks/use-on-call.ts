@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { useOpenedProjectId, useProjectContext } from "@/hooks/use-project-context";
-import type { IncidentPaging, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
+import type { CalendarShiftView, IncidentPaging, OnCallStats, PageView, PolicyView, ScheduleView } from "@/lib/on-call/manage";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { getSreIncidentTimelineQueryKey } from "@/lib/sre/query-keys";
 
@@ -15,6 +15,7 @@ export const ON_CALL_QUERY_KEY = ["on-call"] as const;
 type Json<T> = T extends Date ? string : T extends Array<infer U> ? Json<U>[] : T extends object ? { [K in keyof T]: Json<T[K]> } : T;
 export type Schedule = Json<ScheduleView>;
 export type Shift = NonNullable<Schedule["onCallNow"]>;
+export type CalendarShift = Json<CalendarShiftView>;
 export type Policy = Json<PolicyView>;
 export type Page = Json<PageView>;
 export type Paging = Json<IncidentPaging>;
@@ -44,6 +45,7 @@ function useOnCallQuery<T>(path: string, options: { enabled?: boolean; refetchIn
 
 export const useSchedules = () => useOnCallQuery<{ schedules: Schedule[] }>("/api/on-call/schedules");
 export const useSchedule = (id: string) => useOnCallQuery<{ schedule: Schedule }>(`/api/on-call/schedules/${id}`);
+export const useScheduleCalendar = (id: string, from: Date, to: Date) => useOnCallQuery<{ shifts: CalendarShift[] }>(`/api/on-call/schedules/${id}/calendar?from=${from.toISOString()}&to=${to.toISOString()}`);
 export const usePolicies = () => useOnCallQuery<{ policies: Policy[]; severities: string[] }>("/api/on-call/policies");
 export const usePageLog = () => useOnCallQuery<{ pages: Page[]; stats: OnCallStats }>("/api/on-call/pages?limit=200");
 export const useOnCallPeople = (enabled = true) => useOnCallQuery<{ people: Person[] }>("/api/on-call/people", { enabled, refetchInterval: false });

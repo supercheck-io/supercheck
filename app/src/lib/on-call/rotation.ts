@@ -2,7 +2,7 @@
 import type { OnCallRotation } from "@/db/schema/on-call";
 import { dateMs, isoDate, zonedTimeToUtc } from "@/lib/maintenance/occurrence";
 
-export type Cover = { userId: string; startsAt: Date; endsAt: Date };
+export type Cover = { id?: string; userId: string; startsAt: Date; endsAt: Date };
 export type Rotation = {
   timezone: string;
   rotation: OnCallRotation;
@@ -16,7 +16,7 @@ export type Rotation = {
   /** People who lost access or are banned: the next one in the rotation takes their turn, so nobody else's shifts move. */
   unavailable?: ReadonlySet<string>;
 };
-export type Shift = { userId: string; startsAt: Date; endsAt: Date; override: boolean };
+export type Shift = { userId: string; startsAt: Date; endsAt: Date; override: boolean; coverId?: string };
 
 const DAY = 86_400_000;
 const shiftDays = (rotation: OnCallRotation) => (rotation === "weekly" ? 7 : 1);
@@ -51,7 +51,7 @@ export function onCallAt(r: Rotation, at: Date): Shift | null {
   }
   const turn = mod(index, r.memberIds.length);
   const member = [...r.memberIds.slice(turn), ...r.memberIds.slice(0, turn)].find((id) => !away(id));
-  return { userId: active?.userId ?? member!, startsAt, endsAt, override: Boolean(active) };
+  return { userId: active?.userId ?? member!, startsAt, endsAt, override: Boolean(active), coverId: active?.id };
 }
 
 /** Every shift from the one at `from` until `to`. */
@@ -91,4 +91,21 @@ export function anchorFor(
   let day = dateMs(isoDate(now.getTime())) + DAY;
   while ((next.rotation === "weekly" && new Date(day).getUTCDay() !== next.handoffWeekday) || zonedTimeToUtc(isoDate(day), next.handoffTime, next.timezone) > now) day -= DAY;
   return isoDate(day - current * shiftDays(next.rotation) * DAY);
+}
+
+export type CalendarShift = { userId: string | null; startsAt: Date; endsAt: Date; coverId: string | null; /** Whose turns this cover takes. */ coveringFor: string[] };
+
+/** Everything between `from` and `to` without holes: shifts with their real start and end, and the time nobody is on call. */
+export function calendarShifts(r: Rotation, from: Date, to: Date): CalendarShift[] {
+  const out: CalendarShift[] = [];
+  const gap = (startsAt: Date, endsAt: Date) => { if (endsAt > startsAt) out.push({ userId: null, startsAt, endsAt, coverId: null, coveringFor: [] }); };
+  let at = from;
+  for (const shift of shiftsBetween(r, from, to)) {
+    gap(at, shift.startsAt);
+    const turns = shift.override ? shiftsBetween({ ...r, overrides: [] }, shift.startsAt > from ? shift.startsAt : from, shift.endsAt < to ? shift.endsAt : to) : [];
+    out.push({ userId: shift.userId, startsAt: shift.startsAt, endsAt: shift.endsAt, coverId: shift.coverId ?? null, coveringFor: [...new Set(turns.map((turn) => turn.userId))].filter((id) => id !== shift.userId) });
+    at = shift.endsAt;
+  }
+  gap(at, to);
+  return out;
 }

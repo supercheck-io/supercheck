@@ -9,6 +9,7 @@ import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
 import { personName, rotationText, shiftRange, shiftTime } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
+import { ScheduleCalendar } from "@/components/on-call/schedule-calendar";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
 import { ShiftPerson } from "@/components/on-call/schedules-panel";
 import { PageHeader } from "@/components/shared/page-header";
@@ -79,6 +80,8 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
               </ul>
             </section>
           )}
+
+          <ScheduleCalendar schedule={schedule} canCover={canCover} currentUserId={currentUserId} />
 
           <section aria-labelledby="oc-shifts" className="space-y-2">
             <h2 id="oc-shifts" className="text-sm font-semibold">Upcoming shifts</h2>

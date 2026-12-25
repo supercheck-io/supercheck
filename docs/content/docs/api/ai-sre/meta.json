@@ -20,6 +20,7 @@
     "getOnCallPageLog",
     "getEscalationPolicy",
     "getOnCallSchedule",
+    "getOnCallCalendar",
     "declareSreIncident",
     "resolveSreIncident",
     "triageSreIncident",

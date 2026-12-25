@@ -49,7 +49,7 @@ jest.mock("@/components/sre/incidents/incident-assignee-picker", () => ({
 }));
 
 jest.mock("@/components/on-call/incident-paging-card", () => ({
-  IncidentPagingCard: ({ needsSomeone }: { needsSomeone: boolean }) => <div data-testid="paging">{needsSomeone ? "live" : "over"}</div>,
+  IncidentPagingCard: ({ needsSomeone, canUpdate }: { needsSomeone: boolean; canUpdate: boolean }) => <div data-testid="paging" data-can-update={canUpdate}>{needsSomeone ? "live" : "over"}</div>,
 }));
 
 jest.mock("@/components/sre/incidents/acknowledge-sre-incident-button", () => ({

@@ -424,7 +424,7 @@ export async function DELETE(
     const [onCallUsage] = await db
       .select({ usageCount: count() })
       .from(escalationPolicies)
-      .where(and(eq(escalationPolicies.projectId, project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "channel", targetId: id }])}::text::jsonb`));
+      .where(and(eq(escalationPolicies.projectId, project.id), sql`${escalationPolicies.steps} @> ${JSON.stringify([{ targetType: "channel", targetId: existingProvider.id }])}::text::jsonb`));
 
     if (monitorUsageCount > 0 || jobUsageCount > 0) {
       return NextResponse.json(

@@ -7,10 +7,11 @@ import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { PageLogPanel } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
+import { ScheduleCalendar } from "./schedule-calendar";
 import { ScheduleDetail } from "./schedule-detail";
 import { ScheduleForm } from "./schedule-form";
 import { SchedulesPanel } from "./schedules-panel";
-import type { Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
+import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
 
 let mockOnCall = true;
 jest.mock("@/components/shell-bootstrap", () => ({ useShellBootstrap: () => ({ onCall: mockOnCall }) }));
@@ -37,7 +38,9 @@ const policy: Policy = {
 const page = (over: Partial<Page> = {}): Page => ({ id: "d-1", kind: "page", method: "email", status: "sent", at: "2026-01-01T09:00:00.000Z", sentAt: "2026-01-01T09:00:01.000Z", step: 1, person: sam, channel: null, incident: null, ...over });
 
 let replies: Record<string, unknown>;
+let calendar: CalendarShift[] | null = [];
 const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+  if (url.includes("/calendar?")) return { ok: Boolean(calendar), status: calendar ? 200 : 500, json: async () => ({ shifts: calendar }) };
   const body = replies[`${init?.method ?? "GET"} ${url}`] ?? replies[url] ?? { success: true };
   const failed = Boolean((body as { error?: string }).error);
   return { ok: !failed, status: failed ? 409 : 200, json: async () => body };
@@ -52,6 +55,7 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockOnCall = true;
+  calendar = [];
   global.fetch = fetchMock as never;
   replies = {
     "/api/on-call/schedules": { schedules: [schedule] },
@@ -261,5 +265,68 @@ describe("incident paging", () => {
     expect(pagingText(paging({ next: { at: new Date(now - 1).toISOString(), type: "admins", name: null } as Paging["next"] }), now)).toBe("Paging Sam. Project admins now.");
     expect(pagingText(paging({ status: "exhausted", next: null }), now)).toBe("Every step was tried and nobody acknowledged.");
     expect(inMinutes(new Date(now + 1_000).toISOString(), now)).toBe("in 1 min");
+  });
+});
+
+describe("calendar", () => {
+  const today = new Date();
+  const at = (days: number, hour: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + days, hour).toISOString();
+  const shifts: CalendarShift[] = [
+    { person: me, startsAt: at(-40, 9), endsAt: at(1, 9), coverId: null, coveringFor: [] },
+    { person: sam, startsAt: at(1, 9), endsAt: at(2, 9), coverId: "c-9", coveringFor: [me] },
+    { person: null, startsAt: at(2, 9), endsAt: at(60, 9), coverId: null, coveringFor: [] },
+  ];
+  const viewer = { ...schedule, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  const move = (key: string) => fireEvent.keyDown(screen.getByRole("grid"), { key });
+
+  it("walks the days with the arrow keys and adds cover for the shift or removes it", async () => {
+    calendar = shifts;
+    show(<ScheduleCalendar schedule={viewer} canCover currentUserId="me" />);
+    const first = await screen.findByRole("button", { name: /, today, You$/ });
+    expect(first).toHaveAttribute("aria-current", "date");
+    fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
+    // A shift that runs already is covered from now, not from its start.
+    expect(Date.parse(((await screen.findByLabelText("From")) as HTMLInputElement).value)).toBeGreaterThan(today.getTime() - 120_000);
+    expect(screen.getByLabelText("Until")).toHaveValue(localInputValue(new Date(at(1, 9)), viewer.timezone));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    move("ArrowRight");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/, Sam, covering for you$/));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove cover" }));
+    await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/schedules/sch-1/covers/c-9", body: undefined }]));
+    move("ArrowRight");
+    await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/, Nobody$/));
+    move("Home");
+    expect(document.activeElement).toHaveAccessibleName(/, Nobody$/);
+  });
+
+  it("moves by month and back to today, without actions in the past or for someone who cannot cover", async () => {
+    calendar = shifts;
+    const { unmount } = show(<ScheduleCalendar schedule={viewer} canCover currentUserId="me" />);
+    const title = screen.getByRole("heading", { level: 2 }).textContent;
+    fireEvent.click(await screen.findByRole("button", { name: "Next month" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).not.toBe(title);
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(title);
+    expect(await screen.findByRole("button", { name: /, today, You$/ })).toHaveAttribute("tabindex", "0");
+    fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    expect(await screen.findByText(/Past days follow the current rotation/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(title);
+    unmount();
+    show(<ScheduleCalendar schedule={viewer} canCover={false} currentUserId="me" />);
+    await screen.findByRole("button", { name: /, today, You$/ });
+    expect(screen.queryByRole("button", { name: "Add cover" })).not.toBeInTheDocument();
+  });
+
+  it("says that it could not be loaded instead of showing nobody", async () => {
+    calendar = null;
+    show(<ScheduleCalendar schedule={schedule} canCover currentUserId="me" />);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText("Nobody")).not.toBeInTheDocument();
+    expect(screen.getByText(/The schedule uses Europe\/Berlin/)).toBeInTheDocument();
+    calendar = shifts;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /, today, You$/ })).toBeInTheDocument();
   });
 });
