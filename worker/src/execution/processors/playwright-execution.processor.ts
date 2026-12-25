@@ -483,7 +483,12 @@ export class PlaywrightExecutionProcessor
             : this.dbService.updateRunStatus(
                 runId,
                 errorStatus,
-                '0',
+                // It ran, but is free because our own restart cut it off.
+                error instanceof UnrecoverableError
+                  ? String(
+                      Math.floor((Date.now() - startTime.getTime()) / 1000),
+                    )
+                  : '0',
                 errorDetails,
               )
         ).catch((err: Error) =>

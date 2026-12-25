@@ -141,7 +141,7 @@ describe.each([
     );
   });
 
-  it('ends a started run as an interrupted failure, not a cancellation', async () => {
+  it('ends a started run as an interrupted failure that is free, not as a cancellation', async () => {
     jest
       .spyOn(service, '_executePlaywrightNativeRunner' as never)
       .mockResolvedValue({
@@ -150,7 +150,8 @@ describe.each([
         error: WORKER_INTERRUPTED_ERROR,
         stdout: '',
         stderr: '',
-        billableMs: 42_000,
+        started: true,
+        billableMs: 0,
       } as never);
 
     const outcome = await run().then(
@@ -165,13 +166,13 @@ describe.each([
       // A single test throws so the processor records it; BullMQ must not re-run it.
       expect(outcome.error).toBeInstanceOf(UnrecoverableError);
       expect((outcome.error as Error).message).toBe(WORKER_INTERRUPTED_ERROR);
-      expect(getBillableMs(outcome.error)).toBe(42_000);
+      expect(getBillableMs(outcome.error)).toBe(0);
     } else {
       expect(outcome.value).toMatchObject({
         success: false,
         interrupted: true,
         error: WORKER_INTERRUPTED_ERROR,
-        billableMs: 42_000,
+        billableMs: 0,
       });
       expect(outcome.value.error).not.toBe(RUN_CANCELLATION_MARKER);
     }
@@ -204,25 +205,6 @@ describe.each([
       expect(outcome.value.error).toBe(RUN_CANCELLATION_MARKER);
     }
   });
-});
-
-it.each([
-  ['a check', true, undefined, /^monitor:/],
-  ['a test without a run', false, undefined, /^test:/],
-  ['a test of a run', false, 'run-1', /^run-1$/],
-])('reserves the time of %s under its own id', async (_n, check, runId, id) => {
-  const { service } = createService();
-  const admission = { run: jest.fn().mockResolvedValue({}) };
-  Object.assign(service, { admissionService: admission });
-  await service.runSingleTest({ ...singleTask, runId }, true, check);
-  expect(admission.run).toHaveBeenCalledWith(
-    'org-1',
-    expect.stringMatching(id),
-    'playwright',
-    expect.any(Number),
-    expect.any(Function),
-  );
-  service.onModuleDestroy();
 });
 
 describe('ExecutionService post-container failures of a single test', () => {
@@ -431,79 +413,6 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
       error: 'network isolation not enforced',
     });
     service.onModuleDestroy();
-  });
-
-  describe('the time a run is charged for, on a trial and on a paid plan', () => {
-    const fault = {
-      success: false,
-      exitCode: 1,
-      stdout: '',
-      stderr: '',
-      duration: 30_000,
-      billableMs: 30_000,
-      timedOut: false,
-      started: true,
-    };
-    const outage = { ...fault, runnerFault: 'cluster', clusterOutage: true };
-    const restart = {
-      ...fault,
-      interrupted: true,
-      error: WORKER_INTERRUPTED_ERROR,
-    };
-
-    it.each<[string, object, boolean, number]>([
-      ['a check that an outage cut off', outage, true, 0],
-      ['a check that a worker restart cut off', restart, true, 0],
-      [
-        'a check whose script may have caused the fault',
-        { ...fault, runnerFault: 'cluster' },
-        true,
-        30_000,
-      ],
-      ['a check that failed', fault, true, 30_000],
-      ['a test run that an outage cut off', outage, false, 30_000],
-      ['a test run that a restart cut off', restart, false, 30_000],
-    ])('%s', async (_name, container, isMonitor, charged) => {
-      const { service } = createService();
-      const executeInContainer = jest.fn().mockResolvedValue(container);
-      Object.assign(service, {
-        reportUploadService: {
-          uploadReport: async () => ({ success: false, error: 'no report' }),
-        },
-        containerExecutorService: {
-          resolveWorkerDir: async () => '/worker',
-          resolveBrowsersPath: async () => '/browsers',
-          executeInContainer,
-        },
-      });
-      const run = (
-        service as unknown as {
-          runSingleTestReserved: (
-            task: unknown,
-            bypassConcurrencyCheck: boolean,
-            isMonitor: boolean,
-          ) => Promise<{ billableMs?: number }>;
-        }
-      ).runSingleTestReserved(singleTask, isMonitor, isMonitor);
-      // The trial allowance and paid usage both take the time from here, or from the error.
-      const ms = await run
-        .then(
-          (result) => result.billableMs,
-          (error: unknown) => {
-            // It ran in part, so it must not run again.
-            expect(error).toBeInstanceOf(UnrecoverableError);
-            return getBillableMs(error);
-          },
-        )
-        .finally(() => service.onModuleDestroy());
-      expect(ms).toBe(charged);
-      // Only a check needs the extra read of the pod.
-      expect(executeInContainer).toHaveBeenCalledWith(
-        null,
-        expect.anything(),
-        expect.objectContaining({ checkForOutage: isMonitor }),
-      );
-    });
   });
 
   it('passes the cluster-unavailable flag from the container through to the run', async () => {

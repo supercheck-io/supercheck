@@ -5,13 +5,13 @@
 const BILLABLE_MS = 'billableMs';
 const BILLABLE_VUS = 'billableVirtualUsers';
 
-/** Attach container-run time to an error without changing its class. */
+/** Attach container-run time to an error without changing its class. Zero takes back a time attached before. */
 export function attachBillableMs<T>(
   error: T,
   billableMs: number,
   virtualUsers?: number,
 ): T {
-  if (billableMs > 0 && error !== null && typeof error === 'object') {
+  if (billableMs >= 0 && error !== null && typeof error === 'object') {
     try {
       if (Number.isSafeInteger(virtualUsers) && virtualUsers! >= 0) {
         Object.defineProperty(error, BILLABLE_VUS, {

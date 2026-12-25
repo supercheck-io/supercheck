@@ -33,7 +33,6 @@ import {
 import { limitLiveOutput } from '../../common/utils/live-output-limit';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
-  CHECK_RESERVATION_PREFIX,
   ExecutionAdmissionService,
   type ExecutionReservation,
   LIMITED_RUN_OVERHEAD_MS,
@@ -113,7 +112,6 @@ interface PlaywrightExecutionResult {
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
   runnerFault?: 'cluster' | 'output';
-  clusterOutage?: boolean;
   started?: boolean;
   error: string | null;
   stdout: string;
@@ -407,8 +405,7 @@ export class ExecutionService implements OnModuleDestroy {
   ): Promise<TestResult> {
     return this.admissionService.run(
       task.organizationId,
-      task.runId ??
-        `${isMonitorExecution ? CHECK_RESERVATION_PREFIX : 'test:'}${crypto.randomUUID()}`,
+      task.runId ?? `test:${crypto.randomUUID()}`,
       'playwright',
       this.testExecutionTimeoutMs,
       (reservation) =>
@@ -566,18 +563,11 @@ export class ExecutionService implements OnModuleDestroy {
         task.runId || undefined, // Pass runId for cancellation tracking
         runtimeEnv,
         reservation,
-        isMonitorExecution, // Only a check is free when our own outage cut it off
       );
 
       billableMs = execResult.billableMs ?? 0;
       // Without start evidence the pod never ran, so a retry cannot hit the target twice.
       containerRan = execResult.started === true || billableMs > 0;
-      // A check that our own outage or restart cut off is free. Its trial allowance is charged from this too.
-      if (
-        isMonitorExecution &&
-        (execResult.clusterOutage || execResult.interrupted)
-      )
-        billableMs = 0;
       execResult.stdout = redactConsoleText(
         execResult.stdout,
         redactionSecrets,
@@ -1353,7 +1343,6 @@ export class ExecutionService implements OnModuleDestroy {
     runId?: string,
     runtimeEnvOverrides?: Record<string, string>,
     reservation?: ExecutionReservation,
-    checkForOutage = false,
   ): Promise<PlaywrightExecutionResult> {
     return this.executePlaywrightDirectly(
       testScript,
@@ -1363,7 +1352,6 @@ export class ExecutionService implements OnModuleDestroy {
       runId,
       runtimeEnvOverrides,
       reservation,
-      checkForOutage,
     );
   }
 
@@ -1383,7 +1371,6 @@ export class ExecutionService implements OnModuleDestroy {
     runId?: string,
     runtimeEnvOverrides?: Record<string, string>,
     reservation?: ExecutionReservation,
-    checkForOutage = false,
   ): Promise<PlaywrightExecutionResult> {
     // For jobs with multiple tests, run playwright test /tmp/ to execute all tests
     // For single tests, target specific file
@@ -1485,7 +1472,6 @@ export class ExecutionService implements OnModuleDestroy {
         // Extract playwright-reports directory contents (trailing /. copies contents, not the directory itself)
         extractFromContainer: `${containerReportsDir}/.`,
         extractToHost: extractedReportsDir,
-        checkForOutage,
       });
 
       // Improve error reporting - but preserve original error for cancellation detection
@@ -1543,7 +1529,6 @@ export class ExecutionService implements OnModuleDestroy {
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
         runnerFault: execResult.runnerFault,
-        clusterOutage: execResult.clusterOutage,
         started: execResult.started,
         error: extractedError, // Use the extracted error message
         stdout: execResult.stdout,
@@ -2117,7 +2102,6 @@ export class ExecutionService implements OnModuleDestroy {
       inlineScriptFileName?: string; // Filename for inline script
       additionalFiles?: Record<string, string>; // Additional files for job execution
       ensureDirectories?: string[]; // Directories to create inside container before execution
-      checkForOutage?: boolean;
     } = {},
   ): Promise<{
     success: boolean;
@@ -2127,7 +2111,6 @@ export class ExecutionService implements OnModuleDestroy {
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
     runnerFault?: 'cluster' | 'output';
-    clusterOutage?: boolean;
     started?: boolean;
     stdout: string;
     stderr: string;
@@ -2206,7 +2189,6 @@ export class ExecutionService implements OnModuleDestroy {
           inlineScriptFileName: options.inlineScriptFileName,
           additionalFiles: options.additionalFiles, // Additional test files for job execution
           ensureDirectories: options.ensureDirectories,
-          checkForOutage: options.checkForOutage,
           onStdoutChunk: options.runId
             ? (chunk) => consoleStream.write(chunk)
             : undefined,
@@ -2244,7 +2226,6 @@ export class ExecutionService implements OnModuleDestroy {
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
       runnerFault: containerResult.runnerFault,
-      clusterOutage: containerResult.clusterOutage,
       started: containerResult.started,
       stdout: redactedStdout,
       stderr: redactedStderr,

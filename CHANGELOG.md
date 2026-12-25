@@ -30,7 +30,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
 - **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
-- **Synthetic checks during an outage.** On Supercheck Cloud, a synthetic check that an outage on our side cut off no longer uses Playwright minutes.
+- **Runs during an outage.** On Supercheck Cloud, a test, job, load test or synthetic check that an outage or restart on our side cut off no longer uses your allowance and is not billed.
 - **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
 - **Stricter API and MCP input.** Fields and arguments that Supercheck does not know are now refused with a clear error instead of being ignored. This covers MCP tool arguments, new maintenance windows and incidents, and heartbeat settings. Unknown filter values for requirements, and status page languages that are not available, are refused too.
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.

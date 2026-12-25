@@ -234,9 +234,6 @@ export interface ContainerExecutionOptions {
    */
   ensureDirectories?: string[];
 
-  /** After a runner fault, read the pod once more to tell our outage from a fault the run caused (`clusterOutage`). */
-  checkForOutage?: boolean;
-
   /**
    * Streaming hooks for stdout/stderr chunks (used for live log streaming).
    */
@@ -256,8 +253,9 @@ export interface ContainerExecutionResult {
    * Wall-clock time the execution container actually ran, from the container
    * status reported by Kubernetes. Zero when there is no evidence the container
    * started (preflight/validation failures, scheduling or image-pull timeouts,
-   * cancellation while pending). Billing and usage metering must use this, not
-   * `duration`.
+   * cancellation while pending), and zero for a run that our own restart or
+   * outage cut off, so use `started` to tell whether it ran. Billing and usage
+   * metering must use this, not `duration`.
    */
   billableMs?: number;
   timedOut: boolean;
@@ -275,12 +273,6 @@ export interface ContainerExecutionResult {
    * `output` when the files the test produced could not be accepted.
    */
   runnerFault?: 'cluster' | 'output';
-  /**
-   * With `cluster`, after the container started: Kubernetes itself did not answer during the run or right after
-   * the fault, or it took the pod away. The run's own code can cause the other cluster faults, so only this one
-   * makes a check free.
-   */
-  clusterOutage?: boolean;
   error?: string;
 }
 
@@ -1438,7 +1430,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...output,
         stderr: '',
         duration,
-        billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+        // Our restart or a lost machine cut it off, so the customer has no result.
+        billableMs: interrupted
+          ? 0
+          : computeBillableMs(startEvidence, limits.timeoutMs),
         timedOut,
         // An interrupted run with no observed start may still have started: never call it unstarted.
         started: hasStartEvidence(startEvidence) || interrupted,
@@ -1466,14 +1461,15 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
       const duration = Date.now() - startTime;
       const outputFault = error instanceof ExecutionOutputError;
-      // Before the checks for a shutdown and a cancel, because either can come in during the read.
+      // Kubernetes itself was out, so the run is free. The run's own code can cause the other faults, so they are
+      // billed. Read before the checks for a shutdown and a cancel, because either can come in meanwhile.
       const clusterOutage =
         !outputFault &&
+        !killed &&
         podName !== null &&
         hasStartEvidence(startEvidence) &&
         (startEvidence.apiFailed ||
-          (options.checkForOutage === true &&
-            !this.shutdownDeletedRunIds.has(trackKey) &&
+          (!this.shutdownDeletedRunIds.has(trackKey) &&
             (await this.isPodLost(podName, jobEndsAt))));
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
@@ -1557,7 +1553,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...logCollector.getOutput(),
         stderr: deletedByShutdown ? '' : reason,
         duration,
-        billableMs,
+        billableMs: deletedByShutdown || clusterOutage ? 0 : billableMs,
         timedOut,
         // After the Secrets exist an unobserved start cannot be ruled out, so it is not deferred.
         started:
@@ -1566,7 +1562,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...(deletedByShutdown
           ? { interrupted: true }
           : { runnerFault: outputFault ? 'output' : 'cluster' }),
-        ...(clusterOutage && !deletedByShutdown ? { clusterOutage } : {}),
         error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : reason,
       };
     } finally {

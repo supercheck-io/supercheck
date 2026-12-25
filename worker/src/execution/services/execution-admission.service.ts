@@ -12,7 +12,7 @@ import * as schema from '../../db/schema';
 import { DB_PROVIDER_TOKEN } from '../../db/db.constants';
 import { TIMEOUTS } from '../../common/constants/timeouts.constants';
 import { isSelfHostedEnvironment } from '../../common/runtime-mode';
-import { getBillableMs } from '../../common/billable-ms';
+import { attachBillableMs, getBillableMs } from '../../common/billable-ms';
 import {
   ContainerExecutorService,
   EXECUTION_POD_WAIT_MS,
@@ -71,13 +71,6 @@ export const RESERVATION_RENEW_INTERVAL_MS = 60 * 1000;
 /** Finished reservations are kept this long for diagnosis, then pruned. */
 export const RESERVATION_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const PRUNE_BATCH = 50;
-/**
- * Starts the reservation id of a synthetic check. A check that our own restart or crash cut off is free, so only a
- * time it reports itself is charged. Other runs are charged for the time until they were cut off.
- */
-export const CHECK_RESERVATION_PREFIX = 'monitor:';
-const cutOffMs = (runId: string, elapsedMs: number) =>
-  runId.startsWith(CHECK_RESERVATION_PREFIX) ? 0 : elapsedMs;
 export interface ExecutionReservation {
   runId: string;
   organizationId: string;
@@ -87,8 +80,8 @@ export interface ExecutionReservation {
   k6MaxVus?: number;
   /** Set for limited load tests once the workload is parsed; charged to the load-test allowance. */
   vus?: number;
-  /** When this process took the reservation (for shutdown accounting). */
-  startedAtMs?: number;
+  /** The lease could not be kept, so this process stopped the run: our outage, so it is free. */
+  lost?: boolean;
   expiresAt?: Date;
 }
 
@@ -133,8 +126,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         throw new ExecutionEntitlementError(
           'Execution entitlement is required',
         );
-      // Settle first so a crashed run's charge is part of the allowance computed below.
-      await this.settleAbandoned(tx, organizationId);
+      await this.closeAbandoned(tx, organizationId);
       const standard = hasActiveExecutionPlan({
         polarCustomerId: org.customer,
         subscriptionPlan: org.plan,
@@ -253,7 +245,6 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         organizationId,
         ownerToken,
         reservedMs,
-        startedAtMs: startedAt.getTime(),
         limited: !!entitlement,
         k6MaxVus: entitlement?.k6MaxVus,
         expiresAt: entitlement?.expiresAt,
@@ -278,61 +269,27 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
   }
 
   /**
-   * Closes reservations of this organization whose owner stopped renewing (a crash or a deploy
-   * that killed the worker). They already stopped counting toward capacity; this also charges the
-   * time the lease was alive so a crashed trial run is not free. Runs under the organization lock.
+   * Closes reservations of this organization whose owner stopped renewing (a crash or a deploy that killed the
+   * worker), so an owner that comes back can neither go on nor charge. They already stopped counting toward
+   * capacity, and nothing is charged: our own fault cut the run off. Runs under the organization lock.
    */
-  private async settleAbandoned(
-    tx: Pick<PostgresJsDatabase<typeof schema>, 'select' | 'update'>,
+  private async closeAbandoned(
+    tx: Pick<PostgresJsDatabase<typeof schema>, 'update'>,
     organizationId: string,
   ): Promise<void> {
-    const lapsed = await tx
-      .select()
-      .from(schema.executionReservations)
+    await tx
+      .update(schema.executionReservations)
+      .set({
+        usedMs: 0,
+        finishedAt: schema.executionReservations.leaseExpiresAt,
+      })
       .where(
         and(
           eq(schema.executionReservations.organizationId, organizationId),
           isNull(schema.executionReservations.finishedAt),
           sql`${schema.executionReservations.leaseExpiresAt} <= now()`,
         ),
-      )
-      .limit(PRUNE_BATCH);
-    for (const row of lapsed) {
-      // The lease was last extended to renewal + TTL, so the run was alive until one TTL before it.
-      const aliveMs = Math.max(
-        0,
-        row.leaseExpiresAt.getTime() -
-          RESERVATION_LEASE_TTL_MS -
-          row.startedAt.getTime(),
       );
-      const chargedMs =
-        row.tier === 'trial'
-          ? Math.min(cutOffMs(row.runId, aliveMs), row.reservedMs)
-          : 0;
-      // Re-check the lease in the UPDATE itself: an owner whose renewal just landed is alive and
-      // must neither be closed nor charged.
-      const closed = await tx
-        .update(schema.executionReservations)
-        .set({ usedMs: chargedMs, finishedAt: row.leaseExpiresAt })
-        .where(
-          and(
-            eq(schema.executionReservations.runId, row.runId),
-            isNull(schema.executionReservations.finishedAt),
-            eq(schema.executionReservations.leaseExpiresAt, row.leaseExpiresAt),
-            sql`${schema.executionReservations.leaseExpiresAt} <= now()`,
-          ),
-        )
-        .returning({ runId: schema.executionReservations.runId });
-      if (closed.length)
-        await this.charge(
-          tx,
-          organizationId,
-          row.tier === 'trial',
-          row.kind,
-          chargedMs,
-          row.vus,
-        );
-    }
   }
 
   /** Adds a finished limited run to the organization's allowance. */
@@ -436,8 +393,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
 
   /**
    * Bounded cleanup so finished reservations do not accumulate forever. Limited to the organization whose
-   * lock is held: another organization's crashed run is only charged when that organization next reserves
-   * (`settleAbandoned`), so deleting it from here would discard usage that was never billed.
+   * lock is held.
    */
   private async pruneFinished(
     tx: Pick<PostgresJsDatabase<typeof schema>, 'select' | 'delete'>,
@@ -528,10 +484,9 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
    */
   private startRenewal(reservation: ExecutionReservation): NodeJS.Timeout {
     let lastRenewedAt = Date.now();
-    let fenced = false;
     const fence = (reason: string) => {
-      if (fenced) return;
-      fenced = true;
+      if (reservation.lost) return;
+      reservation.lost = true;
       this.logger.error(
         `Execution reservation ${reservation.runId} ${reason}; stopping the run so it cannot overlap a replacement`,
       );
@@ -579,9 +534,11 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     if (reservation) this.held.set(reservation.runId, reservation);
     try {
       const result = await callback(reservation);
+      if (reservation?.lost) return { ...result, billableMs: 0 };
       usedMs = result.billableMs ?? 0;
       return result;
     } catch (error) {
+      if (reservation?.lost) throw attachBillableMs(error, 0);
       usedMs = getBillableMs(error);
       throw error;
     } finally {
@@ -602,20 +559,14 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
   /**
    * A deploy stops this process while runs may still hold reservations. Release them now so the
    * organization's capacity does not stay blocked for a lease; the runs are retried by the queue.
-   * Time is charged from the reservation start, capped at what was reserved; a check is free.
+   * Nothing is charged: our own restart cut them off.
    */
   async onApplicationShutdown(): Promise<void> {
     const reservations = [...this.held.values()];
     this.held.clear();
     await Promise.all(
       reservations.map((reservation) =>
-        this.finish(
-          reservation,
-          cutOffMs(
-            reservation.runId,
-            Date.now() - (reservation.startedAtMs ?? Date.now()),
-          ),
-        ).catch((error: unknown) =>
+        this.finish(reservation, 0).catch((error: unknown) =>
           this.logger.error(
             `Unable to settle execution reservation ${reservation.runId} at shutdown: ${String(error)}`,
           ),

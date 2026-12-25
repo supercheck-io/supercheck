@@ -2799,6 +2799,59 @@ describe('ContainerExecutorService', () => {
       },
     );
 
+    it.each<[string, object, (key: string) => void, object]>([
+      [
+        'its machine was lost',
+        {},
+        () => {},
+        { interrupted: true, billableMs: 0 },
+      ],
+      [
+        'the worker shutdown stopped it',
+        { podLost: false, exitCode: 143 },
+        (key) => service['shutdownDeletedRunIds'].add(key),
+        { interrupted: true, billableMs: 0 },
+      ],
+      [
+        'it ran out of memory',
+        { podLost: false, message: 'OOMKilled' },
+        () => {},
+        { cancelled: false, billableMs: 5_000 },
+      ],
+      [
+        'it finished just before the worker shutdown',
+        { podLost: false, exitCode: 0 },
+        (key) => service['shutdownDeletedRunIds'].add(key),
+        { success: true, billableMs: 5_000 },
+      ],
+    ])('bills a started run by why it ended: %s', async (...row) => {
+      const [, outcome, before, expected] = row;
+      const result = await runWithLostPod({ runId: 'run-11' }, (evidence) => {
+        const now = Date.now();
+        Object.assign(evidence, {
+          startedAtMs: now - 5_000,
+          finishedAtMs: now,
+        });
+        before('run-11');
+        return outcome;
+      });
+      expect(result).toMatchObject({ started: true, ...expected });
+    });
+
+    it('bills a run the user cancelled for the time it ran', async () => {
+      jest
+        .spyOn(service['cancellationService'], 'isCancelled')
+        .mockResolvedValue(true);
+      const result = await runWithLostPod({ runId: 'run-12' }, (evidence) => {
+        const now = Date.now();
+        Object.assign(evidence, {
+          startedAtMs: now - 5_000,
+          finishedAtMs: now,
+        });
+      });
+      expect(result).toMatchObject({ cancelled: true, billableMs: 5_000 });
+    });
+
     it('does not wait for Redis to tell a cancelled run from a lost one', async () => {
       jest
         .spyOn(service['cancellationService'], 'isCancelled')
@@ -4160,10 +4213,7 @@ describe('ContainerExecutorService', () => {
     });
 
     describe('what a failed run says about the test', () => {
-      const run = async (
-        stubs: Record<string, unknown>,
-        checkForOutage = true,
-      ) => {
+      const run = async (stubs: Record<string, unknown>, options = {}) => {
         service['batchApi'] = {
           createNamespacedJob: jest
             .fn()
@@ -4184,7 +4234,7 @@ describe('ContainerExecutorService', () => {
         });
         return service.executeInContainer(null, ['node'], {
           ...defaultOptions,
-          checkForOutage,
+          ...options,
         });
       };
       const outcome = (result: object, startedAtMs: number | null = null) => ({
@@ -4267,7 +4317,7 @@ describe('ContainerExecutorService', () => {
 
       // The script shares its container with our commands and can break those, so only an
       // unreadable Kubernetes API proves that the fault is ours.
-      describe('whether Kubernetes itself was out', () => {
+      describe('whether a run that broke off is billed', () => {
         const refused = () =>
           Object.assign(new Error('connect ECONNREFUSED'), {
             code: 'ECONNREFUSED',
@@ -4276,20 +4326,16 @@ describe('ContainerExecutorService', () => {
           read: () => Promise<unknown>,
           failure: Error,
           evidence: object = { startedAtMs: Date.now() - 5_000 },
-          checkForOutage = true,
         ) => {
           usePodReads(jest.fn(read));
-          return run(
-            {
-              waitForExecutionOutcome: jest.fn(
-                async (_pod, _workspace, _timeout, seen) => {
-                  Object.assign(seen, evidence);
-                  throw failure;
-                },
-              ),
-            },
-            checkForOutage,
-          );
+          return run({
+            waitForExecutionOutcome: jest.fn(
+              async (_pod, _workspace, _timeout, seen) => {
+                Object.assign(seen, evidence);
+                throw failure;
+              },
+            ),
+          });
         };
         const readable = () => Promise.resolve(podState({ running: {} }));
         const gone = () =>
@@ -4329,10 +4375,11 @@ describe('ContainerExecutorService', () => {
             copyStalled(),
             undefined,
           ],
-        ])('says so when %s', async (_name, read, failure, evidence) => {
+        ])('is free when %s', async (_name, read, failure, evidence) => {
           await expect(after(read, failure, evidence)).resolves.toMatchObject({
             runnerFault: 'cluster',
-            clusterOutage: true,
+            started: true,
+            billableMs: 0,
           });
         });
 
@@ -4345,12 +4392,11 @@ describe('ContainerExecutorService', () => {
           ],
           ['blocked every command', readable, new Error(CLUSTER_LOST_ERROR)],
         ])(
-          'does not when the script may have %s',
+          'is billed when the script may have %s',
           async (_name, read, failure) => {
             const result = await after(read, failure);
             expect(result.runnerFault).toBe('cluster');
             expect(result.billableMs).toBeGreaterThan(0);
-            expect(result).not.toHaveProperty('clusterOutage');
           },
         );
 
@@ -4358,26 +4404,23 @@ describe('ContainerExecutorService', () => {
           ['gone', gone],
           ['being deleted', deleting],
         ])(
-          'does not when a script held the report copy until its Job ended and the pod is %s',
+          'is billed when a script held the report copy until its Job ended and the pod is %s',
           async (_name, read) => {
             const now = Date.now();
             const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
             try {
               usePodReads(jest.fn(read));
-              const result = await run(
-                {
-                  waitForExecutionOutcome: jest.fn(
-                    (_pod, _workspace, _timeout, seen) => {
-                      Object.assign(seen, { startedAtMs: now });
-                      clock.mockReturnValue(now + 3_600_000);
-                      return Promise.reject(copyStalled());
-                    },
-                  ),
-                },
-                true,
-              );
+              const result = await run({
+                waitForExecutionOutcome: jest.fn(
+                  (_pod, _workspace, _timeout, seen) => {
+                    Object.assign(seen, { startedAtMs: now });
+                    clock.mockReturnValue(now + 3_600_000);
+                    return Promise.reject(copyStalled());
+                  },
+                ),
+              });
               expect(result.runnerFault).toBe('cluster');
-              expect(result).not.toHaveProperty('clusterOutage');
+              expect(result.billableMs).toBeGreaterThan(0);
             } finally {
               clock.mockRestore();
             }
@@ -4392,16 +4435,35 @@ describe('ContainerExecutorService', () => {
           }, copyStalled());
           expect(result).toMatchObject({
             interrupted: true,
+            billableMs: 0,
             error: WORKER_INTERRUPTED_ERROR,
           });
           expect(result).not.toHaveProperty('runnerFault');
         });
 
-        it('does not ask Kubernetes for a run that is billed either way', async () => {
+        it('does not ask Kubernetes about a run the user cancelled, which is billed', async () => {
           const read = jest.fn(() => Promise.reject(refused()));
-          const result = await after(read, copyStalled(), undefined, false);
-          expect(result.runnerFault).toBe('cluster');
-          expect(result).not.toHaveProperty('clusterOutage');
+          usePodReads(read);
+          let cancel!: () => void;
+          const result = await run(
+            {
+              startKubernetesCancellationPoller: jest.fn(
+                (_runId, _jobName, onCancelled) => {
+                  cancel = onCancelled;
+                },
+              ),
+              waitForExecutionOutcome: jest.fn(
+                (_pod, _workspace, _timeout, seen) => {
+                  Object.assign(seen, { startedAtMs: Date.now() - 5_000 });
+                  cancel();
+                  return Promise.reject(copyStalled());
+                },
+              ),
+            },
+            { runId: 'run-cancelled' },
+          );
+          expect(result.cancelled).toBe(true);
+          expect(result.billableMs).toBeGreaterThanOrEqual(5_000);
           expect(read).not.toHaveBeenCalled();
         });
 
@@ -4411,18 +4473,22 @@ describe('ContainerExecutorService', () => {
           const result = await run({
             waitForExecutionOutcome: jest.fn(
               (_pod, _workspace, _timeout, seen) => {
-                Object.assign(seen, { startedAtMs: Date.now() });
+                Object.assign(seen, { startedAtMs: Date.now() - 5_000 });
                 for (const key of service['runningJobs'].keys())
                   service['shutdownDeletedRunIds'].add(key);
                 return Promise.reject(copyStalled());
               },
             ),
           });
-          expect(result.interrupted).toBe(true);
+          expect(result).toMatchObject({
+            interrupted: true,
+            started: true,
+            billableMs: 0,
+          });
           expect(read).not.toHaveBeenCalled();
         });
 
-        it('does not charge any run for the time that check takes', async () => {
+        it('does not bill the time that check takes', async () => {
           const now = Date.now();
           const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
           try {
@@ -4436,13 +4502,13 @@ describe('ContainerExecutorService', () => {
           }
         });
 
-        it('does not for files the test itself made too large', async () => {
+        it('is billed when the test itself made its files too large', async () => {
           const result = await after(
             () => Promise.reject(refused()),
             new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR),
           );
           expect(result.runnerFault).toBe('output');
-          expect(result).not.toHaveProperty('clusterOutage');
+          expect(result.billableMs).toBeGreaterThan(0);
         });
       });
 

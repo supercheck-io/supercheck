@@ -196,41 +196,27 @@ describe('execution reservation lease (embedded PostgreSQL)', () => {
     expect(await playwrightUsedMs()).toBe(30_000);
   });
 
-  it('charges a crashed trial run for the time its lease was alive, and frees it for good', async () => {
-    await service.reserve(orgId, 'run-1', 'playwright', 60_000);
+  it('charges nothing for a trial run whose worker crashed, and closes it for good', async () => {
+    await pg.exec(
+      'UPDATE execution_entitlements SET playwright_budget_ms = 60000',
+    );
+    const crashed = await service.reserve(orgId, 'run-1', 'playwright', 60_000);
     await pg.exec(
       "UPDATE execution_reservations SET started_at = now() - interval '20 minutes', lease_expires_at = now() - interval '7 minutes'",
     );
-    await service.reserve(orgId, 'run-2', 'playwright', 60_000);
-    // alive for 3 minutes but only 60 s were reserved
-    expect(await playwrightUsedMs()).toBe(60_000);
-    const [crashed] = (await reservations()).filter(
-      (r) => r.run_id === 'run-1',
-    );
-    expect(crashed.finished_at).not.toBeNull();
-  });
-
-  it("counts a crashed run's charge before granting the next reservation", async () => {
-    await pg.exec(
-      'UPDATE execution_entitlements SET playwright_budget_ms = 100000',
-    );
-    await service.reserve(orgId, 'run-1', 'playwright', 100_000);
-    await pg.exec(
-      "UPDATE execution_reservations SET started_at = now() - interval '20 minutes', lease_expires_at = now() - interval '4 minutes'",
-    ); // alive 11 min, reserved 100 s: charged the full 100 s
+    // The whole allowance is still there.
     await expect(
-      service.reserve(orgId, 'run-2', 'playwright', 100_000),
-    ).rejects.toBeInstanceOf(ExecutionEntitlementError); // nothing is left
-  });
+      service.reserve(orgId, 'run-2', 'playwright', 60_000),
+    ).resolves.toMatchObject({ reservedMs: 60_000 });
+    expect((await reservations())[0]).toMatchObject({
+      run_id: 'run-1',
+      finished_at: expect.anything(),
+    });
 
-  it('charges a crashed run only for the time up to its last renewal, not the trailing lease', async () => {
-    await service.reserve(orgId, 'run-1', 'playwright', 600_000);
-    // started 20 min ago; last renewed 14 min ago, so the lease ran out 9 min ago
-    await pg.exec(
-      "UPDATE execution_reservations SET started_at = now() - interval '20 minutes', lease_expires_at = now() - interval '9 minutes'",
-    );
-    await service.reserve(orgId, 'run-2', 'playwright', 60_000);
-    expect(await playwrightUsedMs()).toBe(6 * 60_000);
+    // A worker that was only cut off for a while can neither go on nor charge.
+    await expect(service.renew(crashed!)).resolves.toBe(false);
+    await service.finish(crashed!, 50_000);
+    expect(await playwrightUsedMs()).toBe(0);
   });
 
   it('prunes finished and long-abandoned reservations, keeping recent ones', async () => {
@@ -331,36 +317,37 @@ describe('execution reservation lease (embedded PostgreSQL)', () => {
     await running;
   });
 
-  it.each([
-    ['a check', 'monitor:1', 0],
-    ['any other run', 'run-1', 1],
-  ])(
-    'charges %s for the time until a shutdown or crash cut it off: %s',
-    async (_name, runId, charged) => {
+  it.each(['playwright', 'k6'] as const)(
+    'charges nothing for a %s run that a shutdown cut off',
+    async (kind) => {
+      await pg.exec(
+        'UPDATE execution_entitlements SET k6_budget_vu_ms = 6000000',
+      );
       let release!: () => void;
       const running = service.run(
         orgId,
-        runId,
-        'playwright',
+        'run-1',
+        kind,
         60_000,
-        async () => {
+        async (reservation) => {
+          if (kind === 'k6')
+            await service.setK6Workload(reservation!, 2, 30_000);
           await new Promise<void>((resolveRun) => (release = resolveRun));
           return { billableMs: 50 };
         },
       );
-      await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+      while (!release)
+        await new Promise((resolveWait) => setTimeout(resolveWait, 10));
       await service.onApplicationShutdown();
       release();
       await running;
-      expect(Math.sign(await playwrightUsedMs())).toBe(charged);
-
-      await pg.exec('UPDATE execution_entitlements SET playwright_used_ms = 0');
-      await service.reserve(orgId, `${runId}-crash`, 'playwright', 60_000);
-      await pg.exec(
-        "UPDATE execution_reservations SET started_at = now() - interval '10 minutes', lease_expires_at = now() - interval '1 second' WHERE finished_at IS NULL",
-      );
-      await service.reserve(orgId, 'next', 'playwright', 60_000);
-      expect(Math.sign(await playwrightUsedMs())).toBe(charged);
+      expect(
+        (
+          await pg.query(
+            'SELECT playwright_used_ms::int AS playwright, k6_used_vu_ms::int AS k6 FROM execution_entitlements',
+          )
+        ).rows,
+      ).toEqual([{ playwright: 0, k6: 0 }]);
     },
   );
 });

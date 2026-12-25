@@ -1808,6 +1808,33 @@ describe('PlaywrightExecutionProcessor', () => {
         ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: false }));
       });
 
+      it('keeps the run time of a test that our own restart cut off, although it is free', async () => {
+        const now = Date.now();
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+        mockExecutionService.runSingleTest.mockImplementation(() => {
+          clock.mockReturnValue(now + 42_500);
+          return Promise.reject(
+            new UnrecoverableError('Interrupted by worker restart'),
+          );
+        });
+        try {
+          await expect(
+            processor.process(createMockJob(mockTestTask)),
+          ).rejects.toThrow('Interrupted by worker restart');
+        } finally {
+          clock.mockRestore();
+        }
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          runId,
+          'failed',
+          '42',
+          'Interrupted by worker restart',
+        );
+        expect(
+          mockUsageTrackerService.completeRunWithUsage,
+        ).not.toHaveBeenCalled();
+      });
+
       it('should not treat regular errors as cancellation', async () => {
         mockExecutionService.runSingleTest.mockRejectedValue(
           new Error('Timeout exceeded'),

@@ -1,4 +1,5 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { attachBillableMs, getBillableMs } from '../../common/billable-ms';
 import { EXECUTION_POD_WAIT_MS } from '../../common/security/container-executor.service';
 import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
 import {
@@ -49,7 +50,6 @@ const trial = (overrides: Record<string, unknown> = {}) => ({
 });
 
 interface Scenario {
-  lapsed?: Array<Record<string, unknown>>;
   stale?: Array<{ runId: string }>;
   org?: typeof paidOrg | typeof trialOrg;
   entitlement?: ReturnType<typeof trial>;
@@ -67,8 +67,6 @@ function build(scenario: Scenario) {
     select: jest
       .fn()
       .mockReturnValueOnce(rows(scenario.org ? [scenario.org] : []))
-      // Reservations whose owner stopped renewing are settled before capacity is counted.
-      .mockReturnValueOnce(rows(scenario.lapsed ?? []))
       .mockReturnValueOnce(rows([scenario.active ?? { count: 0, reserved: 0 }]))
       // Pruning of finished reservations runs after a successful admission.
       .mockReturnValue(rows(scenario.stale ?? [])),
@@ -344,7 +342,8 @@ describe('reserve', () => {
     await expect(
       service.reserve('org', 'run', 'playwright', 5000),
     ).resolves.toMatchObject({ runId: 'run' });
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    // One closes lapsed reservations, one takes over the row.
+    expect(tx.update).toHaveBeenCalledTimes(2);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 
@@ -378,15 +377,15 @@ describe('reserve', () => {
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });
 
-  it("prunes only the reserving organization's rows, so another organization's unbilled crash is not discarded", async () => {
+  it("prunes only the reserving organization's rows, whose lock it holds", async () => {
     const { service, tx } = build({
       org: paidOrg,
       limits: { runningCapacity: 2 },
       stale: [{ runId: 'old-1' }],
     });
     await service.reserve('org', 'run', 'playwright', 5000);
-    // The prune select is the first select after the org lookup, lapsed-lease sweep and active count.
-    const pruneWhere = (tx.select.mock.results[3].value.where as jest.Mock).mock
+    // The prune select is the first select after the org lookup and active count.
+    const pruneWhere = (tx.select.mock.results[2].value.where as jest.Mock).mock
       .calls[0][0];
     const { sql, params } = new PgDialect().sqlToQuery(pruneWhere);
     expect(sql).toContain('"organization_id" = $');
@@ -446,7 +445,8 @@ describe('reserve', () => {
       },
     });
     await service.reserve('org', 'run', 'playwright', 5000);
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    // One closes lapsed reservations, one takes over the row.
+    expect(tx.update).toHaveBeenCalledTimes(2);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 });
@@ -624,7 +624,7 @@ describe('lease renewal', () => {
 
     it('renews on an interval and stops when the run ends', async () => {
       const { service } = buildRenewal([{ runId: 'run' }]);
-      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       const renew = jest.spyOn(service, 'renew').mockResolvedValue(true);
       let finishRun!: (value: { billableMs: number }) => void;
@@ -648,7 +648,7 @@ describe('lease renewal', () => {
 
     it('keeps the run going and logs when a renewal fails or ownership was lost', async () => {
       const { service } = buildRenewal([]);
-      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       const warn = jest
         .spyOn(service['logger'], 'warn')
@@ -670,7 +670,8 @@ describe('lease renewal', () => {
       );
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 2);
       finishRun({ billableMs: 1 });
-      await expect(execution).resolves.toMatchObject({ billableMs: 1 });
+      // Our own outage, so free.
+      await expect(execution).resolves.toMatchObject({ billableMs: 0 });
       // The takeover is now logged as an error (the run is cancelled); only the failed renewal warns.
       expect(warn).toHaveBeenCalledTimes(1);
     });
@@ -681,8 +682,8 @@ describe('lease renewal', () => {
         { update: jest.fn() } as never,
         { abortRun } as never,
       );
-      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
-      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
+      const finish = jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       jest
         .spyOn(service['logger'], 'error')
         .mockImplementation(() => undefined);
@@ -702,7 +703,9 @@ describe('lease renewal', () => {
       expect(abortRun).toHaveBeenCalledTimes(1); // once, not per tick
       expect(abortRun).toHaveBeenCalledWith('run');
       finishRun({ billableMs: 1 });
-      await execution;
+      // Our own outage stopped it, so it is free.
+      await expect(execution).resolves.toEqual({ billableMs: 0 });
+      expect(finish).toHaveBeenCalledWith(expect.anything(), 0);
     });
 
     it('cancels the run when the database cannot be reached for a whole lease', async () => {
@@ -711,8 +714,8 @@ describe('lease renewal', () => {
         { update: jest.fn() } as never,
         { abortRun } as never,
       );
-      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
-      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
+      const finish = jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       jest.spyOn(service['logger'], 'warn').mockImplementation(() => undefined);
       jest
         .spyOn(service['logger'], 'error')
@@ -720,7 +723,7 @@ describe('lease renewal', () => {
       jest
         .spyOn(service, 'renew')
         .mockRejectedValue(new Error('database unavailable'));
-      let finishRun!: (value: { billableMs: number }) => void;
+      let failRun!: (error: Error) => void;
       const execution = service.run(
         'org',
         'run',
@@ -728,7 +731,7 @@ describe('lease renewal', () => {
         60_000,
         () =>
           new Promise<{ billableMs: number }>(
-            (resolve) => (finishRun = resolve),
+            (_resolve, reject) => (failRun = reject),
           ),
       );
       await jest.advanceTimersByTimeAsync(
@@ -737,8 +740,12 @@ describe('lease renewal', () => {
       expect(abortRun).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 2);
       expect(abortRun).toHaveBeenCalledWith('run');
-      finishRun({ billableMs: 1 });
-      await execution;
+      // A single test reports the stop as an error that carries its time.
+      failRun(attachBillableMs(new Error('cancelled'), 1));
+      const error = await execution.catch((caught: unknown) => caught);
+      expect((error as Error).message).toBe('cancelled');
+      expect(getBillableMs(error)).toBe(0);
+      expect(finish).toHaveBeenCalledWith(expect.anything(), 0);
     });
 
     it('does not renew when no reservation applies', async () => {
