@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { headers } from "next/headers";
 import { z } from "zod";
+import { rethrowWithSafeCause } from "@/lib/log-safe-error";
 import { auth } from "@/utils/auth";
 import { ConsentRejectedError, submitConsent } from "@/lib/mcp/auth-api";
 import { isSafeRedirectTarget } from "@/lib/mcp/redirect";
@@ -47,7 +48,7 @@ export async function POST(request: NextRequest) {
   if (crossOrigin) return crossOrigin;
 
   const requestHeaders = await headers();
-  const session = await auth.api.getSession({ headers: requestHeaders });
+  const session = await auth.api.getSession({ headers: requestHeaders }).catch(rethrowWithSafeCause);
   if (!session?.user || !isCredentialOwnerActive(session.user)) return mcpJson({ error: "authentication_required" }, 401);
 
   // A connection authorized while impersonating would belong to the impersonated

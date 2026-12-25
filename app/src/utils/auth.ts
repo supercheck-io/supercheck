@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { safeErrorFields } from "@/lib/log-safe-error";
+import { authLogger } from "@/lib/auth/auth-logger";
 import { loginLockoutBefore, loginLockoutHooks } from "@/lib/security/login-lockout-hooks";
 import { guardProfileUpdate } from "@/lib/security/profile-update-guard";
 import { allowSessionForTwoFactorUser, revokeTrustedDevices, twoFactorAfter, twoFactorBefore } from "@/lib/auth/two-factor";
@@ -158,6 +159,7 @@ async function deliverPasswordResetEmail({
 }
 
 export const auth = betterAuth({
+  logger: authLogger,
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
       await guardProfileUpdate(ctx);

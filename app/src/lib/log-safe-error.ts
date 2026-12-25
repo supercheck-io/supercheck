@@ -36,6 +36,15 @@ export function safeErrorFields(error: unknown): { name: string; code?: string; 
 }
 
 /**
+ * For a failed `auth.api.getSession()`: its cause is the session query with the live token, and callers log what they
+ * catch. Throws the same error with the cause's safe fields instead.
+ */
+export function rethrowWithSafeCause(error: unknown): never {
+  if (error instanceof Error && error.cause) error.cause = safeErrorFields(error.cause);
+  throw error;
+}
+
+/**
  * Pino `err` serializer output made log-safe: drops a failed query's `params` and an AI provider call's request and
  * response, and scrubs parameter values out of the message and stack, through nested errors. Every other field is kept.
  */

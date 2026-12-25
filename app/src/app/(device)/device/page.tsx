@@ -4,6 +4,7 @@ import { isCredentialOwnerActive } from "@/lib/security/credential-owner";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { eq, inArray } from "drizzle-orm";
+import { rethrowWithSafeCause } from "@/lib/log-safe-error";
 import { auth } from "@/utils/auth";
 import { db } from "@/utils/db";
 import { member, organization } from "@/db/schema";
@@ -91,7 +92,7 @@ export default async function DevicePage({
   const formatted = normalized ? formatUserCode(normalized) : undefined;
 
   const requestHeaders = await headers();
-  const session = await auth.api.getSession({ headers: requestHeaders });
+  const session = await auth.api.getSession({ headers: requestHeaders }).catch(rethrowWithSafeCause);
   if (!session?.user || !isCredentialOwnerActive(session.user)) {
     // Hard-coded allowlisted destination; the code is revalidated by buildDeviceReturnPath.
     redirect(`/sign-in?next=${encodeURIComponent(buildDeviceReturnPath(formatted))}`);
