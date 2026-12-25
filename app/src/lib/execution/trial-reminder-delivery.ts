@@ -54,7 +54,7 @@ async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: 
   for (const to of delivery.recipients) {
     const token = signEmailOptOutToken(userIds[to]);
     const email = await renderReminder(delivery, `${appUrl}/email/unsubscribe/${token}`);
-    results.push(await EmailService.getInstance().sendEmail({
+    const result = await EmailService.getInstance().sendEmail({
       to,
       subject: email.subject,
       text: email.text,
@@ -64,7 +64,10 @@ async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: 
         "List-Unsubscribe": `<${appUrl}/api/email/unsubscribe/${token}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    }));
+    });
+    results.push(result);
+    // The others would only wait for the same failure.
+    if (result.serverFailed) break;
   }
   // As above: handled when someone got it or may have, or when nothing failed.
   return results.some((result) => (result.success ? !result.skipped : !result.notDelivered)) || results.every((result) => result.success);

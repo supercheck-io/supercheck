@@ -161,7 +161,7 @@ export async function sendSetupNudges(options: { now?: Date; database?: Database
     for (const { userId, organizationId } of due) {
       let serverFailed = false;
       try {
-        const claimed = await claim(database, kind, userId, organizationId, now, start);
+        const claimed = await claim(database, kind, userId, organizationId, options.now ?? new Date(), start);
         if (!claimed) continue;
         // A render or signing error happens before anything is sent, so it is safe to try again.
         const result = await deliver(kind, claimed).catch(() => ({ success: false, skipped: false, notDelivered: true, serverFailed: false }));

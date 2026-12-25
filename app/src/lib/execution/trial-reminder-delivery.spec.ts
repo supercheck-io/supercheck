@@ -125,6 +125,17 @@ describe("deliverTrialReminder", () => {
     await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
   });
 
+  it("does not try the other people once the mail server has failed", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    mockSendOne.mockClear();
+    mockSendOne.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true });
+    const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
+    const recipients = ["a@example.com", "b@example.com"];
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds: { [recipients[0]]: userId, [recipients[1]]: userId } })).resolves.toBe(false);
+    expect(mockSendOne).toHaveBeenCalledTimes(1);
+    delete process.env.SECRET_ENCRYPTION_KEY;
+  });
+
   it("sends each person their own unsubscribe link and header when the tip carries one", async () => {
     process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
     mockSendOne.mockResolvedValue({ success: true });

@@ -148,6 +148,8 @@ it.each([
 it("sends nothing to someone who opted out, or for a trial from before the start date", async () => {
   const optedOut = await trial(3 * DAY);
   await mockDatabase.insert(schema.emailOptOuts).values({ userId: optedOut.userId });
+  await run();
+  expect(mockSend).not.toHaveBeenCalled();
   process.env.LIFECYCLE_NUDGES_START_AT = new Date(NOW.getTime() - 2.5 * DAY).toISOString();
   await trial(3 * DAY);
   await run();
