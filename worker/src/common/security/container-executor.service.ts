@@ -1368,6 +1368,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         },
         // The egress wait runs before the script; it must not extend script time.
         EGRESS_GUARD_MAX_WAIT_MS,
+        jobEndsAt,
       );
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
       // Kubernetes also stops a started pod when the Job's own deadline passes, which for a limited run can come
@@ -1376,7 +1377,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !killed &&
         !deletedByShutdown &&
         hasStartEvidence(startEvidence) &&
-        (outcome.endedAtMs ?? Date.now()) >= jobEndsAt &&
+        (outcome.missingAtMs ?? outcome.endedAtMs ?? Date.now()) >= jobEndsAt &&
         (outcome.podLost ||
           ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
             outcome.message !== 'OOMKilled'));
@@ -2731,6 +2732,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     startEvidence: ContainerStartEvidence,
     collectArtifacts: () => Promise<void>,
     startAllowanceMs = 0,
+    jobEndsAt = Infinity,
   ): Promise<{
     exitCode: number;
     timedOut: boolean;
@@ -2741,6 +2743,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     message?: string;
     /** When termination was first observed, even if the pod disappears on recheck. */
     endedAtMs?: number;
+    /** A missing pod is evidence of an interruption only before the Job deadline. */
+    missingAtMs?: number;
   }> {
     const startedAt = Date.now();
     // Before the execution container starts, allow for the egress wait. Once it
@@ -2864,28 +2868,44 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         // The mark of a machine shutdown can come after the end of the container. A pod that we delete is not marked.
         if (
           !artifactsCollected &&
+          !timedOut &&
+          !isEvicted(pod) &&
           (terminated.exitCode === 137 || terminated.exitCode === 143) &&
           terminated.reason !== 'OOMKilled' &&
           !pod.metadata?.deletionTimestamp &&
           !hasCondition(pod, 'DisruptionTarget', 'True')
         ) {
-          await this.sleep(POD_STATE_DELAY_MS);
-          try {
-            pod = await this.bounded(
-              this.coreApi!.readNamespacedPod({
-                name: podName,
-                namespace: this.executionNamespace,
-              }),
-            );
-          } catch (error) {
-            if ((error as { code?: unknown })?.code === 404)
-              return {
-                endedAtMs,
-                exitCode: terminated.exitCode,
-                timedOut,
-                podLost: !timedOut,
-                message: 'Pod deleted during execution',
-              };
+          // Probe before the usual delay if it would hide a disappearance behind deadline cleanup.
+          const crossesDeadline =
+            endedAtMs < jobEndsAt &&
+            endedAtMs + POD_STATE_DELAY_MS >= jobEndsAt;
+          for (const delay of crossesDeadline
+            ? [0, POD_STATE_DELAY_MS]
+            : [POD_STATE_DELAY_MS]) {
+            if (delay) await this.sleep(delay);
+            try {
+              pod = await this.bounded(
+                this.coreApi!.readNamespacedPod({
+                  name: podName,
+                  namespace: this.executionNamespace,
+                }),
+              );
+              if (
+                hasCondition(pod, 'DisruptionTarget', 'True') ||
+                isEvicted(pod)
+              )
+                break;
+            } catch (error) {
+              if ((error as { code?: unknown })?.code === 404)
+                return {
+                  endedAtMs,
+                  missingAtMs: Date.now(),
+                  exitCode: terminated.exitCode,
+                  timedOut: false,
+                  podLost: true,
+                  message: 'Pod deleted during execution',
+                };
+            }
           }
         }
         return {

@@ -2102,6 +2102,28 @@ describe('ContainerExecutorService', () => {
       },
     );
 
+    it('checks for a missing pod before the delay would cross the Job deadline', async () => {
+      const now = Date.now();
+      service['coreApi'] = {
+        readNamespacedPod: jest
+          .fn()
+          .mockResolvedValueOnce(ended(137, 'Error'))
+          .mockRejectedValue(gone),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      service['sleep'] = jest.fn().mockResolvedValue(undefined);
+      const outcome = await service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        60_000,
+        { startedAtMs: now - 1000, finishedAtMs: null },
+        jest.fn(),
+        0,
+        now + 3000,
+      );
+      expect(service['sleep']).not.toHaveBeenCalled();
+      expect(outcome.missingAtMs).toBeLessThan(now + 3000);
+    });
+
     it('reports a pod that no longer exists as lost and bills only the time it ran', async () => {
       service['coreApi'] = {
         readNamespacedPod: jest.fn().mockRejectedValue(
@@ -2932,6 +2954,12 @@ describe('ContainerExecutorService', () => {
 
     it.each<[string, object, boolean, object]>([
       ['gone', {}, true, { timedOut: true }],
+      [
+        'first missing after cutoff',
+        { endedAtMs: 1_800_000_016_000, missingAtMs: 1_800_000_019_200 },
+        true,
+        { timedOut: true },
+      ],
       ['killed', { podLost: false, exitCode: 143 }, true, { timedOut: true }],
       [
         'out of memory',
