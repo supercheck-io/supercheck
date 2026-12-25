@@ -62,6 +62,12 @@ describe("safeText", () => {
     for (const scheme of ["Digest", "Bearer", "Basic"]) safeText(`Authorization: ${scheme} ${" ".repeat(3500)}!`);
     expect(Date.now() - started).toBeLessThan(200);
   });
+  it("stays fast on a long run of short words", () => {
+    const started = Date.now();
+    safeText("a-".repeat(32_000));
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(safeText("see x-http://user:pass-word@host")).not.toContain("pass-word");
+  });
   it("truncates long text", () => {
     expect(safeText("x".repeat(5000))!.endsWith("[truncated]")).toBe(true);
   });

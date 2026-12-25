@@ -71,12 +71,6 @@ jest.mock("@/lib/ai/run-artifact", () => ({
 jest.mock("@/lib/ai/ai-credit-reservation", () => ({
   reserveAICredit: jest.fn(),
 }));
-jest.mock("@/lib/html-report-parser", () => ({
-  HTMLReportParser: {
-    parseHTMLReport: jest.fn(),
-    convertErrorsToMarkdownFormat: jest.fn(),
-  },
-}));
 jest.mock("@/lib/session", () => ({ getActiveOrganization: jest.fn() }));
 jest.mock("@/lib/session-security", () => ({
   getClientIP: jest.fn(() => "127.0.0.1"),

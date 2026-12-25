@@ -42,6 +42,10 @@ interface FixDecision {
   warningMessage?: string;
 }
 
+// A test script writes the lines read here. A pattern such as /element.*is.*not.*clickable/ takes seconds on a line of a
+// few thousand characters, so patterns only see the start of each line.
+const MAX_MATCHED_CHARS = 500;
+
 export class PlaywrightMarkdownParser {
   private static readonly ERROR_CLASSIFICATIONS: Record<
     FailureCategory,
@@ -289,6 +293,7 @@ export class PlaywrightMarkdownParser {
         // Look for error indicators (expanded for Playwright)
         const errorLines = lines.filter((line) => {
           const lowerLine = line.toLowerCase();
+          const start = line.slice(0, MAX_MATCHED_CHARS);
           return (
             lowerLine.includes("error:") ||
             lowerLine.includes("failed:") ||
@@ -313,21 +318,25 @@ export class PlaywrightMarkdownParser {
             lowerLine.includes("toEqual") ||
             lowerLine.includes("toContain") ||
             (line.includes("✓") && line.includes("[failed]")) ||
-            /test.*failed/i.test(line) ||
-            /expect.*to/i.test(line) ||
-            /Expected.*but received/i.test(line) ||
-            /Expected.*Received/i.test(line) ||
+            /test.*failed/i.test(start) ||
+            /expect.*to/i.test(start) ||
+            /Expected.*but received/i.test(start) ||
+            /Expected.*Received/i.test(start) ||
             /Call log:/i.test(line) ||
             (/^\s*- /i.test(line) &&
               (lowerLine.includes("expected") || lowerLine.includes("actual")))
           );
         });
 
+        if (errorLines.length === 0) continue;
+        const location = this.extractLocation(lines) || "Unknown";
+        const stackTrace = this.extractStackTrace(section);
+
         for (const errorLine of errorLines) {
           const error: MarkdownError = {
             message: errorLine.trim(),
-            location: this.extractLocation(section) || "Unknown",
-            stackTrace: this.extractStackTrace(section),
+            location,
+            stackTrace,
             classification: this.classifyError(errorLine),
           };
 
@@ -377,9 +386,12 @@ export class PlaywrightMarkdownParser {
     return errors;
   }
 
-  private static extractLocation(section: string): string | undefined {
-    const locationMatch = section.match(/at (.*?):\d+:\d+/);
-    return locationMatch ? locationMatch[1] : undefined;
+  private static extractLocation(lines: string[]): string | undefined {
+    for (const line of lines) {
+      const locationMatch = line.slice(0, MAX_MATCHED_CHARS).match(/at (.*?):\d+:\d+/);
+      if (locationMatch) return locationMatch[1];
+    }
+    return undefined;
   }
 
   private static extractStackTrace(section: string): string | undefined {
@@ -391,6 +403,7 @@ export class PlaywrightMarkdownParser {
 
   private static classifyError(errorMessage: string): ErrorClassification {
     const lowerMessage = errorMessage.toLowerCase();
+    const start = errorMessage.slice(0, MAX_MATCHED_CHARS);
 
     // Score each classification
     const scores: Array<{
@@ -410,7 +423,7 @@ export class PlaywrightMarkdownParser {
 
       // Pattern matching (higher weight)
       for (const pattern of classification.patterns) {
-        if (pattern.test(errorMessage)) {
+        if (pattern.test(start)) {
           score += 3;
         }
       }

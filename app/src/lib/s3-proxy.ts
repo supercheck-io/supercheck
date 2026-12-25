@@ -295,25 +295,37 @@ export function getS3StreamingClient(): S3Client {
   return streamClient;
 }
 
+// A test script decides how large its run's files are, and one process serves every organization.
+const MAX_TEXT_FILE_BYTES = 5 * 1024 * 1024;
+
 /**
  * Fetch an object from S3/MinIO and return its content as a string
  * @param bucket - S3 bucket name
  * @param key - S3 object key
- * @returns The file content as a string, or null if the file doesn't exist or an error occurs
+ * @param range - HTTP byte range, when only a part of the file is needed
+ * @returns The file content as a string, or null if the file doesn't exist, is larger than 5 MB or an error occurs
  */
 export async function getS3FileContent(
   bucket: string,
-  key: string
+  key: string,
+  range?: string
 ): Promise<string | null> {
   try {
     const command = new GetObjectCommand({
       Bucket: bucket,
       Key: key,
+      ...(range && { Range: range }),
     });
 
     const response = await s3Client.send(command);
 
     if (!response.Body) {
+      return null;
+    }
+
+    if ((response.ContentLength ?? 0) > MAX_TEXT_FILE_BYTES) {
+      console.warn("[S3 Proxy] File too large to read:", `${bucket}/${key}`, response.ContentLength);
+      (response.Body as { destroy?: () => void }).destroy?.();
       return null;
     }
 

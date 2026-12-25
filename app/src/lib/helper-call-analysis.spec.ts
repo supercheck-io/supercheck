@@ -10,3 +10,18 @@ describe("hasUnboundHelperCall globalThis", () => {
     ).toBe(false);
   });
 });
+
+describe("hasUnboundHelperCall in a script that does not parse", () => {
+  it.each([
+    ["imports that are never closed", "import { a ".repeat(20_000)],
+    ["one long import without a module", `import { ${"getFile ".repeat(20_000)}}`],
+  ])("stays fast on %s", (_name, script) => {
+    const start = performance.now();
+    hasUnboundHelperCall(script, "getFile");
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+  it("ignores a call to an imported function", () => {
+    const script = "import {\n  a,\n  getFile as getFile\n} from 'x';\nconst n: string = getFile('k');";
+    expect(hasUnboundHelperCall(script, "getFile")).toBe(false);
+  });
+});

@@ -32,6 +32,12 @@ interface K6ErrorClassification {
   severity: "low" | "medium" | "high" | "critical";
 }
 
+// A test script writes the text these parsers read, so it is bounded: a pattern such as /threshold.*failed/ takes
+// time that grows with the square of the line's length.
+const MAX_MATCHED_CHARS = 500;
+const MAX_NAME_CHARS = 300;
+const MAX_ERRORS = 1_000;
+
 export class K6ErrorClassifier {
   private static readonly classifications: Record<K6FailureCategory, K6ErrorClassification> = {
     [K6FailureCategory.SCRIPT_ERRORS]: {
@@ -250,6 +256,7 @@ export class K6ErrorClassifier {
    */
   static classifyError(errorMessage: string): K6ErrorClassification {
     const lowerMessage = errorMessage.toLowerCase();
+    const start = errorMessage.slice(0, MAX_MATCHED_CHARS);
 
     for (const classification of Object.values(this.classifications)) {
       // Check keyword matches
@@ -259,7 +266,7 @@ export class K6ErrorClassifier {
 
       // Check pattern matches
       const patternMatch = classification.patterns.some((pattern) =>
-        pattern.test(errorMessage)
+        pattern.test(start)
       );
 
       if (keywordMatch || patternMatch) {
@@ -271,24 +278,22 @@ export class K6ErrorClassifier {
   }
 }
 
+type K6ParsedError = {
+  message: string;
+  location: string;
+  classification?: K6ErrorClassification;
+};
+
 export class K6LogParser {
   /**
    * Parse K6 console log for errors
    */
-  static parseConsoleLog(logContent: string): Array<{
-    message: string;
-    location: string;
-    classification?: K6ErrorClassification;
-  }> {
-    const errors: Array<{
-      message: string;
-      location: string;
-      classification?: K6ErrorClassification;
-    }> = [];
+  static parseConsoleLog(logContent: string): K6ParsedError[] {
+    const errors: K6ParsedError[] = [];
 
     const lines = logContent.split("\n");
 
-    for (let i = 0; i < lines.length; i++) {
+    for (let i = 0; i < lines.length && errors.length < MAX_ERRORS; i++) {
       const line = lines[i];
 
       // Look for error indicators
@@ -315,16 +320,14 @@ export class K6LogParser {
   /**
    * Parse K6 summary.json for threshold failures
    */
-  static parseSummaryJSON(summaryContent: string): Array<{
-    message: string;
-    location: string;
-    classification?: K6ErrorClassification;
-  }> {
-    const errors: Array<{
-      message: string;
-      location: string;
-      classification?: K6ErrorClassification;
-    }> = [];
+  static parseSummaryJSON(summaryContent: string): K6ParsedError[] {
+    const errors: K6ParsedError[] = [];
+
+    const add = (message: string, location: string) => {
+      if (errors.length >= MAX_ERRORS) return;
+      errors.push({ message, location, classification: K6ErrorClassifier.classifyError(message) });
+    };
+    const short = (name: unknown) => String(name).slice(0, MAX_NAME_CHARS);
 
     try {
       const summary = JSON.parse(summaryContent);
@@ -336,14 +339,7 @@ export class K6LogParser {
           if (metric.thresholds) {
             for (const [thresholdName, thresholdData] of Object.entries(metric.thresholds)) {
               if (!thresholdData.ok) {
-                const message = `Threshold failed: ${metricName} - ${thresholdName}`;
-                const classification = K6ErrorClassifier.classifyError(message);
-
-                errors.push({
-                  message,
-                  location: "threshold",
-                  classification,
-                });
+                add(`Threshold failed: ${short(metricName)} - ${short(thresholdName)}`, "threshold");
               }
             }
           }
@@ -354,14 +350,7 @@ export class K6LogParser {
       if (summary.root_group && summary.root_group.checks) {
         for (const check of summary.root_group.checks) {
           if (check.fails && check.fails > 0) {
-            const message = `Check failed: ${check.name} (${check.fails} failures)`;
-            const classification = K6ErrorClassifier.classifyError(message);
-
-            errors.push({
-              message,
-              location: "check",
-              classification,
-            });
+            add(`Check failed: ${short(check.name)} (${check.fails} failures)`, "check");
           }
         }
       }

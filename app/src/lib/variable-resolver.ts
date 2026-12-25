@@ -123,6 +123,53 @@ export async function resolveProjectVariables(
   }
 }
 
+// The text of a string from its opening quote, without the closing one. Only a template literal may span lines.
+const STRING_TEXT: Record<string, RegExp> = {
+  '"': /"(?:\\.|[^"\\\n])*/y,
+  "'": /'(?:\\.|[^'\\\n])*/y,
+  "`": /`(?:\\.|[^`\\])*/y,
+};
+
+/**
+ * Replaces JS comments with a space and keeps string literals. An unclosed quote or comment is plain text; how far it
+ * was searched is remembered, so a script full of them is still read once.
+ */
+function dropComments(script: string): string {
+  const searchedTo: Record<string, number> = {};
+  const token = /["'`]|\/[/*]/g;
+  let result = "";
+  let copiedTo = 0;
+  for (let match = token.exec(script); match; match = token.exec(script)) {
+    const start = match.index;
+    const kind = match[0];
+    let end: number;
+    if (kind === "//") {
+      const newline = script.indexOf("\n", start);
+      end = newline < 0 ? script.length : newline;
+    } else {
+      token.lastIndex = start + 1;
+      if (start < (searchedTo[kind] ?? 0)) continue;
+      if (kind === "/*") {
+        end = script.indexOf("*/", start + 2) + 2;
+        if (end < 2) {
+          searchedTo[kind] = script.length;
+          continue;
+        }
+      } else {
+        const text = STRING_TEXT[kind];
+        text.lastIndex = start;
+        text.exec(script);
+        if (script[text.lastIndex] === kind) token.lastIndex = text.lastIndex + 1;
+        else searchedTo[kind] = text.lastIndex;
+        continue;
+      }
+    }
+    result += `${script.slice(copiedTo, start)} `;
+    copiedTo = token.lastIndex = end;
+  }
+  return result + script.slice(copiedTo);
+}
+
 /**
  * Parse script to find variable helper calls and extract variable names.
  * This is used for validation and optimization
@@ -133,12 +180,9 @@ export function extractVariableNames(script: string): string[] {
   } catch {
     // Not plain JavaScript (for example TypeScript syntax): fall back to the regex scan below.
   }
-  const variableNames: string[] = [];
-  // Drop JS comments (keeping string literals) so commented-out helper calls are not counted.
-  script = script.replace(
-    /("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-    (_m, str: string | undefined) => str ?? " ",
-  );
+  const variableNames = new Set<string>();
+  // Commented-out helper calls are not counted.
+  script = dropComments(script);
 
   // Match standalone helper calls only, not methods like fs.readFile().
   const regex =
@@ -146,13 +190,10 @@ export function extractVariableNames(script: string): string[] {
   let match;
 
   while ((match = regex.exec(script)) !== null) {
-    const variableName = match[1];
-    if (!variableNames.includes(variableName)) {
-      variableNames.push(variableName);
-    }
+    variableNames.add(match[1]);
   }
 
-  return variableNames;
+  return [...variableNames];
 }
 
 /**

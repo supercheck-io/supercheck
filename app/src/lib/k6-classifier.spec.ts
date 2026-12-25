@@ -133,6 +133,32 @@ describe("K6LogParser.parseSummaryJSON", () => {
   });
 });
 
+describe("k6 text written by a test script", () => {
+  const elapsed = (run: () => unknown) => {
+    const start = performance.now();
+    run();
+    return performance.now() - start;
+  };
+
+  it("stays fast on one long line", () => {
+    expect(elapsed(() => K6LogParser.parseConsoleLog("ERRO " + "undefined ".repeat(50_000)))).toBeLessThan(1_000);
+  });
+
+  it("stops at 1,000 errors", () => {
+    expect(K6LogParser.parseConsoleLog("failed\n".repeat(5_000))).toHaveLength(1_000);
+    const checks = Array.from({ length: 5_000 }, () => ({ name: "c", fails: 1 }));
+    expect(K6LogParser.parseSummaryJSON(JSON.stringify({ root_group: { checks } }))).toHaveLength(1_000);
+  });
+
+  it("shortens a very long threshold, metric or check name", () => {
+    const name = "n".repeat(100_000);
+    const summary = { metrics: { [name]: { thresholds: { [name]: { ok: false } } } }, root_group: { checks: [{ name, fails: 2 }] } };
+    for (const error of K6LogParser.parseSummaryJSON(JSON.stringify(summary))) {
+      expect(error.message.length).toBeLessThan(1_000);
+    }
+  });
+});
+
 describe("K6FixDecisionEngine.shouldAttemptFix", () => {
   const error = (message: string) => ({
     message,

@@ -547,4 +547,28 @@ describe('AI Classifier', () => {
       expect(assertionError?.classification?.severity).toBe('low');
     });
   });
+
+  describe('text written by a test script', () => {
+    const elapsed = (markdown: string) => {
+      const start = performance.now();
+      PlaywrightMarkdownParser.parseMarkdownForErrors(markdown);
+      return performance.now() - start;
+    };
+
+    it.each([
+      ['one long line', 'element is not '.repeat(400)],
+      ['many error lines next to a line that looks like a location', 'error:\n'.repeat(7_000) + 'at '.repeat(16_000)],
+    ])('stays fast on %s', (_name, markdown) => {
+      expect(elapsed(markdown)).toBeLessThan(2_000);
+    });
+
+    it('still finds the category, place and stack of an ordinary error', () => {
+      const [error] = PlaywrightMarkdownParser.parseMarkdownForErrors(
+        '# Error\nError: locator.click: element not visible\n    at login (/work/a.spec.ts:12:7)\nCall stack:\n  first\n  second\n',
+      );
+      expect(error.classification?.category).toBe(FailureCategory.SELECTOR_ISSUES);
+      expect(error.location).toBe('login (/work/a.spec.ts');
+      expect(error.stackTrace).toBe('first\n  second');
+    });
+  });
 });

@@ -140,6 +140,15 @@ describe("evidence id lists in text", () => {
     expect(stripEvidenceIdLists(`ok (see [Log ID: ${E1}](#)) end`)).toBe("ok (see) end");
     expect(stripEvidenceIdLists("See [the runbook](https://example.com/runbook).")).toBe("See [the runbook](https://example.com/runbook).");
   });
+
+  it("strips ids separated by spaces, commas or semicolons, and stays fast on a list that is never closed", () => {
+    expect(stripEvidenceIdLists(`Seen ( ${E1} ${E1}, ${E1} ;${E1}; ).`)).toBe("Seen.");
+    const open = `Seen [${Array(27).fill(E1).join(" ")} and more`;
+    const start = performance.now();
+    expect(stripEvidenceIdLists(open)).toBe(open);
+    expect(stripEvidenceIdLists(`a${" ".repeat(50_000)}b`)).toBe("a b");
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });
 
 describe("finding notifications", () => {

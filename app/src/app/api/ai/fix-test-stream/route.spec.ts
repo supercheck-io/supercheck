@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock("@/lib/ai/ai-security", () => ({ AISecurityService: { validateInputs: jest.fn((body) => body) }, AuthService: { validateUserAccess: jest.fn(), canAccessTestReport: jest.fn(), checkRateLimit: jest.fn() } }));
 jest.mock("@/lib/ai/ai-streaming-service", () => ({ AIStreamingService: { generateStreamingResponse: jest.fn() } }));
-jest.mock("@/lib/ai/ai-prompts", () => ({ AIPromptBuilder: { buildK6FixPrompt: jest.fn(() => "prompt"), generateGuidanceMessage: jest.fn(() => "Retry after the report is ready") } }));
+jest.mock("@/lib/ai/ai-prompts", () => ({ AIPromptBuilder: { buildK6FixPrompt: jest.fn(() => "prompt"), buildBasicFixPrompt: jest.fn(() => "basic prompt"), buildMarkdownContextPrompt: jest.fn(() => "context prompt"), generateGuidanceMessage: jest.fn(() => "Retry after the report is ready") } }));
 jest.mock("@/lib/ai/ai-service", () => ({ AIFixService: { generateScriptFix: jest.fn() } }));
 jest.mock("@/lib/session", () => ({ getActiveOrganization: jest.fn() }));
 jest.mock("@/lib/services/usage-tracker", () => ({ usageTracker: { consumeAICredit: jest.fn(), refundAICredit: jest.fn() } }));
@@ -16,7 +16,9 @@ jest.mock("@aws-sdk/client-s3", () => {
 import { NextRequest } from "next/server";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
+import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
 import { AuthService } from "@/lib/ai/ai-security";
+import { AIFixService } from "@/lib/ai/ai-service";
 import { AIStreamingService } from "@/lib/ai/ai-streaming-service";
 import { getActiveOrganization } from "@/lib/session";
 import { usageTracker } from "@/lib/services/usage-tracker";
@@ -77,9 +79,52 @@ describe("streaming AI Fix artifact access", () => {
     expect(new PgDialect().sqlToQuery(ordering[0]).sql).toContain('"created_at" desc');
     const { __send: send } = jest.requireMock("@aws-sdk/client-s3") as { __send: jest.Mock };
     expect(send.mock.calls.map(([command]) => command.input)).toEqual([
-      { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/console.log" },
+      { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/console.log", Range: "bytes=-500000" },
       { Bucket: jobId ? process.env.S3_K6_JOB_BUCKET_NAME || "k6-job-artifacts" : process.env.S3_K6_TEST_BUCKET_NAME || "k6-test-artifacts", Key: "latest-run-id/report/summary.json" },
     ]);
+  });
+  describe("without a markdown report", () => {
+    const browserFix = (post: typeof POST) => post(new NextRequest("http://localhost/api/ai/fix-test", { method: "POST",
+      body: JSON.stringify({ testId: "saved-test-id", testType: "browser", failedScript: "test('example', async () => {})" }) }));
+    const { __send: send } = jest.requireMock("@aws-sdk/client-s3") as { __send: jest.Mock };
+    const reads = () => send.mock.calls.map(([command]) => command.input).filter(Boolean);
+    const serve = (files: Record<string, { text: string; size?: number }>) => {
+      send.mockImplementation(async (command: { input?: { Key: string } }) => {
+        if (!command.input) return {};
+        const file = files[command.input.Key.replace("latest-run-id/report/", "")];
+        if (!file) throw new Error("NoSuchKey");
+        return { ContentLength: file.size ?? file.text.length, Body: { transformToByteArray: async () => new TextEncoder().encode(file.text) } };
+      });
+    };
+    afterEach(() => { send.mockImplementation(async () => ({})); });
+
+    it("tells the model about the failures in results.json, without reading the HTML report", async () => {
+      const failure = { status: "failed", error: { message: "expect(received).toBe(expected)", stack: "at a.spec.ts:3:1" } };
+      serve({ "results.json": { text: JSON.stringify({ suites: [{ title: "a.spec.ts", specs: [{ title: "adds", tests: [{ results: [failure] }] }] }] }) }, "index.html": { text: "<html></html>" } });
+      expect((await browserFix(POST)).status).toBe(200);
+      const { markdownContent } = jest.mocked(AIPromptBuilder.buildMarkdownContextPrompt).mock.calls[0][0];
+      expect(markdownContent).toContain("a.spec.ts > adds");
+      expect(markdownContent).toContain("expect(received).toBe(expected)");
+      expect(markdownContent).toContain("at a.spec.ts:3:1");
+      expect(reads().map(({ Key }) => Key)).toEqual(["latest-run-id/report/results.json"]);
+    });
+
+    it("keeps the text it builds small when a run reports huge failures", async () => {
+      const failure = { status: "failed", error: { message: "x".repeat(20_000), stack: "y".repeat(20_000) } };
+      serve({ "results.json": { text: JSON.stringify({ suites: [{ title: "z".repeat(20_000), specs: [{ tests: [{ results: Array(100).fill(failure) }] }] }] }) } });
+      expect((await browserFix(POST)).status).toBe(200);
+      const { markdownContent } = jest.mocked(AIPromptBuilder.buildMarkdownContextPrompt).mock.calls[0][0];
+      expect(markdownContent.length).toBeLessThan(1_000_000);
+    });
+
+    it.each([["streaming", POST], ["regular", fixTest]] as const)("starts the %s fix from the script alone when only the HTML report can be used", async (_name, post) => {
+      jest.mocked(AIFixService.generateScriptFix).mockResolvedValue({ fixedScript: "", explanation: "", usage: {} } as never);
+      serve({ "results.json": { text: "{}", size: 6 * 1024 * 1024 }, "index.html": { text: "<" } });
+      await browserFix(post);
+      expect(AIPromptBuilder.buildBasicFixPrompt).toHaveBeenCalledTimes(1);
+      expect(AIPromptBuilder.buildMarkdownContextPrompt).not.toHaveBeenCalled();
+      expect(reads().find(({ Key }) => Key.endsWith("index.html"))).toMatchObject({ Range: "bytes=0-0" });
+    });
   });
   it.each([["streaming", POST], ["regular", fixTest]] as const)("returns 400, not 500, for malformed or invalid %s fix input", async (_name, post) => {
     jest.mocked(jest.requireMock("@/lib/ai/ai-security").AISecurityService.validateInputs).mockImplementationOnce(() => { throw new Error("Invalid failedScript parameter"); });

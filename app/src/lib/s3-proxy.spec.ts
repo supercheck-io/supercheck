@@ -5,7 +5,7 @@ jest.mock("@aws-sdk/client-s3", () => ({
   GetObjectCommand: jest.fn((input) => ({ input })),
 }));
 
-import { fetchFromS3 } from "./s3-proxy";
+import { fetchFromS3, getS3FileContent } from "./s3-proxy";
 
 const body = (text: string) => ({
   transformToWebStream: () => new Response(text).body,
@@ -54,5 +54,36 @@ describe("fetchFromS3", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     mockSend.mockRejectedValue(Object.assign(new Error("bad"), { name: "InvalidRange" }));
     expect((await fetchFromS3("b", "k", { range: "bytes=99-" })).status).toBe(416);
+  });
+});
+
+describe("getS3FileContent", () => {
+  const file = (text: string, extra = {}) => ({
+    Body: { transformToByteArray: async () => new TextEncoder().encode(text), destroy: jest.fn() },
+    ContentLength: text.length,
+    ...extra,
+  });
+  beforeEach(() => jest.clearAllMocks());
+
+  it("returns the text of a file", async () => {
+    mockSend.mockResolvedValue(file("hello"));
+    expect(await getS3FileContent("b", "k")).toBe("hello");
+  });
+
+  it("asks only for the part the caller needs", async () => {
+    mockSend.mockResolvedValue(file("end of the log"));
+    expect(await getS3FileContent("b", "k", "bytes=-14")).toBe("end of the log");
+    expect(mockSend.mock.calls[0][0].input).toEqual({ Bucket: "b", Key: "k", Range: "bytes=-14" });
+  });
+
+  it("does not load a file over 5 MB, and closes the download", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const large = file("x", { ContentLength: 5 * 1024 * 1024 + 1 });
+    const read = jest.spyOn(large.Body, "transformToByteArray");
+    mockSend.mockResolvedValue(large);
+    expect(await getS3FileContent("b", "k")).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+    expect(large.Body.destroy).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

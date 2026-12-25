@@ -34,15 +34,16 @@ export interface ScriptTypeValidationResult {
  * - Non-k6 scripts MUST NOT have type "performance"
  * - Scripts importing '@supercheck/agent-test' MUST have type "agent" (one-directional)
  */
-const AGENT_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"`]@supercheck\/agent-test['"`]/;
+const AGENT_IMPORT = /(?:\bfrom|\bimport|\brequire)\s*(?:\(\s*)?['"`]@supercheck\/agent-test['"`]/;
 
 /** True when the script loads @supercheck/agent-test at runtime; comments and `import type` don't count. */
 export function importsAgentTest(script: string): boolean {
-  const code = script
-    .replace(/\/\*[\s\S]*?\*\//g, "")
+  // Past the last "*/" no comment is closed, and looking for its end from every "/*" takes minutes on a long script.
+  const lastCommentEnd = script.lastIndexOf("*/") + 2;
+  const code = (script.slice(0, lastCommentEnd).replace(/\/\*[\s\S]*?\*\//g, "") + script.slice(lastCommentEnd))
     .replace(/(^|[^:])\/\/.*$/gm, "$1")
     // Up to the type import's own module string only: semicolonless code must not swallow the next import.
-    .replace(/\bimport\s+type\b[^'"`]*['"`][^'"`]*['"`]/g, "");
+    .replace(/\bimport\s+type\b(?:(?!\bimport\s+type\b)[^'"`])*['"`][^'"`]*['"`]/g, "");
   return AGENT_IMPORT.test(code);
 }
 

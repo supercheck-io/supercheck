@@ -37,6 +37,19 @@ describe('InputSanitizer', () => {
       });
     });
 
+    it.each([
+      ['blanks', ' '.repeat(99_000) + 'x', 'x'],
+      ['blanks between words', 'a' + ' '.repeat(99_000) + 'b', 'a' + ' '.repeat(99_000) + 'b'],
+      ['tags that are never closed', '<script '.repeat(12_000), '<script '.repeat(12_000).trim()],
+      ['opened tags without an end', '<script>'.repeat(12_000), ''],
+      ['expressions that are never closed', '${'.repeat(49_000), '${'.repeat(49_000)],
+      ['calls that are never closed', 'expression('.repeat(9_000), 'expression('.repeat(9_000)],
+    ])('stays fast on %s', (_name, input, expected) => {
+      const start = performance.now();
+      expect(sanitizeString(input)).toBe(expected);
+      expect(performance.now() - start).toBeLessThan(500);
+    });
+
     describe('XSS prevention - script tags', () => {
       it('should remove script tags with content', () => {
         // Script tags are the most common XSS vector
