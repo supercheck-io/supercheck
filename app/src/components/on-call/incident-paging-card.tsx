@@ -86,7 +86,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
           <ol className="space-y-1.5 text-sm">
             {(all ? pages : pages.slice(-SHOWN)).map((page) => (
               <li key={page.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                <span className="tabular-nums text-muted-foreground">{formatTimestamp(page.sentAt ?? page.at)}</span>
+                <span className="tabular-nums text-muted-foreground max-sm:basis-full">{formatTimestamp(page.sentAt ?? page.at)}</span>
                 <span className="min-w-0 truncate font-medium">{paged(page, currentUserId)}</span>
                 <span className="text-muted-foreground">{methodText(page)}</span>
                 <PageStatus page={page} />

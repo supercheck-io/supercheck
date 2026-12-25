@@ -65,7 +65,7 @@ export function CoverDialog({ schedule, onClose }: { schedule: Schedule; onClose
               <Input id="cover-until" type="datetime-local" value={until} onChange={(event) => setUntil(event.target.value)} />
             </div>
           </div>
-          <DialogFooter className="items-center">
+          <DialogFooter className="sm:items-center">
             {blocker && <p id="cover-blocker" className="text-xs text-muted-foreground sm:mr-auto">{blocker}</p>}
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
             <Button type="submit" disabled={pending || Boolean(blocker)} aria-describedby={blocker ? "cover-blocker" : undefined}>{pending && <Loader2 className="h-4 w-4 animate-spin" />}Add cover</Button>

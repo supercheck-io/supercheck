@@ -4,14 +4,18 @@ import { formatDuration } from "@/components/maintenance/format";
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const weekdayOptions = [1, 2, 3, 4, 5, 6, 0].map((day) => ({ value: String(day), label: WEEKDAYS[day]! }));
 
-const DAY = 86_400_000;
+const TIME = { weekday: "short", hour: "numeric", minute: "2-digit" } as const;
+const DATE_TIME = { ...TIME, day: "numeric", month: "short" } as const;
 
-/** "Mon 09:00" within the next six days, else "Mon, 4 Jan, 09:00": a bare weekday further away would be ambiguous. In the viewer's time zone. */
+/** "Mon 9:00 AM" within the next six days, else with the date: a bare weekday further away would be ambiguous. In the viewer's time zone. */
 export function shiftTime(value: string, now = Date.now()): string {
   const at = new Date(value);
-  const time = { weekday: "short", hour: "2-digit", minute: "2-digit" } as const;
-  return at.toLocaleString(undefined, Math.abs(at.getTime() - now) < 6 * DAY ? time : { ...time, day: "numeric", month: "short" });
+  return at.toLocaleString(undefined, Math.abs(at.getTime() - now) < 6 * 86_400_000 ? TIME : DATE_TIME);
 }
+
+/** Always with dates: a weekly shift starts and ends on the same weekday. */
+export const shiftRange = ({ startsAt, endsAt }: { startsAt: string; endsAt: string }) =>
+  `${new Date(startsAt).toLocaleString(undefined, DATE_TIME)} to ${new Date(endsAt).toLocaleString(undefined, DATE_TIME)}`;
 
 /** "Changes weekly, Monday 09:00 (Europe/Berlin)". */
 export const rotationText = (schedule: Pick<Schedule, "rotation" | "handoffTime" | "handoffWeekday" | "timezone">) =>

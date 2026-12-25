@@ -65,10 +65,10 @@ export function PageLogPanel({ header }: Pick<PanelProps, "header">) {
             <section aria-labelledby="oc-stats" className="space-y-2">
               <h2 id="oc-stats" className="text-sm font-semibold">Last 30 days</h2>
               <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                <Metric label="Typical time to acknowledge" title="Half of the paged incidents were acknowledged faster than this">{stats.medianAcknowledgeMinutes === null ? "-" : stats.medianAcknowledgeMinutes < 1 ? "<1 min" : `${Math.round(stats.medianAcknowledgeMinutes)} min`}</Metric>
-                <Metric label="Paged incidents acknowledged">{stats.acknowledged}</Metric>
-                <Metric label="Pages sent to people">{stats.people.reduce((sum, person) => sum + person.pages, 0)}</Metric>
-                <Metric label="Of those at night" title="22:00 to 07:00 in the schedule's time zone">{stats.people.reduce((sum, person) => sum + person.nightPages, 0)}</Metric>
+                <Metric label="Time to acknowledge" title="Half of the paged incidents were acknowledged faster than this">{stats.medianAcknowledgeMinutes === null ? "-" : stats.medianAcknowledgeMinutes < 1 ? "<1 min" : `${Math.round(stats.medianAcknowledgeMinutes)} min`}</Metric>
+                <Metric label="Acknowledged" title="Paged incidents that someone acknowledged">{stats.acknowledged}</Metric>
+                <Metric label="Pages sent" title="To people, not channels">{stats.people.reduce((sum, person) => sum + person.pages, 0)}</Metric>
+                <Metric label="At night" title="22:00 to 07:00 in the schedule's time zone">{stats.people.reduce((sum, person) => sum + person.nightPages, 0)}</Metric>
               </dl>
               {stats.people.length > 0 && (
                 <p className="text-sm text-muted-foreground">

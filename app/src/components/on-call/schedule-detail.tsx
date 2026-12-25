@@ -7,7 +7,7 @@ import { ChevronLeft, Pencil, Trash2, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
-import { personName, rotationText, shiftTime } from "@/components/on-call/format";
+import { personName, rotationText, shiftRange, shiftTime } from "@/components/on-call/format";
 import { PanelState } from "@/components/on-call/panel-state";
 import { ScheduleForm } from "@/components/on-call/schedule-form";
 import { ShiftPerson } from "@/components/on-call/schedules-panel";
@@ -49,10 +49,10 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
           <section aria-labelledby="oc-now" className="rounded-lg border p-4">
             <h2 id="oc-now" className="text-sm font-semibold">On call now</h2>
             {schedule.onCallNow ? (
-              <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-medium">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-medium">
                 <ShiftPerson shift={schedule.onCallNow} currentUserId={currentUserId} />
                 <span className="text-sm font-normal text-muted-foreground">until {shiftTime(schedule.onCallNow.endsAt)}</span>
-              </p>
+              </div>
             ) : <p className="mt-2 text-sm text-muted-foreground">Nobody. Add people to this schedule, or add cover.</p>}
             {schedule.members.length > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">Order: {schedule.members.map((member) => personName(member, currentUserId)).join(", then ")}</p>
@@ -65,7 +65,7 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
               <ul className="divide-y rounded-lg border">
                 {schedule.covers.map((cover) => (
                   <li key={cover.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                    <span className="min-w-0 flex-1"><span className="font-medium">{personName(cover.person, currentUserId)}</span> <span className="tabular-nums text-muted-foreground">{shiftTime(cover.startsAt)} to {shiftTime(cover.endsAt)}</span></span>
+                    <span className="min-w-0 flex-1"><span className="font-medium">{personName(cover.person, currentUserId)}</span> <span className="tabular-nums text-muted-foreground">{shiftRange(cover)}</span></span>
                     {canCover && <Button type="button" variant="ghost" size="icon" className="h-8 w-8" disabled={pending} aria-label={`Remove cover by ${cover.person.name}`} onClick={() => void save("DELETE", `/api/on-call/schedules/${schedule.id}/covers/${cover.id}`, undefined, { success: "Cover removed" })}><X className="h-4 w-4" /></Button>}
                   </li>
                 ))}
@@ -80,7 +80,7 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
                 {schedule.shifts.map((shift) => (
                   <li key={shift.startsAt} className="grid gap-x-4 gap-y-1 px-4 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_auto]">
                     <ShiftPerson shift={shift} currentUserId={currentUserId} />
-                    <span className="tabular-nums text-muted-foreground">{shiftTime(shift.startsAt)} to {shiftTime(shift.endsAt)}</span>
+                    <span className="tabular-nums text-muted-foreground">{shiftRange(shift)}</span>
                   </li>
                 ))}
               </ol>

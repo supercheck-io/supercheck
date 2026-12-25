@@ -530,10 +530,11 @@ export async function pageLog(actor: OnCallActor, limit = 50): Promise<OnCallRes
   if (refused) return refused;
   const [list, [ack], people] = await Promise.all([
     pages(and(eq(onCallDeliveries.projectId, actor.project.id), eq(onCallDeliveries.organizationId, actor.organizationId)), Math.min(Math.max(limit, 1), 200)),
+    // Whatever way the run ended: an answer after the last step counts too. Only the current opening, since acknowledged_at is its own.
     db.execute<{ n: number; median: number | null }>(sql`
       SELECT count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM i.acknowledged_at - r.opened_at) / 60)::float AS median
       FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id
-      WHERE r.project_id = ${actor.project.id}::uuid AND r.created_at > now() - interval '30 days' AND r.status = 'acknowledged' AND i.acknowledged_at >= r.opened_at`),
+      WHERE r.project_id = ${actor.project.id}::uuid AND r.created_at > now() - interval '30 days' AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND i.acknowledged_at >= r.opened_at`),
     db.execute<{ id: string; name: string; pages: number; night: number }>(sql`
       SELECT u.id, u.name, count(*)::int AS pages,
         count(*) FILTER (WHERE extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) >= 22 OR extract(hour FROM d.sent_at AT TIME ZONE coalesce(s.timezone, 'UTC')) < 7)::int AS night

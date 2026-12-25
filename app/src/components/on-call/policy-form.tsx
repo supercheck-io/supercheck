@@ -100,9 +100,10 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                 {steps.map((step, index) => (
                   <li key={step.key} className="flex flex-wrap items-center gap-2 p-3 text-sm">
                     <span className="w-4 shrink-0 tabular-nums text-muted-foreground">{index + 1}</span>
-                    {index === 0 ? <span className="sm:w-36">At once, page</span> : <span className="flex items-center gap-2 sm:w-36">After {waitInput(index - 1, `Minutes before step ${index + 1}`)} min, page</span>}
+                    {index === 0 ? <span className="whitespace-nowrap sm:w-44">At once, page</span> : <span className="flex items-center gap-2 whitespace-nowrap sm:w-44">After {waitInput(index - 1, `Minutes before step ${index + 1}`)} min, page</span>}
+                    <div className="flex min-w-0 flex-1 basis-52 items-center gap-2">
                     <Select value={step.target} onValueChange={(target) => update(index, { target })}>
-                      <SelectTrigger aria-label={`Who step ${index + 1} pages`} className="h-8 min-w-0 flex-1 basis-40"><SelectValue placeholder="Pick who to page" /></SelectTrigger>
+                      <SelectTrigger aria-label={`Who step ${index + 1} pages`} className="h-8 min-w-0 flex-1"><SelectValue placeholder="Pick who to page" /></SelectTrigger>
                       <SelectContent>
                         {missing.some((item) => item.value === step.target) && <SelectGroup><SelectLabel>Not available any more</SelectLabel>{missing.filter((item) => item.value === step.target).map((item) => <SelectItem key={item.value} value={item.value}>{item.name}</SelectItem>)}</SelectGroup>}
                         {groups.map((group) => (
@@ -114,6 +115,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                       </SelectContent>
                     </Select>
                     <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove step ${index + 1}`} disabled={steps.length === 1} onClick={() => setSteps((list) => list.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
+                    </div>
                   </li>
                 ))}
                 <li className="flex flex-wrap items-center gap-2 p-3 text-sm">

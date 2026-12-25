@@ -243,3 +243,13 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(log.pages.map((page) => page.person?.name)).toEqual(["sam", "you"]);
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
 });
+
+it("counts an acknowledgement that came after the last step, so slow answers do not make the numbers look better", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  await client`UPDATE on_call_runs SET status = 'exhausted', ended_at = now() WHERE incident_id = ${id}`;
+  expect(ok(await pageLog(actor())).stats).toMatchObject({ acknowledged: 0, medianAcknowledgeMinutes: null });
+  await client`UPDATE sre_incidents SET acknowledged_at = created_at + interval '40 minutes' WHERE id = ${id}`;
+  expect(ok(await pageLog(actor())).stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: 40 });
+});

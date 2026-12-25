@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { CoverDialog, localInputValue } from "./cover-dialog";
-import { inMinutes } from "./format";
+import { inMinutes, shiftRange } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
 import { PageLogPanel } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
@@ -97,6 +97,10 @@ describe("schedules", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(sent("PATCH")[0]?.body).toEqual({ memberIds: ["sam", "me"] }));
   });
+});
+
+it("dates both ends of a shift: a weekly one starts and ends on the same weekday", () => {
+  expect(shiftRange({ startsAt: "2026-01-05T12:00:00Z", endsAt: "2026-01-12T12:00:00Z" })).toMatch(/\b5\b.* to .*\b12\b/);
 });
 
 describe("cover", () => {

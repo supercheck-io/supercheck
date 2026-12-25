@@ -23,7 +23,7 @@ export function PoliciesPanel({ canConfigure, header }: PanelProps) {
   const { save, pending } = useOnCallSave();
   const [editing, setEditing] = useState<Policy | "new" | null>(null);
   const [deleting, setDeleting] = useState<Policy | null>(null);
-  const create = canConfigure ? <Button type="button" onClick={() => setEditing("new")}><Plus className="mr-2 h-4 w-4" />New policy</Button> : undefined;
+  const create = canConfigure ? <Button type="button" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />New policy</Button> : undefined;
 
   return (
     <div className="space-y-4">

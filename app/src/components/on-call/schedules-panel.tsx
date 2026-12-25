@@ -60,7 +60,7 @@ export function SchedulesPanel({ canConfigure, header }: PanelProps) {
   const isMobile = useIsMobile();
   const currentUserId = useSession().data?.user?.id;
   const [creating, setCreating] = useState(false);
-  const create = canConfigure ? <Button type="button" onClick={() => setCreating(true)}><Plus className="mr-2 h-4 w-4" />New schedule</Button> : undefined;
+  const create = canConfigure ? <Button type="button" onClick={() => setCreating(true)}><Plus className="h-4 w-4" />New schedule</Button> : undefined;
 
   return (
     <div className="space-y-4">
