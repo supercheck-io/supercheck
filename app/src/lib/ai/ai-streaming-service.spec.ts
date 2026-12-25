@@ -49,11 +49,24 @@ describe("a provider failure, through the real AI SDK", () => {
     expect(onNoContent).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the customer's prompt out of the server log", async () => {
-    await answer(async () => { throw failure(500); });
+  // The SDK quotes a response it cannot read in the message, and providers echo the prompt in it.
+  const unreadable = () => new real.JSONParseError({ text: "my-private-script", cause: new Error("bad json") });
+
+  it("keeps the customer's prompt out of the error when the request cannot start", async () => {
+    jest.mocked(streamText).mockImplementation(() => { throw unreadable(); });
+    const error = await AIStreamingService.generateStreamingResponse({ prompt: "my-private-script", orgId: "org" }).catch((e: Error) => e);
+    expect((error as Error).message).toMatch(/^AI_FIX_ERROR: JSON parsing failed/);
+    expect([error, ...logged.mock.calls].map(String).join("\n")).not.toContain("my-private-script");
+  });
+
+  it.each([
+    ["an error answer", () => failure(500), "provider said no"],
+    ["an unreadable answer", unreadable, "JSON parsing failed"],
+  ])("keeps the customer's prompt out of the server log: %s", async (_name, error, expected) => {
+    await answer(async () => { throw error(); });
     const { inspect } = jest.requireActual<typeof import("node:util")>("node:util");
     const output = logged.mock.calls.map((args) => inspect(args, { depth: 10 })).join("\n");
-    expect(output).toContain("provider said no");
+    expect(output).toContain(expected);
     expect(output).not.toContain("my-private-script");
   });
 });

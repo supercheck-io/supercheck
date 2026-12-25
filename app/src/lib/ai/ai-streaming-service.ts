@@ -383,10 +383,7 @@ export class AIStreamingService {
           } catch (error) {
             if (cancelled || signal?.aborted) return;
             const duration = Date.now() - startTime;
-            const errorMessage =
-              error instanceof Error
-                ? error.message
-                : "Unknown streaming error";
+            const errorMessage = safeErrorFields(error).message;
 
             console.error("[AI Streaming Service] Stream error:", errorMessage);
             console.error("[AI Streaming Service] Full error:", safeErrorFields(error));
@@ -430,8 +427,7 @@ export class AIStreamingService {
       };
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error";
+      const errorMessage = safeErrorFields(error).message;
 
       console.error(
         "[AI Streaming Service] Failed to initialize streaming:",

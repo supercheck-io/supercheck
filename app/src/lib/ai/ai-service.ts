@@ -1,6 +1,7 @@
 import { generateText } from "ai";
 import { aiRateLimiter } from "./ai-rate-limiter";
 import { isSelfHosted } from "@/lib/feature-flags";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import {
   getActualModelName,
   getProviderGenerationOptions,
@@ -314,7 +315,7 @@ EXPLANATION:
       };
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      const errorMessage = safeErrorFields(error).message;
 
       // Log failure metrics for monitoring
       await this.logAIUsage({
