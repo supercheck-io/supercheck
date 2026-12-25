@@ -357,7 +357,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       // Execute k6
       const rawResult = await this.k6ExecutionService.runK6Test(taskData);
       // Not when it was saved: the save below may wait for the database.
-      const finishedAt = new Date();
+      const finishedAt = new Date(rawResult.finishedAtMs ?? Date.now());
       // Meter only container run time evidenced by Kubernetes.
       const billableMs = rawResult.billableMs ?? 0;
       observedBillableMs = billableMs;

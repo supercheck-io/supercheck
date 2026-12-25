@@ -3,6 +3,7 @@ import postgres = require('postgres');
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { ConfigService } from '@nestjs/config';
 import { RUN_CANCELLATION_MARKER } from '../src/common/services/cancellation.service';
+import { WORKER_INTERRUPTED_ERROR } from '../src/common/security/container-executor.service';
 import { DbService } from '../src/execution/services/db.service';
 
 it('orders terminal job history by timestamp, independently of UUIDv4 ordering', async () => {
@@ -24,6 +25,7 @@ it('orders terminal job history by timestamp, independently of UUIDv4 ordering',
       ('00000000-0000-4000-a000-000000000001', ${jobId}, 'passed', null, '2026-01-02'),
       ('00000000-0000-4000-a000-000000000002', ${jobId}, 'error', null, '2026-01-02'),
       ('dddddddd-dddd-4ddd-addd-dddddddddddd', ${jobId}, 'error', ${RUN_CANCELLATION_MARKER}, '2026-01-02 12:00'),
+      ('cccccccc-cccc-4ccc-accc-cccccccccccc', ${jobId}, 'failed', ${WORKER_INTERRUPTED_ERROR}, '2026-01-02 13:00'),
       ('eeeeeeee-eeee-4eee-aeee-eeeeeeeeeeee', ${jobId}, 'running', null, '2026-01-03')`;
     const service = new DbService(drizzle(client), new ConfigService());
     const rows = await service.getRecentRunsForJob(jobId, 2);

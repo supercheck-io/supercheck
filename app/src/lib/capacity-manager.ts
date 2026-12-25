@@ -1,3 +1,4 @@
+import { LIVE_JOB_TYPES } from "./remove-empty-queue";
 import { getExecutionPolicy, assertExecutionWorkload, ExecutionWorkloadError, type ExecutionPolicy } from "./execution/execution-policy";
 import Redis from "ioredis";
 import { QUEUE_FAILED_MESSAGE, QUEUED_RUN_LOST_MESSAGE, QUEUED_RUN_UNREADABLE_MESSAGE } from "./execution-errors";
@@ -1351,7 +1352,7 @@ export async function reconcileCapacityCounters(
     for (const queue of executionQueues) {
       const seen = new Set<string>();
       for (let offset = 0; ; offset += 250) {
-        const ids = await queue.getRanges(['active', 'waiting', 'delayed', 'paused', 'prioritized', 'waiting-children'], offset, offset + 249);
+        const ids = await queue.getRanges(LIVE_JOB_TYPES, offset, offset + 249);
         const fresh = ids.filter((id) => !seen.has(id));
         fresh.forEach((id) => seen.add(id));
         const mapped = fresh.length > 0 ? await redis.mget(fresh.map((id) => KEYS.jobOrg(id))) : [];
