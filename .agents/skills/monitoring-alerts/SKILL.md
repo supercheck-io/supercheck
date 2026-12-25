@@ -120,6 +120,13 @@ flowchart LR
 - Webhook destinations use SSRF protection (allowlisted hosts, DNS pinning). Notification delivery is strictly outbound; no inbound callback route exists.
 - Record delivery outcome and safe provider diagnostics without blocking the monitor’s terminal persistence indefinitely.
 
+## On-call (beta)
+
+- On-call lives in `app/src/lib/on-call/` (`engine.ts`, `manage.ts`, `page-send.ts`, `rotation.ts`), schema `app/src/db/schema/on-call.ts`, routes `app/src/app/api/on-call/` and `app/src/app/api/sre/incidents/[id]/paging`, CLI `cli/src/commands/on-call.ts`. It is off until Super Admin sets the organization's `on_call_enabled_at` (`app/src/app/api/admin/organizations/[id]/route.ts`); while off the routes answer 404, and turning it off ends pages in progress.
+- Pages go out through the escalation engine (`engine.ts`, 15 s tick in every app replica, Postgres only): one `on_call_runs` row per incident open period and one `on_call_deliveries` row per page. Steps run in policy order after `waitMinutes`, repeat `repeatCount` times, then email project admins; paging holds inside maintenance windows and stops on acknowledge or resolve.
+- No escalation policy linked to the incident's service or project opens no run, so the existing notification policy, reminders and one escalation step behave as before.
+- A notification channel used by a policy step shows "on-call policy" in channel usage, and `DELETE /api/notification-providers/[id]` refuses while a policy pages it.
+
 ## Verify
 
 - Unit-test threshold boundaries, state transitions, deduplication, recovery, and partial/missing region behavior.

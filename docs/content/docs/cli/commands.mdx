@@ -778,7 +778,7 @@ supercheck incident pass 42 --to Sam
 | `pull` | Pull remote resources into config and files | `--dry-run`, `--force`, `--tests-only`, `--config-only`, `--skip-install` (skip dependency install when initializing a project) |
 | `diff` | Preview local vs server | `--delete` |
 | `deploy` | Push config | `--dry-run`, `--delete`, `--no-delete`, `--force`, `--verify`, `--verify-timeout <seconds>` |
-| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements and status pages | `--dry-run`, `--force` |
+| `destroy` | Delete every resource whose ID is in the config, plus tests whose ID is in the name of a test file matching `testMatch`, including notification providers, requirements, status pages, and on-call schedules and escalation policies (beta) | `--dry-run`, `--force` |
 
 ```bash
 supercheck pull --dry-run
@@ -803,7 +803,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 </Accordion>
 <Accordion title="supercheck pull: files, backups and overwrites" id="supercheck-pull">
 
-- **Config pulls** include monitors (with tags), jobs, requirements, notification providers, variables, tags and status pages (settings, branding, notifications, components).
+- **Config pulls** include monitors (with tags), jobs, requirements, notification providers, variables, tags, status pages (settings, branding, notifications, components), and on-call schedules and escalation policies (beta).
 - **Test pulls** also write scripts under `_supercheck_/` with `@title`, `@priority` and `@tags` annotations, plus `@type` for agent, API, database and custom tests.
 - Pull keeps managed test paths and existing browser and `testMatch` settings. Runner-type changes migrate files with backups. New tests must match configured custom globs or pull stops before writing.
 - **Backups:** when pull overwrites changed files (test scripts, config files, or a test file renamed during pull) it saves a mode-`0600` backup at `<path>.supercheck-backup.<uuid>`. Backups stay until you delete them. Pull adds the backup pattern to an existing `.gitignore` (never creates one) and prints a one-line note.
@@ -812,7 +812,7 @@ With resources to remove, `supercheck destroy` needs `--force` to delete or `--d
 </Accordion>
 <Accordion title="supercheck diff" id="supercheck-diff">
 
-Includes requirements and status pages. Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
+Includes requirements, status pages and on-call schedules and escalation policies (beta). Notification provider changes include nested `config` fields such as webhook `bodyTemplate`. `diff` runs the same [checks as `deploy`](#supercheck-deploy-checks), so a mistake shows up before you deploy. It cannot compare [secret values](/docs/cli/configuration#variables), so it names those variables.
 
 </Accordion>
 <Accordion title="supercheck deploy: checks before the first change" id="supercheck-deploy-checks">
@@ -820,7 +820,7 @@ Includes requirements and status pages. Notification provider changes include ne
 `diff`, `deploy --dry-run` and `deploy` check every new or changed resource first. If one of these checks fails, nothing is written, all problems are listed and the command exits `3`:
 
 - the settings that `validate` checks, plus monitor locations and requirement tag names
-- references: job, requirement and synthetic monitor tests, status page monitors, and the notification providers in `alertConfig`
+- references: job, requirement and synthetic monitor tests, status page monitors, the notification providers in `alertConfig`, and the schedules and channels in escalation policy steps
 - a resource with the same name that your config does not own
 
 A new secret variable or notification provider also needs its value, for example from an environment variable. A preview shows a note when it is missing; only a real deploy stops. For a provider that exists already, leave a secret field out to keep the stored value. The server can still refuse a change for a reason the CLI does not check, such as a plan limit. The changes made before it stay.
@@ -833,10 +833,11 @@ Deploy also pushes notification provider config and webhook body templates. Rena
 `--verify` runs every browser test this deploy created or updated once and waits for the result (up to 5 tests, `--verify-timeout <seconds>` each). k6 tests are deployed but never run implicitly (they use load budget); run them with `test execute` after you approve target, load and spend. If a verification run fails, the command exits `1` and lists each failed test with its run ID (also in `--json` under `verification`).
 
 </Accordion>
-<Accordion title="supercheck deploy: requirements, status pages and tags" id="supercheck-deploy-resources">
+<Accordion title="supercheck deploy: requirements, status pages, on-call and tags" id="supercheck-deploy-resources">
 
 - **Requirements:** compared and pruned only when the config has a `requirements` key. Omitted `tags` or `tests` leave the remote value alone; `[]` clears it. Tag names compare case-insensitively.
 - **Status pages:** `subdomain` is read-only (pulled, never sent). Notification flags you omit stay unchanged. When the page declares `components`, remote-only components are removed only with `--delete`. Omitting `components` leaves them all alone.
+- **On-call (beta):** `onCallSchedules` and `escalationPolicies` are compared and pruned only when the config has the key. Schedule and channel steps take the name of a resource in the config or a UUID; people and services are UUIDs. Cover and paged severities are not in the config; use `supercheck on-call cover` and `supercheck on-call severities`.
 - **Tests:** `@priority` and `@tags` annotations are applied on deploy.
 - **Tags:** test and monitor `tags` must already exist in the project or be declared under `tags` in the config. Deploy checks this before any write. The server creates requirement tags.
 

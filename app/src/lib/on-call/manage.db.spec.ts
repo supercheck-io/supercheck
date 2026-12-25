@@ -227,7 +227,7 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   await onCallTick();
   const paging = ok(await incidentPaging(actor("project_viewer"), id)).paging!;
   expect(paging).toMatchObject({ status: "paging", position: 1, pagedNow: { person: { name: "you" }, step: 1, status: "sent" }, next: { type: "user", name: "sam" } });
-  expect(ok(await incidentPaging(actor("project_admin", otherProject), id)).paging).toBeNull();
+  expect(await incidentPaging(actor("project_admin", otherProject), id)).toMatchObject({ ok: false, code: "not_found" });
 
   expect(await escalateNow(actor("project_viewer"), id, paging.position)).toMatchObject({ code: "forbidden" });
   expect(await passTo(actor("project_editor"), id, people.viewer)).toMatchObject({ code: "invalid" });

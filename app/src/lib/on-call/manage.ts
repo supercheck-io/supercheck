@@ -566,7 +566,11 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
     .where(and(eq(onCallRuns.incidentId, incidentId), eq(onCallRuns.organizationId, actor.organizationId), eq(onCallRuns.projectId, actor.project.id))).orderBy(desc(onCallRuns.openedAt)).limit(1);
-  if (!run) return { ok: true, paging: null };
+  if (!run) {
+    const [incident] = await db.select({ id: sreIncidents.id }).from(sreIncidents)
+      .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
+    return incident ? { ok: true, paging: null } : fail("not_found", "Incident not found");
+  }
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100);
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {

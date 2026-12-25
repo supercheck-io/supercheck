@@ -61,6 +61,12 @@ User docs: `docs/content/docs/mcp/` (`tools.mdx`, `security.mdx`, `connect.mdx`)
 - Tokens come from the Better Auth OAuth provider; OAuth HTTP endpoints outside the supported flow are denied (`isOAuthEndpointDenied`) and pruned from discovery metadata.
 - `resolveMcpCallContext` re-checks the user on every call: banned or inactive owners are rejected (`isCredentialOwnerActive`), not only at connect time.
 
+## On-call (beta)
+
+- On-call tools are `get_on_call` and `get_incident_paging` (read tools in `app/src/lib/mcp/tools.ts`) and `escalate_incident`, `pass_incident_page` and `add_on_call_cover` (incident-write tools in `app/src/lib/mcp/sre-tools.ts`, `mcp:incidents:write`, destructive and `openWorld` because they page real people). While on-call is off they answer `not_found`.
+- The beta is `organization.on_call_enabled_at`, set in Super Admin (`app/src/app/api/admin/organizations/[id]/route.ts`). The tools call `app/src/lib/on-call/manage.ts`; the engine is `app/src/lib/on-call/engine.ts` (`page-send.ts`, `rotation.ts`), schema `app/src/db/schema/on-call.ts`, routes `/api/on-call/*` and `/api/sre/incidents/[id]/paging`.
+- The escalation engine (`engine.ts`, 15 s tick, Postgres only) writes one `on_call_deliveries` row per page. A service or project with no escalation policy opens no run, so existing notification behavior stays.
+
 ## Verify
 
 - Each tool: happy path, cross-org and cross-project denial, wrong role, malformed id, pagination edge, redaction of secrets and URLs in output.
