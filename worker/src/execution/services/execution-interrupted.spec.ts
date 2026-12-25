@@ -397,6 +397,7 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
           timedOut: false,
           started: false,
           runnerFault: 'cluster',
+          clusterOutage: true,
           error: 'network isolation not enforced',
         }),
       },
@@ -409,6 +410,7 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
     expect(result).toMatchObject({
       success: false,
       runnerFault: 'cluster',
+      clusterOutage: true,
       error: 'network isolation not enforced',
     });
     service.onModuleDestroy();

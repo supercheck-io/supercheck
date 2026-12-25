@@ -3783,8 +3783,10 @@ export class MonitorService {
 
       // Meter container run time evidenced by Kubernetes, not the wall-clock
       // response time, which includes scheduling and image pulls. A check whose
-      // container never started is not billed.
-      const billableMs = testResult.billableMs ?? 0;
+      // container never started is not billed, nor is one that an outage of Kubernetes cut off.
+      const billableMs = testResult.clusterOutage
+        ? 0
+        : (testResult.billableMs ?? 0);
       if (monitor?.organizationId && billableMs > 0) {
         // Persist exact usage before returning a completed synthetic result.
         // The execution ID is unique per check, including each location.

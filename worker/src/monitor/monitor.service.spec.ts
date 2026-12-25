@@ -4884,7 +4884,7 @@ describe('MonitorService', () => {
             error: `raw ${outcome} text`,
             runnerFault: outcome,
           });
-        else
+        else if (outcome !== 'queued')
           mockExecutionService.runSingleTest.mockRejectedValueOnce(
             new Error(outcome),
           );
@@ -4975,6 +4975,41 @@ describe('MonitorService', () => {
         expect(details.errorMessage).toBe(
           'Synthetic test execution error: The test runner failed before the test could finish',
         );
+      });
+
+      it.each([
+        ['bills nothing when Kubernetes was out', { clusterOutage: true }, 0],
+        [
+          'bills a fault the script could have caused, or it could run for free',
+          {},
+          1,
+        ],
+      ])('%s', async (_name, fault, bills) => {
+        mockUsageTrackerService.completeRunWithUsage
+          .mockReset()
+          .mockResolvedValue(undefined);
+        mockUsageTrackerService.trackPlaywrightExecution
+          .mockReset()
+          .mockResolvedValue(undefined);
+        const runs: unknown[] = [];
+        for (let i = 0; i < 3; i++) {
+          mockExecutionService.runSingleTest.mockResolvedValueOnce({
+            success: false,
+            testId: `run-${i}`,
+            error: 'raw text',
+            runnerFault: 'cluster',
+            billableMs: 30_000,
+            ...fault,
+          });
+          runs.push(await check('queued'));
+        }
+        // Skipped twice, then an error: none of them is a verdict on the site.
+        expect(runs).toEqual(['skipped', 'skipped', 'error']);
+        for (const tracked of [
+          mockUsageTrackerService.completeRunWithUsage,
+          mockUsageTrackerService.trackPlaywrightExecution,
+        ])
+          expect(tracked).toHaveBeenCalledTimes(bills * 3);
       });
 
       it('records refused test files as an error at once, since every check would repeat it', async () => {

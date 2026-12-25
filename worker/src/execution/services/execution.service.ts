@@ -112,6 +112,7 @@ interface PlaywrightExecutionResult {
   capacityExhausted?: boolean;
   clusterUnavailable?: boolean;
   runnerFault?: 'cluster' | 'output';
+  clusterOutage?: boolean;
   started?: boolean;
   error: string | null;
   stdout: string;
@@ -736,6 +737,7 @@ export class ExecutionService implements OnModuleDestroy {
           ...(execResult.runnerFault
             ? { runnerFault: execResult.runnerFault }
             : {}),
+          ...(execResult.clusterOutage ? { clusterOutage: true } : {}),
         };
         this.logger.error(
           `[run-output] [Playwright Test] ${testId} failed: ${specificError} (${execResult.executionTimeMs ?? 0}ms)`,
@@ -1529,6 +1531,7 @@ export class ExecutionService implements OnModuleDestroy {
         capacityExhausted: execResult.capacityExhausted,
         clusterUnavailable: execResult.clusterUnavailable,
         runnerFault: execResult.runnerFault,
+        clusterOutage: execResult.clusterOutage,
         started: execResult.started,
         error: extractedError, // Use the extracted error message
         stdout: execResult.stdout,
@@ -2111,6 +2114,7 @@ export class ExecutionService implements OnModuleDestroy {
     capacityExhausted?: boolean;
     clusterUnavailable?: boolean;
     runnerFault?: 'cluster' | 'output';
+    clusterOutage?: boolean;
     started?: boolean;
     stdout: string;
     stderr: string;
@@ -2226,6 +2230,7 @@ export class ExecutionService implements OnModuleDestroy {
       capacityExhausted: containerResult.capacityExhausted,
       clusterUnavailable: containerResult.clusterUnavailable,
       runnerFault: containerResult.runnerFault,
+      clusterOutage: containerResult.clusterOutage,
       started: containerResult.started,
       stdout: redactedStdout,
       stderr: redactedStderr,

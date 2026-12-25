@@ -4259,6 +4259,87 @@ describe('ContainerExecutorService', () => {
         expect(result.runnerFault).toBe(runnerFault);
       });
 
+      // The script shares its container with our commands and can break those, so only an
+      // unreadable Kubernetes API proves that the fault is ours.
+      describe('whether Kubernetes itself was out', () => {
+        const refused = () =>
+          Object.assign(new Error('connect ECONNREFUSED'), {
+            code: 'ECONNREFUSED',
+          });
+        const after = async (
+          read: () => Promise<unknown>,
+          failure: Error,
+          evidence: object = { startedAtMs: Date.now() - 5_000 },
+        ) => {
+          usePodReads(jest.fn(read));
+          return run({
+            waitForExecutionOutcome: jest.fn(
+              async (_pod, _workspace, _timeout, seen) => {
+                Object.assign(seen, evidence);
+                throw failure;
+              },
+            ),
+          });
+        };
+        const readable = () => Promise.resolve(podState({ running: {} }));
+        const copyStalled = () =>
+          Object.assign(new Error('artifact extraction timed out'), {
+            code: 'ETIMEDOUT',
+          });
+
+        it.each<[string, () => Promise<unknown>, Error, object | undefined]>([
+          [
+            'the API is still away after the report copy failed',
+            () => Promise.reject(refused()),
+            refused(),
+            undefined,
+          ],
+          [
+            'the API was away earlier in the run',
+            readable,
+            new Error(CLUSTER_LOST_ERROR),
+            { startedAtMs: Date.now() - 5_000, apiFailed: true },
+          ],
+        ])('says so when %s', async (_name, read, failure, evidence) => {
+          await expect(after(read, failure, evidence)).resolves.toMatchObject({
+            runnerFault: 'cluster',
+            clusterOutage: true,
+          });
+        });
+
+        it.each<[string, () => Promise<unknown>, Error]>([
+          ['froze the report copy', readable, copyStalled()],
+          [
+            'ended the container before the report was copied',
+            () => Promise.resolve(podState({ terminated: { exitCode: 0 } })),
+            new Error('Execution pod terminated before requested artifacts'),
+          ],
+          ['blocked every command', readable, new Error(CLUSTER_LOST_ERROR)],
+          [
+            'is gone with its pod',
+            () => Promise.reject(Object.assign(new Error(), { code: 404 })),
+            copyStalled(),
+          ],
+        ])(
+          'does not when the script may have %s',
+          async (_name, read, failure) => {
+            const result = await after(read, failure);
+            expect(result.runnerFault).toBe('cluster');
+            expect(result.billableMs).toBeGreaterThan(0);
+            expect(result).not.toHaveProperty('clusterOutage');
+          },
+        );
+
+        it('does not for files the test itself made too large', async () => {
+          const result = await after(
+            () => Promise.reject(refused()),
+            new ExecutionOutputError(EXECUTION_OUTPUT_TOO_LARGE_ERROR),
+          );
+          expect(result.runnerFault).toBe('output');
+          expect(result).not.toHaveProperty('clusterOutage');
+        });
+      });
+
       it('never shows the cluster address in the reason of a run that lost the API', async () => {
         const raw =
           'request to https://10.0.0.1:6443/api failed, reason: connect ECONNREFUSED 10.0.0.1:6443';
@@ -4297,6 +4378,7 @@ describe('ContainerExecutorService', () => {
       await failure;
       expect(computeBillableMs(evidence, 600_000)).toBeLessThan(20_000);
       expect(computeBillableMs(evidence, 600_000)).toBeGreaterThan(14_000);
+      expect(evidence).toMatchObject({ apiFailed: true });
     });
 
     it('retries a cancellation whose delete failed during an outage, one delete at a time', async () => {

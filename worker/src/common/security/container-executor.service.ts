@@ -272,6 +272,11 @@ export interface ContainerExecutionResult {
    * `output` when the files the test produced could not be accepted.
    */
   runnerFault?: 'cluster' | 'output';
+  /**
+   * With `cluster`, after the container started: Kubernetes itself did not answer, so the fault is proven to be
+   * ours. The run's own code can cause the other cluster faults, so only this one may make a check free.
+   */
+  clusterOutage?: boolean;
   error?: string;
 }
 
@@ -286,6 +291,8 @@ interface ContainerStartEvidence {
   finishedAtMs: number | null;
   /** Time the Kubernetes API could not be read. A finished script waits for us meanwhile, so it is not billed. */
   outageMs?: number;
+  /** A read of the pod failed. Unlike our commands in its container, the run's own code cannot break that. */
+  apiFailed?: boolean;
 }
 
 /** Billable time for a container: zero unless Kubernetes reported it started. */
@@ -1526,6 +1533,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         );
         reason = CLUSTER_LOST_ERROR;
       }
+      const clusterOutage =
+        !outputFault &&
+        !deletedByShutdown &&
+        podName !== null &&
+        hasStartEvidence(startEvidence) &&
+        (startEvidence.apiFailed || (await this.isPodUnreadable(podName)));
       return {
         success: false,
         exitCode: 1,
@@ -1541,6 +1554,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...(deletedByShutdown
           ? { interrupted: true }
           : { runnerFault: outputFault ? 'output' : 'cluster' }),
+        ...(clusterOutage ? { clusterOutage } : {}),
         error: deletedByShutdown ? WORKER_INTERRUPTED_ERROR : reason,
       };
     } finally {
@@ -2724,6 +2738,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             message: 'Pod deleted during execution',
           };
         }
+        startEvidence.apiFailed = true;
         // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
         // only a successful read tells a finished script from a timed-out one.
         if (readFailingSince === undefined)
@@ -3329,6 +3344,21 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         timer = setTimeout(() => reject(new Error(REQUEST_TIMED_OUT)), ms);
       }),
     ]).finally(() => clearTimeout(timer));
+  }
+
+  /** Whether Kubernetes itself does not answer. A pod that is gone is an answer. */
+  private async isPodUnreadable(podName: string): Promise<boolean> {
+    try {
+      await this.bounded(
+        this.coreApi!.readNamespacedPod({
+          name: podName,
+          namespace: this.executionNamespace,
+        }),
+      );
+      return false;
+    } catch (error) {
+      return (error as { code?: unknown })?.code !== 404;
+    }
   }
 
   private async sleep(ms: number): Promise<void> {
