@@ -2858,6 +2858,32 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         const timedOut =
           terminated.reason === 'DeadlineExceeded' ||
           terminated.message?.includes('DeadlineExceeded') === true;
+        // The mark of a machine shutdown can come after the end of the container. A pod that we delete is not marked.
+        if (
+          !artifactsCollected &&
+          (terminated.exitCode === 137 || terminated.exitCode === 143) &&
+          terminated.reason !== 'OOMKilled' &&
+          !pod.metadata?.deletionTimestamp &&
+          !hasCondition(pod, 'DisruptionTarget', 'True')
+        ) {
+          await this.sleep(POD_STATE_DELAY_MS);
+          try {
+            pod = await this.bounded(
+              this.coreApi!.readNamespacedPod({
+                name: podName,
+                namespace: this.executionNamespace,
+              }),
+            );
+          } catch (error) {
+            if ((error as { code?: unknown })?.code === 404)
+              return {
+                exitCode: terminated.exitCode,
+                timedOut: false,
+                podLost: true,
+                message: 'Pod deleted during execution',
+              };
+          }
+        }
         return {
           exitCode: terminated.exitCode ?? (timedOut ? 124 : 1),
           timedOut,

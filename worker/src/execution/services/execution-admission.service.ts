@@ -18,6 +18,7 @@ import {
   EXECUTION_POD_WAIT_MS,
 } from '../../common/security/container-executor.service';
 import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
+import { retryWhileDatabaseIsAway } from './db-retry';
 
 export function hasActiveExecutionPlan(
   org:
@@ -551,8 +552,10 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         this.held.delete(reservation.runId);
         this.executor?.clearAbort(reservation.runId);
         // The result is already produced (or the original error is in flight); a
-        // bookkeeping failure must not replace it. The lease reclaims the slot.
-        await this.finish(reservation, usedMs).catch((error: unknown) =>
+        // bookkeeping failure must not replace it. The lease reclaims the slot, but then the run is not charged.
+        await retryWhileDatabaseIsAway(() =>
+          this.finish(reservation, usedMs),
+        ).catch((error: unknown) =>
           this.logger.error(
             `Unable to release execution reservation ${reservation.runId}: ${String(error)}`,
           ),

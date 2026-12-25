@@ -11,6 +11,7 @@ import {
   PostgresJsDatabase,
 } from 'drizzle-orm/postgres-js';
 import * as schema from '../../db/schema';
+import * as runCallback from './run-callback';
 import { UsageTrackerService } from './usage-tracker.service';
 import {
   persistExecutionReceipt,
@@ -203,6 +204,28 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
       receipts.reduce((sum, receipt) => sum + Number(receipt.units), 0),
     ).toBeCloseTo((2 * 61) / 60, 3);
   });
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    'writes no receipt when recovery already closed the run (closed: %s)',
+    async (closed, receipts) => {
+      const spy = jest
+        .spyOn(runCallback, 'closedAsStalled')
+        .mockResolvedValue(closed);
+      const persist = jest.fn().mockResolvedValue(undefined);
+      try {
+        await persistExecutionReceipt(database, completion, persist);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(persist).toHaveBeenCalledTimes(1);
+      expect(
+        await database.select().from(schema.executionUsageReceipts),
+      ).toHaveLength(receipts);
+    },
+  );
 
   it('parks positive k6 runtime without native allocation instead of silently charging one VU', async () => {
     await persistExecutionReceipt(

@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { v7 as uuidv7 } from 'uuid';
 import * as schema from '../../db/schema';
+import { closedAsStalled } from './run-callback';
 
 type Database = PostgresJsDatabase<typeof schema>;
 export type ExecutionUsageTransaction = Parameters<
@@ -68,7 +69,8 @@ export async function persistExecutionReceipt(
       ),
     });
     const id = existing?.id ?? uuidv7();
-    if (!existing) {
+    // Without a receipt there is nothing to settle under this id.
+    if (!existing && !(await closedAsStalled(tx))) {
       const now = new Date();
       await tx.insert(schema.executionUsageReceipts).values({
         id,
