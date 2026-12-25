@@ -2068,12 +2068,11 @@ describe('ContainerExecutorService', () => {
     );
 
     it.each([
-      ['a container that ended', ended(137, 'Error'), 0],
-      // Seen gone only now: past the Job deadline, the deadline may have removed it.
-      ['a pod that is gone', gone, undefined],
+      ['still present', ended(137, 'Error')],
+      ['gone on recheck', gone],
     ])(
-      'dates the end of %s for the Job deadline',
-      async (_name, second, expected) => {
+      'keeps the original termination time when the pod is %s',
+      async (_name, second) => {
         const endedAt = Date.now();
         const clock = jest.spyOn(Date, 'now').mockReturnValue(endedAt);
         const readNamespacedPod = jest
@@ -2096,9 +2095,7 @@ describe('ContainerExecutorService', () => {
             { startedAtMs: null, finishedAtMs: null },
             jest.fn(),
           );
-          expect(outcome.endedAtMs).toBe(
-            expected === undefined ? undefined : endedAt + expected,
-          );
+          expect(outcome.endedAtMs).toBe(endedAt);
         } finally {
           clock.mockRestore();
         }
@@ -2910,6 +2907,28 @@ describe('ContainerExecutorService', () => {
         ...options,
       });
     };
+
+    it('does not bill an interruption when the recheck crosses the Job deadline', async () => {
+      const start = 1_800_000_000_000;
+      const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+      try {
+        const result = await runWithLostPod(
+          { hardDeadlineMs: 20_000 },
+          (evidence) => {
+            evidence.startedAtMs = start + 1_000;
+            now.mockReturnValue(start + 21_000);
+            return { endedAtMs: start + 16_000 };
+          },
+        );
+        expect(result).toMatchObject({
+          timedOut: false,
+          interrupted: true,
+          billableMs: 0,
+        });
+      } finally {
+        now.mockRestore();
+      }
+    });
 
     it.each<[string, object, boolean, object]>([
       ['gone', {}, true, { timedOut: true }],

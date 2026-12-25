@@ -2739,7 +2739,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     /** Lost because its machine ran short of memory or disk, which the script can cause. */
     evicted?: boolean;
     message?: string;
-    /** When the container was first seen ended. Not set for a pod that is gone: it may have gone any time until now. */
+    /** When termination was first observed, even if the pod disappears on recheck. */
     endedAtMs?: number;
   }> {
     const startedAt = Date.now();
@@ -2880,9 +2880,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           } catch (error) {
             if ((error as { code?: unknown })?.code === 404)
               return {
+                endedAtMs,
                 exitCode: terminated.exitCode,
-                timedOut: false,
-                podLost: true,
+                timedOut,
+                podLost: !timedOut,
                 message: 'Pod deleted during execution',
               };
           }
