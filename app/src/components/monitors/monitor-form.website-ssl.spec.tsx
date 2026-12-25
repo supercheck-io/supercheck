@@ -59,6 +59,25 @@ describe("website monitor SSL check while creating", () => {
     });
   });
 
+  it.each([
+    ["website", /^Content Validation/],
+    ["http_request", /^Response Content Validation/],
+  ] as const)("expects a typed keyword to be present on a new %s monitor", async (monitorType, section) => {
+    const onSave = jest.fn();
+    mockParams.set("type", monitorType);
+    render(<MonitorForm hideAlerts monitorType={monitorType} onSave={onSave} />);
+
+    fireEvent.change(await screen.findByLabelText("Title"), { target: { value: "My site" } });
+    fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: section }));
+    fireEvent.change(await screen.findByLabelText("Keyword"), { target: { value: "Welcome" } });
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    mockParams.set("type", "website");
+    expect(onSave.mock.calls[0][0].apiData.config).toMatchObject({ keywordInBody: "Welcome", keywordInBodyShouldBePresent: true });
+  });
+
   it("never saves the SSL check as on for an http:// target", async () => {
     const onSave = jest.fn();
     render(<MonitorForm hideAlerts monitorType="website" onSave={onSave} />);
@@ -218,6 +237,28 @@ describe("website monitor SSL check while creating", () => {
     } finally {
       global.fetch = originalFetch;
     }
+  });
+
+  it.each([
+    ["asks before a link drops an edit", true],
+    ["lets a link leave when nothing was edited", false],
+  ])("%s", async (_name, edit) => {
+    render(
+      <>
+        <a href="/elsewhere">Elsewhere</a>
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300" } as never}
+          initialConfig={{}}
+        />
+      </>,
+    );
+    const title = await screen.findByLabelText("Title");
+    if (edit) fireEvent.change(title, { target: { value: "Renamed" } });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(Boolean(screen.queryByRole("alertdialog", { name: "Leave without saving?" }))).toBe(edit);
   });
 
   it("returns to the form when an edit made there is not valid", async () => {

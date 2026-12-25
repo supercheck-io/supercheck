@@ -3,6 +3,7 @@ import { aiRateLimiter } from "./ai-rate-limiter";
 import { aiCodeValidator } from "./ai-code-validator";
 import { getRedisConnection } from "@/lib/queue";
 import { isSelfHosted } from "@/lib/feature-flags";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import {
   getActualModelName,
   getProviderGenerationOptions,
@@ -216,9 +217,12 @@ export class AIStreamingService {
         AbortSignal.timeout(config.timeout),
         ...(signal ? [signal] : []),
       ]);
+      // `textStream` ends quietly when the provider fails; the error only arrives here.
+      let streamError: unknown;
       const result = await streamText({
         model: this.getProviderModel(),
         prompt,
+        onError: ({ error }) => { streamError = error; },
         ...getProviderGenerationOptions({
           temperature: temperature || config.temperature,
         }),
@@ -300,6 +304,9 @@ export class AIStreamingService {
               }
             }
 
+            // An answer cut off by a failure is not a complete one: do not report or cache it as done.
+            if (streamError) throw streamError;
+
             console.log(
               `[AI Streaming Service] Stream complete. Total chunks: ${chunkCount}, Total content: ${totalContentLength} characters`
             );
@@ -376,13 +383,10 @@ export class AIStreamingService {
           } catch (error) {
             if (cancelled || signal?.aborted) return;
             const duration = Date.now() - startTime;
-            const errorMessage =
-              error instanceof Error
-                ? error.message
-                : "Unknown streaming error";
+            const errorMessage = safeErrorFields(error).message;
 
             console.error("[AI Streaming Service] Stream error:", errorMessage);
-            console.error("[AI Streaming Service] Full error:", error);
+            console.error("[AI Streaming Service] Full error:", safeErrorFields(error));
 
             // Log failure metrics
             await AIStreamingService.logAIUsage({
@@ -423,8 +427,7 @@ export class AIStreamingService {
       };
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage =
-        error instanceof Error ? error.message : "Unknown error";
+      const errorMessage = safeErrorFields(error).message;
 
       console.error(
         "[AI Streaming Service] Failed to initialize streaming:",
@@ -435,7 +438,7 @@ export class AIStreamingService {
       } catch (e) {
         console.error("[AI Streaming Service] onNoContent failed:", e);
       }
-      console.error("[AI Streaming Service] Full error:", error);
+      console.error("[AI Streaming Service] Full error:", safeErrorFields(error));
 
       // Log failure metrics for monitoring
       await this.logAIUsage({
@@ -477,38 +480,6 @@ export class AIStreamingService {
       // Re-throw with sanitized error message for other errors
       const sanitizedMessage = errorMessage.replace(/api[_\s]*key/gi, "[REDACTED]");
       throw new Error(`AI_FIX_ERROR: ${sanitizedMessage}`);
-    }
-  }
-
-  // Health check method for monitoring
-  static async healthCheck(): Promise<{
-    status: "healthy" | "unhealthy";
-    details?: string;
-  }> {
-    try {
-      const testPrompt = "Test prompt for health check";
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      const result = await streamText({
-        model: this.getProviderModel(),
-        prompt: testPrompt,
-        abortSignal: controller.signal,
-      });
-
-      // Consume the stream to complete the health check
-      for await (const chunk of result.textStream) {
-        void chunk; // consume the first chunk for a quick health check
-        break;
-      }
-
-      clearTimeout(timeoutId);
-      return { status: "healthy" };
-    } catch (error) {
-      return {
-        status: "unhealthy",
-        details: error instanceof Error ? error.message : "Unknown error",
-      };
     }
   }
 }

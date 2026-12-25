@@ -50,12 +50,13 @@ beforeEach(async () => {
   await mockDatabase.delete(schema.executionEntitlements);
 });
 
-/** A trial `elapsed` days old out of 30, with one verified owner. */
+/** A trial `elapsed` days old out of 30, with one verified owner who did not say no to tips. */
 async function trial(elapsed: number, options: { owner?: Partial<typeof schema.user.$inferInsert>; deleting?: boolean } = {}) {
   const [org] = await mockDatabase.insert(schema.organization)
     .values({ name: "Trial", createdAt: new Date(), deletionRequestedAt: options.deleting ? NOW : null }).returning();
   const [owner] = await mockDatabase.insert(schema.user)
     .values({ name: "Owner", email: `${randomUUID()}@acme.io`, emailVerified: true, ...options.owner }).returning();
+  await mockDatabase.insert(schema.setupEmailChoices).values({ userId: owner.id, allowed: true });
   await mockDatabase.insert(schema.member).values({ organizationId: org.id, userId: owner.id, role: "org_owner", createdAt: new Date() });
   const started = new Date(NOW.getTime() - elapsed * DAY);
   await mockDatabase.insert(schema.executionEntitlements).values({
@@ -86,7 +87,7 @@ const job = (at: Trial) =>
 
 async function run() {
   const sent: TrialReminderDelivery[] = [];
-  await sendTrialReminders({ now: NOW, deliver: async (delivery) => { sent.push(delivery); return true; } });
+  await sendTrialReminders({ now: NOW, deliver: async (delivery) => { sent.push(delivery); return { done: true }; } });
   return sent;
 }
 const sentTo = (sent: TrialReminderDelivery[], at: Trial) => sent.filter((d) => d.organizationId === at.orgId).map((d) => d.kind);
@@ -117,8 +118,12 @@ it("sends the day-3 tip only to accounts with a monitor or test and no synthetic
   await monitor(synthetic, { type: "synthetic_test" });
   const deletedOnly = await trial(3.5);
   await monitor(deletedOnly, { deletingAt: NOW });
+  const deletedProject = await trial(3.5);
+  await monitor(deletedProject);
+  await test(deletedProject);
+  await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, deletedProject.projectId));
   const sent = await run();
-  expect([empty, withMonitor, withTest, synthetic, deletedOnly].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], []]);
+  expect([empty, withMonitor, withTest, synthetic, deletedOnly, deletedProject].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], [], []]);
   expect((await entitlement(empty)).day3TipNotifiedAt).toBeNull();
 });
 
@@ -172,7 +177,15 @@ it("counts what the end of the trial did pause from its records, ignoring resour
 });
 
 it("serves the newest ended trial first, so addresses that keep failing cannot hold up the rest", async () => {
-  for (let i = 0; i < 50; i++) await trial(60 + i);
+  for (let i = 0; i < 50; i++) await trial(32 + i / 20);
   const newest = await trial(31);
   expect(sentTo(await run(), newest)).toEqual(["ended"]);
+});
+
+it("stops trying the ended email a week after the trial closed", async () => {
+  const recent = await trial(36);
+  const old = await trial(38);
+  const sent = await run();
+  expect(sentTo(sent, recent)).toEqual(["ended"]);
+  expect(sentTo(sent, old)).toEqual([]);
 });

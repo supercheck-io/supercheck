@@ -61,8 +61,8 @@ jest.mock("@/components/sre/incidents/watch-sre-incident-button", () => ({
 }));
 
 jest.mock("@/components/sre/incidents/incident-timeline", () => ({
-  IncidentTimeline: ({ statusPagePosts = [] }: { statusPagePosts?: Array<{ statusPageName: string }> }) => (
-    <div>Mock timeline{statusPagePosts.length ? ` posting to ${statusPagePosts.map((post) => post.statusPageName).join(", ")}` : ""}</div>
+  IncidentTimeline: ({ live, statusPagePosts = [] }: { live?: boolean; statusPagePosts?: Array<{ statusPageName: string }> }) => (
+    <div data-live={live}>Mock timeline{statusPagePosts.length ? ` posting to ${statusPagePosts.map((post) => post.statusPageName).join(", ")}` : ""}</div>
   ),
 }));
 
@@ -594,6 +594,18 @@ describe("SreIncidentDetailView", () => {
     openTab("Overview");
     expect(screen.getAllByText("Feedback: this investigation")).toHaveLength(1);
     expect(screen.getByText("Feedback: this investigation")).toBeVisible();
+  });
+
+  it.each([
+    ["investigating", "completed", "true"],
+    ["resolved", "running", "true"],
+    ["resolved", "completed", "false"],
+  ] as const)("tells the timeline of an incident that is %s, with a %s investigation, whether it can still change", (status, runStatus, live) => {
+    const detail = detailFixture();
+    detail.incident.status = status;
+    detail.latestInvestigation!.status = runStatus;
+    render(<SreIncidentDetailView detail={detail} services={[]} />);
+    expect(screen.getByText("Mock timeline")).toHaveAttribute("data-live", live);
   });
 
   it("offers the Post-mortem tab only once the incident is resolved", () => {

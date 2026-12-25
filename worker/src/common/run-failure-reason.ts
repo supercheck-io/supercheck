@@ -41,6 +41,8 @@ const WORKER_FAILURE_MESSAGES = new Set([
 const WORKER_FAILURE_PATTERNS = [
   // The tests' own names (testsNotRunError, execution/services/execution.service.ts).
   /^No test found in the script of: .+$/,
+  // REPORT_UNREADABLE_ERROR after the count of failed tests.
+  /^\d{1,9} failed\. The report of this run is damaged or too large, so its result could not be read\.$/,
   /^Execution timed out after \d+ms$/,
   // Keys only, never values (common/services/variable-resolver.service.ts).
   /^Failed to securely resolve project variables(: (variable|secret) '[\w.-]+' could not be (resolved|decrypted)(; (variable|secret) '[\w.-]+' could not be (resolved|decrypted))*)?$/,

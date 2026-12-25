@@ -603,7 +603,7 @@ describe("Copilot assistant-ui chat API", () => {
     const { MockLanguageModelV3 } = jest.requireActual<typeof import("ai/test")>("ai/test");
     const useModel = (doStream: () => Promise<unknown>) =>
       jest.mocked(streamText).mockImplementation(((options: Parameters<typeof real.streamText>[0]) =>
-        real.streamText({ ...options, tools: undefined, stopWhen: undefined, prepareStep: undefined, maxRetries: 0, onError: () => undefined, model: new MockLanguageModelV3({ doStream: doStream as never }) } as never)) as never);
+        real.streamText({ ...options, tools: undefined, stopWhen: undefined, prepareStep: undefined, maxRetries: 0, model: new MockLanguageModelV3({ doStream: doStream as never }) } as never)) as never);
     const ask = () => POST(new NextRequest("http://localhost/api/sre/chat/assistant-ui", { method: "POST", body: JSON.stringify({ messages: [userTurn("u1", "Inspect system health")] }) }));
     const lastSaved = async () => {
       for (let i = 0; i < 100 && mockAppendSreMessage.mock.calls.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -629,14 +629,18 @@ describe("Copilot assistant-ui chat API", () => {
     });
 
     it("says the AI service failed, without the provider's own message", async () => {
+      const printed = jest.spyOn(console, "error").mockImplementation(() => undefined);
       useModel(async () => {
-        throw new real.APICallError({ message: "bad key sk-secret", url: "https://ai.example.test", requestBodyValues: {}, statusCode: 401, isRetryable: false });
+        throw new real.APICallError({ message: "bad key sk-secret", url: "https://ai.example.test", requestBodyValues: { chat: "private question" }, statusCode: 401, isRetryable: false });
       });
       const body = await (await ask()).text();
 
       expect(body).toContain("The AI service returned an error");
       expect(body).not.toContain("sk-secret");
       expect(await lastSaved()).toMatchObject({ role: "assistant", content: expect.stringContaining("The AI service returned an error") });
+      // The SDK prints the raw error, chat included, unless the route handles it.
+      expect(printed).not.toHaveBeenCalled();
+      printed.mockRestore();
     });
   });
 

@@ -23,7 +23,8 @@ beforeAll(async () => {
   // Only the tables the coverage query touches; no application data or migrations are changed.
   await client.unsafe(`
     CREATE TABLE test_requirements (test_id uuid, requirement_id uuid);
-    CREATE TABLE jobs (id uuid PRIMARY KEY, deleting_at timestamptz);
+    CREATE TABLE jobs (id uuid PRIMARY KEY, deleting_at timestamptz, job_type text);
+    CREATE TABLE k6_performance_runs (run_id uuid, test_id uuid);
     CREATE TABLE job_tests (job_id uuid, test_case_id uuid);
     CREATE TABLE runs (id uuid PRIMARY KEY DEFAULT uuidv7(), job_id uuid, status text, completed_at timestamptz,
       metadata jsonb DEFAULT '{}', error_details text);
@@ -62,6 +63,24 @@ async function scenario(runs: { status: string; at: string; cancelled?: boolean;
   return snapshot;
 }
 
+it("credits only the executed k6 test and ignores unknown membership", async () => {
+  const [requirement, job, a, b, run] = Array.from({ length: 5 }, () => randomUUID());
+  await client`INSERT INTO jobs (id, job_type) VALUES (${job}, 'k6')`;
+  await client`INSERT INTO requirement_coverage_snapshots (requirement_id) VALUES (${requirement})`;
+  await client`INSERT INTO runs (id, job_id, status, completed_at) VALUES (${run}, ${job}, 'passed', now())`;
+  const passed = async () => {
+    await updateCoverageSnapshot(requirement, drizzle(client) as never);
+    return (await client`SELECT passed_test_count FROM requirement_coverage_snapshots WHERE requirement_id = ${requirement}`)[0].passed_test_count;
+  };
+  await client`INSERT INTO test_requirements VALUES (${a}, ${requirement}), (${b}, ${requirement})`;
+  await client`INSERT INTO job_tests VALUES (${job}, ${a})`;
+  expect(await passed()).toBe(0);
+  await client`INSERT INTO k6_performance_runs VALUES (${run}, ${a})`;
+  expect(await passed()).toBe(1);
+  await client`UPDATE job_tests SET test_case_id = ${b} WHERE job_id = ${job}`;
+  expect(await passed()).toBe(0);
+});
+
 it("counts each test by its own outcome in the latest job run, not the run status", async () => {
   const snapshot = await scenario([
     { status: "passed", at: "2026-01-01" },
@@ -83,6 +102,27 @@ it("does not count skipped tests as passed: coverage stays missing", async () =>
     { status: "passed", at: "2026-01-02", testStatuses: { a: "skipped", b: "skipped" } },
   ]);
   expect(snapshot).toMatchObject({ status: "missing", linked: 2, passed: 0, failed: 0 });
+});
+
+it("does not count a test as passed when the run recorded outcomes but none for it", async () => {
+  const snapshot = await scenario([{ status: "passed", at: "2026-01-02", testStatuses: { a: "passed" } }]);
+  expect(snapshot).toMatchObject({ status: "covered", linked: 2, passed: 1, failed: 0 });
+});
+
+it("keeps a test's last own result when a newer run did not run it", async () => {
+  const snapshot = await scenario([
+    { status: "failed", at: "2026-01-01", testStatuses: { a: "passed", b: "failed" } },
+    { status: "passed", at: "2026-01-02", testStatuses: { a: "passed" } },
+  ]);
+  expect(snapshot).toMatchObject({ status: "failing", linked: 2, passed: 1, failed: 1 });
+});
+
+it("uses the run status when the report said nothing about any test", async () => {
+  const snapshot = await scenario([
+    { status: "passed", at: "2026-01-01" },
+    { status: "failed", at: "2026-01-02", testStatuses: {} },
+  ]);
+  expect(snapshot).toMatchObject({ status: "failing", passed: 0, failed: 2 });
 });
 
 it("ignores a cancelled run: the latest non-cancelled run decides coverage", async () => {

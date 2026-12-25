@@ -6,6 +6,7 @@ import {
   member,
   monitors,
   organization,
+  setupEmailChoices,
   statusPages,
   tests,
   trialSuspensions,
@@ -506,12 +507,14 @@ export interface TrialReminderDelivery {
   /** No monitor, status page, test or job. */
   isEmpty: boolean;
   recipients: string[];
+  /** Tip only: user ids by address, for each person's unsubscribe link. */
+  optOutUserIds?: Record<string, string>;
 }
 
-/** Sends one reminder; resolves false only if it should be tried again. */
+/** Sends one reminder. Not `done` means try again on the next run; `serverFailed` means every other email would fail too. */
 export type DeliverTrialReminder = (
   delivery: TrialReminderDelivery,
-) => Promise<boolean>;
+) => Promise<{ done: boolean; serverFailed?: boolean }>;
 
 export interface TrialReminderResult {
   welcome: number;
@@ -558,9 +561,13 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       isNull(executionEntitlements.day3TipNotifiedAt),
       // It teaches synthetic monitors: only for an account that has started and has none yet. Held rows stay
       // unmarked, so someone who sets up on day 5 still gets it.
-      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()})
-        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId}))`,
-      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()})`,
+      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})
+        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId} AND ${notInDeletedProject(tests.projectId)}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`,
+      // Not within a day of a setup reminder to one of its owners or admins.
+      sql`NOT EXISTS (SELECT 1 FROM lifecycle_emails l JOIN member m ON m.user_id = l.user_id
+        WHERE m.organization_id = ${executionEntitlements.organizationId} AND m.role IN ('org_owner', 'org_admin')
+        AND l.status IN ('claimed', 'sent') AND l.claimed_at > ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz)`,
     );
   }
   if (kind === "ending") {
@@ -588,8 +595,10 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       isNull(executionEntitlements.browserFullNotifiedAt),
     );
   }
+  // Seven days: an address that always refuses mail is not tried for ever.
   return and(
     lte(ends, now),
+    gt(ends, new Date(now.getTime() - 7 * DAY_MS)),
     isNotNull(executionEntitlements.lifecycleEndedAt),
     isNull(executionEntitlements.endedNotifiedAt),
   );
@@ -640,7 +649,8 @@ async function markSentAfterDelivery(mark: () => PromiseLike<unknown>, organizat
  * Emails the organization owners when the trial starts, on day 3, in its last
  * three days, and after it ends. Each reminder is sent at most once, only to verified
  * owners, and never to an organization that has since subscribed. A reminder
- * that could not be delivered is retried on the next run.
+ * that could not be delivered is retried on the next run, and a failing mail
+ * server ends the run.
  */
 export async function sendTrialReminders(options: {
   deliver: DeliverTrialReminder;
@@ -671,7 +681,7 @@ export async function sendTrialReminders(options: {
       )
       // Not marked as sent: the deletion can still be cancelled.
       .where(and(reminderCondition(kind, now), notInPendingOrganization(executionEntitlements.organizationId)))
-      // Soonest to close first. Ended has no window, so newest first keeps addresses that always fail at the back.
+      // Soonest to close first. Ended runs newest first, which keeps addresses that always fail at the back.
       .orderBy(kind === "ended" ? desc(executionEntitlements.expiresAt) : asc(executionEntitlements.expiresAt))
       .limit(REMINDER_BATCH_SIZE);
 
@@ -694,7 +704,12 @@ export async function sendTrialReminders(options: {
           continue;
         }
         const owners = await database
-          .select({ email: user.email, role: member.role })
+          .select({
+            id: user.id,
+            email: user.email,
+            role: member.role,
+            allowsTips: sql<boolean>`EXISTS (SELECT 1 FROM ${setupEmailChoices} WHERE ${setupEmailChoices.userId} = ${user.id} AND ${setupEmailChoices.allowed})`,
+          })
           .from(member)
           .innerJoin(user, eq(user.id, member.userId))
           .where(
@@ -707,14 +722,15 @@ export async function sendTrialReminders(options: {
           );
         // Owners first; when none has a verified address, the admins hear about the trial instead.
         const owned = owners.filter((owner) => owner.role === "org_owner");
-        const recipients = [
-          ...new Set((owned.length ? owned : owners).map((owner) => owner.email)),
-        ];
+        // The tip needs the person's yes; emails about the trial and usage do not. Applied after choosing owners or
+        // admins, so an owner's no does not pass the tip on to the admins.
+        const chosen = (owned.length ? owned : owners).filter((owner) => kind !== "day3Tip" || owner.allowsTips);
+        const recipients = [...new Set(chosen.map((owner) => owner.email))];
         if (recipients.length === 0) {
           await markSent(entry.organizationId);
           continue;
         }
-        const delivered = await options.deliver({
+        const { done, serverFailed } = await options.deliver({
           kind,
           organizationId: entry.organizationId,
           organizationName: entry.name,
@@ -727,10 +743,16 @@ export async function sendTrialReminders(options: {
           statusPageCount: entry.statusPageCount,
           isEmpty: entry.isEmpty,
           recipients,
+          ...(kind === "day3Tip"
+            ? { optOutUserIds: Object.fromEntries(owners.map((owner) => [owner.email, owner.id])) }
+            : {}),
         });
-        if (!delivered) continue;
-        await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
-        result[kind] += 1;
+        if (done) {
+          await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
+          result[kind] += 1;
+        }
+        // Going on could mark a whole batch as sent when the server drops every connection late.
+        if (serverFailed) return result;
       } catch (error) {
         // One account's failure must not hold up everyone else's emails.
         console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");

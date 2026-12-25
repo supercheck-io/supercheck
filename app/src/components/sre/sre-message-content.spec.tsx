@@ -335,3 +335,15 @@ describe("SreMessageContent citations", () => {
     expect(screen.getByText(/Monitor 01a1f039/)).toBeInTheDocument();
   });
 });
+
+it("renders *italic* text, and leaves wildcards and multiplication alone", () => {
+  const { container } = render(<SreMessageContent content={"The pool was *nearly* full. Search status:* or name:* and 2 * 3 * 4, files *.ts and *.js."} />);
+  expect([...container.querySelectorAll("em")].map((em) => em.textContent)).toEqual(["nearly"]);
+  expect(container).toHaveTextContent("Search status:* or name:* and 2 * 3 * 4, files *.ts and *.js.");
+});
+
+it("keeps the asterisks of a cron expression that fills a table cell", () => {
+  render(<SreMessageContent content={"| Job | Schedule |\n| --- | --- |\n| Sync | */5 * * * * |\n| Ping | * * * * * |"} />);
+  expect(screen.getByText("*/5 * * * *")).toBeInTheDocument();
+  expect(screen.getByText("* * * * *")).toBeInTheDocument();
+});

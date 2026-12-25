@@ -36,7 +36,7 @@ export type LockedIncident = Pick<
 
 /**
  * Writes one public status change and its update inside `tx`: the step every status change shares (manual update,
- * SRE resolve fan-out, component delete). Returns null when `expectedStatus` is set and no longer matches.
+ * SRE resolve fan-out, component delete). Returns null when the incident is gone, or `expectedStatus` no longer matches.
  * `beforeWrite` sees the incident as locked, before anything is written; it throws to refuse.
  */
 export async function writeStatusPageIncidentUpdate(
@@ -73,10 +73,10 @@ export async function writeStatusPageIncidentUpdate(
       autoTransitionDeliverNotificationsAtEnd: incidents.autoTransitionDeliverNotificationsAtEnd,
     })
     .from(incidents).where(eq(incidents.id, existing.id)).for("update");
-  const previousStatus = locked?.status ?? existing.status;
+  if (!locked || (expectedStatus && locked.status !== expectedStatus)) return null;
+  const previousStatus = locked.status;
   const suppresses = Boolean(mayResolveSource) && previousStatus !== "resolved";
-  if (expectedStatus && locked?.status !== expectedStatus) return null;
-  if (locked && beforeWrite) await beforeWrite(locked);
+  if (beforeWrite) await beforeWrite(locked);
   // A manual resolve of an automatically detected incident must not be
   // undone by the next reconciliation tick while the monitor is still down.
   if (suppresses) {

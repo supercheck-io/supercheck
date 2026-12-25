@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const offset = fetchAll ? 0 : (page - 1) * limit;
+    const offset = (page - 1) * limit;
 
     // SECURITY: Always filter by org/project from session, never trust client params
     const filters = [eq(runs.projectId, context.project.id)];

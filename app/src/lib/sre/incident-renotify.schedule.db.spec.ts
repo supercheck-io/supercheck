@@ -9,8 +9,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-// No Redis: the per-org cap fails open (covered with Redis in incident-renotify.spec.ts).
-jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
+// The per-org cap is never reached here (covered in incident-renotify.spec.ts).
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ get: async () => null, incr: async () => 1, expire: async () => 1 })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 const notifyIncidentEvent = jest.fn();
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => notifyIncidentEvent(...a) }));
 // Stored configs here are plain JSON; the real envelope decryption is covered in crypto.spec.ts.
@@ -22,7 +22,7 @@ jest.mock("./incident-maintenance", () => {
   return { incidentHeldForMaintenance: (id: string, at: Date) => (mockHeldIds.has(id) ? Promise.resolve(true) : actual.incidentHeldForMaintenance(id, at)) };
 });
 const isAssignableUser = jest.fn();
-jest.mock("./incident-lifecycle", () => ({ isAssignableUser: (...a: unknown[]) => isAssignableUser(...a) }));
+jest.mock("./incident-lifecycle", () => ({ ...jest.requireActual("./incident-lifecycle"), isAssignableUser: (...a: unknown[]) => isAssignableUser(...a) }));
 
 import { renotifyUnacknowledgedIncidents, resetHeldIncidentsForTest } from "./incident-renotify";
 
@@ -228,10 +228,23 @@ it("skips incidents of organizations pending deletion", async () => {
   expect(notifyIncidentEvent).not.toHaveBeenCalled();
 });
 
+it.each([{ first: 15 }, { escalate: 15, user: "00000000-0000-4000-8000-000000000009" }])("sends nothing for a deleted project, and starts again once it is restored: %j", async (values) => {
+  await policy(values);
+  await incident();
+  await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`;
+  try {
+    expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(0);
+  } finally {
+    await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
+  }
+  expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(1);
+});
+
 it("A7: a scheduled maintenance holds the send without using a reminder", async () => {
   await policy({ first: 15 });
   const id = await incident();
   const [monitor, component, statusPage, maintenanceId, alertEvent] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status) VALUES (${monitor}, ${org}, ${project}, 'M', 'http_request', 'https://example.com', 'down')`;
   await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at)
     VALUES (${alertEvent}, ${org}, ${project}, ${randomUUID().replaceAll("-", "")}, 'monitor', ${monitor}, 'down', ${T0.toISOString()})`;
   // Ids come from the app (uuidv7 in drizzle), so these tables have no database default.
@@ -319,6 +332,60 @@ describe("A9: escalation", () => {
     await renotifyUnacknowledgedIncidents(at(32));
     expect((await row(id)).escalated_at).not.toBeNull();
     expect(sends("escalated")).toHaveLength(2);
+  });
+});
+
+describe("checks that are switched off", () => {
+  async function check(kind: "monitor" | "job", incidentId: string, role = "trigger") {
+    const id = randomUUID();
+    if (kind === "monitor") await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status) VALUES (${id}, ${org}, ${project}, 'M', 'http_request', 'https://example.com', 'down')`;
+    else await client`INSERT INTO jobs (id, organization_id, project_id, name) VALUES (${id}, ${org}, ${project}, 'J')`;
+    await linkAlert(incidentId, kind, id, role);
+    return id;
+  }
+  async function linkAlert(incidentId: string, sourceType: string, sourceId: string | null, role = "trigger") {
+    const alertId = randomUUID();
+    await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, source_type, source_id, title, fired_at) VALUES (${alertId}, ${org}, ${project}, ${alertId}, ${sourceType}, ${sourceId}, 'down', ${T0.toISOString()})`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${incidentId}, ${alertId}, ${role})`;
+  }
+  const remindAndEscalate = async () => policy({ first: 15, repeat: 60, max: 3, escalate: 15, user: randomUUID() });
+
+  it.each([
+    ["paused", "monitor", "status = 'paused'", "status = 'down'"],
+    ["disabled", "monitor", "enabled = false", "enabled = true"],
+    ["being deleted", "monitor", "deleting_at = now()", "deleting_at = NULL"],
+    ["being deleted", "job", "deleting_at = now()", "deleting_at = NULL"],
+  ] as const)("waits while its only check is %s (%s), and goes on once it is active again", async (_name, kind, off, on) => {
+    await remindAndEscalate();
+    const id = await incident();
+    const checkId = await check(kind, id);
+    await client.unsafe(`UPDATE ${kind}s SET ${off} WHERE id = '${checkId}'`);
+    expect(await renotifyUnacknowledgedIncidents(at(15))).toBe(0);
+    expect(await row(id)).toMatchObject({ renotify_count: 0, renotified_at: null, escalated_at: null });
+
+    await client.unsafe(`UPDATE ${kind}s SET ${on} WHERE id = '${checkId}'`);
+    expect(await renotifyUnacknowledgedIncidents(at(21))).toBe(2);
+  });
+
+  it("reminds while one of its checks is still active", async () => {
+    await remindAndEscalate();
+    const id = await incident();
+    await client`UPDATE monitors SET status = 'paused' WHERE id = ${await check("monitor", id)}`;
+    await check("monitor", id, "related");
+    expect(await renotifyUnacknowledgedIncidents(at(15))).toBe(2);
+  });
+
+  it("keeps reminding about an incident a person declared, whatever happened to the checks that joined it", async () => {
+    await remindAndEscalate();
+    const id = await incident();
+    await client`UPDATE monitors SET status = 'paused' WHERE id = ${await check("monitor", id, "related")}`;
+    expect(await renotifyUnacknowledgedIncidents(at(15))).toBe(2);
+  });
+
+  it("keeps reminding about an incident opened by a webhook alert", async () => {
+    await remindAndEscalate();
+    await linkAlert(await incident(), "webhook", null);
+    expect(await renotifyUnacknowledgedIncidents(at(15))).toBe(2);
   });
 });
 

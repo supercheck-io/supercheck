@@ -862,16 +862,13 @@ export class PagerDutyConnector extends BaseDirectConnector {
     )
       ? (payload as { incidents: unknown[] }).incidents
       : [];
-    const terms =
-      params.query === "*"
-        ? []
-        : params.query
-            .toLowerCase()
-            .split(/\s+/)
-            // PagerDuty has already applied these, and matches any one of several.
-            .filter((term) => !/^(status|urgency):./.test(term))
-            .map((term) => term.replace(/^(status|urgency|service):/, ""))
-            .filter(Boolean);
+    const terms = params.query
+      .toLowerCase()
+      .split(/\s+/)
+      // PagerDuty has already applied these, and matches any one of several.
+      .filter((term) => !/^(status|urgency):./.test(term))
+      .map((term) => term.replace(/^(status|urgency|service):/, ""))
+      .filter((term) => term && term !== "*");
 
     const matches = incidents.filter((item) => {
       if (terms.length === 0) return true;

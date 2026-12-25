@@ -1,8 +1,13 @@
 import { scrubString } from "@/lib/sentry-scrub";
 
+// The AI SDK quotes a response it could not read in the message. It can hold anything, even stack frames, so drop the rest.
+function dropQuotedResponse(value: string): string {
+  return value.replace(/((?:JSON parsing|Type validation) failed[^\n]*?: )(?:Text|Value): [\s\S]*/, "$1[redacted]");
+}
+
 function text(value: unknown): string {
   try {
-    return scrubString(value instanceof Error ? value.message : String(value));
+    return scrubString(dropQuotedResponse(value instanceof Error ? value.message : String(value)));
   } catch {
     return "[unprintable]"; // a log line must never throw from inside a catch block
   }
@@ -31,18 +36,30 @@ export function safeErrorFields(error: unknown): { name: string; code?: string; 
 }
 
 /**
- * Pino `err` serializer output made log-safe: drops a failed query's `params` and scrubs parameter values
- * out of the message and stack, through the `cause` chain. Every other field is kept.
+ * Pino `err` serializer output made log-safe: drops a failed query's `params` and an AI provider call's request and
+ * response, and scrubs parameter values out of the message and stack, through nested errors. Every other field is kept.
  */
 export function scrubSerializedError(serialized: unknown, depth = 0): unknown {
   if (!serialized || typeof serialized !== "object" || depth > 5) return serialized;
   try {
+    if (Array.isArray(serialized)) return serialized.map((item) => scrubSerializedError(item, depth + 1));
     const out: Record<string, unknown> = { ...(serialized as Record<string, unknown>) };
     delete out.params;
+    // `data` is the same response body, parsed.
+    if ("responseBody" in out) delete out.data;
+    delete out.requestBodyValues;
+    delete out.responseBody;
+    if (typeof out.name === "string" && out.name.startsWith("AI_")) {
+      delete out.text;
+      delete out.value;
+    }
     for (const key of ["message", "stack"]) {
       if (typeof out[key] === "string") out[key] = scrubStack(out[key] as string);
     }
-    if (out.cause) out.cause = scrubSerializedError(out.cause, depth + 1);
+    // Pino copies `errors` to `aggregateErrors` and keeps the raw array too.
+    for (const key of ["cause", "lastError", "errors", "aggregateErrors"]) {
+      if (out[key]) out[key] = scrubSerializedError(out[key], depth + 1);
+    }
     return out;
   } catch {
     return { type: "Error", message: "[unprintable]" };
@@ -52,7 +69,7 @@ export function scrubSerializedError(serialized: unknown, depth = 0): unknown {
 // A stack is message line(s), "    at ..." frames, and for a cause chain "caused by: <message>" lines and their
 // frames. Scrub the message parts, keep the frames.
 function scrubStack(value: string): string {
-  return value
+  return dropQuotedResponse(value)
     .split(/(?=\ncaused by: )/)
     .map((part) => {
       const frames = part.search(/\n\s+at /);

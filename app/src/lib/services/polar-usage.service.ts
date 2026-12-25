@@ -21,6 +21,7 @@ import { withUsageSyncLease } from "@/lib/billing/usage-sync-lease";
 import { db } from "@/utils/db";
 import {
   organization,
+  billingSettings,
   usageEvents,
   overagePricing,
   planLimits,
@@ -163,7 +164,11 @@ class PolarUsageService {
       .where(
         and(
           // AI credits are local quota writes, not billable ledger events.
-          or(gt(organization.aiCreditsUsed, 0), isNotNull(usageEvents.id)),
+          // A lowered cap can block the next run before it creates a usage event.
+          or(gt(organization.aiCreditsUsed, 0), isNotNull(usageEvents.id),
+            sql`exists (select 1 from ${billingSettings}
+              where ${billingSettings.organizationId} = ${organization.id}
+                and ${gt(billingSettings.updatedAt, scanSince)} and ${lte(billingSettings.updatedAt, scanUntil)})`),
           isNotNull(organization.polarCustomerId),
           or(eq(organization.subscriptionPlan, "plus"), eq(organization.subscriptionPlan, "pro")),
           or(eq(organization.subscriptionStatus, "active"), eq(organization.subscriptionStatus, "past_due"),

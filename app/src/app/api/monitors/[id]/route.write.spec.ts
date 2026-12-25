@@ -406,7 +406,13 @@ describe("synthetic monitors keep the 5-minute minimum", () => {
     expect(res.status).toBe(400);
     expect(set).not.toHaveBeenCalled();
   });
-  it.each([["PATCH", PATCH, { enabled: false }], ["PUT", PUT, { name: "renamed" }]] as const)(
+  it.each([
+    ["PATCH", PATCH, { enabled: false }],
+    ["PUT", PUT, { name: "renamed" }],
+    // The edit form and `supercheck deploy` always send the type.
+    ["PATCH", PATCH, { name: "renamed", type: "synthetic_test" }],
+    ["PUT", PUT, { name: "renamed", type: "synthetic_test", frequencyMinutes: 1 }],
+  ] as const)(
     "%s still pauses or renames a legacy sub-5-minute synthetic monitor",
     async (method, handler, body) => {
       findFirst.mockResolvedValue({ ...synthetic, frequencyMinutes: 1 });

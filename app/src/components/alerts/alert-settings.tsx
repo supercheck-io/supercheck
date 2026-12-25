@@ -290,8 +290,6 @@ export function AlertSettings({
     }
   };
 
-  const recoveryAlertsOn =
-    context === "job" ? !!config.alertOnSuccess : !!config.alertOnRecovery;
   // Monitors follow the shared rule (opt-in with alerts off); jobs keep their own default.
   // A job opens incidents only from a failure or timeout alert: without one the toggle is hidden (its stored value
   // cannot fire, and is kept so turning the alert back on restores it).
@@ -300,8 +298,6 @@ export function AlertSettings({
     context === "monitor"
       ? incidentsEnabled(config)
       : config.incidentEnabled !== false;
-  // With alerts off the incident resolves from the check itself; with alerts on it follows the recovery alert.
-  const autoResolveNeedsRecoveryAlert = context !== "monitor" || config.enabled;
   const warningKinds = context === "monitor" && monitorType ? warningKindsForMonitorType(monitorType, { aiEndpoint, agentTest }) : [];
   // A heartbeat counts one missed run as one failure, so thresholds do not apply.
   const showThresholds = monitorType !== "heartbeat";
@@ -841,21 +837,12 @@ export function AlertSettings({
                   </div>
                   <Switch
                     id="incident-auto-resolve"
-                    checked={
-                      config.autoResolveIncident !== false &&
-                      (recoveryAlertsOn || !autoResolveNeedsRecoveryAlert)
-                    }
-                    disabled={autoResolveNeedsRecoveryAlert && !recoveryAlertsOn}
+                    checked={config.autoResolveIncident !== false}
                     onCheckedChange={(autoResolveIncident) =>
                       updateConfig({ autoResolveIncident })
                     }
                   />
                 </div>
-                {autoResolveNeedsRecoveryAlert && !recoveryAlertsOn && (
-                  <p className="text-xs text-muted-foreground">
-                    Turn on recovery alerts to auto-resolve
-                  </p>
-                )}
               </div>
             </>
           )}

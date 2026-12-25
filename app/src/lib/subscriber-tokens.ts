@@ -13,6 +13,7 @@ import { decryptValue, encryptValue } from "@/lib/encryption";
  */
 
 const SIGNING_CONTEXT = "status-page-unsubscribe-v1";
+const EMAIL_OPT_OUT_CONTEXT = "lifecycle-email-opt-out-v1";
 const WEBHOOK_SECRET_CONTEXT = "status-page-webhook-secret-v1";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const SIGNED_TOKEN = new RegExp(`^(${UUID})\\.([A-Za-z0-9_-]{43})$`, "i");
@@ -20,29 +21,34 @@ const SIGNED_TOKEN = new RegExp(`^(${UUID})\\.([A-Za-z0-9_-]{43})$`, "i");
 export const hashVerificationToken = (token: string) =>
   crypto.createHash("sha256").update(token, "utf8").digest("hex");
 
-const signWith = (key: Buffer, subscriberId: string) =>
+const signWith = (key: Buffer, id: string) =>
   crypto
     .createHmac("sha256", key)
-    .update(`unsubscribe:${subscriberId.toLowerCase()}`)
+    .update(`unsubscribe:${id.toLowerCase()}`)
     .digest("base64url");
 
-const sign = (subscriberId: string) =>
-  signWith(deriveSigningKey(SIGNING_CONTEXT), subscriberId);
+const signToken = (context: string, id: string) => `${id}.${signWith(deriveSigningKey(context), id)}`;
 
-export const signUnsubscribeToken = (subscriberId: string) =>
-  `${subscriberId}.${sign(subscriberId)}`;
-
-/** Subscriber id when the signed token is authentic, otherwise null. */
-export function verifyUnsubscribeToken(token: string): string | null {
+function verifyToken(context: string, token: string): string | null {
   const match = SIGNED_TOKEN.exec(token);
   if (!match) return null;
   const given = Buffer.from(match[2]);
-  const authentic = deriveVerificationKeys(SIGNING_CONTEXT).some((key) => {
+  const authentic = deriveVerificationKeys(context).some((key) => {
     const expected = Buffer.from(signWith(key, match[1]));
     return given.length === expected.length && crypto.timingSafeEqual(given, expected);
   });
   return authentic ? match[1].toLowerCase() : null;
 }
+
+export const signUnsubscribeToken = (subscriberId: string) => signToken(SIGNING_CONTEXT, subscriberId);
+
+/** Subscriber id when the signed token is authentic, otherwise null. */
+export const verifyUnsubscribeToken = (token: string) => verifyToken(SIGNING_CONTEXT, token);
+
+/** Opt-out link for setup reminders and tips: its own context, so neither kind of link works as the other. */
+export const signEmailOptOutToken = (userId: string) => signToken(EMAIL_OPT_OUT_CONTEXT, userId);
+
+export const verifyEmailOptOutToken = (token: string) => verifyToken(EMAIL_OPT_OUT_CONTEXT, token);
 
 /** Row condition for a signed unsubscribe token; null when the token is malformed or forged. */
 export function unsubscribeTokenCondition(token: string): SQL | null {

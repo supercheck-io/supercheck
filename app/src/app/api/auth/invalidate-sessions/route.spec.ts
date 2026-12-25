@@ -43,6 +43,13 @@ describe("/api/auth/invalidate-sessions", () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
+  it("does not answer with the text of a failed query, which holds the session token", async () => {
+    mockUpdate.mockImplementation(() => { throw new Error("Failed query: update session\nparams: t1"); });
+    const res = await POST(request());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Failed to invalidate sessions" });
+  });
+
   it("refuses GET under impersonation", async () => {
     mockImpersonated.mockResolvedValue(true);
     expect((await GET()).status).toBe(403);

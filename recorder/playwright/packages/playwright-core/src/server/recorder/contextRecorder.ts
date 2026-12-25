@@ -56,6 +56,8 @@ export class ContextRecorder extends EventEmitter {
   private _throttledOutputFile: ThrottledFile | null = null;
   private _orderedLanguages: LanguageGenerator[] = [];
   private _listeners: RegisteredListener[] = [];
+  // stopped with an empty script, which gets its start when recording is turned on
+  private _needsStart = false;
 
   constructor(context: BrowserContext, params: channels.BrowserContextEnableRecorderParams, delegate: ContextRecorderDelegate) {
     super();
@@ -154,6 +156,8 @@ export class ContextRecorder extends EventEmitter {
 
   setEnabled(enabled: boolean) {
     this._collection.setEnabled(enabled);
+    if (enabled && this._needsStart)
+      this.clearScript();
   }
 
   dispose() {
@@ -183,26 +187,35 @@ export class ContextRecorder extends EventEmitter {
     const pageAlias = 'page' + suffix;
     this._pageAliases.set(page, pageAlias);
 
-    if (page.opener()) {
+    if (page.opener())
       this._onPopup(page.opener()!, page);
-    } else {
-      this._collection.addRecordedAction({
-        frame: this._describeMainFrame(page),
-        action: {
-          name: 'openPage',
-          url: page.mainFrame().url(),
-          signals: [],
-        },
-        startTime: monotonicTime()
-      });
-    }
+    else
+      this._recordOpenPage(page);
+  }
+
+  private _recordOpenPage(page: Page) {
+    this._collection.addRecordedAction({
+      frame: this._describeMainFrame(page),
+      action: {
+        name: 'openPage',
+        url: page.mainFrame().url(),
+        signals: [],
+      },
+      startTime: monotonicTime()
+    });
   }
 
   clearScript(): void {
     this._collection.restart();
-    if (this._params.mode === 'recording') {
-      for (const page of this._context.pages())
+    this._needsStart = !this._collection.isEnabled();
+    if (this._needsStart)
+      return;
+    for (const [page, pageAlias] of this._pageAliases) {
+      // The test gets the first page from its fixture, and has to open the others.
+      if (pageAlias === 'page')
         this._onFrameNavigated(page.mainFrame(), page);
+      else
+        this._recordOpenPage(page);
     }
   }
 
@@ -211,6 +224,12 @@ export class ContextRecorder extends EventEmitter {
   }
 
   loadScript({ actions, deviceName, contextOptions, text, highlight }: { actions: actions.ActionInContext[], deviceName: string, contextOptions: LanguageGeneratorOptions['contextOptions'], text: string, highlight?: SourceHighlight[] }): Source[] {
+    this._needsStart = !this._collection.isEnabled() && !highlight && actions.every(({ action, frame }) => action.name === 'openPage' && frame.pageAlias === 'page');
+    // a tab recorded next needs a name the script does not have yet
+    for (const { frame, action } of actions) {
+      for (const alias of [frame.pageAlias, ...action.signals.map(signal => signal.name === 'popup' ? signal.popupAlias : '')])
+        this._lastPopupOrdinal = Math.max(this._lastPopupOrdinal, Number(alias.replace(/^page/, '')) || 0);
+    }
     if (highlight) {
       const index = this._recorderSources.findIndex(source => source.id === 'playwright-test');
       const toReplace = this._recorderSources[index];

@@ -1,5 +1,6 @@
 import { runCancelledSql } from "@/lib/run-status-filter";
 import { avgFinishedDurationSql, finishedRunSql, passRateOfFinished, runInLastDaysSql, runTimeSql } from "@/lib/run-metrics";
+import { localBucketStarts, validTimeZone } from "@/lib/monitor-aggregation-service";
 import { liveJob, liveRunOfLiveJob } from "@/lib/deletion/visibility";
 import { isUuid } from '@/lib/uuid';
 import { NextRequest, NextResponse } from "next/server";
@@ -14,6 +15,8 @@ import { checkPermissionWithContext } from '@/lib/rbac/middleware';
 import { publicRunFailureReason } from '@/lib/run-failure-reason';
 import { runHasReportSql } from '@/lib/run-report';
 import { requireAuthContext, isAuthError, authErrorStatus } from '@/lib/auth-context';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Playwright Analytics API
@@ -50,6 +53,12 @@ export async function GET(request: NextRequest) {
     const validPeriods = [30, 60, 90];
     const periodDays = validPeriods.includes(period) ? period : 30;
     
+    // Days on the viewer's calendar. The edges are computed here: Postgres does not know every zone name a browser
+    // sends (Asia/Calcutta, Europe/Kiev).
+    const timeZone = validTimeZone(searchParams.get('tz'));
+    const dayStarts = localBucketStarts(Date.now() - (periodDays + 1) * DAY_MS, Date.now() + DAY_MS, DAY_MS, timeZone);
+    const dayName = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+
     const dbInstance = db;
 
     // Build conditions for runs query
@@ -141,7 +150,7 @@ export async function GET(request: NextRequest) {
       // 4. Calculate runs per day
       dbInstance
         .select({
-          date: sql<string>`DATE(${runTimeSql})`,
+          day: sql<number>`width_bucket(${runTimeSql}, ARRAY[${sql.join(dayStarts.map((t) => sql`${new Date(t).toISOString()}`), sql`, `)}]::timestamptz[])`,
           count: count(),
           passed: sql<number>`SUM(CASE WHEN ${runs.status} = 'passed' THEN 1 ELSE 0 END)`,
           // every terminal non-passed outcome (failed, error, blocked)
@@ -157,8 +166,9 @@ export async function GET(request: NextRequest) {
             eq(jobs.organizationId, context.organizationId)
           )
         )
-        .groupBy(sql`DATE(${runTimeSql})`)
-        .orderBy(sql`DATE(${runTimeSql})`)
+        // By position: Postgres does not treat two copies of an expression with parameters as the same one.
+        .groupBy(sql`1`)
+        .orderBy(sql`1`)
     ]);
 
     const stats = aggregateStats[0];
@@ -230,7 +240,7 @@ export async function GET(request: NextRequest) {
       },
       chartData,
       frequencyData: runsPerDay.map(day => ({
-        date: day.date,
+        date: dayName.format(dayStarts[Number(day.day) - 1]),
         total: Number(day.count),
         passed: Number(day.passed),
         failed: Number(day.failed),

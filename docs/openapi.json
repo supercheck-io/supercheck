@@ -3489,6 +3489,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -5157,6 +5160,16 @@
               "default": "30"
             },
             "description": "Days to cover. Any other value falls back to 30."
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "UTC",
+              "example": "Europe/Berlin"
+            },
+            "description": "IANA time zone for the daily run counts. An unknown zone counts as UTC."
           }
         ],
         "responses": {
@@ -6566,7 +6579,7 @@
       "get": {
         "operationId": "getReportFile",
         "summary": "Get a report file",
-        "description": "Returns one file of a run's report, such as the HTML report, a screenshot, a trace or the console log. The `Range` header is supported. Run and k6 responses link to these paths.",
+        "description": "Returns one file of a run's report, such as the HTML report, a screenshot, a trace or the console log. The `Range` header is supported, except for a report's `index.html`, which is always sent whole. Run and k6 responses link to these paths.",
         "tags": [
           "Runs"
         ],
@@ -10248,7 +10261,7 @@
           }
         },
         "responses": {
-          "201": {
+          "200": {
             "description": "Alert history entry created",
             "content": {
               "application/json": {

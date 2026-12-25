@@ -103,10 +103,13 @@ function notifyNote(posts: Array<{ deliverNotifications: boolean }>) {
 export function IncidentTimeline({
   incidentId,
   canUpdate,
+  live = true,
   statusPagePosts = [],
 }: {
   incidentId: string;
   canUpdate: boolean;
+  /** Keep loading new entries: the incident is open or an investigation runs. */
+  live?: boolean;
   /** Open public incidents linked to this incident; empty when the user may not update status pages. */
   statusPagePosts?: Array<{ statusPageName: string; deliverNotifications: boolean }>;
 }) {
@@ -114,7 +117,7 @@ export function IncidentTimeline({
   const id = useId();
   const { projectId } = useProjectContext();
   const queryClient = useQueryClient();
-  const query = useSreIncidentTimeline(incidentId);
+  const query = useSreIncidentTimeline(incidentId, live);
   const now = useNow();
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);

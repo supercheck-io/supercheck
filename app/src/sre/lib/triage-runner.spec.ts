@@ -66,6 +66,14 @@ describe("incident triage admission", () => {
     expect(runSreAgent).not.toHaveBeenCalled();
   });
 
+  it("starts on a resolved incident only for a person", async () => {
+    (db.select as jest.Mock)().limit.mockResolvedValue([{ id: input.incidentId, status: "resolved" }]);
+    (db.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "run-1" }] }) });
+    await expect(startSreIncidentTriage({ ...input, userId: null, origin: "auto" })).resolves.toMatchObject({ success: false, status: 409, reason: "resolved_incident" });
+    expect(db.insert).not.toHaveBeenCalled();
+    await expect(startSreIncidentTriage(input)).resolves.toMatchObject({ success: true, investigationRunId: "run-1" });
+  });
+
   it("start inserts the run row and returns before the agent runs", async () => {
     (db.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "run-1" }] }) });
     await expect(startSreIncidentTriage(input)).resolves.toMatchObject({ success: true, investigationRunId: "run-1" });

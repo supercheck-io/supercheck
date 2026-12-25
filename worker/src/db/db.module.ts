@@ -1,5 +1,7 @@
 import { Module, Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { DrizzleQueryError } from 'drizzle-orm/errors';
+import { PgPreparedQuery } from 'drizzle-orm/pg-core';
 import { drizzle } from 'drizzle-orm/postgres-js';
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-assignment
 const postgres = require('postgres');
@@ -43,6 +45,27 @@ const drizzleProvider: Provider = {
 
     return drizzle(client, { schema });
   },
+};
+
+// Same rule as the app's src/utils/db.ts: the error of a failed query must not hold its values (results, script output,
+// addresses), because many callers log what they catch. Every query runs through this method.
+(
+  PgPreparedQuery.prototype as unknown as {
+    queryWithCache: (
+      sql: string,
+      values: unknown[],
+      run: () => Promise<unknown>,
+    ) => Promise<unknown>;
+  }
+).queryWithCache = async (sql, _values, run) => {
+  try {
+    return await run();
+  } catch (e) {
+    const error = e as Error & { detail?: string; where?: string };
+    delete error.detail;
+    delete error.where;
+    throw new DrizzleQueryError(sql, [], error);
+  }
 };
 
 @Module({

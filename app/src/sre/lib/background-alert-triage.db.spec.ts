@@ -27,7 +27,7 @@ import { getTriageSkippedReason, recordAutoInvestigationRefused, recordTriageSki
 import { reconcileRecoveries } from "./incident-sweep";
 import { GET as getAlertHistory } from "@/app/api/alerts/history/route";
 import { requireAuthContext } from "@/lib/auth-context";
-import { resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { resolveIncident, resolveIncidentsOfDeletedSource } from "@/lib/sre/incident-lifecycle";
 import { linkedAlertFields } from "@/lib/sre/incident-alert-snapshot";
 import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { completeSreIncidentTriage, startSreIncidentTriage } from "@/sre/lib/triage-runner";
@@ -644,11 +644,29 @@ describe("an incident that groups two failing checks", () => {
     expect((await incidents())[0].status).toBe("resolved");
   });
 
+  it("ends an incident a person opened from an alert when the joined check recovers last", async () => {
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId, createdAt: minutes(2) });
+    await recovery(monitorId, minutes(5));
+    expect((await incidents())[0].status).toBe("triggered");
+    await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("resolved");
+  });
+
+  it("ends an incident a person opened from an alert when the last failing check is deleted", async () => {
+    await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
+    await recovery(monitorId, minutes(5));
+    await setMonitor(secondId, { deletingAt: new Date() });
+    await mockDatabase.transaction((tx) => resolveIncidentsOfDeletedSource(tx, { organizationId: orgId, projectId, sourceType: "monitor", sourceId: secondId, targetName: "Checkout API EU" }));
+    expect(await incidents()).toMatchObject([{ status: "resolved", resolutionSummary: "Resolved automatically: Checkout API EU was deleted." }]);
+  });
+
   it("never ends an incident a person declared", async () => {
     await mockDatabase.update(schema.sreIncidents).set({ createdByUserId: userId });
     await mockDatabase.update(schema.sreIncidentAlerts).set({ role: "related" });
     await recovery(monitorId, minutes(5));
     await recovery(secondId, minutes(8));
+    expect((await incidents())[0].status).toBe("triggered");
+    await mockDatabase.transaction((tx) => resolveIncidentsOfDeletedSource(tx, { organizationId: orgId, projectId, sourceType: "monitor", sourceId: secondId, targetName: "Checkout API EU" }));
     expect((await incidents())[0].status).toBe("triggered");
   });
 });
@@ -915,6 +933,21 @@ it("skips a queued failure for a paused or disabled monitor, but still resolves 
   await mockDatabase.update(schema.monitors).set({ status: "down", enabled: false }).where(eq(schema.monitors.id, monitorId));
   expect(await alert("monitor_failure", minutes(60))).toMatchObject({ skipped: true, reason: "source_paused" });
   expect(await incidents()).toHaveLength(1);
+});
+
+it.each([
+  ["firing", 1],
+  ["resolved", 2],
+] as const)("a job grouped into another check's incident, whose own alert is %s, then times out: %i open incident(s)", async (status, expected) => {
+  await alert("monitor_failure", minutes(0));
+  const [incident] = await incidents();
+  await mockDatabase.insert(schema.sreAlertEvents).values({
+    organizationId: orgId, projectId, sourceType: "job", sourceId: jobId, title: "Nightly export: Job failed", dedupKey: `job:${jobId}:job_failed`, fingerprintHash: "nightly", status, firedAt: minutes(1),
+  } as never);
+  const [jobAlert] = await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.sourceId, jobId));
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: jobAlert.id, role: "related", createdAt: minutes(1) } as never);
+  await alert("job_timeout", minutes(90), { job: true });
+  expect(await incidents()).toHaveLength(expected);
 });
 
 it("sets severity by alert type only, and raises it when a more severe alert joins (INC-8)", async () => {
@@ -1305,4 +1338,33 @@ describe("automatic triage that keeps failing", () => {
     expect(starts).toBe(3);
     expect((await states(only.id)).filter((state) => state === "triage_skipped")).toHaveLength(1);
   });
+});
+
+it.each([
+  ["monitor", "monitor_failure"],
+  ["job", "job_failed"],
+] as const)("opens nothing for a %s that is being deleted while its alert is processed", async (kind, type) => {
+  const id = kind === "monitor" ? monitorId : jobId;
+  const [row] = await mockDatabase
+    .insert(schema.alertHistory)
+    .values({ projectId, message: "down", type, target: "Checkout", targetType: kind, monitorId: kind === "monitor" ? id : null, jobId: kind === "job" ? id : null, provider: "slack", status: "sent", sentAt: minutes(0) })
+    .returning();
+  let commit = () => {};
+  const processing = new Promise<void>((resolve) => { commit = resolve; });
+  let flag = () => {};
+  const flagged = new Promise<void>((resolve) => { flag = resolve; });
+  const deletion = client.begin(async (tx) => {
+    await tx`SELECT id FROM ${tx(`${kind}s`)} WHERE id = ${id} FOR UPDATE`;
+    await tx`UPDATE ${tx(`${kind}s`)} SET deleting_at = now() WHERE id = ${id}`;
+    flag();
+    await processing;
+  });
+  await flagged;
+  const processed = processSreBackgroundAlertTriageJob({ alertHistoryId: row.id });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  commit();
+  await deletion;
+  expect(await processed).toEqual({ success: true, skipped: true, reason: "alert_not_found" });
+  expect(await incidents()).toEqual([]);
+  expect(await mockDatabase.select().from(schema.sreAlertEvents)).toEqual([]);
 });

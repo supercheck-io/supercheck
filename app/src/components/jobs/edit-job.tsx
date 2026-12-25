@@ -41,6 +41,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import TestSelector from "@/components/shared/test-selector";
+import { holdNavigation } from "@/hooks/use-unsaved-navigation-guard";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import CronScheduler from "./cron-scheduler";
 
 import NextRunDisplay from "./next-run-display";
@@ -75,7 +77,8 @@ interface AlertConfiguration {
 
 const jobFormSchema = z.object({
   name: z.string().min(1, "Title is required").max(255, "Title must be 255 characters or fewer"),
-  description: z.string().min(1, "Job description is required").max(2000, "Description must be 2000 characters or fewer"),
+  // Optional: the API and the CLI create jobs without one.
+  description: z.string().max(2000, "Description must be 2000 characters or fewer"),
   cronSchedule: z.string().optional(),
 });
 
@@ -138,6 +141,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
     customMessage: "",
   });
   const [currentStep, setCurrentStep] = useState<'job' | 'alerts' | 'cicd'>(stepFromUrl || 'job');
+  // Already saved by CicdSettings, so leaving the page loses nothing.
   const [apiKeysChanged, setApiKeysChanged] = useState(false);
 
   // Sync URL with current step
@@ -152,18 +156,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
     router.replace(newUrl, { scroll: false });
   }, [currentStep, router]);
 
-  // Warn user before leaving with unsaved changes
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (formChanged) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [formChanged]);
+  const leavePageDialog = useLeavePageDialog(formChanged, "This job");
 
 
   const form = useForm<FormData>({
@@ -406,9 +399,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
       notificationProviders: [...initialFormState.alertConfig.notificationProviders].sort()
     });
 
-    const hasChanges = formFieldsChanged || testsChanged || alertConfigChanged || apiKeysChanged;
+    const hasChanges = formFieldsChanged || testsChanged || alertConfigChanged;
     setFormChanged(hasChanges);
-  }, [watchedValues, selectedTests, alertConfig, initialFormState, isLoading, apiKeysChanged]);
+  }, [watchedValues, selectedTests, alertConfig, initialFormState, isLoading]);
 
   // Handle job deletion
   const handleDeleteJob = async () => {
@@ -459,6 +452,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
   if (currentStep === 'alerts') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
             <CardTitle>Alert Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span></CardTitle>
@@ -509,6 +503,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
   if (currentStep === 'cicd') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
             <CardTitle>CI/CD Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span> <UrlTriggerTooltip jobId={jobId} /></CardTitle>
@@ -531,7 +526,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               </Button>
               <Button
                 onClick={handleFinalSubmit}
-                disabled={isSubmitting || !formChanged || !canEditJob}
+                disabled={isSubmitting || !(formChanged || apiKeysChanged) || !canEditJob}
                 title={canEditJob ? undefined : "Insufficient permissions to edit jobs"}
                 className="flex items-center"
               >
@@ -551,6 +546,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {leavePageDialog}
       <Card className="flex flex-1 flex-col">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>
@@ -662,7 +658,9 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
               <div className="flex justify-end space-x-4 mt-6">
                 <Button
                   variant="outline"
-                  onClick={() => router.push("/jobs")}
+                  onClick={() => {
+                    if (!holdNavigation("/jobs")) router.push("/jobs");
+                  }}
                   type="button"
                 >
                   Cancel

@@ -174,7 +174,7 @@ describe("POST setup/scan", () => {
     expect((await POST(post({ url: "http://93.184.216.34/" }), params())).status).toBe(403);
     (checkPermissionWithContext as jest.Mock).mockReturnValue(true);
     expect((await POST(post({ url: "http://93.184.216.34/" }, { authorization: "Bearer sck_live_x" }), params())).status).toBe(401);
-    (requireAuth as jest.Mock).mockRejectedValue(new Error("no session"));
+    (requireAuth as jest.Mock).mockRejectedValue(new Error("Authentication required"));
     expect((await POST(post({ url: "http://93.184.216.34/" }), params())).status).toBe(401);
     expect(enqueueScan).not.toHaveBeenCalled();
   });
@@ -237,7 +237,7 @@ describe("GET setup/scan", () => {
 
   it("requires a session with project view access", async () => {
     expect((await GET(get(SCAN_ID, { authorization: "Bearer sck_live_x" }), params())).status).toBe(401);
-    (requireAuth as jest.Mock).mockRejectedValue(new Error("no session"));
+    (requireAuth as jest.Mock).mockRejectedValue(new Error("Authentication required"));
     expect((await GET(get(SCAN_ID), params())).status).toBe(401);
     (requireAuth as jest.Mock).mockResolvedValue({ userId: "u1" });
     (checkPermissionWithContext as jest.Mock).mockReturnValue(false);

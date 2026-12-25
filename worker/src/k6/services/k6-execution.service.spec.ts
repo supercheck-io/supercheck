@@ -970,16 +970,17 @@ describe('K6ExecutionService', () => {
         "import http from 'k6/http';\nimport { sleep } from 'k6';\nexport default function () { http.get('https://example.com'); sleep(1); }\n",
       ],
     ])(
-      'keeps the script whole and puts the helpers before it: %s',
+      'keeps the script whole and on its own line numbers: %s',
       (_name, original) => {
         const prepared = (service as any).injectK6VariableRuntimeHelpers(
           original,
         ) as string;
 
-        expect(prepared.endsWith(original)).toBe(true);
-        const helperAt = prepared.indexOf('globalThis.getSecret');
-        expect(helperAt).toBeGreaterThanOrEqual(0);
-        expect(helperAt).toBeLessThan(prepared.length - original.length);
+        // The helpers are installed on the script's first line, before any of its own code.
+        const [firstLine] = prepared.split(original);
+        expect(firstLine).toMatch(/__scInstallHelpers\(\); $/);
+        expect(firstLine).not.toContain('\n');
+        expect(prepared).toContain('globalThis.getSecret');
       },
     );
 

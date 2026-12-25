@@ -8,14 +8,15 @@ import { waitForHydration } from '../../utils/hydration';
 /**
  * Opens /setup as an invited member. A member who has not answered the persona question yet is
  * sent to /setup/welcome, which offers the persona only (never the wizard); answering (Skip)
- * marks it seen, so later runs go straight to the checklist.
+ * marks it seen, so later runs go straight to the checklist, or for an editor who has started setup
+ * to the wizard.
  */
 async function openSetup(page: Page): Promise<void> {
   await page.goto('/setup');
   await waitForHydration(page);
   const welcome = page.getByTestId('setup-welcome');
-  const checklist = page.getByTestId('setup-checklist-view');
-  await expect(welcome.or(checklist)).toBeVisible({ timeout: 30_000 });
+  const setup = page.getByTestId('setup-checklist-view').or(page.getByTestId('setup-wizard'));
+  await expect(welcome.or(setup)).toBeVisible({ timeout: 30_000 });
   if (await welcome.isVisible()) {
     await expect(page).toHaveURL(/\/setup\/welcome/);
     await expect(welcome.getByRole("radio")).toHaveCount(5); // four personas + Default
@@ -29,7 +30,7 @@ async function openSetup(page: Page): Promise<void> {
     await waitForHydration(page);
     await expect(page).toHaveURL(/\/setup$/);
   }
-  await expect(checklist).toBeVisible({ timeout: 30_000 });
+  await expect(setup).toBeVisible({ timeout: 30_000 });
 }
 
 test.describe('Project setup invited members @setup', () => {
@@ -49,8 +50,8 @@ test.describe('Project setup invited members @setup', () => {
     test.skip(!hasRbacUser('editor'), 'E2E editor credentials are not configured');
     await openSetup(page);
 
-    await page.getByRole('button', { name: /^(Start setup|Continue)$/ }).click();
     const wizard = page.getByTestId('setup-wizard');
+    if (!(await wizard.isVisible())) await page.getByRole('button', { name: /^(Start setup|Continue)$/ }).click();
     await expect(wizard).toBeVisible();
     await wizard.getByTestId('setup-step-alerts').click();
     await expect(wizard.getByTestId('setup-step-alerts')).toHaveAttribute('aria-current', 'step');

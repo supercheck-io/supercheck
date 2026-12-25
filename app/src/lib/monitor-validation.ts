@@ -27,6 +27,8 @@ type MonitorValidationInput = {
   incomingConfig?: unknown;
   /** target client sent, if any. Credentials are checked only here, so a stored legacy target never blocks a pause. */
   incomingTarget?: unknown;
+  /** The monitor's saved type on an update. */
+  storedType?: unknown;
   /** The monitor's saved config on an update. A location list resent unchanged (an edit form round-trip) is not re-checked. */
   storedConfig?: unknown;
   /** The monitor's saved target on an update. */
@@ -336,10 +338,13 @@ export function validateHeaders(headers: unknown): MonitorValidationResult {
 const CLOUD_UNREACHABLE_PORTS = [2379, 2380, 6443, 9100, 9345, 10250, 10255];
 
 /** The port a check connects to, when this write sets it. A saved monitor stays editable otherwise. */
-function sentPort(incomingTarget: unknown, incomingConfig: unknown, storedConfig: unknown): number | null {
-  if (typeof incomingTarget === "string" && /^https?:/i.test(incomingTarget) && URL.canParse(incomingTarget)) return Number(new URL(incomingTarget).port);
-  const port = isRecord(incomingConfig) ? incomingConfig.port : undefined;
-  return typeof port === "number" && port !== (isRecord(storedConfig) ? storedConfig.port : undefined) ? port : null;
+function sentPort(type: string, incomingTarget: unknown, config: Record<string, unknown>, storedType: unknown, storedConfig: unknown): number | null {
+  if (type === "port_check") {
+    const saved = storedType === "port_check" && isRecord(storedConfig) ? storedConfig.port : undefined;
+    return typeof config.port === "number" && config.port !== saved ? config.port : null;
+  }
+  if (typeof incomingTarget !== "string" || !/^\s*https?:/i.test(incomingTarget) || !URL.canParse(incomingTarget)) return null;
+  return Number(new URL(incomingTarget).port);
 }
 
 const HEARTBEAT_KEYS = ["graceMinutes", "cron", "timezone"];
@@ -355,6 +360,7 @@ export function validateMonitorConfiguration({
   config,
   incomingConfig,
   incomingTarget,
+  storedType,
   storedConfig,
   storedTarget,
 }: MonitorValidationInput): MonitorValidationResult {
@@ -389,7 +395,7 @@ export function validateMonitorConfiguration({
     }
   }
 
-  const port = sentPort(incomingTarget, incomingConfig, storedConfig);
+  const port = sentPort(monitorType, incomingTarget, monitorConfig, storedType, storedConfig);
   if (port && CLOUD_UNREACHABLE_PORTS.includes(port) && isCloudHosted()) {
     return invalid("Invalid monitor target", `Supercheck Cloud cannot connect to port ${port}, so a check there would always fail. Use another port`);
   }

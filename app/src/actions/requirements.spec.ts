@@ -74,6 +74,7 @@ import {
   linkTestsToRequirement,
   unlinkTestFromRequirement,
   getAvailableTestsForLinking,
+  getRequirementsDashboardStats,
 } from "./requirements";
 
 // Cast mocks
@@ -729,6 +730,23 @@ describe("Requirements Server Actions", () => {
       expect(q.sql).toContain("NOT IN");
       expect(q.sql).toContain("ilike");
       expect(q.params).toContain("%50\\%\\_x%");
+    });
+  });
+
+  describe("getRequirementsDashboardStats", () => {
+    it("fails when the counts cannot be read, so the dashboard does not claim there are no requirements", async () => {
+      mockRequireProjectContext.mockResolvedValue(mockProjectContext);
+      mockCheckPermissionWithContext.mockReturnValue(true);
+      (mockDb.select as jest.Mock).mockImplementationOnce(() => { throw new Error("database is down"); });
+      await expect(getRequirementsDashboardStats()).rejects.toThrow("database is down");
+    });
+
+    it("returns zeros without reading anything for a member who may not view requirements", async () => {
+      mockRequireProjectContext.mockResolvedValue(mockProjectContext);
+      mockCheckPermissionWithContext.mockReturnValue(false);
+      (mockDb.select as jest.Mock).mockClear();
+      await expect(getRequirementsDashboardStats()).resolves.toMatchObject({ total: 0, coveragePercent: 0 });
+      expect(mockDb.select).not.toHaveBeenCalled();
     });
   });
 });

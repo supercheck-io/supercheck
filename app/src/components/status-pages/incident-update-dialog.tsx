@@ -289,7 +289,7 @@ export function IncidentUpdateDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>New Status *</Label>
+            <Label htmlFor="incident-update-status">New Status *</Label>
             <Controller
               control={control}
               name="status"
@@ -303,7 +303,7 @@ export function IncidentUpdateDialog({
                   }}
                   disabled={isSubmitting}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="incident-update-status">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

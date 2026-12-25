@@ -284,7 +284,8 @@ test.describe('RBAC - UI Element Visibility @auth @rbac', () => {
     const navItems = ['Tests', 'Jobs', 'Monitors', 'Runs'];
 
     for (const item of navItems) {
-      await expect(page.getByRole('link', { name: item, exact: true }).first()).toBeVisible();
+      // A count joins the link's name, such as "Monitors (1 monitor down)".
+      await expect(page.getByRole('link', { name: new RegExp(`^${item}(?: \\(.*\\))?$`) }).first()).toBeVisible();
     }
   });
 });

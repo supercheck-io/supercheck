@@ -701,7 +701,7 @@ export async function unlinkTestFromRequirement(
 // ============================================================================
 
 /**
- * Get requirements coverage stats for the dashboard
+ * Get requirements coverage stats for the dashboard. A failure is thrown: zeros would read as "No requirements".
  */
 export async function getRequirementsDashboardStats(): Promise<{
   total: number;
@@ -711,78 +711,17 @@ export async function getRequirementsDashboardStats(): Promise<{
   coveragePercent: number;
   atRiskCount: number;
 }> {
-  try {
-    const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
+  const { userId, project, organizationId, orgPendingDeletion } = await requireProjectContext();
 
-    // Check view permission (optimized - reuses context)
-    const canView = checkPermissionWithContext("requirement", "view", {
-      userId,
-      organizationId,
-      orgPendingDeletion,
-      project,
-    });
+  // Check view permission (optimized - reuses context)
+  const canView = checkPermissionWithContext("requirement", "view", {
+    userId,
+    organizationId,
+    orgPendingDeletion,
+    project,
+  });
 
-    if (!canView) {
-      return {
-        total: 0,
-        covered: 0,
-        failing: 0,
-        missing: 0,
-        coveragePercent: 0,
-        atRiskCount: 0,
-      };
-    }
-
-    // Get coverage stats by status
-    const stats = await db
-      .select({
-        status: requirementCoverageSnapshots.status,
-        count: sql<number>`count(*)`,
-      })
-      .from(requirements)
-      .leftJoin(
-        requirementCoverageSnapshots,
-        eq(requirements.id, requirementCoverageSnapshots.requirementId)
-      )
-      .where(eq(requirements.projectId, project.id))
-      .groupBy(requirementCoverageSnapshots.status);
-
-    const { total, covered, failing, missing } =
-      accumulateRequirementCoverage(stats);
-
-    // At-risk = AT_RISK_PRIORITIES requirements with failing/missing/no coverage
-    const atRiskResult = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(requirements)
-      .leftJoin(
-        requirementCoverageSnapshots,
-        eq(requirements.id, requirementCoverageSnapshots.requirementId)
-      )
-      .where(
-        and(
-          eq(requirements.projectId, project.id),
-          inArray(requirements.priority, [...AT_RISK_PRIORITIES]),
-          or(
-            eq(requirementCoverageSnapshots.status, "failing"),
-            eq(requirementCoverageSnapshots.status, "missing"),
-            sql`${requirementCoverageSnapshots.status} IS NULL`
-          )
-        )
-      );
-
-    const atRiskCount = Number(atRiskResult[0]?.count ?? 0);
-    const coveragePercent = total > 0 ? Math.round((covered / total) * 100) : 0;
-
-    return {
-      total,
-      covered,
-      failing,
-      missing,
-      coveragePercent,
-      atRiskCount,
-    };
-  } catch (error) {
-    console.error("Error getting requirements dashboard stats:", error);
+  if (!canView) {
     return {
       total: 0,
       covered: 0,
@@ -792,6 +731,55 @@ export async function getRequirementsDashboardStats(): Promise<{
       atRiskCount: 0,
     };
   }
+
+  // Get coverage stats by status
+  const stats = await db
+    .select({
+      status: requirementCoverageSnapshots.status,
+      count: sql<number>`count(*)`,
+    })
+    .from(requirements)
+    .leftJoin(
+      requirementCoverageSnapshots,
+      eq(requirements.id, requirementCoverageSnapshots.requirementId)
+    )
+    .where(eq(requirements.projectId, project.id))
+    .groupBy(requirementCoverageSnapshots.status);
+
+  const { total, covered, failing, missing } =
+    accumulateRequirementCoverage(stats);
+
+  // At-risk = AT_RISK_PRIORITIES requirements with failing/missing/no coverage
+  const atRiskResult = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(requirements)
+    .leftJoin(
+      requirementCoverageSnapshots,
+      eq(requirements.id, requirementCoverageSnapshots.requirementId)
+    )
+    .where(
+      and(
+        eq(requirements.projectId, project.id),
+        inArray(requirements.priority, [...AT_RISK_PRIORITIES]),
+        or(
+          eq(requirementCoverageSnapshots.status, "failing"),
+          eq(requirementCoverageSnapshots.status, "missing"),
+          sql`${requirementCoverageSnapshots.status} IS NULL`
+        )
+      )
+    );
+
+  const atRiskCount = Number(atRiskResult[0]?.count ?? 0);
+  const coveragePercent = total > 0 ? Math.round((covered / total) * 100) : 0;
+
+  return {
+    total,
+    covered,
+    failing,
+    missing,
+    coveragePercent,
+    atRiskCount,
+  };
 }
 
 // ============================================================================

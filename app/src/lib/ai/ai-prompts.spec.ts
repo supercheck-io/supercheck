@@ -247,6 +247,18 @@ describe('AIPromptBuilder', () => {
       expect(prompt).toContain('Connection timeout');
     });
 
+    it('does not count a check inside a maintenance window as a recent failure', () => {
+      const prompt = AIPromptBuilder.buildMonitorAnalyzePrompt({
+        monitor: mockMonitor,
+        stats24h: mockStats24h,
+        stats7d: mockStats7d,
+        recentResults: [{ status: 'down' as const, checkedAt: '2023-01-01T10:00:00Z', inMaintenance: true }, ...mockRecentResults],
+      });
+
+      expect(prompt).toContain('Recent Failures: No');
+      expect(prompt).toContain('2023-01-01T10:00:00Z: DOWN [during planned maintenance]');
+    });
+
     it('should include HTML report context for synthetic monitors', () => {
       const syntheticMonitor = { ...mockMonitor, type: 'synthetic_test' };
       const prompt = AIPromptBuilder.buildMonitorAnalyzePrompt({

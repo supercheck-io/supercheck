@@ -121,15 +121,6 @@ it("still mails the admins once every step has run", async () => {
   expect(await send({ kind: "fallback", runId: run, position: 1, userId: owner })).toBe("sent");
 });
 
-it("counts a channel as paged once one address has the page, and tries again only when none has", async () => {
-  await client`UPDATE notification_providers SET is_enabled = true WHERE id = ${channel}`;
-  const page = () => send({ kind: "page", runId: run, position: 0, channelId: channel, method: "chat" });
-  mockProvider.mockRejectedValueOnce(Object.assign(new Error("email failed for 1/3 recipient(s)"), { accepted: 2 }));
-  expect(await page()).toBe("sent");
-  mockProvider.mockRejectedValueOnce(Object.assign(new Error("email failed for 3/3 recipient(s)"), { accepted: 0 }));
-  await expect(page()).rejects.toThrow("3/3");
-});
-
 describe("shift notices", () => {
   const cover = async (userId: string, from: string, until: string) => {
     await client`DELETE FROM on_call_overrides`;

@@ -11,6 +11,7 @@ import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
+import { incidentChecksSwitchedOff } from "@/lib/sre/incident-lifecycle";
 import { noteHeldForMaintenance } from "@/lib/sre/incident-maintenance";
 import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
@@ -118,8 +119,9 @@ async function takeStep(skip: string[]): Promise<boolean> {
     skip.push(due.id);
     if (!(await lockIfNeeded(tx, due.id))) return true;
     const now = new Date();
-    if (await isIncidentFullyInMaintenance(due.incidentId, now, tx)) {
-      await noteHeldForMaintenance(due.incidentId, now, tx);
+    const maintenance = await isIncidentFullyInMaintenance(due.incidentId, now, tx);
+    if (maintenance || (await incidentChecksSwitchedOff(due.incidentId, tx))) {
+      if (maintenance) await noteHeldForMaintenance(due.incidentId, now, tx);
       await tx.update(onCallRuns).set({ nextStepAt: sql`now() + interval '1 minute'` }).where(eq(onCallRuns.id, due.id));
       return true;
     }

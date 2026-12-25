@@ -6,7 +6,7 @@ import { projectVariables } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { resolveProjectPermissionContext, checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { createVariableSchema, createFileVariableSchema, MAX_FILE_SIZE, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
+import { createVariableSchema, createFileVariableSchema, MAX_FILE_SIZE, readVariableForm, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { encryptValue } from "@/lib/encryption";
 import { getS3Client } from "@/lib/s3-proxy";
@@ -290,10 +290,11 @@ async function handleFileVariableCreate(
     );
   }
 
-  const formData = await request.formData();
-  const key = formData.get("key") as string;
-  const description = (formData.get("description") as string) || undefined;
-  const file = formData.get("file") as File | null;
+  const form = await readVariableForm(request);
+  if (!form) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
+  const key = form.key as string; // the schema below refuses a missing one
+  const description = form.description || undefined;
+  const { file } = form;
 
   if (!file) {
     return NextResponse.json(

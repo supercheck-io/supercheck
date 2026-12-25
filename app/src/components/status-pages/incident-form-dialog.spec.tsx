@@ -86,3 +86,13 @@ it("says why an empty title cannot be posted", async () => {
   expect(await screen.findByText("Title is required")).toBeInTheDocument();
   expect(createIncident).not.toHaveBeenCalled();
 });
+
+it("does not ask for a component status that scheduled maintenance ignores", () => {
+  render(<IncidentFormDialog open onOpenChange={jest.fn()} onSuccess={jest.fn()} statusPageId="sp-1" components={[{ id: "c-1", name: "API" }]} />);
+  fireEvent.click(screen.getByLabelText("API"));
+  expect(screen.getByLabelText("Component status during incident *")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("combobox", { name: "Status *" }));
+  fireEvent.click(screen.getByRole("option", { name: "Scheduled" }));
+  expect(screen.queryByLabelText("Component status during incident *")).not.toBeInTheDocument();
+  expect(screen.getByText("Affected components show Under maintenance during the window.")).toBeInTheDocument();
+});

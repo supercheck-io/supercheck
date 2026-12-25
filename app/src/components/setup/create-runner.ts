@@ -23,7 +23,9 @@ export interface ItemResult {
   note?: string;
 }
 
-export type ItemKind = "website" | "http_request" | "heartbeat" | "ai_endpoint" | "mcp_server" | "status_page" | "component" | "repeat" | "requirement" | "service";
+const PUBLISH_KEY = "statuspage:publish";
+
+export type ItemKind = "website" | "http_request" | "heartbeat" | "ai_endpoint" | "mcp_server" | "status_page" | "component" | "publish" | "repeat" | "requirement" | "service";
 
 export interface CreateItem {
   key: string;
@@ -257,6 +259,8 @@ export function buildCreateItems(draft: SetupDraft, opts: BuildOptions): CreateI
         monitorKey: monitor.key,
       });
     }
+    // Last, because a page without components cannot be published.
+    if (statusPage.publish) items.push({ key: PUBLISH_KEY, kind: "publish", step: "statusPage", label: `Publish ${statusPage.name}`, payload: {} });
   }
 
   const repeat = draft.alerts?.repeatUntilAck;
@@ -439,13 +443,16 @@ async function createMonitor(item: CreateItem, deps: RunnerDeps, lookup: Lookup,
   return { status: "done", pingUrl: body.heartbeat?.pingUrl };
 }
 
-const PUBLISH_KEY = "statuspage:publish";
-
-async function publishOnce(id: string, deps: RunnerDeps): Promise<ItemResult | null> {
+async function publishItem(item: CreateItem, deps: RunnerDeps, lookup: Lookup): Promise<ItemResult> {
+  const created = deps.getCreated();
+  const id = created.statuspage;
+  if (!id) return { status: "skipped", note: "The status page was not created" };
+  if (!(await listStatusPages(deps, lookup)).some((p) => p.id === id)) return { status: "skipped", note: "The status page was deleted" };
+  if (created[item.key]) return { status: "adopted", note: "The page was already there, so this was not changed" };
   const published = await deps.publishStatusPage(id);
-  if (!published.success) return { status: "failed", error: `Created as a draft; publishing failed: ${published.message ?? "unknown error"}` };
-  await deps.recordCreated(PUBLISH_KEY, id);
-  return null;
+  if (!published.success) return { status: "failed", error: `The page is still a draft: ${published.message ?? "publishing failed"}` };
+  await deps.recordCreated(item.key, id);
+  return { status: "done" };
 }
 
 async function createStatusPageItem(item: CreateItem, deps: RunnerDeps, lookup: Lookup): Promise<ItemResult> {
@@ -453,11 +460,6 @@ async function createStatusPageItem(item: CreateItem, deps: RunnerDeps, lookup: 
   const pages = await listStatusPages(deps, lookup);
   if (created) {
     if (!pages.some((p) => p.id === created)) return { status: "skipped", note: "Deleted since it was created, so it was not recreated" };
-    // Publish is its own recorded step, so a publish that failed after the create is retried here.
-    if (item.payload.publish && !deps.getCreated()[PUBLISH_KEY]) {
-      const failed = await publishOnce(created, deps);
-      return failed ?? { status: "done", note: "Published" };
-    }
     return { status: "adopted", note: "Already created" };
   }
   const name = String(item.payload.name);
@@ -473,10 +475,6 @@ async function createStatusPageItem(item: CreateItem, deps: RunnerDeps, lookup: 
   if (!res.success || !id) return { status: "failed", error: res.message ?? "Could not create the status page" };
   lookup.statusPages?.push({ id, name });
   await deps.recordCreated(item.key, id);
-  if (item.payload.publish) {
-    const failed = await publishOnce(id, deps);
-    if (failed) return failed;
-  }
   return { status: "done" };
 }
 
@@ -574,6 +572,7 @@ export async function runItem(item: CreateItem, deps: RunnerDeps, lookup: Lookup
     if (isMonitorKind(item.kind)) return await createMonitor(item, deps, lookup, progress);
     if (item.kind === "status_page") return await createStatusPageItem(item, deps, lookup);
     if (item.kind === "component") return await createComponentItem(item, deps, lookup);
+    if (item.kind === "publish") return await publishItem(item, deps, lookup);
     if (item.kind === "requirement") return await createRequirementItem(item, deps, lookup);
     if (item.kind === "service") return await createServiceItem(item, deps, lookup);
     return await saveRepeat(item, deps);
@@ -606,8 +605,8 @@ export async function runAll(
 }
 
 /**
- * Retry one item. When a monitor or the status page succeeds, the components that were skipped
- * because it had failed are run again, so one Retry heals the whole chain.
+ * Retry one item. When a monitor or the status page succeeds, the components and the publish step that were
+ * skipped because it had failed are run again, so one Retry heals the whole chain.
  */
 export async function retryWithDependents(
   item: CreateItem,
@@ -623,7 +622,7 @@ export async function retryWithDependents(
   onUpdate(item.key, { note: undefined, ...result });
   if (result.status !== "done" && result.status !== "adopted") return;
   const dependents = items.filter(
-    (other) => other.kind === "component" && isSkipped(other.key) && (item.kind === "status_page" || other.monitorKey === item.key),
+    (other) => isSkipped(other.key) && (item.kind === "status_page" ? other.kind === "component" || other.kind === "publish" : other.kind === "component" && other.monitorKey === item.key),
   );
   for (const dependent of dependents) {
     onUpdate(dependent.key, { status: "running", error: undefined, note: undefined });

@@ -636,8 +636,8 @@ export async function updateStatusPageSettings(
         .set(updatePayload)
         .where(ownPage)
         .returning({ id: statusPages.id });
-      // The page was deleted while the DNS lookup ran: roll the release back too.
-      if (claimDomain && !updated.length) throw new StatusPageGoneError();
+      // The page was deleted meanwhile, for example while the DNS lookup ran: roll the release back too.
+      if (!updated.length) throw new StatusPageGoneError();
     });
 
     // The page that lost the hostname gets its own audit row; the claimant's org is on the settings event below.
@@ -816,7 +816,7 @@ export async function setStatusPagePublished(
     }
 
     if (!updatedStatusPage) {
-      return fail("internal", `Failed to ${verb} status page`);
+      return fail("not_found", "Status page not found or access denied"); // deleted meanwhile
     }
 
     await logAuditEvent({
@@ -1075,6 +1075,7 @@ export async function updateComponent(
           )
         )
         .returning();
+      if (!row) return null; // Deleted since it was read above.
       if (linkedMonitorIds !== undefined) {
         // Without explicit weights, a retained monitor keeps its weight instead of resetting to 1.
         const keptWeights = validatedData.monitorWeights === undefined
@@ -1102,6 +1103,7 @@ export async function updateComponent(
       }
       return row;
     });
+    if (!updated) return fail("not_found", "Component not found or access denied");
     let component = updated;
 
     if (linkedMonitorIds !== undefined) {

@@ -91,10 +91,6 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
     fields: incidentUpdateFields({ incidentNumber: incident.number, ...shared }),
     occurredAt: shared.occurredAt,
     email: { title, statusLabel: shared.statusLabel, serviceName: shared.serviceName, assigneeName: shared.assigneeName },
-  }).catch((error: { accepted?: number }) => {
-    // One bad address of an email channel: the others have the page, so trying again would only page them again.
-    if (error.accepted) return true;
-    throw error;
   });
   return sent ? "sent" : "failed";
 }

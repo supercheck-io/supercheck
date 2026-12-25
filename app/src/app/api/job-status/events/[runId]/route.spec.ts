@@ -73,4 +73,18 @@ describe("job-status events for one run: permission", () => {
     expect(mockCanView).toHaveBeenCalledWith("job", "view", expect.objectContaining({ organizationId: "o" }));
     expect(mockLimit).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["the run belongs to another project of the same organization", { runProjectId: "p2", jobOrgId: "o", jobProjectId: "p2" }],
+    ["the run's job belongs to another organization", { runProjectId: "p", jobOrgId: "o2", jobProjectId: "p" }],
+  ])("returns 403 and opens no stream when %s", async (_name, owner) => {
+    jest.clearAllMocks();
+    mockLimit.mockResolvedValue([{ runId, jobId: "job-2", ...owner }]);
+    (requireAuthContext as jest.Mock).mockResolvedValue({ organizationId: "o", project: { id: "p" } });
+    (getQueueEventHub as jest.Mock).mockReturnValue({ ready: async () => undefined, subscribe: () => jest.fn() });
+    const response = await GET(new Request(`http://localhost/api/job-status/events/${runId}`));
+    expect(response.status).toBe(403);
+    expect(getQueueEventHub).not.toHaveBeenCalled();
+    expect(mockRunFind).not.toHaveBeenCalled();
+  });
 });

@@ -43,6 +43,24 @@ export const isSelfHosted = (): boolean => {
   return !isCloudHosted();
 };
 
+let warnedNudgeStart = false;
+
+/**
+ * When set, Cloud sends setup reminders to trials started after this time (LIFECYCLE_NUDGES_START_AT, an ISO
+ * date-time with a zone). Null means off. Strict, because a loose parse such as "5" would qualify every trial.
+ */
+export const lifecycleNudgesStartAt = (): Date | null => {
+  const raw = process.env.LIFECYCLE_NUDGES_START_AT?.trim();
+  if (!raw || !isCloudHosted()) return null;
+  const start = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw) ? new Date(raw) : null;
+  // Date rolls an impossible day over (30 February becomes 2 March), so the day must survive the round trip.
+  const day = raw.slice(0, 10);
+  if (start && !Number.isNaN(start.getTime()) && new Date(day).toISOString().startsWith(day)) return start;
+  if (!warnedNudgeStart) console.warn("[SETUP_NUDGES] LIFECYCLE_NUDGES_START_AT is not an ISO date-time with a zone; setup reminders stay off");
+  warnedNudgeStart = true;
+  return null;
+};
+
 /**
  * Check whether public status page branding should be hidden globally.
  *

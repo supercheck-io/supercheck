@@ -88,7 +88,7 @@ export const notificationChannelColumns: ColumnDef<NotificationChannel>[] = [
     cell: ({ row }) => {
       const name = row.getValue("name") as string;
       return (
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <TruncatedTextWithTooltip text={name} className="min-w-0 font-medium" maxWidth="100%" />
           <span className="shrink-0">
             <ChannelHealthBadge health={row.original.health} />

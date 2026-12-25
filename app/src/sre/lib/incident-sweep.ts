@@ -3,8 +3,8 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "dri
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
-import { incidentHasFailingCheck, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
-import { isMultiLocationMonitor, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
+import { incidentHasFailingCheck, openedByAlert, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
+import { isMultiLocationMonitor, jobRecoveryAt, monitorRecoveryAt, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
   handleSourceRecovery,
@@ -94,19 +94,20 @@ export async function sweepSreIncidents(now = new Date()) {
   });
 }
 
-// Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
+// Necessary conditions (the exact recovery check is sourceRecoveredSince): open, opened by or from an alert (never declared by a person),
 // unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
 // with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
 // A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
 // last one was paused or deleted; until then it would hold a batch slot for nothing.
-// One a person reopened after the source's last recovery (`recoveredAt`) stays theirs until it fails and recovers again.
+// One a person reopened after the source's last recovery (`recoveredAt`) stays theirs until it fails and recovers again;
+// its alert that still counts as firing is ended all the same.
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date, recoveredAt: SQL) =>
   and(
     ne(sreIncidents.status, "resolved"),
-    isNull(sreIncidents.createdByUserId),
+    or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
-    recoveryInCurrentOpenPeriod(recoveredAt),
+    or(recoveryInCurrentOpenPeriod(recoveredAt), eq(sreAlertEvents.status, "firing")),
     recoverableTrigger(),
     eq(sreAlertEvents.organizationId, sreIncidents.organizationId),
     eq(sreAlertEvents.projectId, sreIncidents.projectId),
@@ -131,6 +132,9 @@ type RecoveryCandidate = {
 // The source's own latest failure: the incident's last alert can belong to another check that joined later.
 const latestFiredAt = sql<string>`max(${sreAlertEvents.firedAt})`;
 
+const recoveryThreshold = (config: typeof monitors.alertConfig | typeof jobs.alertConfig) =>
+  sql`greatest(1, floor((${config}->>'recoveryThreshold')::float))`;
+
 async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
   const monitorRows = await db
     .select({
@@ -154,7 +158,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(monitors.alertConfig, "monitor", now, sql`${monitors.lastStatusChangeAt}`),
+        openAutomaticIncident(monitors.alertConfig, "monitor", now, monitorRecoveryAt(recoveryThreshold(monitors.alertConfig))),
         liveMonitor(),
         eq(monitors.status, "up"),
         // Resolving first would leave a reminder that is on its way uncounted; the recovery signal follows it.
@@ -188,7 +192,7 @@ async function findRecoveryCandidates(now: Date): Promise<RecoveryCandidate[]> {
     )
     .where(
       and(
-        openAutomaticIncident(jobs.alertConfig, "job", now, sql`(select max(r.completed_at) from ${runs} r where r.job_id = ${jobs.id})`),
+        openAutomaticIncident(jobs.alertConfig, "job", now, jobRecoveryAt(sql`${sreAlertEvents.firedAt}`, recoveryThreshold(jobs.alertConfig))),
         liveJob(),
       ),
     )

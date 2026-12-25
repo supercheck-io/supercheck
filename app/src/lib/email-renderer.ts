@@ -27,6 +27,8 @@ import {
   UsageNotificationEmail,
   usageNotificationTitle,
   TrialNotificationEmail,
+  SetupNudgeEmail,
+  setupNudgeSubject,
   trialNotificationSubject,
   OrganizationDeletionEmail,
   organizationDeletionSubject,
@@ -267,11 +269,29 @@ export async function renderTrialNotificationEmail(params: {
   subscribeUrl: string;
   ctaUrl?: string;
   manageBillingUrl?: string;
+  unsubscribeUrl?: string;
 }): Promise<RenderedEmail> {
   const component = TrialNotificationEmail(params);
 
   return {
     subject: trialNotificationSubject(params.kind, params.organizationName, params.daysRemaining, params.browserMinutes),
+    html: await render(component, { pretty: false }),
+    text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
+  };
+}
+
+/**
+ * Reminder for a trial with nothing set up
+ */
+export async function renderSetupNudgeEmail(params: {
+  organizationName: string;
+  setupUrl: string;
+  unsubscribeUrl: string;
+}): Promise<RenderedEmail> {
+  const component = SetupNudgeEmail(params);
+
+  return {
+    subject: setupNudgeSubject(params.organizationName),
     html: await render(component, { pretty: false }),
     text: await render(component, PLAIN_TEXT_RENDER_OPTIONS),
   };

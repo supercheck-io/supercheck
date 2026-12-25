@@ -18,6 +18,7 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unk
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({
   applySourceRecovery: jest.fn(),
+  lockLiveSource: jest.fn().mockResolvedValue(true),
   reopenRecentlyAutoResolved: jest.fn(),
   findOpenIncidentForSource: jest.fn().mockResolvedValue(null),
   recordRepeatAlert: jest.fn().mockResolvedValue(true),
@@ -337,6 +338,14 @@ describe("processSreBackgroundAlertTriageJob", () => {
       freshIncidentQueue();
       expect(await processSreBackgroundAlertTriageJob(JOB)).toMatchObject({ success: true, skipped: true, reason: "triage_in_progress" });
       expect(mockLogInfo).toHaveBeenCalledWith(expect.objectContaining({ incidentId: expect.any(String) }), expect.stringContaining("already running"));
+    });
+
+    it("reports an incident resolved before triage started as resolved, not as already running", async () => {
+      mockAutomatic.mockReturnValue(true);
+      (startSreIncidentTriage as jest.Mock).mockResolvedValue({ success: false, status: 409, error: "resolved", reason: "resolved_incident" });
+      selectQueue.push([alertRow()]);
+      freshIncidentQueue();
+      expect(await processSreBackgroundAlertTriageJob(JOB)).toMatchObject({ success: true, skipped: true, reason: "resolved_incident" });
     });
 
     it("reports the organization run cap separately so the processor defers instead of dropping triage", async () => {

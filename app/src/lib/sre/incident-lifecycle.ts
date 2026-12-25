@@ -559,9 +559,47 @@ export async function resolveIncident(
 
   const now = new Date();
   const result = await db.transaction(async (tx) => {
-    // Alert processing locks alert rows before the incident; this locks them after it. Its organization lock keeps the
-    // two from running together, so they cannot deadlock.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${actor.organizationId}))`);
+
+    // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
+    // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
+    // A later firing reuses the alert row and may have joined another incident, so one that another open incident still
+    // holds is not this incident's to end: the last of them does.
+    // Locked before the incident, as when a source is deleted: the deletion does not take the organization lock.
+    const otherIncident = alias(sreIncidents, "other_incident");
+    const alerts = await tx
+      .select({ id: sreAlertEvents.id })
+      .from(sreAlertEvents)
+      .where(
+        and(
+          eq(sreAlertEvents.organizationId, actor.organizationId),
+          eq(sreAlertEvents.projectId, actor.projectId),
+          eq(sreAlertEvents.status, "firing"),
+          not(recoverableTrigger()!),
+          inArray(
+            sreAlertEvents.id,
+            tx.select({ id: sreIncidentAlerts.alertEventId }).from(sreIncidentAlerts).where(eq(sreIncidentAlerts.incidentId, incidentId)),
+          ),
+          notInArray(
+            sreAlertEvents.id,
+            tx
+              .select({ id: sreIncidentAlerts.alertEventId })
+              .from(sreIncidentAlerts)
+              .innerJoin(otherIncident, eq(otherIncident.id, sreIncidentAlerts.incidentId))
+              .where(
+                and(
+                  eq(otherIncident.organizationId, actor.organizationId),
+                  eq(otherIncident.projectId, actor.projectId),
+                  ne(otherIncident.status, "resolved"),
+                  ne(otherIncident.id, incidentId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(sreAlertEvents.id)
+      .for("update");
+
     const [updated] = await tx
       .update(sreIncidents)
       .set({
@@ -594,41 +632,12 @@ export async function resolveIncident(
         : null;
     }
 
-    // A passing check never ends these alerts (an expiring certificate), so the person's resolve does. Left firing, they
-    // kept the service degraded for good. A failure that a check does end keeps its state: the check may still be failing.
-    // A later firing reuses the alert row and may have joined another incident, so one that another open incident still
-    // holds is not this incident's to end: the last of them does.
-    const otherIncident = alias(sreIncidents, "other_incident");
-    await tx
-      .update(sreAlertEvents)
-      .set({ status: "resolved", resolvedAt: now })
-      .where(
-        and(
-          eq(sreAlertEvents.organizationId, actor.organizationId),
-          eq(sreAlertEvents.projectId, actor.projectId),
-          eq(sreAlertEvents.status, "firing"),
-          not(recoverableTrigger()!),
-          inArray(
-            sreAlertEvents.id,
-            tx.select({ id: sreIncidentAlerts.alertEventId }).from(sreIncidentAlerts).where(eq(sreIncidentAlerts.incidentId, incidentId)),
-          ),
-          notInArray(
-            sreAlertEvents.id,
-            tx
-              .select({ id: sreIncidentAlerts.alertEventId })
-              .from(sreIncidentAlerts)
-              .innerJoin(otherIncident, eq(otherIncident.id, sreIncidentAlerts.incidentId))
-              .where(
-                and(
-                  eq(otherIncident.organizationId, actor.organizationId),
-                  eq(otherIncident.projectId, actor.projectId),
-                  ne(otherIncident.status, "resolved"),
-                  ne(otherIncident.id, incidentId),
-                ),
-              ),
-          ),
-        ),
-      );
+    if (alerts.length > 0) {
+      await tx
+        .update(sreAlertEvents)
+        .set({ status: "resolved", resolvedAt: now })
+        .where(inArray(sreAlertEvents.id, alerts.map((alert) => alert.id)));
+    }
 
     await tx.insert(sreIncidentTimelineEvents).values({
       incidentId,
@@ -743,6 +752,31 @@ const linkedSourceMatch = (source: SourceRef) =>
 
 const triggerSourceMatch = (source: SourceRef) => and(linkedSourceMatch(source), eq(sreIncidentAlerts.role, "trigger"));
 
+/**
+ * First step of a transaction that opens or updates an incident for a monitor or job: false once that source is gone or
+ * being deleted. A deletion takes the row FOR UPDATE, so either it is seen here, or it waits and then ends the incident.
+ * FOR KEY SHARE, so a plain update of the row, such as a check's new status, does not wait.
+ */
+export async function lockLiveSource(tx: Executor, source: SourceRef): Promise<boolean> {
+  const rows =
+    source.sourceType === "monitor"
+      ? await tx
+          .select({ id: monitors.id })
+          .from(monitors)
+          .where(and(eq(monitors.id, source.sourceId), eq(monitors.organizationId, source.organizationId), eq(monitors.projectId, source.projectId), liveMonitor()))
+          .for("key share")
+      : await tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(and(eq(jobs.id, source.sourceId), eq(jobs.organizationId, source.organizationId), eq(jobs.projectId, source.projectId), liveJob()))
+          .for("key share");
+  return rows.length > 0;
+}
+
+/** In a query on incidents: an alert opened it, also when a person made the incident from that alert. */
+export const openedByAlert = () =>
+  sql`exists (select 1 from ${sreIncidentAlerts} opener where opener.incident_id = ${sreIncidents.id} and opener.role = 'trigger')`;
+
 /** In a query that left-joins the alert's monitor and job: false once that check is paused, disabled or deleted. */
 const sourceStillCounts = () =>
   or(
@@ -784,6 +818,26 @@ export const incidentHasFailingCheck = () =>
       .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
       .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(eq(sreAlertEvents.status, "firing"), sourceFailedAgain()), recoverableTrigger(), sourceStillCounts())),
   );
+
+/**
+ * True when an alert opened this incident and every check behind it is paused, disabled or deleted. An alert from anything
+ * but a monitor or job (a webhook) cannot be switched off here, so it always counts.
+ */
+export async function incidentChecksSwitchedOff(incidentId: string, executor: Executor = db): Promise<boolean> {
+  const counting = executor
+    .select({ id: sreIncidentAlerts.id })
+    .from(sreIncidentAlerts)
+    .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
+    .leftJoin(monitors, and(eq(sreAlertEvents.sourceType, "monitor"), eq(monitors.id, sreAlertEvents.sourceId)))
+    .leftJoin(jobs, and(eq(sreAlertEvents.sourceType, "job"), eq(jobs.id, sreAlertEvents.sourceId)))
+    .where(and(eq(sreIncidentAlerts.incidentId, sreIncidents.id), or(notInArray(sreAlertEvents.sourceType, ["monitor", "job"]), sourceStillCounts())));
+  const [off] = await executor
+    .select({ id: sreIncidents.id })
+    .from(sreIncidents)
+    .where(and(eq(sreIncidents.id, incidentId), openedByAlert(), not(exists(counting))))
+    .limit(1);
+  return !!off;
+}
 
 /**
  * The checks grouped into this incident that are still failing. An alert fires until its check has recovered by its own
@@ -865,9 +919,13 @@ function describeDuration(ms: number) {
  * In a query on sre_incidents: a recovery at `at` counts for the incident's current open period. A person who reopens
  * an incident has already seen the recovery before it, so only a later one may end it. No alert since the reopen tells
  * their reopen from an automatic one, whose own recovery can be older than the moment its failure was processed.
+ * The same holds for an incident a person opened from an alert that had already recovered.
  */
 export const recoveryInCurrentOpenPeriod = (at: SQL) =>
-  or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`);
+  and(
+    or(isNull(sreIncidents.reopenedAt), ne(sreIncidents.alertCount, 0), sql`${at} >= ${sreIncidents.reopenedAt}`),
+    or(isNull(sreIncidents.createdByUserId), sql`${at} >= ${sreIncidents.createdAt}`),
+  );
 
 /**
  * Handle a recovery signal for a monitor/job: auto-resolve open, unacknowledged
@@ -899,7 +957,7 @@ export async function applySourceRecovery(
         ne(sreIncidents.status, "resolved"),
         recoveryInCurrentOpenPeriod(sql`${source.recoveredAt.toISOString()}::timestamptz`),
         // Never end what a person declared because a check that joined it recovered.
-        or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
+        or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
       ),
     )
     .orderBy(desc(sreIncidentAlerts.role)); // "trigger" before "related", which the loop below keeps
@@ -1083,7 +1141,7 @@ export async function resolveIncidentsOfDeletedSource(tx: Executor, source: Sour
         eq(sreIncidents.organizationId, source.organizationId),
         eq(sreIncidents.projectId, source.projectId),
         // Same rule as a recovery: a check that joined what a person declared never ends it.
-        or(eq(sreIncidentAlerts.role, "trigger"), isNull(sreIncidents.createdByUserId)),
+        or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
         eq(sreAlertEvents.sourceType, source.sourceType),
         eq(sreAlertEvents.sourceId, source.sourceId),
         ne(sreIncidents.status, "resolved"),
@@ -1175,8 +1233,15 @@ export async function findOpenIncidentForSource(tx: Executor, source: SourceRef)
     .from(sreIncidentAlerts)
     .innerJoin(sreIncidents, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
-    .where(and(triggerSourceMatch(source), ne(sreIncidents.status, "resolved")))
-    .orderBy(desc(sreIncidents.createdAt))
+    .where(
+      and(
+        linkedSourceMatch(source),
+        ne(sreIncidents.status, "resolved"),
+        // A check that joined another check's incident counts while its own alert is still firing.
+        or(eq(sreIncidentAlerts.role, "trigger"), and(eq(sreIncidentAlerts.role, "related"), eq(sreAlertEvents.status, "firing"))),
+      ),
+    )
+    .orderBy(desc(sreIncidentAlerts.role), desc(sreIncidents.createdAt)) // "trigger" before "related"
     .limit(1);
   return open ?? null;
 }

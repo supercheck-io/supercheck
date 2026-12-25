@@ -16,7 +16,7 @@ Both files can also be `.js` or `.mjs`; the CLI looks for `.ts`, then `.js`, the
 Never put tokens in config files. The CLI rejects configs containing `sck_live_*`, `sck_trigger_*` or `sck_test_*` patterns.
 </Callout>
 
-Unknown keys in typed sections fail `config validate` and sync. Provider `config` maps accept any keys.
+Unknown keys in typed sections fail `config validate` and sync, except in `alertConfig`, where they only warn. Provider `config` maps accept any keys.
 
 ## Full example
 
@@ -230,7 +230,7 @@ Run `supercheck config validate`, preview with `supercheck diff`, apply with `su
 </Accordion>
 <Accordion title="tests.playwright and tests.k6" id="tests-playwright">
 
-The whole section is optional. Anything you leave out uses the default.
+The whole section is optional. Anything you leave out uses the default. CLI 0.9.0 and older find no tests for a pattern you leave out, so set every one there.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -402,7 +402,7 @@ Remote schedules and policies are compared, and pruned by `deploy --delete`, onl
 | `headline` | `string` | Public page headline (max 255 characters) |
 | `description` | `string` | Public description text (max 2000 characters) |
 | `supportUrl` | `string` | Support contact: an email address or an `http(s)`/`mailto:` URL (max 500 characters) |
-| `language` | `string` | Language code such as `en` or `pt-BR` |
+| `language` | `string` | `en`, `ar`, `cs`, `da`, `de`, `es`, `fi`, `fr`, `hi`, `hr`, `hu`, `it`, `ja`, `ko`, `nl`, `no`, `pl`, `pt`, `ro`, `ru`, `sv`, `tr`, `uk`, `zh`. A region is accepted too, such as `pt-BR` |
 | `timezone` | `string` | IANA time zone (max 50 characters, e.g. `UTC` or `Europe/Berlin`). The page's incident history, and the uptime bars of components without monitors, group days in this zone |
 | `customDomain` | `string` | Custom domain such as `status.example.com` |
 | `branding` | `object` | Colors, each `#RGB` or `#RRGGBB`: `bodyBackgroundColor`, `fontColor`, `lightFontColor`, `greens`, `yellows`, `oranges`, `blues`, `reds`, `borderColor`, `graphColor`, `linkColor`, `noData` |
@@ -474,7 +474,7 @@ Deploys record server-assigned IDs and names of managed resources in `supercheck
 <Accordions>
 <Accordion title="State file and ownership details" id="state-details">
 
-Names never establish ownership. If a same-name remote resource has no ID in the config or state file, `diff` and `deploy` stop: pull it or supply its ID.
+Names never establish ownership. If a same-name remote resource has no ID in the config or state file, `diff` and `deploy` stop and show its ID. To adopt it, set it as `id`, or for a test put it in the file name: `login.<id>.pw.ts`.
 
 - Renaming an ID-less non-test resource creates a separate one, and the old one remains unless you use `--delete`.
 - A renamed or moved test file keeps its test when the title is unchanged, the old file is gone and the state file knows the old path. If you change the title too, it is a new test. Update jobs that list the old path.

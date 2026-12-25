@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { LoginForm } from "./login-form";
 
-jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: () => null }));
+const mockSocial = jest.fn((_props: { callbackUrl?: string; newUserCallbackUrl?: string }) => null);
+jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: (props: object) => mockSocial(props) }));
 jest.mock("./turnstile-captcha", () => ({ TurnstileCaptcha: () => null }));
 jest.mock("@/hooks/use-captcha", () => ({ useCaptcha: () => ({ captchaToken: null, captchaError: null, captchaRef: { current: null }, handleCaptchaSuccess: jest.fn(), handleCaptchaError: jest.fn(), handleCaptchaExpire: jest.fn() }) }));
 jest.mock("@/hooks/use-app-config", () => ({
@@ -27,6 +28,29 @@ describe("LoginForm on Cloud", () => {
     render(<LoginForm {...base} startTrial />);
     expect(screen.getByRole("link", { name: "Terms of Service" })).toHaveAttribute("href", "https://supercheck.io/terms");
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "https://supercheck.io/privacy");
+  });
+
+  // The first setup page asks what they came for and whether they want setup emails.
+  it.each([
+    ["a plain visit", {}, "/", "/setup"],
+    ["a campaign link", { attributionPath: "/setup?utm_source=x" }, "/", "/setup?utm_source=x"],
+    ["a link that continues somewhere", { nextPath: "/device?code=AB" }, "/device?code=AB", undefined],
+    ["an invitation", { inviteToken: "tok" }, "/invite/tok", undefined],
+  ])("sends a new GitHub or Google account to setup from %s, and others where they were going", (_label, props, callbackUrl, newUserCallbackUrl) => {
+    render(<LoginForm {...base} {...props} />);
+    expect(mockSocial.mock.lastCall?.[0]).toMatchObject({ callbackUrl });
+    expect(mockSocial.mock.lastCall?.[0].newUserCallbackUrl).toBe(newUserCallbackUrl);
+  });
+
+  it.each([true, false])("tells new accounts about setup reminders (startTrial: %s)", (startTrial) => {
+    render(<LoginForm {...base} startTrial={startTrial} />);
+    expect(screen.getByText(/we may email you setup reminders or tips\. You can say no during setup or unsubscribe at any time\./)).toBeInTheDocument();
+  });
+
+  it("leaves the reminder line out for an invitation, which starts no trial", () => {
+    render(<LoginForm {...base} inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeInTheDocument();
+    expect(screen.queryByText(/setup reminders/)).not.toBeInTheDocument();
   });
 
   it("lets an invitation win over Start free", () => {

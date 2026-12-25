@@ -4,7 +4,7 @@ import { cronProblem, jobCronWarning } from './cron.js'
 import { CLIError, ExitCode } from './errors.js'
 import { logger } from './logger.js'
 import { unknownLocationsMessage } from './locations.js'
-import { alertThresholdProblems, mayBeStored, monitorDefinitionProblems, TARGET_REQUIRED } from './monitor-definition.js'
+import { alertThresholdProblems, keptByUpdate, mayBeStored, monitorDefinitionProblems, TARGET_REQUIRED } from './monitor-definition.js'
 import { routingKeyFromEnv } from './pagerduty.js'
 import { stepLinks } from './escalation-steps.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
@@ -30,8 +30,9 @@ function alertProblems(type: 'monitor' | 'job', stored: Definition | undefined, 
   const alert = merged(stored?.alertConfig, definition.alertConfig)
   // Deploy switches a monitor's alerts off when the config does not switch them on.
   if ((type === 'monitor' && isRecord(definition.alertConfig) ? definition.alertConfig : alert).enabled !== true) return []
-  // A monitor can alert through incidents alone.
-  if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
+  // A monitor can alert through incidents alone, which only its failure alerts open. Deploy sends those as on when the config omits them.
+  const failureAlertsOff = isRecord(definition.alertConfig) && definition.alertConfig.alertOnFailure === false
+  if (isBlank(alert.notificationProviders) && (type === 'job' || alert.incidentEnabled === false || failureAlertsOff)) return ['alertConfig needs a notification provider in notificationProviders when alerts are on']
   // Omitted, alertOnFailure and alertOnRecovery are on. The stored warnings are not known here, so an update is left to the server.
   if (type === 'monitor' && !stored && alert.alertOnFailure === false && alert.alertOnRecovery === false && !alert.alertOnSslExpiration && !Object.values(isRecord(alert.warnings) ? alert.warnings : {}).includes(true)) return ['alertConfig needs alertOnFailure, alertOnRecovery, alertOnSslExpiration or a warning when alerts are on']
   if (type === 'job' && alert.alertOnFailure === false && !alert.alertOnSuccess && !alert.alertOnTimeout) return ['alertConfig needs alertOnFailure, alertOnSuccess or alertOnTimeout when alerts are on']
@@ -132,8 +133,8 @@ export function offlineProblems({ type, name, definition }: Pick<LocalResource, 
 }
 
 /**
- * Every rule the API is known to apply to the resources this deploy writes, checked before the first write. A monitor
- * problem that the stored monitor already has is left out: the server keeps accepting it.
+ * Every rule the API is known to apply to the resources this deploy writes, checked before the first write. An old
+ * problem of the stored monitor is left out when the server keeps accepting it.
  */
 export function changeProblems(changes: ResourceChange[], remote: RemoteResource[], locationCodes?: string[]): string[] {
   const locals = changes.filter((change) => change.local && change.type === 'test')
@@ -151,8 +152,8 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
     const stored = change.action === 'update' ? change.remote?.raw : undefined
     const problems: string[] = []
     if (change.type === 'monitor') {
-      const before = new Set(stored ? monitorDefinitionProblems(stored) : [])
-      problems.push(...monitorDefinitionProblems(merged(stored, definition), stored).filter((problem) => !before.has(problem)))
+      if (stored?.type && definition.type && (stored.type === 'heartbeat') !== (definition.type === 'heartbeat')) problems.push(`type cannot change from ${String(stored.type)} to ${String(definition.type)}. Create a new monitor instead`)
+      else problems.push(...monitorDefinitionProblems(merged(stored, definition), stored).filter((problem) => !stored || !keptByUpdate(problem, definition, stored)))
       const codes = selectedLocations(definition)
       const unknown = locationCodes && codes && String(codes) !== String(selectedLocations(stored)) ? unknownLocationsMessage(codes, locationCodes) : null
       if (unknown) problems.push(unknown)
@@ -160,7 +161,10 @@ export function changeProblems(changes: ResourceChange[], remote: RemoteResource
     if ((change.type === 'monitor' || change.type === 'job') && isRecord(definition.alertConfig)) problems.push(...alertProblems(change.type, stored, definition))
     if (change.type === 'job') {
       const cron = cronProblem(definition.cronSchedule)
-      problems.push(...(cron ? [`cronSchedule ${cron}`] : []), ...jobProblems(definition, jobTypeOf(stored ?? definition), testTypeOf))
+      if (cron) problems.push(`cronSchedule ${cron}`)
+      // The server ignores a new jobType, so the change would come back on every deploy.
+      if (stored && definition.jobType && definition.jobType !== jobTypeOf(stored)) problems.push(`jobType cannot change from ${jobTypeOf(stored)} to ${String(definition.jobType)}. Create a new job instead`)
+      else problems.push(...jobProblems(definition, jobTypeOf(stored ?? definition), testTypeOf))
     }
     if (change.type === 'notificationProvider') problems.push(...providerProblems(definition))
     if (change.type === 'requirement' && Array.isArray(definition.tags)) {

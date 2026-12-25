@@ -153,6 +153,7 @@ export function validateSessionContext(
  */
 import { getRedisConnection } from "@/lib/queue";
 import { createLogger } from "@/lib/logger/index";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 
 const rateLimitLogger = createLogger({ module: "session-rate-limit" }) as {
   debug: (data: unknown, msg?: string) => void;
@@ -231,7 +232,7 @@ export async function checkPasswordResetRateLimit(
     const redis = await getRedisConnection();
     if (redis) {
       const key = `${RATE_LIMIT_KEY_PREFIX}:password-reset:${identifier}`;
-      const count = await redis.zcard(key);
+      const count = await withRedisDeadline(redis, () => redis.zcard(key));
       const attemptsLeft = Math.max(0, maxAttempts - count);
       return { ...result, attemptsLeft };
     }
@@ -285,7 +286,7 @@ export async function checkEmailVerificationRateLimit(
     const redis = await getRedisConnection();
     if (redis) {
       const key = `${RATE_LIMIT_KEY_PREFIX}:email-verification:${identifier}`;
-      const count = await redis.zcard(key);
+      const count = await withRedisDeadline(redis, () => redis.zcard(key));
       const attemptsLeft = Math.max(0, maxAttempts - count);
       return { ...result, attemptsLeft };
     }
@@ -317,12 +318,14 @@ async function checkRateLimit(
   maxOperations: number,
   windowMs: number
 ): Promise<{ allowed: boolean; resetTime?: number }> {
+  // The rest of the key is an email address or an IP address: not for the log.
+  const limit = key.split(":")[0];
   try {
     const redis = await getRedisConnection();
     if (!redis) {
       // Fail open if Redis is unavailable
       rateLimitLogger.warn(
-        { key },
+        { limit },
         "Redis unavailable for rate limiting, allowing request"
       );
       return { allowed: true };
@@ -332,7 +335,7 @@ async function checkRateLimit(
     const now = Date.now();
     // Prune, count and record in one script, so parallel requests cannot all pass at the limit.
     const member = `${now}:${Math.random().toString(36).slice(2)}`;
-    const [allowed, oldestScore] = (await redis.eval(
+    const [allowed, oldestScore] = (await withRedisDeadline(redis, () => redis.eval(
       SLIDING_WINDOW,
       1,
       redisKey,
@@ -341,12 +344,12 @@ async function checkRateLimit(
       maxOperations,
       member,
       Math.ceil(windowMs / 1000) + 10,
-    )) as [number, string];
+    ))) as [number, string];
 
     if (allowed !== 1) {
       const oldest = parseInt(oldestScore, 10);
       const resetTime = Number.isFinite(oldest) ? oldest + windowMs : now + windowMs;
-      rateLimitLogger.debug({ key, limit: maxOperations }, "Rate limit exceeded");
+      rateLimitLogger.debug({ limit, maxOperations }, "Rate limit exceeded");
       return { allowed: false, resetTime };
     }
 
@@ -354,7 +357,7 @@ async function checkRateLimit(
   } catch (error) {
     // Fail open on any Redis error
     rateLimitLogger.error(
-      { error, key },
+      { error, limit },
       "Rate limiting error, allowing request"
     );
     return { allowed: true };

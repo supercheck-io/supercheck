@@ -9,7 +9,7 @@ jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn()
 const mockHeld = jest.fn();
 jest.mock("@/lib/sre/incident-maintenance", () => ({ incidentHeldForMaintenance: (...a: unknown[]) => mockHeld(...a) }));
 const mockAssignable = jest.fn();
-jest.mock("./incident-lifecycle", () => ({ isAssignableUser: (...a: unknown[]) => mockAssignable(...a) }));
+jest.mock("./incident-lifecycle", () => ({ isAssignableUser: (...a: unknown[]) => mockAssignable(...a), incidentChecksSwitchedOff: async () => false }));
 jest.mock("@/lib/notification-providers/crypto", () => ({
   decryptNotificationProviderConfig: (config: { broken?: boolean }) => {
     if (config.broken) throw new Error("bad envelope");
@@ -23,6 +23,7 @@ import { ORG_SENDS_PER_HOUR, allowOrgIncidentSend, recordOrgIncidentSend, renoti
 const counts = new Map<string, number>();
 beforeEach(() => {
   counts.clear();
+  resetHeldIncidentsForTest();
   incr.mockReset().mockImplementation(async (key: string) => {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     return counts.get(key);
@@ -53,10 +54,41 @@ it("A8: checking the cap does not use it up (only delivered sends count)", async
   expect(incr).not.toHaveBeenCalled();
 });
 
-it("A8: sends when Redis is unavailable", async () => {
+it("A8: keeps the cap across failed reads and recovery without counting successful writes twice", async () => {
+  const now = new Date("2026-11-14T13:15:00Z");
+  for (let i = 0; i < ORG_SENDS_PER_HOUR - 1; i++) {
+    get.mockRejectedValueOnce(new Error("read timeout"));
+    expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+    await recordOrgIncidentSend("org-a", now);
+  }
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+  await recordOrgIncidentSend("org-a", now);
+  get.mockRejectedValue(new Error("read timeout"));
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(false);
+  expect(await allowOrgIncidentSend("org-b", now)).toBe(true);
+  expect(await allowOrgIncidentSend("org-a", new Date("2026-11-14T14:00:00Z"))).toBe(true);
+});
+
+it("A8: keeps the cap when Redis answers reads but refuses writes", async () => {
+  incr.mockRejectedValue(new Error("READONLY"));
+  const now = new Date("2026-11-14T13:15:00Z");
+  for (let i = 0; i < ORG_SENDS_PER_HOUR; i++) {
+    expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+    await recordOrgIncidentSend("org-a", now);
+  }
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(false);
+});
+
+it("A8: still sends, but keeps the cap, while Redis is unavailable", async () => {
   getRedisConnection.mockRejectedValue(new Error("down"));
-  expect(await allowOrgIncidentSend("org-a")).toBe(true);
-  await expect(recordOrgIncidentSend("org-a")).resolves.toBeUndefined();
+  const now = new Date("2026-11-14T10:15:00Z");
+  for (let i = 0; i < ORG_SENDS_PER_HOUR; i++) {
+    expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+    await recordOrgIncidentSend("org-a", now);
+  }
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(false);
+  expect(await allowOrgIncidentSend("org-b", now)).toBe(true);
+  expect(await allowOrgIncidentSend("org-a", new Date("2026-11-14T11:00:00Z"))).toBe(true);
 });
 
 describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db specs)", () => {

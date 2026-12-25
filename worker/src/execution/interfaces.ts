@@ -11,6 +11,8 @@ import type { AgentTestSummary } from './services/agent-summary';
 
 // Result of a single test execution
 export interface TestResult {
+  /** When the run ended, before its reservation was settled. */
+  finishedAtMs?: number;
   success: boolean;
   error: string | null;
   reportUrl: string | null; // This might become an S3 URL/key
@@ -33,6 +35,8 @@ export interface TestScript {
 
 // Result of executing multiple tests (a job)
 export interface TestExecutionResult {
+  /** When the run ended, before its reservation was settled. */
+  finishedAtMs?: number;
   jobId: string;
   success: boolean;
   error?: string | null;

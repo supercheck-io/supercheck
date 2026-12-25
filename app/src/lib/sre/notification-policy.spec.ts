@@ -47,10 +47,10 @@ describe("saveNotificationPolicy rejections (A19)", () => {
     [{ escalateAfterMinutes: 30, escalateChannelId: channel, escalateUserId: member }, "Escalate to a channel or a member, not both"],
     [{ escalateAfterMinutes: 30 }, "Choose who to escalate to"],
     [{ renotifyRepeatMinutes: 60, renotifyMax: 1 }, "Repeating needs 2 or more reminders in total"],
-    [{ renotifyMax: 11 }, "Invalid notification policy"],
-    [{ renotifyRepeatMinutes: 4 }, "Invalid notification policy"],
-    [{ escalateAfterMinutes: 1441, escalateUserId: member }, "Invalid notification policy"],
-    [{ unknownField: true }, "Invalid notification policy"],
+    [{ renotifyMax: 11 }, expect.stringMatching(/^Invalid notification policy: renotifyMax: /)],
+    [{ renotifyRepeatMinutes: 4 }, expect.stringMatching(/^Invalid notification policy: renotifyRepeatMinutes: /)],
+    [{ escalateAfterMinutes: 1441, escalateUserId: member }, expect.stringMatching(/^Invalid notification policy: escalateAfterMinutes: /)],
+    [{ unknownField: true }, 'Invalid notification policy: Unrecognized key: "unknownField"'],
   ])("%j -> %s", async (patch, error) => {
     expect(await saveNotificationPolicy(scope, { ...base, ...patch })).toEqual({ success: false, error });
     expect(insert).not.toHaveBeenCalled();

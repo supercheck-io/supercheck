@@ -18,6 +18,8 @@ import {
   EXECUTION_POD_WAIT_MS,
 } from '../../common/security/container-executor.service';
 import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
+import { retryWhileDatabaseIsAway } from './db-retry';
+import { closedAsStalled } from './run-callback';
 
 export function hasActiveExecutionPlan(
   org:
@@ -439,6 +441,8 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         .from(schema.organization)
         .where(eq(schema.organization.id, reservation.organizationId))
         .for('update');
+      // Locks the run, so before the reservation: organization, run, then the rest.
+      const closed = reservation.limited && (await closedAsStalled(tx));
       const [current] = await tx
         .select()
         .from(schema.executionReservations)
@@ -455,8 +459,11 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         0,
         Math.ceil(Number.isFinite(observedMs) ? observedMs : 0),
       );
+      // A run that recovery closed as stalled gives no result, so it uses no allowance.
       const chargedMs = reservation.limited
-        ? Math.min(usedMs, current.reservedMs)
+        ? closed
+          ? 0
+          : Math.min(usedMs, current.reservedMs)
         : usedMs;
       await this.charge(
         tx,
@@ -526,7 +533,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     kind: 'playwright' | 'k6',
     timeoutMs: number,
     callback: (reservation: ExecutionReservation | undefined) => Promise<T>,
-  ): Promise<T> {
+  ): Promise<T & { finishedAtMs: number }> {
     const reservation = await this.reserve(
       organizationId,
       runId,
@@ -541,7 +548,8 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     try {
       const result = await callback(reservation);
       usedMs = result.billableMs ?? 0;
-      return result;
+      // Taken here, because settling below may wait for the database.
+      return Object.assign(result, { finishedAtMs: Date.now() });
     } catch (error) {
       usedMs = getBillableMs(error);
       throw error;
@@ -551,8 +559,10 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         this.held.delete(reservation.runId);
         this.executor?.clearAbort(reservation.runId);
         // The result is already produced (or the original error is in flight); a
-        // bookkeeping failure must not replace it. The lease reclaims the slot.
-        await this.finish(reservation, usedMs).catch((error: unknown) =>
+        // bookkeeping failure must not replace it. The lease reclaims the slot, but then the run is not charged.
+        await retryWhileDatabaseIsAway(() =>
+          this.finish(reservation, usedMs),
+        ).catch((error: unknown) =>
           this.logger.error(
             `Unable to release execution reservation ${reservation.runId}: ${String(error)}`,
           ),
