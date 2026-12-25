@@ -15,7 +15,7 @@ const mockTrigger = jest.fn();
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
-jest.mock("@/lib/project-context", () => ({ requireProjectContext: async () => mockContext }));
+jest.mock("@/lib/project-context", () => ({ PROJECT_MISMATCH_MESSAGE: "Project changed", requireProjectContext: async () => mockContext }));
 jest.mock("@/lib/auth-context", () => ({ requireAuthContext: async () => mockContext, isAuthError: () => false, authErrorStatus: () => 401 }));
 jest.mock("@/lib/security/same-origin", () => ({ requireSessionSameOrigin: () => null }));
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: () => true }));
@@ -29,6 +29,7 @@ jest.mock("@/lib/cancellation-service", () => ({ RUN_CANCELLATION_MARKER: "Cance
 jest.mock("@/lib/deletion/queue", () => ({ triggerDeletion: (...args: unknown[]) => mockTrigger(...args) }));
 
 import { deleteTest } from "@/actions/delete-test";
+import { saveTest } from "@/actions/save-test";
 import { DELETE } from "@/app/api/tests/[id]/route";
 import { requestJobDeletion } from "@/lib/deletion/request";
 import { updateJob } from "@/lib/server-actions/update-job";
@@ -140,4 +141,25 @@ it("recomputes the requirements of the tests a job edit removed and added", asyn
 
   expect(await coverage(ofRemoved)).toEqual({ status: "missing", linked: 1, passed: 0, failed: 0 });
   expect(await coverage(ofAdded)).toEqual({ status: "covered", linked: 1, passed: 1, failed: 0 });
+});
+
+it("leaves no test behind when linking a new test to its requirement fails, so a retry works", async () => {
+  const requirement = await seedRequirement([await seedTest()]);
+  const [user] = await mockDatabase.insert(schema.user).values({ name: "U", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() }).returning();
+  mockContext.userId = user.id;
+  const title = `New ${randomUUID()}`;
+  const save = () => saveTest({ title, type: "browser", priority: "medium", script: "", requirementId: requirement } as never);
+  await client.unsafe(`
+    CREATE FUNCTION refuse_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'link refused'; END $$;
+    CREATE TRIGGER refuse_link BEFORE INSERT ON test_requirements FOR EACH ROW EXECUTE FUNCTION refuse_link();`);
+  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    expect(await save()).toEqual({ id: "", success: false, error: "Failed to save test" });
+  } finally {
+    await client.unsafe(`DROP TRIGGER refuse_link ON test_requirements`);
+  }
+  expect(await mockDatabase.select().from(schema.tests).where(eq(schema.tests.title, title))).toEqual([]);
+
+  expect(await save()).toMatchObject({ success: true });
+  expect(await coverage(requirement)).toMatchObject({ linked: 2 });
 });
