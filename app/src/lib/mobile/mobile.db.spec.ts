@@ -291,15 +291,28 @@ describe("incident alerts", () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
-  it("rings again for a raised severity only on phones that stayed silent", async () => {
-    await addPhone(owner);
-    const quiet = await addPhone(viewer, { projectLevels: { [org.projectId]: "high" } });
+  it("rings for a raised severity, also on phones that got the milder alert", async () => {
+    const all = await addPhone(owner);
+    const important = await addPhone(viewer, { projectLevels: { [org.projectId]: "high" } });
     const incident = await addIncident({ severity: "sev3" });
     await deliverIncidentPush(push(incident.id, "created"));
     expect(sentTo()).toHaveLength(1);
     await mockDatabase.update(schema.sreIncidents).set({ severity: "sev1" }).where(eq(schema.sreIncidents.id, incident.id));
     await deliverIncidentPush(push(incident.id, "severity_changed"));
-    expect(sentTo().slice(1).map((message) => message.to)).toEqual([quiet.device.pushToken]);
+    expect(sentTo().slice(1).map((message) => message.to).sort()).toEqual([all.device.pushToken, important.device.pushToken].sort());
+  });
+
+  it("rings for a raised severity on a phone that got the milder alert during quiet hours", async () => {
+    const phone = await addPhone(owner, { quietHours: true, quietStart: 0, quietEnd: 0, breakThrough: true });
+    const incident = await addIncident({ severity: "sev3" });
+    await deliverIncidentPush(push(incident.id, "created"));
+    expect(sentTo()).toEqual([expect.objectContaining({ to: phone.device.pushToken, channelId: "quiet" })]);
+    await mockDatabase.update(schema.sreIncidents).set({ severity: "sev1" }).where(eq(schema.sreIncidents.id, incident.id));
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()[1]).toMatchObject({ to: phone.device.pushToken, channelId: "urgent" });
+    // SEV1 and SEV2 sound the same, so another raise is not news.
+    await deliverIncidentPush(push(incident.id, "severity_changed"));
+    expect(sentTo()).toHaveLength(2);
   });
 
   it("does not let a reminder replace the alarm on the phone it was just escalated to", async () => {

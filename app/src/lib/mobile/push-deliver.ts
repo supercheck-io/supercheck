@@ -180,9 +180,9 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
   let recipients = (await findRecipients(push, "sre_incident", only?.filter((id): id is string => Boolean(id)), now)).filter(
     (recipient) => recipient.userId !== push.actorUserId,
   );
-  // Raised to SEV1 or SEV2: only news for people whose phone has not rung for this incident yet.
+  // Raised to SEV1 or SEV2: news to everyone not yet told at that level. A milder alert may have arrived without a sound.
   // A reminder: it would replace the alarm on a phone that has just been paged, and cut it off.
-  const alreadyTold = push.event === "severity_changed" ? isNotNull(mobileAlerts.pushedAt)
+  const alreadyTold = push.event === "severity_changed" ? and(isNotNull(mobileAlerts.pushedAt), inArray(mobileAlerts.severity, ["sev1", "sev2"]))
     : push.event === "unacknowledged" ? and(eq(mobileAlerts.event, "escalated"), gt(mobileAlerts.createdAt, new Date(now.getTime() - 60_000)))
     : undefined;
   if (alreadyTold && recipients.length) {
