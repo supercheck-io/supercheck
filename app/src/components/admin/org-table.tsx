@@ -53,7 +53,7 @@ export function OrgTable({ organizations }: OrgTableProps) {
             <AlertDialogTitle>Turn {turnOn ? "on" : "off"} on-call for “{toggling?.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
               {turnOn
-                ? "Members see On-call in the sidebar. Nobody is paged until they add an escalation policy."
+                ? "Members see On-call in the sidebar. New incidents page people through their escalation policies, if they have any."
                 : "Pages in progress stop now, and new incidents page nobody. Schedules and policies are kept."}
             </AlertDialogDescription>
           </AlertDialogHeader>

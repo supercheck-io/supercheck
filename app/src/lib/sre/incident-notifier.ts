@@ -271,7 +271,7 @@ async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL
     failures += batch.failed;
     accepted += batch.accepted;
   }
-  if (failures > 0) throw new Error(`email failed for ${failures}/${unique.length} recipient(s)`);
+  if (failures > 0) throw Object.assign(new Error(`email failed for ${failures}/${unique.length} recipient(s)`), { accepted });
   return accepted;
 }
 
