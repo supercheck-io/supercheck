@@ -27,6 +27,7 @@ it("hides the trigger when subscriptions and feeds are disabled", () => {
 });
 
 it("explains that a webhook stays pending until it proves ownership", async () => {
+  jest.mocked(toast.success).mockClear();
   jest.mocked(subscribeToStatusPage).mockResolvedValue({
     success: true,
     message: "pending",
@@ -52,6 +53,9 @@ it("explains that a webhook stays pending until it proves ownership", async () =
   // The challenge failed, so no secret reached the endpoint; the dialog must not claim one did.
   expect(screen.queryByText(/sent to your endpoint/i)).not.toBeInTheDocument();
   expect(screen.queryByText("Copy secret")).not.toBeInTheDocument();
+  // Nor that the endpoint is subscribed.
+  expect(screen.queryByText(/successful/i)).not.toBeInTheDocument();
+  expect(toast.success).not.toHaveBeenCalled();
 });
 
 it("says the secret went to the endpoint only after the challenge verified", async () => {
