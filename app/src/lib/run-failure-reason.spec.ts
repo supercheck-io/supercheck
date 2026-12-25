@@ -164,6 +164,7 @@ describe("worker job-alert allow-list", () => {
     const set = /const WORKER_FAILURE_MESSAGES = new Set\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ?? "";
     // A message with an apostrophe is in double quotes.
     const messages = [...set.matchAll(/^\s*(['"])(.+?)\1,/gm)].map((m) => m[2]);
+    expect(messages.length).toBeGreaterThanOrEqual(9);
     expect(messages).toHaveLength(set.split("\n").filter((line) => line.trim() && !line.trim().startsWith("//")).length);
     for (const m of messages) expect({ m, kept: publicRunFailureReason("error", m, false) === m }).toEqual({ m, kept: true });
   });
