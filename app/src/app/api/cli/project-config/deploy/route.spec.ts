@@ -207,7 +207,7 @@ describe("POST /api/cli/project-config/deploy", () => {
 
   describe("a connector binding", () => {
     const provider = { id: "provider-1", type: "webhook", isEnabled: true, config: { preset: "pagerduty" } };
-    const connector = { id: "connector-1", type: "pagerduty", status: "active" };
+    const connector = { id: "connector-1", type: "pagerduty", status: "valid" };
     const binding = {
       id: "binding-1",
       integrationKey: "pagerduty",
