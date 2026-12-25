@@ -207,6 +207,35 @@ describe("cancellation drain", () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
     expect(await response.json()).toMatchObject({ message: "Run cancelled successfully" });
   });
+  describe("a k6 run", () => {
+    const releaseRunningSlot = jest.fn();
+    const k6Job = (remove: () => Promise<void>) => {
+      (getCapacityManager as jest.Mock).mockResolvedValue({ removeFromQueuedSet: jest.fn().mockResolvedValue(false), releaseRunningSlot });
+      (getQueues as jest.Mock).mockResolvedValue({
+        playwrightQueues: { global: { getJob: async () => null } },
+        k6Queues: { us: { getJob: async () => null }, eu: { getJob: async () => ({ id: run.runId, getState: async () => "waiting", remove }) } },
+      });
+    };
+
+    it("is taken out of its region's queue and ended when no worker picked it up", async () => {
+      const remove = jest.fn().mockResolvedValue(undefined);
+      k6Job(remove);
+      const response = await cancel();
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(releaseRunningSlot).toHaveBeenCalledWith("org", run.runId);
+      expect(set).toHaveBeenCalledWith(expect.objectContaining({ status: "error", completedAt: expect.any(Date) }));
+      expect(await response.json()).toMatchObject({ jobType: "k6", queueRemoved: true, cancellationComplete: true });
+    });
+
+    it.each([["Job run is locked by another worker", "k6"], ["redis timeout", "unknown"]])("is not ended, and keeps its slot, when the removal fails with %j", async (message, jobType) => {
+      k6Job(async () => { throw new Error(message); });
+      const response = await cancel();
+      expect(response.status).toBe(200);
+      expect(releaseRunningSlot).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalledWith(expect.objectContaining({ status: "error" }));
+      expect(await response.json()).toMatchObject({ jobType, queueRemoved: false, cancellationComplete: false });
+    });
+  });
   it("leaves an active job to its worker", async () => {
     const remove = jest.fn();
     (getQueues as jest.Mock).mockResolvedValue({ playwrightQueues: { global: { getJob: async () => ({ id: "4f87e7cf-200f-5ec1-8ce4-3edcb1590232", processedOn: Date.now(), getState: async () => "active", remove }) } }, k6Queues: {} });
