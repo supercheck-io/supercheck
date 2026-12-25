@@ -444,6 +444,9 @@ export async function PUT(
     // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
     const guardTarget = writeDependsOnStoredState(currentMonitor, { type: updateData.type, target: updateData.target, config: updateData.config });
 
+    // A partial alertConfig was merged onto the row read above, so a change saved since would be undone.
+    const expectedVersion = expected.data === undefined && isObject(rawData.alertConfig) ? currentMonitor.updatedAt?.toISOString() ?? null : expected.data;
+
     let updatedMonitor;
     try {
       const mcpDropped = updatePayload.config ? [] : workerKeysDroppedByWrite(currentMonitor, { target: updatePayload.target });
@@ -470,14 +473,14 @@ export async function PUT(
               eq(monitors.projectId, authCtx.project.id),
               eq(monitors.organizationId, authCtx.organizationId),
               liveMonitor(),
-              unchangedSince(monitors.updatedAt, expected.data),
+              unchangedSince(monitors.updatedAt, expectedVersion),
               ...(guardTarget ? [secretStateUnchanged(monitors, { target: currentMonitor.target, config: currentMonitor.config })] : []),
             ),
           )
           .returning();
 
         if (!updated) {
-          if (expected.data !== undefined) await refuseIfMonitorExists(tx, id, MONITOR_CONFLICT_ERROR);
+          if (expectedVersion !== undefined) await refuseIfMonitorExists(tx, id, MONITOR_CONFLICT_ERROR);
           if (guardTarget) await refuseIfMonitorExists(tx, id);
           return null;
         }

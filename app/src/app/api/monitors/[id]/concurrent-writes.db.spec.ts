@@ -30,6 +30,7 @@ jest.mock("@/lib/monitor-secret-refs", () => {
 });
 
 import { mirrorProviderRowsToAlertConfig } from "@/lib/monitor-write";
+import { PUT as COLLECTION_PUT } from "../route";
 import { PATCH, PUT } from "./route";
 
 const name = `monitor_concurrent_${randomUUID().replaceAll("-", "")}`;
@@ -91,7 +92,10 @@ it.each([
   expect(await row(id)).toMatchObject({ [field]: Object.values(saved)[0] });
 });
 
-it("PATCH of part of alertConfig does not undo a channel linked after it was read", async () => {
+const putInCollection = (async (request: NextRequest, { params }: { params: Promise<{ id: string }> }) =>
+  COLLECTION_PUT(new NextRequest(request.url, { method: "PUT", body: JSON.stringify({ ...(await request.json()), id: (await params).id }) }))) as unknown as typeof PUT;
+
+it.each([["PATCH", PATCH], ["PUT", PUT], ["PUT of the collection", putInCollection]])("%s of part of alertConfig does not undo a channel linked after it was read", async (_name, handler) => {
   const id = await seed();
   const [provider] = await mockDatabase.insert(schema.notificationProviders).values({
     organizationId: mockContext.organizationId, projectId: mockContext.project.id, name: "Ops", type: "email", config: { emails: "ops@example.test" },
@@ -100,7 +104,7 @@ it("PATCH of part of alertConfig does not undo a channel linked after it was rea
     await tx.insert(schema.monitorNotificationSettings).values({ monitorId: id, notificationProviderId: provider.id });
     await mirrorProviderRowsToAlertConfig(tx, id);
   });
-  expect(await call(PATCH, id, { alertConfig: { failureThreshold: 3 } })).toEqual({ status: 409, body: CONFLICT });
+  expect(await call(handler, id, { alertConfig: { failureThreshold: 3 } })).toEqual({ status: 409, body: CONFLICT });
   expect((await row(id)).alertConfig?.notificationProviders).toEqual([provider.id]);
 });
 

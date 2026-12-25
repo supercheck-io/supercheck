@@ -1026,6 +1026,8 @@ export async function PUT(req: NextRequest) {
           ...(writeDependsOnStoredState(monitorData[0], { type: monitorUpdateData.type, target: monitorUpdateData.target, config: monitorUpdateData.config })
             ? { expectSecretState: { target: monitorData[0].target, config: monitorData[0].config } }
             : {}),
+          // Merged onto the row read above, so a change saved since would be undone.
+          ...(alertConfig ? { expectedUpdatedAt: monitorData[0].updatedAt?.toISOString() ?? null } : {}),
         },
       );
     } catch (error) {
