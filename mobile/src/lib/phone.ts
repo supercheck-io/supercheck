@@ -36,8 +36,8 @@ export function alertHealth(phone: Pick<Phone, "permission" | "urgent">, device:
   if (!device.breakThrough) return { ok: false, reached: true, title: "Urgent alerts may not wake you", text: "They stay quiet when this phone is silent." };
   if (!phone.urgent) {
     return Platform.OS === "android"
-      ? { ok: false, reached: true, title: "Urgent alerts may not wake you", text: "Do Not Disturb still holds them back. In the phone's settings, let both On-call pages and Urgent override it." }
+      ? { ok: false, reached: true, title: "Urgent alerts may not wake you", text: "For both On-call pages and Urgent, enable sound, high importance and Do Not Disturb override." }
       : { ok: false, reached: true, title: "Urgent alerts get through Focus", text: "The silent switch still mutes their sound." };
   }
-  return { ok: true, reached: true, title: "Urgent alerts will wake you", text: "They sound even when this phone is silent." };
+  return { ok: true, reached: true, title: "Urgent alerts are enabled", text: "Send a test alert to check the volume." };
 }

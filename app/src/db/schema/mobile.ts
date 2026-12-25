@@ -77,8 +77,7 @@ export const MOBILE_ALERT_KINDS = ["incident", "job", "monitor"] as const;
 export type MobileAlertKind = (typeof MOBILE_ALERT_KINDS)[number];
 
 /**
- * What the app shows under Alerts, one row per person and event. `dedupe_key` makes sending safe to retry: a second
- * attempt finds the row and never rings the phone again. Rows are kept for 7 days.
+ * What the app shows under Alerts, one row per person and event for 7 days.
  */
 export const mobileAlerts = pgTable(
   "mobile_alerts",
@@ -110,6 +109,26 @@ export const mobileAlerts = pgTable(
     projectIdx: index("mobile_alerts_project_id_idx").on(table.projectId),
     createdIdx: index("mobile_alerts_created_at_idx").on(table.createdAt),
     kindCheck: check("mobile_alerts_kind_check", sql`kind IN ('incident', 'job', 'monitor')`),
+  }),
+);
+
+/** One attempt at a time per phone. A crashed sender's lease expires, accepted tickets survive queue failures. */
+export const mobileDeliveries = pgTable(
+  "mobile_deliveries",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => sql`uuidv7()`),
+    alertId: uuid("alert_id").notNull().references(() => mobileAlerts.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id").notNull().references(() => mobileDevices.id, { onDelete: "cascade" }),
+    claim: uuid("claim"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    ticketId: text("ticket_id"),
+    tokenHash: text("token_hash"),
+  },
+  table => ({
+    phone: uniqueIndex("mobile_deliveries_alert_device_uidx").on(table.alertId, table.deviceId),
+    device: index("mobile_deliveries_device_idx").on(table.deviceId),
+    receipts: index("mobile_deliveries_receipts_idx").on(table.sentAt).where(sql`ticket_id IS NOT NULL`),
   }),
 );
 

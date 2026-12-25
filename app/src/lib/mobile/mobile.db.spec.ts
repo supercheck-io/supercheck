@@ -267,6 +267,109 @@ describe("incident alerts", () => {
     expect(device.lastPushAt).not.toBeNull();
   });
 
+  it("claims each phone once across overlapping deliveries", async () => {
+    await addPhone(owner);
+    const event = push((await addIncident()).id, "created");
+    let entered!: () => void;
+    const sending = new Promise<void>(resolve => { entered = resolve; });
+    let finish!: () => void;
+    mockSend.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve([{ ok: true, id: "first" }]);
+      entered();
+    }));
+    const first = deliverIncidentPush(event);
+    await sending;
+    try {
+      expect(await deliverIncidentPush(event)).toEqual([]);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+    } finally {
+      finish();
+      await first;
+    }
+  });
+
+  it("retries the second phone and checks the first receipt after partial failure", async () => {
+    await addPhone(owner);
+    await addPhone(owner);
+    const event = push((await addIncident()).id, "created");
+    mockSend.mockResolvedValueOnce([{ ok: true, id: "first" }, { ok: false, code: "Unreachable", gone: false }]);
+    await expect(deliverIncidentPush(event)).rejects.toThrow("not reached");
+    expect(await deliverIncidentPush(event)).toHaveLength(1);
+    expect(sentTo()[2].to).toBe(sentTo()[1].to);
+    mockReceipts.mockResolvedValue(new Map([["first", { ok: false, gone: true }], ["t1", { ok: true }]]));
+    await sweepMobileAlerts(new Date(Date.now() + 16 * 60_000));
+    expect(mockReceipts).toHaveBeenCalledWith(expect.arrayContaining(["first", "t1"]));
+    expect((await mockDatabase.select().from(schema.mobileDevices)).map(d => d.pushToken)).toEqual(expect.arrayContaining([null, sentTo()[1].to]));
+  });
+
+  it("persists a full accepted batch before the next request fails", async () => {
+    const { session: first } = await addPhone(owner);
+    const sessions = await mockDatabase.insert(schema.session).values(Array.from({ length: 100 }, () => ({
+      userId: owner, token: randomUUID(), expiresAt: first.expiresAt, createdAt: new Date(), updatedAt: new Date(),
+    }))).returning();
+    await mockDatabase.insert(schema.mobileDevices).values(sessions.map(session => ({
+      userId: owner, sessionId: session.id, platform: "ios" as const, name: "Phone", pushToken: `ExponentPushToken[${randomUUID()}]`,
+    })));
+    const event = push((await addIncident()).id, "created");
+    mockSend.mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => ({ ok: true, id: `ticket-${i}` })))
+      .mockRejectedValueOnce(new Error("offline"));
+    await expect(deliverIncidentPush(event)).rejects.toThrow("offline");
+    const deliveries = await mockDatabase.select().from(schema.mobileDeliveries);
+    expect(deliveries.filter(row => row.ticketId)).toHaveLength(100);
+    await sweepMobileAlerts();
+    expect(sentTo()).toHaveLength(102);
+    expect(sentTo()[101].to).toBe(sentTo()[100].to);
+  });
+
+  it("reclaims an expired page lease only for its target", async () => {
+    await addPhone(owner);
+    await addPhone(viewer);
+    const incident = await addIncident();
+    const page = push(incident.id, "escalated", { escalatedToUserIds: [owner], eventId: "opened:1" });
+    await deliverIncidentPush(page, new Date(), true);
+    await mockDatabase.update(schema.mobileDeliveries).set({ claim: randomUUID(), leaseUntil: new Date(Date.now() - 1_000) });
+    expect(mockSend).not.toHaveBeenCalled();
+    await sweepMobileAlerts();
+    expect(sentTo()).toHaveLength(1);
+    expect(sentTo()[0].channelId).toBe("page");
+  });
+
+  it("recovers a missed creation from the timeline once", async () => {
+    await addPhone(owner);
+    const incident = await addIncident();
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values({
+      incidentId: incident.id, eventType: "state_change", eventData: { state: "manual_incident_created" }, actorUserId: viewer,
+    });
+    const later = new Date(Date.now() + 30 * 60_000);
+    await sweepMobileAlerts(later);
+    await sweepMobileAlerts(later);
+    expect(sentTo()).toHaveLength(1);
+    expect(sentTo()[0].data.targetId).toBe(incident.id);
+  });
+
+  it("does not ring a phone that has just signed in for an incident of yesterday", async () => {
+    await addPhone(owner);
+    const incident = await addIncident();
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values({ incidentId: incident.id, eventType: "state_change", eventData: { state: "manual_incident_created" }, actorUserId: viewer });
+    await sweepMobileAlerts(new Date(Date.now() + 24 * 60 * 60_000));
+    expect(sentTo()).toEqual([]);
+  });
+
+  it("drops stopped pages, stale roles and previous open periods", async () => {
+    await addPhone(owner);
+    const incident = await addIncident({ assigneeUserId: viewer, commanderUserId: viewer });
+    await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: owner }));
+    await deliverIncidentPush(push(incident.id, "commander_set", { commanderUserId: owner }));
+    await mockDatabase.update(schema.sreIncidents).set({ renotifyStoppedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "escalated", { escalatedToUserIds: [owner] }));
+    await mockDatabase.update(schema.sreIncidents).set({ renotifyStoppedAt: null, reopenedAt: new Date() });
+    await deliverIncidentPush(push(incident.id, "created"));
+    await deliverIncidentPush(push(incident.id, "escalated", { eventId: "opened:1", escalatedToUserIds: [owner] }));
+    await mockDatabase.update(schema.sreIncidents).set({ acknowledgedAt: new Date(), assigneeUserId: owner });
+    await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: owner }));
+    expect(mockSend).not.toHaveBeenCalled();
+  });
+
   it("tries again when the push service was unreachable", async () => {
     await addPhone(owner);
     const incident = await addIncident();
@@ -314,6 +417,7 @@ describe("incident alerts", () => {
     await page("opened:1");
     await page("opened:1");
     expect(mockSend).toHaveBeenCalledTimes(1);
+    await mockDatabase.update(schema.sreIncidents).set({ reopenedAt: new Date("2026-11-14T09:00:00.123Z") });
     await page("2026-11-14 09:00:00.123456+00:1");
     expect(mockSend).toHaveBeenCalledTimes(2);
   });
@@ -321,9 +425,10 @@ describe("incident alerts", () => {
   it("tells only the new assignee, and never the person who did it", async () => {
     await addPhone(owner);
     const phone = await addPhone(viewer);
-    const incident = await addIncident({ acknowledgedAt: new Date() });
+    const incident = await addIncident({ assigneeUserId: viewer });
     await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: viewer, actorUserId: owner }));
     expect(sentTo().map((message) => message.to)).toEqual([phone.device.pushToken]);
+    await mockDatabase.update(schema.sreIncidents).set({ assigneeUserId: owner });
     await deliverIncidentPush(push(incident.id, "assigned", { assigneeUserId: owner, actorUserId: owner }));
     expect(mockSend).toHaveBeenCalledTimes(1);
   });
@@ -405,6 +510,68 @@ async function addMonitor(name: string, values: Partial<typeof schema.monitors.$
 }
 
 describe("failures without an incident", () => {
+  it("retries only outstanding job phones on the next sweep", async () => {
+    await addPhone(owner);
+    await addPhone(viewer);
+    await addRun((await addJob()).id, "failed", 3);
+    mockSend.mockResolvedValueOnce([{ ok: true, id: "first" }, { ok: false, code: "Unreachable", gone: false }]);
+    await expect(sweepMobileAlerts()).rejects.toThrow("not reached");
+    await sweepMobileAlerts();
+    expect(sentTo()).toHaveLength(3);
+    expect(sentTo()[2].to).toBe(sentTo()[1].to);
+  });
+
+  it("keeps a resolved job failure tied to its original run", async () => {
+    await addPhone(owner);
+    const job = await addJob();
+    const run = await addRun(job.id, "failed", 6);
+    const incident = await addIncident({ status: "resolved", resolvedAt: new Date() });
+    const [event] = await mockDatabase.insert(schema.sreAlertEvents).values({
+      organizationId: org.id, projectId: org.projectId, fingerprintHash: "f", sourceType: "job", sourceId: job.id, title: "failed", firedAt: new Date(),
+    }).returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id, alertFiredAt: run.completedAt });
+    await addRun(job.id, "passed", 5);
+    const next = await addRun(job.id, "failed", 4);
+    await addRun(job.id, "error", 3, { errorDetails: RUN_CANCELLATION_MARKER });
+    expect((await getMobileIncident(contextFor(org), incident.id))?.trigger.run?.id).toBe(run.id);
+    await sweepMobileAlerts();
+    expect(sentTo().map(message => message.data.targetId)).toEqual([next.id]);
+  });
+
+  it("uses the linked run even if another failure finished before incident creation", async () => {
+    const job = await addJob();
+    const run = await addRun(job.id, "failed", 5);
+    await addRun(job.id, "failed", 2);
+    const incident = await addIncident();
+    const [history] = await mockDatabase.insert(schema.alertHistory).values({
+      projectId: org.projectId, jobId: job.id, runId: run.id, type: "job_failed", message: "failed", target: job.name, targetType: "job", provider: "email",
+    }).returning();
+    const [event] = await mockDatabase.insert(schema.sreAlertEvents).values({
+      organizationId: org.id, projectId: org.projectId, fingerprintHash: "f", sourceType: "job", sourceId: job.id, title: "failed", firedAt: new Date(),
+    }).returning();
+    await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id });
+    await mockDatabase.insert(schema.sreIncidentTimelineEvents).values({
+      incidentId: incident.id, eventType: "state_change", eventData: { state: "created_from_alert_history", alertHistoryId: history.id },
+    });
+    expect((await getMobileIncident(contextFor(org), incident.id))?.trigger.run?.id).toBe(run.id);
+  });
+
+  it("reaches a monitor beyond the first hundred outages", async () => {
+    await addPhone(owner);
+    const rows = await mockDatabase.insert(schema.monitors).values(Array.from({ length: 101 }, (_, i) => ({
+      organizationId: org.id, projectId: org.projectId, name: String(i), type: "http_request" as const, target: "https://example.com", status: "down" as const,
+      alertConfig: { enabled: true, incidentEnabled: true } as (typeof schema.monitors.$inferInsert)["alertConfig"],
+    }))).returning();
+    const last = rows.sort((a, b) => a.id.localeCompare(b.id))[100];
+    await mockDatabase.update(schema.monitors).set({ alertConfig: { ...last.alertConfig, incidentEnabled: false } as typeof last.alertConfig }).where(eq(schema.monitors.id, last.id));
+    await mockDatabase.insert(schema.alertHistory).values(rows.map(monitor => ({
+      message: "down", type: "monitor_failure" as const, target: monitor.name, targetType: "monitor" as const, projectId: org.projectId, monitorId: monitor.id,
+      outageKey: randomUUID(), alertOrdinal: 1, provider: "email", sentAt: new Date(),
+    })));
+    await sweepMobileAlerts();
+    expect(sentTo().map(message => message.title)).toEqual([last.name]);
+  });
+
   it("tells about a job when it starts to fail, not each time, and not for a cancelled run", async () => {
     await addPhone(owner);
     const job = await addJob();
@@ -523,8 +690,9 @@ describe("screens", () => {
       .values({ organizationId: org.id, projectId: org.projectId, fingerprintHash: "f", sourceType: "monitor", sourceId: monitor.id, title: "down", firedAt: new Date() })
       .returning();
     await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: event.id });
-    await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: new Date(), status: "down", isUp: false, isStatusChange: true, details: { errorMessage: "HTTP 503" } });
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: incident.createdAt, status: "down", isUp: false, isStatusChange: true, details: { errorMessage: "HTTP 503" } });
 
+    await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: new Date(Date.now() + 60_000), status: "down", isUp: false, isStatusChange: true, details: { errorMessage: "later" } });
     const detail = await getMobileIncident(contextFor(org), incident.id);
     expect(detail).toMatchObject({ incident: { title: "Checkout is down", suggestedFix: null }, trigger: { monitor: { name: "Checkout" }, failure: { message: "HTTP 503", screenshotUrl: null }, run: null } });
     expect(detail?.people.map((person) => person.id)).toContain(owner);
@@ -535,6 +703,12 @@ describe("screens", () => {
 describe("deleting an account", () => {
   const remove = (userId: string, confirmedOrganizationIds: string[] = []) =>
     deleteUserAccount({ userId, actorUserId: userId, confirmedOrganizationIds, deletedOrganizationIds: [], onOrganizationRequested: async () => {}, audit: async () => {} });
+
+  it("keeps one owner when both delete concurrently", async () => {
+    const second = await addUser("Second", org.id, "org_owner");
+    const results = await Promise.all([remove(owner), remove(second)]);
+    expect(results).toEqual(expect.arrayContaining([{ ok: true }, expect.objectContaining({ reason: "sole_owner" })]));
+  });
 
   it("names an organization that would be left without an owner", async () => {
     expect(await soleOwnedOrganization(owner)).toMatchObject({ id: org.id });

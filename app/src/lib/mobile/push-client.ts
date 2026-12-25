@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 const EXPO_PUSH_API = "https://exp.host/--/api/v2/push";
 /** Expo's limits per request. */
-const MESSAGES_PER_REQUEST = 100;
+export const MESSAGES_PER_REQUEST = 100;
 const RECEIPTS_PER_REQUEST = 1000;
 const TIMEOUT_MS = 15_000;
 

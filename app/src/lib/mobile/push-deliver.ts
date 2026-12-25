@@ -1,9 +1,10 @@
-import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
-import { member, mobileAlerts, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
+import { member, mobileAlerts, mobileDeliveries, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
 import { alertLine, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
-import { getPushReceipts, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
+import { getPushReceipts, MESSAGES_PER_REQUEST, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
 import { db } from "@/utils/db";
 
@@ -15,6 +16,7 @@ export type IncidentPush = {
   organizationId: string;
   projectId: string;
   event: string;
+  reopenedAt?: string | null;
   actorUserId?: string | null;
   assigneeUserId?: string | null;
   commanderUserId?: string | null;
@@ -57,56 +59,92 @@ export async function findRecipients(
   return recipients;
 }
 
-/**
- * Lists the alert for each person and sends it to their phones. Safe to run again after a failure: a person whose
- * alert was already handed over is skipped, and a phone that gets it twice shows it once.
- */
-export async function deliverAlert(alert: AlertContent, dedupeKey: string, recipients: Recipient[], ring: boolean, now = new Date()): Promise<SentTicket[]> {
+/** List once per person, claim independently per phone and Expo request. */
+export async function deliverAlert(alert: AlertContent, dedupeKey: string, recipients: Recipient[], ring: boolean, now = new Date(), prepareOnly = false, stillCurrent?: () => Promise<boolean>): Promise<SentTicket[]> {
   if (!recipients.length) return [];
   const listed = { ...alert, title: alertLine(alert.title, 200), body: alertLine(alert.body, 500) };
-  await db
-    .insert(mobileAlerts)
-    .values(recipients.map(({ userId }) => ({ ...listed, userId, dedupeKey })))
-    .onConflictDoNothing({ target: [mobileAlerts.userId, mobileAlerts.dedupeKey] });
-  if (!ring) return [];
-  const waiting = await db
-    .select({ id: mobileAlerts.id, userId: mobileAlerts.userId })
-    .from(mobileAlerts)
-    .where(and(eq(mobileAlerts.dedupeKey, dedupeKey), inArray(mobileAlerts.userId, recipients.map((row) => row.userId)), isNull(mobileAlerts.pushedAt)));
-  const alertByUser = new Map(waiting.map((row) => [row.userId, row.id]));
-  const targets = recipients.flatMap(({ userId, devices }) => {
-    const alertId = alertByUser.get(userId);
-    if (!alertId) return [];
-    return devices.flatMap((device) => {
-      const { pushToken } = device;
-      if (!pushToken || !deviceWants(device, alert)) return [];
-      return [{ alertId, deviceId: device.id, pushToken, message: buildPushMessage({ ...device, pushToken }, listed, now) }];
+  const targets = await db.transaction(async tx => {
+    await tx
+      .insert(mobileAlerts)
+      .values(recipients.map(({ userId }) => ({ ...listed, userId, dedupeKey })))
+      .onConflictDoNothing({ target: [mobileAlerts.userId, mobileAlerts.dedupeKey] });
+    if (!ring) return [];
+    const waiting = await tx
+      .select({ id: mobileAlerts.id, userId: mobileAlerts.userId })
+      .from(mobileAlerts)
+      .where(and(eq(mobileAlerts.dedupeKey, dedupeKey), inArray(mobileAlerts.userId, recipients.map((row) => row.userId))));
+    const alertByUser = new Map(waiting.map((row) => [row.userId, row.id]));
+    const phones = recipients.flatMap(({ userId, devices }) => {
+      const alertId = alertByUser.get(userId);
+      if (!alertId) return [];
+      return devices.flatMap((device) => {
+        const { pushToken } = device;
+        if (!pushToken || !deviceWants(device, alert)) return [];
+        return [{ alertId, deviceId: device.id, pushToken, message: buildPushMessage({ ...device, pushToken }, listed, now) }];
+      });
     });
-  });
-  if (!targets.length) return [];
+    if (!phones.length) return [];
 
-  const tickets = await sendPushMessages(targets.map((target) => target.message));
-  const sent: SentTicket[] = [];
-  const reached = new Set<string>();
-  const gone: SentTicket[] = [];
-  const failures = new Set<string>();
-  targets.forEach((target, i) => {
-    const ticket = tickets[i];
-    const phone = { deviceId: target.deviceId, tokenHash: pushTokenHash(target.pushToken) };
-    if (ticket.ok) {
-      sent.push({ ticketId: ticket.id, ...phone });
-      reached.add(target.alertId);
-    } else if (ticket.gone) gone.push({ ticketId: "", ...phone });
-    else failures.add(ticket.code);
+    // Register every batch before sending the first, including phones a crash would otherwise strand.
+    await tx.insert(mobileDeliveries).values(phones.map(({ alertId, deviceId }) => ({ alertId, deviceId }))).onConflictDoNothing();
+    return phones;
   });
-  if (reached.size) {
-    await db.update(mobileAlerts).set({ pushedAt: now }).where(inArray(mobileAlerts.id, [...reached]));
-    await db.update(mobileDevices).set({ lastPushAt: now }).where(inArray(mobileDevices.id, sent.map((row) => row.deviceId)));
+  if (prepareOnly) return [];
+  const sent: SentTicket[] = [];
+  for (let at = 0; at < targets.length; at += MESSAGES_PER_REQUEST) {
+    const batch = targets.slice(at, at + MESSAGES_PER_REQUEST);
+    const claim = randomUUID();
+    const claimed = await db.update(mobileDeliveries)
+      .set({ claim, leaseUntil: sql`now() + interval '1 minute'` })
+      .where(and(
+        inArray(mobileDeliveries.alertId, batch.map(row => row.alertId)),
+        inArray(mobileDeliveries.deviceId, batch.map(row => row.deviceId)),
+        isNull(mobileDeliveries.sentAt),
+        or(isNull(mobileDeliveries.leaseUntil), sql`${mobileDeliveries.leaseUntil} <= now()`),
+      )).returning({ deviceId: mobileDeliveries.deviceId });
+    const owned = batch.filter(row => claimed.some(phone => phone.deviceId === row.deviceId));
+    if (!owned.length) continue;
+    const mine = and(eq(mobileDeliveries.claim, claim), inArray(mobileDeliveries.deviceId, owned.map(row => row.deviceId)));
+    try {
+      if (stillCurrent && !(await stillCurrent())) {
+        await db.delete(mobileDeliveries).where(mine);
+        break;
+      }
+      const tickets = await sendPushMessages(owned.map(target => target.message));
+      const gone: SentTicket[] = [];
+      const reached: string[] = [];
+      const failures = new Set<string>();
+      const accepted: SentTicket[] = [];
+      owned.forEach((target, i) => {
+        const ticket = tickets[i];
+        const phone = { deviceId: target.deviceId, tokenHash: pushTokenHash(target.pushToken) };
+        if (!ticket.ok) {
+          if (ticket.gone) gone.push({ ticketId: "", ...phone });
+          else failures.add(ticket.code);
+          return;
+        }
+        reached.push(target.alertId);
+        accepted.push({ ticketId: ticket.id, ...phone });
+      });
+      if (accepted.length) {
+        // Save the entire Expo response in one statement, fenced by this batch's lease.
+        const values = accepted.map(row => sql`(${row.deviceId}::uuid, ${row.ticketId}::text, ${row.tokenHash}::text)`);
+        await db.execute(sql`update ${mobileDeliveries} as d
+          set sent_at = ${now.toISOString()}::timestamptz, ticket_id = t.ticket, token_hash = t.hash, claim = null, lease_until = null
+          from (values ${sql.join(values, sql`, `)}) as t(device, ticket, hash)
+          where d.device_id = t.device and d.claim = ${claim}::uuid`);
+        sent.push(...accepted);
+        await db.update(mobileAlerts).set({ pushedAt: now }).where(inArray(mobileAlerts.id, reached));
+        await db.update(mobileDevices).set({ lastPushAt: now }).where(inArray(mobileDevices.id, accepted.map(row => row.deviceId)));
+      }
+      await forgetTokens(gone);
+      if (failures.size) console.warn("Some mobile alerts were refused by the push service:", [...failures].join(", "));
+      if (failures.has(UNREACHABLE)) throw new Error("Some phones were not reached");
+    } finally {
+      // Failed requests can retry immediately. A dead worker leaves only a short lease.
+      await db.update(mobileDeliveries).set({ claim: null, leaseUntil: null }).where(mine);
+    }
   }
-  await forgetTokens(gone);
-  if (failures.size) console.warn("Some mobile alerts were refused by the push service:", [...failures].join(", "));
-  // The queue tries again, and skips the people already recorded above.
-  if (failures.has(UNREACHABLE)) throw new Error("Some phones were not reached");
   return sent;
 }
 
@@ -125,7 +163,7 @@ async function forgetTokens(phones: SentTicket[]) {
 }
 
 /** Apple and Google answer later than Expo: a phone they no longer know stops getting alerts. */
-export async function checkReceipts(tickets: SentTicket[]): Promise<void> {
+export async function checkReceipts(tickets: SentTicket[]) {
   const receipts = await getPushReceipts(tickets.map((ticket) => ticket.ticketId));
   const failures = new Set<string>();
   const gone = tickets.filter((ticket) => {
@@ -136,6 +174,7 @@ export async function checkReceipts(tickets: SentTicket[]): Promise<void> {
   });
   await forgetTokens(gone);
   if (failures.size) console.warn("Some mobile alerts were not delivered:", [...failures].join(", "));
+  return [...receipts.keys()];
 }
 
 const EVENT_BODY: Record<string, string> = {
@@ -153,14 +192,15 @@ const EVENT_BODY: Record<string, string> = {
 };
 /** Shown in the Alerts list only: good news and progress never ring. */
 const LISTED_ONLY = new Set(["acknowledged", "resolved", "recovered", "ai_finding"]);
-/** Pointless once someone has the incident in hand. */
-const NEEDS_OPEN = new Set(["created", "reopened", "unacknowledged", "escalated", "severity_changed"]);
-
 /** Sends one incident event to the people it concerns, by the incident's state now, not when it was queued. */
-export async function deliverIncidentPush(push: IncidentPush, now = new Date()): Promise<SentTicket[]> {
+export async function deliverIncidentPush(push: IncidentPush, now = new Date(), prepareOnly = false, retryUserId?: string): Promise<SentTicket[]> {
   if (!(push.event in EVENT_BODY)) return [];
-  const [incident] = await db
+  const readIncident = () => db
     .select({
+      reopenedAt: sreIncidents.reopenedAt,
+      stoppedAt: sreIncidents.renotifyStoppedAt,
+      assignee: sreIncidents.assigneeUserId,
+      commander: sreIncidents.commanderUserId,
       number: sreIncidents.incidentNumber,
       title: sreIncidents.title,
       severity: sreIncidents.severity,
@@ -172,18 +212,32 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
     .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
     .where(and(eq(sreIncidents.id, push.incidentId), eq(sreIncidents.organizationId, push.organizationId), eq(sreIncidents.projectId, push.projectId)))
     .limit(1);
+  const [incident] = await readIncident();
   if (!incident) return [];
+  const period = incident.reopenedAt?.toISOString() ?? null;
+  const page = /^(opened|\d{4}-.+):\d+$/.exec(push.eventId);
+  if (page && (page[1] === "opened" ? period !== null : Date.parse(page[1]) !== incident.reopenedAt?.getTime())) return [];
+  if (push.reopenedAt !== undefined && push.reopenedAt !== period) return [];
+  if (push.event === "created" && period) return [];
+  const relevant = (row: typeof incident) =>
+    (row.reopenedAt?.toISOString() ?? null) === period &&
+    (push.event !== "assigned" || row.assignee === push.assigneeUserId) &&
+    (push.event !== "commander_set" || row.commander === push.commanderUserId);
+  if (!relevant(incident)) return [];
+  const active = (row: typeof incident) => relevant(row) && row.status !== "resolved" && !row.acknowledgedAt && !row.stoppedAt;
   if (push.event === "severity_changed" && !isUrgent(incident.severity)) return [];
 
   const only = push.event === "assigned" ? [push.assigneeUserId]
     : push.event === "commander_set" ? [push.commanderUserId]
     : push.event === "escalated" ? (push.escalatedToUserIds ?? [])
     : undefined;
-  let recipients = (await findRecipients(push, "sre_incident", only?.filter((id): id is string => Boolean(id)), now)).filter(
+  let recipients = (await findRecipients(push, "sre_incident", retryUserId ? [retryUserId] : only?.filter((id): id is string => Boolean(id)), now)).filter(
     (recipient) => recipient.userId !== push.actorUserId,
   );
   // Raised to SEV1 or SEV2: news to everyone not yet told at that level. A milder alert may have arrived without a sound.
   // A reminder: it would replace the alarm on a phone that has just been paged, and cut it off.
+  const dedupeKey = push.event === "created" ? `incident:${push.incidentId}:created`
+    : `incident:${push.incidentId}:${push.event}:${push.event === "reopened" ? period : push.eventId}`;
   const alreadyTold = push.event === "severity_changed" ? and(isNotNull(mobileAlerts.pushedAt), inArray(mobileAlerts.severity, ["sev1", "sev2"]))
     : push.event === "unacknowledged" ? and(eq(mobileAlerts.event, "escalated"), gt(mobileAlerts.createdAt, new Date(now.getTime() - 60_000)))
     : undefined;
@@ -194,6 +248,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
       .where(and(
         eq(mobileAlerts.projectId, push.projectId),
         eq(mobileAlerts.targetId, push.incidentId),
+        sql`${mobileAlerts.dedupeKey} <> ${dedupeKey}`,
         alreadyTold,
         inArray(mobileAlerts.userId, recipients.map((row) => row.userId)),
       ));
@@ -202,13 +257,7 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
   }
   if (!recipients.length) return [];
 
-  const handled = incident.status === "resolved" || incident.acknowledgedAt !== null;
-  const ring =
-    !LISTED_ONLY.has(push.event) &&
-    !(NEEDS_OPEN.has(push.event) && handled) &&
-    !(await isIncidentPagingSuppressed(push.incidentId, now));
-  // Opening is announced once, however often it is reported. Other events can happen again.
-  const dedupeKey = push.event === "created" ? `incident:${push.incidentId}:created` : `incident:${push.incidentId}:${push.event}:${push.eventId}`;
+  const ring = !LISTED_ONLY.has(push.event) && active(incident) && !(await isIncidentPagingSuppressed(push.incidentId, now));
   return deliverAlert(
     {
       kind: "incident",
@@ -223,6 +272,11 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date()):
     recipients,
     ring,
     now,
+    prepareOnly,
+    async () => {
+      const [current] = await readIncident();
+      return Boolean(current && active(current));
+    },
   );
 }
 

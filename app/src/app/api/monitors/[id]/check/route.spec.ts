@@ -17,7 +17,8 @@ jest.mock("@/lib/execution/trial-interval-response", () => ({
 jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn() }) }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 const mockQueue = { getJob: jest.fn(), add: jest.fn() };
-jest.mock("@/lib/queue", () => ({ getQueues: async () => ({ monitorSchedulerQueue: mockQueue }) }));
+const mockRedis = { set: jest.fn(), eval: jest.fn() };
+jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis, getQueues: async () => ({ monitorSchedulerQueue: mockQueue }) }));
 const mockRows = jest.fn();
 jest.mock("@/utils/db", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => mockRows() }) }) }) } }));
 
@@ -35,6 +36,8 @@ beforeEach(() => {
   mockBlock.mockResolvedValue(undefined);
   mockRows.mockReturnValue([monitor]);
   mockQueue.getJob.mockResolvedValue(undefined);
+  mockRedis.set.mockResolvedValue("OK");
+  mockRedis.eval.mockResolvedValue(1);
 });
 
 it("queues one normal check and records who asked", async () => {
@@ -59,6 +62,39 @@ it("still counts the 30 seconds when the clock passes a half minute", async () =
   jest.setSystemTime(59_950);
   expect((await check()).status).toBe(202);
   jest.useRealTimers();
+});
+
+it("admits only one concurrent request across a slot boundary", async () => {
+  mockRedis.set.mockResolvedValueOnce("OK").mockResolvedValueOnce(null);
+  jest.useFakeTimers({ now: 29_999 });
+  try {
+    let started!: () => void;
+    const waiting = new Promise<void>(resolve => { started = resolve; });
+    let finish!: () => void;
+    mockQueue.add.mockImplementationOnce(() => new Promise<void>(resolve => {
+      finish = resolve;
+      started();
+    }));
+    const first = check();
+    await waiting;
+    jest.setSystemTime(30_001);
+    const second = await check();
+    finish();
+    const responses = [await first, second];
+    expect(responses.map(response => response.status).sort()).toEqual([202, 429]);
+    expect(mockQueue.add).toHaveBeenCalledTimes(1);
+    expect(mockRedis.set).toHaveBeenCalledWith(expect.stringContaining(ID), expect.any(String), "EX", 30, "NX");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("releases only its own cooldown if enqueue fails", async () => {
+  mockQueue.add.mockRejectedValueOnce(new Error("offline"));
+  expect((await check()).status).toBe(500);
+  const [key, token] = mockRedis.set.mock.calls[0];
+  expect(mockRedis.eval).toHaveBeenCalledWith(expect.stringContaining("del"), 1, key, token);
+  expect((await check()).status).toBe(202);
 });
 
 it.each([

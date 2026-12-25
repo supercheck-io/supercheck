@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useEffect, type ReactElement, type ReactNode } from "react";
 import { Dimensions } from "react-native";
 
+import IncidentsScreen from "@/app/(tabs)/incidents";
+import RunsScreen from "@/app/(tabs)/runs";
 import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import IncidentScreen from "@/app/incident/[id]";
 import SettingsScreen from "@/app/(tabs)/settings";
@@ -16,7 +18,7 @@ import { stepTime } from "@/components/quiet-hours-sheet";
 import { IncidentRow } from "@/components/rows";
 import { ToastProvider } from "@/components/toast";
 import { alertHealth } from "@/lib/phone";
-import { startSession } from "@/lib/session";
+import { setPreferences, startSession } from "@/lib/session";
 import type { Home, IncidentDetail, Permissions, Run } from "@/lib/types";
 
 const mockParams: { id: string } = { id: "i1" };
@@ -92,6 +94,34 @@ beforeEach(() => {
   });
 });
 
+it.each([IncidentsScreen, RunsScreen])("hides previous project rows while switching in %p", async (Tab) => {
+  const projects = ["p1", "p2"].map(id => ({ id, can: ALL }));
+  serve(ALL, {
+    "/api/mobile/me": { projects, user: { id: "me" } },
+    "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true },
+    "/api/runs?page=1&limit=30": { data: [{ id: "r", jobName: row.title, status: "failed", startedAt: now }], pagination: { hasNextPage: false } },
+  });
+  setPreferences({ projectId: "p1" });
+  await show(<Tab />);
+  expect(await screen.findByText(row.title)).toBeTruthy();
+  let respond!: () => void;
+  const pending = new Promise<void>(resolve => { respond = resolve; });
+  fetchMock.mockImplementation(async () => {
+    await pending;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ incidents: [], data: [], pagination: { hasNextPage: false } }) };
+  });
+  await act(async () => setPreferences({ projectId: "p2" }));
+  expect(screen.queryByText(row.title)).toBeNull();
+  await act(async () => respond());
+  expect(screen.queryByText(/500 most recently updated/)).toBeNull();
+});
+
+it("explains the incident limit only when truncated", async () => {
+  serve(ALL, { "/api/sre/incidents?status=open": { incidents: [{ ...row, incidentNumber: 142, statusLabel: "Triggered" }], truncated: true } });
+  await show(<IncidentsScreen />);
+  expect(await screen.findByText(/500 most recently updated/)).toBeTruthy();
+});
+
 describe("Home", () => {
   it("leads with the worst open incident and says who has it", () => {
     expect(verdict(home({ incidents: { open: [row], resolved: [] } }), "me")).toMatchObject({ tone: "warning", title: "Checkout fails", text: "Nobody has acknowledged this yet.", incidentId: "i1" });
@@ -102,6 +132,9 @@ describe("Home", () => {
 
   it("only says all is well when something is watched and nothing is wrong", () => {
     const counts = { down: 0, up: 0, planned: 0, paused: 2, pending: 0 };
+    for (const state of ["pending", "planned"]) {
+      expect(verdict(home({ monitors: { counts: { ...counts, [state]: 1 }, down: [] } }), "me").tone).toBe("warning");
+    }
     expect(verdict(home(), "me").state).toBe("All clear");
     expect(verdict(home({ monitors: { counts, down: [] } }), "me").tone).toBe("warning");
     expect(verdict(home({ monitors: { counts: { ...counts, down: 1 }, down: [{ id: "m", name: "API", type: "website", since: now }] } }), "me")).toMatchObject({ tone: "failure", title: "API is down" });
@@ -346,6 +379,7 @@ it("Alerts opens what an alert is about, and nothing for a kind this version doe
     ] },
   });
   await show(<AlertsScreen />);
+  expect(await screen.findByText(/latest 100 alerts.*7 days/i)).toBeTruthy();
   for (const [name, pathname, id] of [[/Checkout fails/, "/incident/[id]", "i1"], [/Nightly tests/, "/run/[id]", "r1"], [/Orders API/, "/monitor/[id]", "m1"]] as const) {
     await fireEvent.press(await screen.findByRole("button", { name }));
     expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname, params: { id } });
@@ -354,8 +388,9 @@ it("Alerts opens what an alert is about, and nothing for a kind this version doe
   expect(screen.queryByRole("button", { name: /Your shift starts/ })).toBeNull();
 });
 
-it("Settings promises to wake someone only when every part allows it", () => {
+it("Settings reports urgent alert readiness without promising to wake someone", () => {
   const device = { pushEnabled: true, breakThrough: true };
+  expect(alertHealth({ permission: "granted", urgent: true }, device).title).not.toContain("will wake");
   expect(alertHealth({ permission: "granted", urgent: true }, device).ok).toBe(true);
   expect(alertHealth({ permission: "granted", urgent: false }, device).ok).toBe(false);
   expect(alertHealth({ permission: "blocked", urgent: true }, device).ok).toBe(false);

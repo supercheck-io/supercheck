@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
@@ -8,8 +9,9 @@ import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { liveMonitor } from "@/lib/deletion/visibility";
 import { subscriptionDeniedResponse } from "@/lib/execution/trial-interval-response";
 import { createLogger } from "@/lib/logger/index";
-import { getQueues } from "@/lib/queue";
+import { getQueues, getRedisConnection } from "@/lib/queue";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { subscriptionService } from "@/lib/services/subscription-service";
 import { isUuid } from "@/lib/uuid";
@@ -19,9 +21,10 @@ const logger = createLogger({ module: "monitor-check-api" }) as { error: (data: 
 
 /** One extra check per monitor in this time, whoever asks: a check uses the same workers as the schedule. */
 const COOLDOWN_SECONDS = 30;
+const tooSoon = () => NextResponse.json({ error: "This monitor was checked a moment ago. Try again shortly." }, { status: 429, headers: { "Retry-After": String(COOLDOWN_SECONDS) } });
 
 /**
- * POST /api/monitors/[id]/check: run one check now, in every location of the monitor.
+ * POST /api/monitors/[id]/check: run one check now, in each available monitor location.
  * It goes through the monitor's schedule queue, so it is a normal check: it counts for uptime, alerts and incidents.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -57,13 +60,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const jobId = `check-now-${monitor.id}-${slot}`;
     const previous = await monitorSchedulerQueue.getJob(`check-now-${monitor.id}-${slot - 1}`);
     if ((previous && now - previous.timestamp < COOLDOWN_SECONDS * 1000) || (await monitorSchedulerQueue.getJob(jobId))) {
-      return NextResponse.json({ error: "This monitor was checked a moment ago. Try again shortly." }, { status: 429, headers: { "Retry-After": String(COOLDOWN_SECONDS) } });
+      return tooSoon();
     }
-    await monitorSchedulerQueue.add(
-      `check-now-${monitor.id}`,
-      { monitorId: monitor.id, jobData: { monitorId: monitor.id, type: monitor.type, target: monitor.target }, retryLimit: 3 },
-      { jobId, removeOnComplete: { age: COOLDOWN_SECONDS * 2 }, removeOnFail: { age: 3600, count: 100 } },
-    );
+    // Also cover concurrent requests straddling a slot boundary before either job exists.
+    const redis = await getRedisConnection();
+    const key = `monitor:check-now:${monitor.id}`;
+    const token = randomUUID();
+    if (!(await withRedisDeadline(redis, () => redis.set(key, token, "EX", COOLDOWN_SECONDS, "NX")))) {
+      return tooSoon();
+    }
+    try {
+      await monitorSchedulerQueue.add(
+        `check-now-${monitor.id}`,
+        { monitorId: monitor.id, jobData: { monitorId: monitor.id, type: monitor.type, target: monitor.target }, retryLimit: 3 },
+        { jobId, removeOnComplete: { age: COOLDOWN_SECONDS * 2 }, removeOnFail: { age: 3600, count: 100 } },
+      );
+    } catch (error) {
+      await withRedisDeadline(redis, () => redis.eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, token,
+      ));
+      throw error;
+    }
     await logAuditEvent({
       userId: context.userId,
       organizationId: context.organizationId,

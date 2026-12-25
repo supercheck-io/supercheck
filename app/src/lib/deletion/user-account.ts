@@ -85,6 +85,11 @@ export async function deleteUserAccount(input: {
 
   try {
     await db.transaction(async (tx) => {
+      // Serialize departures from shared organizations before counting the remaining owners.
+      await tx.select({ id: organization.id }).from(organization)
+        .innerJoin(member, eq(member.organizationId, organization.id))
+        .where(eq(member.userId, userId)).orderBy(asc(organization.id)).for("update", { of: organization });
+
       // 0. The organizations this request put into the pending window must still be pending. A cancel that landed meanwhile
       // (it takes the same row lock) would otherwise leave an active organization with no members and no scheduled purge.
       for (const orgId of deletedOrganizationIds) {

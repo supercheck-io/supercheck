@@ -38,6 +38,9 @@ export function verdict({ monitors, incidents }: Home, userId: string | undefine
   if (monitors && !watched) return { tone: "warning", state: "Nothing is watched", title: "No monitor is running", text: monitors.counts.paused ? "All monitors in this project are paused." : "Create your first monitor on the web." };
   // Never says that all is well about something this person may not see.
   if (!monitors) return { tone: "success", state: "No open incidents", title: "Nobody has reported a problem", text: "You do not have access to this project's monitors." };
+  if (!monitors.counts.up) return monitors.counts.pending
+    ? { tone: "warning", state: "Waiting for checks", title: "No results yet", text: "Waiting for the first monitor check." }
+    : { tone: "warning", state: "Maintenance", title: "No monitor is running", text: "Monitoring is suspended during planned maintenance." };
   return { tone: "success", state: "All clear", title: "Everything we watch is working", text: monitors.counts.pending ? `${plural(monitors.counts.pending, "monitor")} still waiting for a first check.` : "No open incidents." };
 }
 

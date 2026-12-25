@@ -10,7 +10,8 @@ jest.mock("bullmq", () => ({
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ duplicate: jest.fn() })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 jest.mock("@/lib/security/redis-deadline", () => ({ withRedisDeadline: (_redis: unknown, run: () => unknown) => run() }));
 jest.mock("@/lib/consumer-watchdog", () => ({ watchConsumer: jest.fn() }));
-jest.mock("@/lib/mobile/push-deliver", () => ({}));
+const mockPrepare = jest.fn();
+jest.mock("@/lib/mobile/push-deliver", () => ({ deliverIncidentPush: (...args: unknown[]) => mockPrepare(...args) }));
 jest.mock("@/lib/mobile/push-sweep", () => ({}));
 jest.mock("@/utils/db", () => ({ db: {} }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
@@ -64,6 +65,15 @@ it("keeps it on for Supercheck Cloud", async () => {
   await enqueueIncidentPush(push);
   expect(mockWorker).toHaveBeenCalledTimes(1);
   expect(add).toHaveBeenCalledWith("incident", expect.objectContaining({ incidentId: "i" }), expect.anything());
+});
+
+it("preserves a targeted page for the sweep when Redis refuses the enqueue", async () => {
+  delete process.env.SELF_HOSTED;
+  add.mockRejectedValueOnce(new Error("offline"));
+  const page = { ...push, event: "escalated", escalatedToUserIds: ["u"] };
+  await enqueueIncidentPush(page, "opened:1");
+  await new Promise(resolve => setImmediate(resolve));
+  expect(mockPrepare).toHaveBeenCalledWith({ ...page, eventId: "opened:1" }, expect.any(Date), true);
 });
 
 it("gives an alert the id of its page, so a retried page is one alert, and a new id to everything else", async () => {

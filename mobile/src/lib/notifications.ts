@@ -106,7 +106,10 @@ export async function registerDevice(): Promise<void> {
 
 /** The first loud Android channel that Do Not Disturb still holds back. Each has its own switch in the phone's settings. */
 async function heldBackChannel(): Promise<string | undefined> {
-  for (const id of ["page", "urgent"]) if (!(await Notifications.getNotificationChannelAsync(id))?.bypassDnd) return id;
+  for (const id of ["page", "urgent"]) {
+    const channel = await Notifications.getNotificationChannelAsync(id);
+    if (!channel?.bypassDnd || !channel.sound || channel.importance < Notifications.AndroidImportance.HIGH) return id;
+  }
 }
 
 /** Whether the system lets urgent alerts through its silent mode, which only the person can allow. */

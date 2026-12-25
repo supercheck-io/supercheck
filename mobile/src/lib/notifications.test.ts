@@ -27,7 +27,7 @@ jest.mock("@/lib/api", () => ({ ...jest.requireActual("@/lib/api"), api: jest.fn
 
 const channel = Notifications.getNotificationChannelAsync as jest.Mock;
 /** The channels the person lets through Do Not Disturb. */
-const allow = (...ids: string[]) => channel.mockImplementation(async (id: string) => ({ id, bypassDnd: ids.includes(id) }));
+const allow = (...ids: string[]) => channel.mockImplementation(async (id: string) => ({ id, importance: 5, sound: "default", bypassDnd: ids.includes(id) }));
 const reported = () => (api as unknown as jest.Mock).mock.calls.at(-1)[1].body.criticalAllowed;
 
 beforeEach(() => {
@@ -77,6 +77,11 @@ it("tells the server that an Android phone can wake its owner only once both lou
   await registerDevice();
   expect(reported()).toBe(true);
   channel.mockResolvedValue(null);
+  expect(await urgentAlertsAllowed()).toBe(false);
+});
+
+it.each([[5, null], [2, "default"]])("rejects a silent or low importance channel (%s, %s)", async (importance, sound) => {
+  channel.mockResolvedValue({ bypassDnd: true, importance, sound });
   expect(await urgentAlertsAllowed()).toBe(false);
 });
 

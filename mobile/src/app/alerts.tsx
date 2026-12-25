@@ -59,7 +59,7 @@ export default function AlertsScreen() {
       ) : (
         <Empty title="No alerts" text="Incidents and failures in your projects appear here." />
       )}
-      {days.size ? <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>Alerts stay here for 7 days, also the ones you swiped away.</Txt> : null}
+      {days.size ? <Txt kind="small" color="mutedText" style={{ marginTop: 18 }}>Your latest 100 alerts from the past 7 days, including those you swiped away.</Txt> : null}
     </Screen>
   );
 }

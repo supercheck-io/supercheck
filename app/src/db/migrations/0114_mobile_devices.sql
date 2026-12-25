@@ -49,4 +49,20 @@ CREATE INDEX "mobile_alerts_project_id_idx" ON "mobile_alerts" USING btree ("pro
 CREATE INDEX "mobile_alerts_created_at_idx" ON "mobile_alerts" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "mobile_devices_user_id_idx" ON "mobile_devices" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "mobile_devices_session_id_uidx" ON "mobile_devices" USING btree ("session_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "mobile_devices_push_token_uidx" ON "mobile_devices" USING btree ("push_token");
+CREATE UNIQUE INDEX "mobile_devices_push_token_uidx" ON "mobile_devices" USING btree ("push_token");--> statement-breakpoint
+CREATE TABLE "mobile_deliveries" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"alert_id" uuid NOT NULL,
+	"device_id" uuid NOT NULL,
+	"claim" uuid,
+	"lease_until" timestamp with time zone,
+	"sent_at" timestamp with time zone,
+	"ticket_id" text,
+	"token_hash" text
+);
+--> statement-breakpoint
+ALTER TABLE "mobile_deliveries" ADD CONSTRAINT "mobile_deliveries_alert_id_mobile_alerts_id_fk" FOREIGN KEY ("alert_id") REFERENCES "public"."mobile_alerts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mobile_deliveries" ADD CONSTRAINT "mobile_deliveries_device_id_mobile_devices_id_fk" FOREIGN KEY ("device_id") REFERENCES "public"."mobile_devices"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "mobile_deliveries_alert_device_uidx" ON "mobile_deliveries" USING btree ("alert_id","device_id");--> statement-breakpoint
+CREATE INDEX "mobile_deliveries_device_idx" ON "mobile_deliveries" USING btree ("device_id");--> statement-breakpoint
+CREATE INDEX "mobile_deliveries_receipts_idx" ON "mobile_deliveries" USING btree ("sent_at") WHERE ticket_id IS NOT NULL;

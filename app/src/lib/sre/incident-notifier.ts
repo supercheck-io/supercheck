@@ -634,6 +634,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       assigneeUserId: input.assigneeUserId,
       commanderUserId: input.commanderUserId,
       escalatedToUserIds: input.targets?.userIds,
+      reopenedAt: incident.reopenedAt?.toISOString() ?? null,
     }, input.pageId);
 
     const url = buildIncidentUrl(incident.id);

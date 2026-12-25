@@ -1,13 +1,15 @@
-import { and, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
+  alertHistory,
   monitorResults,
   monitors,
   runs,
   sreAlertEvents,
   sreIncidentAlerts,
   sreIncidents,
+  sreIncidentTimelineEvents,
   sreInvestigationRecommendations,
   sreServices,
   user,
@@ -17,6 +19,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { loadReportFailures } from "@/lib/mobile/report-failure";
 import { getMobileRun, screenshotUrl } from "@/lib/mobile/run";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
+import { runCancelledSql } from "@/lib/run-status-filter";
 import { storedRootCause } from "@/lib/sre/evidence-brief-summary";
 import { listAssignableUsers } from "@/lib/sre/incident-lifecycle";
 import { listIncidentResources } from "@/lib/sre/incident-resources";
@@ -32,9 +35,19 @@ const TIMELINE_LIMIT = 30;
 /** The monitor or job whose failure opened the incident. */
 async function incidentTrigger(incidentId: string) {
   const [alert] = await db
-    .select({ type: sreAlertEvents.sourceType, sourceId: sreAlertEvents.sourceId })
+    .select({ type: sreAlertEvents.sourceType, sourceId: sreAlertEvents.sourceId, firedAt: sreIncidentAlerts.alertFiredAt, runId: alertHistory.runId })
     .from(sreIncidentAlerts)
     .innerJoin(sreAlertEvents, eq(sreAlertEvents.id, sreIncidentAlerts.alertEventId))
+    .leftJoin(sreIncidentTimelineEvents, and(
+      eq(sreIncidentTimelineEvents.incidentId, sreIncidentAlerts.incidentId),
+      eq(sreIncidentTimelineEvents.eventType, "state_change"),
+      sql`${sreIncidentTimelineEvents.eventData}->>'state' in ('created_from_alert_history', 'created_from_background_alert_triage')`,
+    ))
+    .leftJoin(alertHistory, and(
+      eq(alertHistory.projectId, sreAlertEvents.projectId),
+      eq(alertHistory.jobId, sreAlertEvents.sourceId),
+      sql`${alertHistory.id}::text = ${sreIncidentTimelineEvents.eventData}->>'alertHistoryId'`,
+    ))
     .where(and(eq(sreIncidentAlerts.incidentId, incidentId), eq(sreIncidentAlerts.role, "trigger")))
     .orderBy(sreIncidentAlerts.createdAt)
     .limit(1);
@@ -53,7 +66,7 @@ async function monitorEvidence(context: AuthContext, monitorId: string, openedAt
   const [failed] = await db
     .select({ at: monitorResults.checkedAt, location: monitorResults.location, error: sql<string | null>`${monitorResults.details}->>'errorMessage'`, executionId: monitorResults.testExecutionId, reportUrl: monitorResults.testReportS3Url })
     .from(monitorResults)
-    .where(and(eq(monitorResults.monitorId, monitorId), eq(monitorResults.isUp, false), gte(monitorResults.checkedAt, new Date(openedAt.getTime() - 60 * 60_000))))
+    .where(and(eq(monitorResults.monitorId, monitorId), eq(monitorResults.isUp, false), lte(monitorResults.checkedAt, openedAt), gte(monitorResults.checkedAt, new Date(openedAt.getTime() - 60 * 60_000))))
     .orderBy(desc(monitorResults.checkedAt))
     .limit(1);
   if (!failed) return { monitor, failure: null };
@@ -71,7 +84,7 @@ async function monitorEvidence(context: AuthContext, monitorId: string, openedAt
 }
 
 /** The job's run that failed when the incident opened. */
-async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date) {
+async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date, runId: string | null) {
   const [failed] = await db
     .select({ id: runs.id })
     .from(runs)
@@ -79,8 +92,11 @@ async function jobEvidence(context: AuthContext, jobId: string, openedAt: Date) 
       eq(runs.jobId, jobId),
       eq(runs.projectId, context.project.id),
       inArray(runs.status, ["failed", "error"]),
-      // The run ends just before its incident opens.
-      gte(runs.completedAt, new Date(openedAt.getTime() - 60 * 60_000)),
+      sql`NOT ${runCancelledSql}`,
+      runId ? eq(runs.id, runId) : and(
+        lte(runs.completedAt, openedAt),
+        gte(runs.completedAt, new Date(openedAt.getTime() - 60 * 60_000)),
+      ),
     ))
     .orderBy(desc(runs.completedAt))
     .limit(1);
@@ -138,8 +154,8 @@ export async function getMobileIncident(context: AuthContext, incidentId: string
   const sourceId = trigger?.sourceId;
   const [refs, monitor, run] = await Promise.all([
     loadTimelineRefs(db, { ...scope, rows: recent }),
-    trigger?.type === "monitor" && sourceId && canViewMonitors ? monitorEvidence(context, sourceId, incident.createdAt) : null,
-    trigger?.type === "job" && sourceId && checkPermissionWithContext("job", "view", context) ? jobEvidence(context, sourceId, incident.createdAt) : null,
+    trigger?.type === "monitor" && sourceId && canViewMonitors ? monitorEvidence(context, sourceId, trigger.firedAt ?? incident.createdAt) : null,
+    trigger?.type === "job" && sourceId && checkPermissionWithContext("job", "view", context) ? jobEvidence(context, sourceId, trigger.firedAt ?? incident.createdAt, trigger.runId) : null,
   ]);
   const actorIds = refs.users;
   const rootCause = storedRootCause(incident.rootCause);

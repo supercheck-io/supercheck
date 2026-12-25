@@ -40,6 +40,12 @@ export async function enqueueIncidentPush(push: Omit<IncidentPush, "eventId">, e
     }));
   } catch (error) {
     queueLogger.error({ err: error, incidentId: push.incidentId }, "Could not queue a mobile alert");
+    // Openings have a durable timeline event. For other events preserve the exact intended phones.
+    if (push.event !== "created" && push.event !== "reopened") {
+      void import("@/lib/mobile/push-deliver")
+        .then(({ deliverIncidentPush }) => deliverIncidentPush({ ...push, eventId }, new Date(), true))
+        .catch(err => queueLogger.error({ err, incidentId: push.incidentId }, "Could not save a mobile alert"));
+    }
   }
 }
 
@@ -70,7 +76,8 @@ export async function initializeMobilePush() {
     MOBILE_PUSH_QUEUE,
     async (job) => {
       if (job.name === "receipts") await checkReceipts((job.data as { tickets: SentTicket[] }).tickets);
-      else await scheduleReceiptCheck(job.name === "sweep" ? await sweepMobileAlerts() : await deliverIncidentPush(job.data as IncidentPush));
+      else if (job.name === "sweep") await scheduleReceiptCheck(await sweepMobileAlerts());
+      else await deliverIncidentPush(job.data as IncidentPush);
     },
     { connection: redis.duplicate(), concurrency: 4, lockDuration: 120_000, metrics: { maxDataPoints: 60 } },
   );

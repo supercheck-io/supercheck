@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
 import { api, fetchPicture } from "@/lib/api";
 import { getPreferences, setPreferences, useSession } from "@/lib/session";
@@ -50,16 +50,17 @@ export function useIncidents(status: "open" | "resolved", mine: boolean) {
   const { projectId } = useProject();
   return useQuery({
     queryKey: ["project", projectId, "incidents", status, mine],
-    queryFn: async ({ signal }): Promise<IncidentRow[]> => {
-      const { incidents } = await api<{ incidents: StoredIncident[] }>(`/api/sre/incidents?status=${status}${mine ? "&assignee=me" : ""}`, { projectId, signal });
+    queryFn: async ({ signal }): Promise<{ rows: IncidentRow[]; truncated: boolean }> => {
+      const { incidents, truncated = false } = await api<{ incidents: StoredIncident[]; truncated?: boolean }>(`/api/sre/incidents?status=${status}${mine ? "&assignee=me" : ""}`, { projectId, signal });
       const rows = incidents.map(({ incidentNumber, statusLabel, ...row }) => ({ ...row, number: incidentNumber, displayStatus: statusLabel.toLowerCase() as IncidentStatus, assigneeName: null }));
       // Open: most severe first, then the one that has waited longest, as on Home. Resolved: newest first.
-      return rows.sort((a, b) =>
+      rows.sort((a, b) =>
         status === "open" ? a.severity.localeCompare(b.severity) || Date.parse(a.createdAt) - Date.parse(b.createdAt) : Date.parse(b.resolvedAt ?? b.createdAt) - Date.parse(a.resolvedAt ?? a.createdAt),
       );
+      return { rows, truncated };
     },
     enabled: Boolean(projectId),
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: status === "open" ? LIVE : false,
   });
 }
@@ -99,7 +100,7 @@ export function useRuns(filter: RunFilter) {
     initialPageParam: 1,
     getNextPageParam: (last) => (last.pagination.hasNextPage ? last.pagination.page + 1 : undefined),
     enabled: Boolean(projectId),
-    placeholderData: keepPreviousData,
+    placeholderData: (data, previous) => previous?.queryKey[1] === projectId ? data : undefined,
     refetchInterval: LIVE,
   });
 }
