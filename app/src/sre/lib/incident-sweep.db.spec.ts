@@ -262,6 +262,9 @@ describe("recovery reconcile", () => {
     const id = await incident(t, { manual: true, alertMinutesAgo: 30, createdMinutesAgo: 1 });
     expect(await reconcileRecoveries()).toBe(0);
     expect((await statusOf(id))[id]).toBe("triggered");
+    // The alert ends all the same, so its service no longer counts it as firing.
+    const events = await mockDatabase.select({ status: schema.sreAlertEvents.status }).from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.projectId, t.projectId));
+    expect(events).toEqual([{ status: "resolved" }]);
   });
 
   it("never touches declared, acknowledged or source-less incidents", async () => {

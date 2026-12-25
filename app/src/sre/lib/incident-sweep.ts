@@ -99,14 +99,15 @@ export async function sweepSreIncidents(now = new Date()) {
 // with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
 // A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
 // last one was paused or deleted; until then it would hold a batch slot for nothing.
-// One a person reopened after the source's last recovery (`recoveredAt`) stays theirs until it fails and recovers again.
+// One a person reopened after the source's last recovery (`recoveredAt`) stays theirs until it fails and recovers again;
+// its alert that still counts as firing is ended all the same.
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date, recoveredAt: SQL) =>
   and(
     ne(sreIncidents.status, "resolved"),
     or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
-    recoveryInCurrentOpenPeriod(recoveredAt),
+    or(recoveryInCurrentOpenPeriod(recoveredAt), eq(sreAlertEvents.status, "firing")),
     recoverableTrigger(),
     eq(sreAlertEvents.organizationId, sreIncidents.organizationId),
     eq(sreAlertEvents.projectId, sreIncidents.projectId),
