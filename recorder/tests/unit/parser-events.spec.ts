@@ -50,6 +50,18 @@ test('keeps a dialog handler that decides or computes its answer, and marks it f
   expect(actions[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '', accept: { promptText: ' two ' } }]);
 });
 
+test('marks a dialog handler that does more than answer', () => {
+  const run = (handler: string) => parse(source(`page.once('dialog', ${handler});\nawait page.getByRole('button').click();`))[0].actions[1].action.signals;
+  for (const handler of [
+    `async dialog => { await dialog.accept(); await page.getByRole('button', { name: 'OK' }).click(); }`,
+    `dialog => { dialog.dismiss(); page.close(); }`,
+    `dialog => { expect(dialog.message()).toBe('Sure?'); dialog.accept(); }`,
+  ])
+    expect(run(handler), handler).toEqual([{ name: 'dialog', dialogAlias: '', accept: { unsupported: true } }]);
+  expect(run('dialog => dialog.accept()')).toEqual([{ name: 'dialog', dialogAlias: '', accept: {} }]);
+  expect(run('async dialog => { console.log(dialog.message()); await dialog.accept(); }')).toEqual([{ name: 'dialog', dialogAlias: '', accept: {} }]);
+});
+
 test('rejects events of a tab the test does not have', () => {
   const click = `await page.getByRole('button').click();`;
   expect(() => parse(source(`page1.once('dialog', dialog => dialog.accept());\n${click}`))).toThrow('Invalid action expression');

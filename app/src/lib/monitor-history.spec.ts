@@ -186,6 +186,8 @@ describe("validTimeZone", () => {
     ["Europe/Berlin", "Europe/Berlin"],
     ["+05:07", "UTC"],
     ["UTC", "UTC"],
+    ["Etc/GMT-3", "Etc/GMT-3"],
+    ["Etc/GMT+5", "Etc/GMT+5"],
     ["Mars/Olympus", "UTC"],
     ["", "UTC"],
     [null, "UTC"],

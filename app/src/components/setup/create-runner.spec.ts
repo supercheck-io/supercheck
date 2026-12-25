@@ -354,8 +354,9 @@ describe("status page, components and repeat policy", () => {
     expect((await runItem(publishStep, run.deps)).status).toBe("done");
     expect((await runItem(publishStep, run.deps)).status).toBe("adopted");
     expect(publish).toHaveBeenCalledTimes(2);
-    delete run.created["statuspage:publish"];
     pages.length = 0;
+    expect(await runItem(publishStep, run.deps)).toEqual({ status: "skipped", note: "The status page was deleted" });
+    delete run.created["statuspage:publish"];
     expect(await runItem(publishStep, run.deps)).toEqual({ status: "skipped", note: "The status page was deleted" });
   });
 

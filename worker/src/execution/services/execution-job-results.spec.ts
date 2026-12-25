@@ -231,11 +231,11 @@ describe('Playwright job results', () => {
   });
 
   it.each([
-    ['a script holds no test', ['a'], { a: 'passed', b: 'failed' }],
-    ['the report names no test at all', [], {}],
+    ['a script holds no test', ['a'], { a: 'passed', b: 'failed' }, ['b']],
+    ['the report names no test at all', [], {}, []],
   ])(
     'stores the outcome of each test of the run when %s',
-    async (_name, reported, testStatuses) => {
+    async (_name, reported, testStatuses, testsNotRun) => {
       const mergeRunMetadata = jest.fn().mockResolvedValue(undefined);
       await runJob(
         { suites: reported.map((id) => spec(`001-${id}.spec.ts`, 'passed')) },
@@ -245,7 +245,7 @@ describe('Playwright job results', () => {
       );
       expect(mergeRunMetadata).toHaveBeenCalledWith(
         'run-1',
-        expect.objectContaining({ testStatuses }),
+        expect.objectContaining({ testStatuses, testsNotRun }),
       );
     },
   );
