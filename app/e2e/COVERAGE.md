@@ -35,13 +35,13 @@ For `e2e-full.yml`, `target=staging` needs `expected_build_sha` and publishes on
 | Invitations | Validation, public and auth contracts | Unknown invitation page | Issue, accept and cancel: each invitation sends a real email |
 | Sessions | Session contracts | Other sessions end, sign out everywhere | |
 | Six roles | Exact 401 and 403, project scope | Role-specific controls and routes | |
-| Tests, jobs, monitors | CRUD, validation, trigger, run, cancel | Named rows, types and detail state | |
+| Tests, jobs, monitors | CRUD, validation, trigger, run, cancel, CI trigger key | Named rows, types and detail state, job wizard | |
 | Organizations and projects | Create, update, soft delete, roles | Org admin list and edit | |
-| Playwright and k6 runs, locations | Status, cancel, isolation | Run visibility and metadata | |
+| Playwright and k6 runs, locations | Status, cancel, isolation, secret masked in k6 output | Run visibility and metadata | Secret masked in the Playwright report (unit tests) |
 | Requirements | CRUD, auth, coverage metadata | Create, edit, reload, delete | |
-| Dashboard and playground | Totals and a saved test | Metric cards, editor, templates, errors | |
+| Dashboard and playground | Totals and a saved test | Metric cards, editor, templates, errors, write, run, save and reopen | |
 | Notification channels | CRUD, redaction, validation, SSRF, auth | Channel persistence | External delivery |
-| Status pages | Page contracts, RSS, iCal | Page, component, incident and publish lifecycles | Subscriber delivery (needs a mailbox) |
+| Status pages | Page contracts, RSS, iCal | Page, component, incident and publish lifecycles, signed-out visitor | Subscriber delivery (needs a mailbox) |
 | CLI tokens, variables, secrets | One-time token, scope, redaction | Settings persistence | |
 | Recorder | One-time credential and revocation | Missing-extension guidance | The extension itself |
 | Billing, admin, audit | Role and settings contracts | Owner and admin pages | Polar checkout |
