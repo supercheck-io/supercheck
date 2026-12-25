@@ -109,6 +109,19 @@ describe("streaming AI Fix artifact access", () => {
       expect(reads().map(({ Key }) => Key)).toEqual(["latest-run-id/report/results.json"]);
     });
 
+    it("counts a failure that Playwright writes twice once, without its colour codes", async () => {
+      // `error` repeats the first of `errors`, which also carries the code around the failing line.
+      const message = "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m)\u001b[22m";
+      const result = { status: "failed", error: { message, stack: message }, errors: [{ message: `${message}\n\n> 2 | expect(a)\n    at a.spec.ts:2:81` }, { message: "second" }] };
+      serve({ "results.json": { text: JSON.stringify({ suites: [{ title: "a.spec.ts", specs: [{ title: "adds", tests: [{ results: [result] }] }] }] }) } });
+      expect((await browserFix(POST)).status).toBe(200);
+      const { markdownContent } = jest.mocked(AIPromptBuilder.buildMarkdownContextPrompt).mock.calls[0][0];
+      expect(markdownContent).toContain("**Total Errors**: 2");
+      expect(markdownContent.match(/Error: expect\(received\)/g)).toHaveLength(1);
+      expect(markdownContent).toContain("> 2 | expect(a)\n    at a.spec.ts:2:81");
+      expect(markdownContent).not.toContain("[31m");
+    });
+
     it("keeps the text it builds small when a run reports huge failures", async () => {
       const failure = { status: "failed", error: { message: "x".repeat(20_000), stack: "y".repeat(20_000) } };
       serve({ "results.json": { text: JSON.stringify({ suites: [{ title: "z".repeat(20_000), specs: [{ tests: [{ results: Array(100).fill(failure) }] }] }] }) } });
