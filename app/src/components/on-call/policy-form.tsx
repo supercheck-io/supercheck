@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { useNotificationProviders } from "@/hooks/use-alerts";
 import { useOnCallPeople, useOnCallSave, useSchedules, type Person, type Policy } from "@/hooks/use-on-call";
 import { useProjectContext } from "@/hooks/use-project-context";
+import { isPagingWebhook } from "@/lib/sre/paging-webhook";
 
 const MAX_STEPS = 5;
 type StepRow = { key: number; target: string; wait: string };
@@ -46,7 +47,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
   const groups = [
     { type: "schedule", label: "Schedules", items: schedules.data?.schedules ?? [] },
     { type: "user", label: "People", items: people.data?.people ?? [] },
-    { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false) },
+    { type: "channel", label: "Channels", items: (channels.providers ?? []).filter((channel) => channel.isEnabled !== false && !isPagingWebhook(channel.type, { ...channel.config })) },
   ].map((group) => ({ ...group, items: group.items.map((item) => ({ value: `${group.type}:${item.id}`, name: item.name })) })).filter((group) => group.items.length > 0);
   const known = new Set(groups.flatMap((group) => group.items.map((item) => item.value)));
   // A target that is gone or switched off still shows by name, so it can be seen and replaced.

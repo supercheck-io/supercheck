@@ -1,13 +1,15 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
+
 /**
  * True while the incident of run `r` still needs someone, in the open period the run belongs to. An exhausted run
  * counts: its message to the admins may still be on its way.
  */
-export const stillNeeded = sql.raw(`(i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
+export const stillNeeded = sql`(i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
   AND coalesce(i.reopened_at, i.created_at) = r.opened_at AND r.status IN ('paging', 'exhausted')
-  AND o.on_call_enabled_at IS NOT NULL AND o.on_call_enabled_at <= r.opened_at AND o.deletion_requested_at IS NULL
-  AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`);
+  AND o.on_call_enabled_at IS NOT NULL AND o.on_call_enabled_at <= r.opened_at AND ${notInPendingOrganization(sql`o.id`)}
+  AND EXISTS (SELECT 1 FROM projects p WHERE p.id = r.project_id AND p.status <> 'deleted'))`;
 
 export const runStillNeeded = (runId: SQL) => sql`EXISTS (
   SELECT 1 FROM on_call_runs r JOIN sre_incidents i ON i.id = r.incident_id JOIN organization o ON o.id = r.organization_id
@@ -27,7 +29,7 @@ export const incidentsToPage = sql`
     LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
     JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
     WHERE i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
-      AND o.on_call_enabled_at <= ${openedAt} AND o.deletion_requested_at IS NULL
+      AND o.on_call_enabled_at <= ${openedAt} AND ${notInPendingOrganization(sql`o.id`)}
       AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
       AND i.severity = ANY(coalesce(np.page_severities, '{sev1,sev2}'))
       AND ${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS})

@@ -7,6 +7,7 @@
 import { and, eq, gt, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -165,7 +166,7 @@ async function announceShift(): Promise<boolean> {
       .from(onCallSchedules)
       .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
       .innerJoin(projects, and(eq(projects.id, onCallSchedules.projectId), ne(projects.status, "deleted")))
-      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, sql`${organization.deletionRequestedAt} IS NULL`))
+      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, notInPendingOrganization(organization.id)))
       .orderBy(onCallSchedules.nextCheckAt)
       .limit(1)
       .for("update", { of: onCallSchedules, skipLocked: true });
@@ -194,7 +195,7 @@ async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
+      AND (org.on_call_enabled_at IS NULL OR NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
 async function claimDelivery(): Promise<Delivery | undefined> {

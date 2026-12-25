@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { ConfirmDelete } from "./confirm-delete";
 import { CoverDialog, localInputValue } from "./cover-dialog";
 import { inMinutes, shiftRange } from "./format";
 import { IncidentPagingCard, pagingText } from "./incident-paging-card";
+import { OnCallTabs } from "./on-call-tabs";
 import { PageLogPanel } from "./page-log-panel";
 import { PoliciesPanel } from "./policies-panel";
 import { PolicyForm } from "./policy-form";
@@ -14,13 +16,20 @@ import { SchedulesPanel } from "./schedules-panel";
 import type { CalendarShift, Page, Paging, Policy, Schedule } from "@/hooks/use-on-call";
 
 let mockOnCall = true;
+let mockPathname = "/on-call";
+let mockSearch = "";
+const mockReplace = jest.fn();
 jest.mock("@/components/shell-bootstrap", () => ({ useShellBootstrap: () => ({ onCall: mockOnCall }) }));
 jest.mock("@/utils/auth-client", () => ({ useSession: () => ({ data: { user: { id: "me" } } }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p-1" }), useOpenedProjectId: () => "p-1" }));
 jest.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
+  usePathname: () => mockPathname,
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
 jest.mock("@/actions/sre-services", () => ({ getSreServices: async () => ({ success: true, services: [{ id: "s-1", name: "Checkout", status: "active" }] }) }));
-jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [{ id: "c-1", name: "Ops chat", isEnabled: true }] }) }));
+jest.mock("@/hooks/use-alerts", () => ({ useNotificationProviders: () => ({ providers: [{ id: "c-1", name: "Ops chat", type: "slack", config: {}, isEnabled: true }, { id: "c-2", name: "PagerDuty", type: "webhook", config: { preset: "pagerduty" }, isEnabled: true }] }) }));
 const mockToast = { success: jest.fn(), error: jest.fn() };
 jest.mock("sonner", () => ({ toast: { success: (...a: unknown[]) => mockToast.success(...a), error: (...a: unknown[]) => mockToast.error(...a) } }));
 
@@ -55,6 +64,8 @@ beforeAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockOnCall = true;
+  mockPathname = "/on-call";
+  mockSearch = "";
   calendar = [];
   global.fetch = fetchMock as never;
   replies = {
@@ -190,6 +201,66 @@ describe("policy form", () => {
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Test page on its way to Sam"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Changed" } });
     expect(screen.getByRole("button", { name: "Send test page" })).toBeDisabled();
+  });
+
+  it("creates a new policy once it has a name and someone to page", async () => {
+    replies["POST /api/on-call/policies"] = { policy: { ...policy, id: "pol-9" } };
+    show(<PolicyForm policies={[]} onClose={jest.fn()} />);
+    expect(screen.getByText("New escalation policy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create policy" })).toBeDisabled();
+    expect(screen.getByText("Add a name.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Primary" } });
+    expect(screen.getByText("Pick who each step pages.")).toBeInTheDocument();
+    await pick("Who step 1 pages", "Sam");
+    expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, wholeProject: true, serviceIds: [] } }]));
+  });
+
+  it("does not offer a channel the server would refuse as a step", async () => {
+    show(<PolicyForm policies={[]} onClose={jest.fn()} />);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Who step 1 pages" }), { key: "Enter" });
+    expect(await screen.findByRole("option", { name: "Ops chat" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "PagerDuty" })).toBeNull();
+  });
+
+  it("refuses a wait outside one day and allows at most five steps", () => {
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={jest.fn()} />);
+    fireEvent.change(screen.getByLabelText("Minutes after the last step"), { target: { value: "1441" } });
+    expect(screen.getByText("Waits must be 1 to 1440 minutes.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Minutes after the last step"), { target: { value: "10" } });
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
+    for (let i = 0; i < 3; i += 1) fireEvent.click(screen.getByRole("button", { name: "Step" }));
+    expect(screen.getByText("A policy has at most 5 steps.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Step" })).toBeDisabled();
+  });
+
+  it("assigns a service, names the policy it replaces for it, and unassigns it again", async () => {
+    const service = { id: "s-1", name: "Checkout" };
+    const editing: Policy = { ...policy, wholeProject: false };
+    const other: Policy = { ...policy, id: "pol-2", name: "Other", wholeProject: false, services: [service] };
+    replies["PATCH /api/on-call/policies/pol-1"] = { policy: editing };
+    show(<PolicyForm policy={editing} policies={[other]} onClose={jest.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Used for" }));
+    const box = await screen.findByRole("checkbox", { name: "Checkout" });
+    fireEvent.click(box);
+    expect(await screen.findByText("Replaces “Other” for Checkout.")).toBeInTheDocument();
+    fireEvent.click(box);
+    await waitFor(() => expect(screen.queryByText(/^Replaces/)).toBeNull());
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(sent("PATCH")[0]?.body).toMatchObject({ wholeProject: false, serviceIds: ["s-1"] }));
+  });
+
+  it("closes without saving when cancelled or when nothing changed", () => {
+    const onClose = jest.fn();
+    show(<PolicyForm policy={policy} policies={[policy]} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+    expect(sent("PATCH")).toEqual([]);
   });
 });
 
@@ -328,5 +399,182 @@ describe("calendar", () => {
     calendar = shifts;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: /, today, You$/ })).toBeInTheDocument();
+  });
+});
+
+describe("on-call tabs", () => {
+  it("shows schedules by default, ignores an unknown tab and switches with the query", async () => {
+    mockSearch = "tab=unexpected";
+    show(<OnCallTabs canConfigure />);
+    expect(await screen.findByText("Primary")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Schedules" })).toHaveAttribute("data-state", "active");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Escalation policies" }), { button: 0 });
+    expect(mockReplace).toHaveBeenCalledWith("/on-call?tab=policies", { scroll: false });
+  });
+
+  it("opens the requested tab, hides configuration for readers, and returns to schedules", async () => {
+    mockSearch = "tab=policies";
+    show(<OnCallTabs canConfigure={false} />);
+    expect(await screen.findByText("Production")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Escalation policies" })).toHaveAttribute("data-state", "active");
+    expect(screen.queryByRole("button", { name: "New policy" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedules" }), { button: 0 });
+    expect(mockReplace).toHaveBeenCalledWith("/on-call", { scroll: false });
+  });
+
+  it("opens the page log tab", async () => {
+    mockSearch = "tab=log";
+    replies["/api/on-call/pages?limit=200"] = { pages: [], stats: { acknowledged: 0, medianAcknowledgeMinutes: null, people: [] } };
+    show(<OnCallTabs canConfigure />);
+    expect(await screen.findByText("No pages yet")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Page log" })).toHaveAttribute("data-state", "active");
+  });
+});
+
+describe("confirm delete", () => {
+  it("keeps everything when kept, and runs the action on confirm", () => {
+    const onClose = jest.fn();
+    const onConfirm = jest.fn();
+    const { unmount } = show(<ConfirmDelete title="Delete “Primary”?" description="Pages already in progress finish." action="Delete policy" onClose={onClose} onConfirm={onConfirm} />);
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Delete “Primary”?");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Pages already in progress finish.");
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onConfirm).not.toHaveBeenCalled();
+    unmount();
+    show(<ConfirmDelete title="Delete “Primary”?" description="x" action="Delete policy" onClose={jest.fn()} onConfirm={onConfirm} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete policy" }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("escalation policies panel", () => {
+  it("creates a policy from the empty state once it has a name and someone to page", async () => {
+    replies["/api/on-call/policies"] = { policies: [], severities: ["sev1"] };
+    replies["POST /api/on-call/policies"] = { policy: { ...policy, id: "pol-9" } };
+    show(<PoliciesPanel canConfigure header={(action) => <div>{action}</div>} />);
+    expect(await screen.findByText("No escalation policy yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New policy" }));
+    expect(await screen.findByText("New escalation policy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create policy" })).toBeDisabled();
+    expect(screen.getByText("Add a name.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Primary" } });
+    expect(screen.getByText("Pick who each step pages.")).toBeInTheDocument();
+    await pick("Who step 1 pages", "Sam");
+    expect(screen.getByRole("button", { name: "Create policy" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Create policy" }));
+    await waitFor(() => expect(sent("POST")).toEqual([{ url: "/api/on-call/policies", body: { name: "Primary", steps: [{ targetType: "user", targetId: "sam", waitMinutes: 5 }], repeatCount: 1, wholeProject: true, serviceIds: [] } }]));
+  });
+
+  it("runs a policy's menu actions: test page, edit, and delete", async () => {
+    replies["/api/on-call/policies/pol-1/test"] = { people: [sam] };
+    replies["DELETE /api/on-call/policies/pol-1"] = { success: true };
+    show(<PoliciesPanel canConfigure header={() => null} />);
+    expect(await screen.findByText("Production")).toBeInTheDocument();
+    expect(screen.getAllByText("Whole project").length).toBeGreaterThan(0);
+    const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Production" }), { key: "Enter" });
+
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Send test page" }));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith("Test page on its way to Sam"));
+    expect(sent("POST")).toEqual([{ url: "/api/on-call/policies/pol-1/test", body: undefined }]);
+    await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Send test page" })).toBeNull());
+
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    expect(await screen.findByText("Edit escalation policy")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Production")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByText("Edit escalation policy")).toBeNull());
+
+    openMenu();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("New incidents of this project no longer page anyone through it. Pages already in progress finish.");
+    fireEvent.click(screen.getByRole("button", { name: "Delete policy" }));
+    await waitFor(() => expect(sent("DELETE")).toEqual([{ url: "/api/on-call/policies/pol-1", body: undefined }]));
+  });
+
+  it("removes a paged severity and keeps the controls read-only for viewers", async () => {
+    replies["/api/on-call/policies"] = { policies: [policy], severities: ["sev1", "sev2"] };
+    replies["PUT /api/on-call/settings"] = { success: true };
+    const { unmount } = show(<PoliciesPanel canConfigure header={() => null} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "SEV2" }));
+    await waitFor(() => expect(sent("PUT")).toEqual([{ url: "/api/on-call/settings", body: { severities: ["sev1"] } }]));
+    unmount();
+
+    show(<PoliciesPanel canConfigure={false} header={() => null} />);
+    expect(await screen.findByText("Production")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New policy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for Production" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "SEV1" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "SEV2" })).toBeDisabled();
+  });
+
+  it("says a policy is not used and warns only about pages in progress when deleting it", async () => {
+    replies["/api/on-call/policies"] = { policies: [{ ...policy, wholeProject: false }], severities: ["sev1"] };
+    show(<PoliciesPanel canConfigure header={() => null} />);
+    expect(await screen.findByText("Production")).toBeInTheDocument();
+    expect(screen.getAllByText("Not used").length).toBeGreaterThan(0);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Production" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Pages already in progress finish.");
+    expect(screen.queryByText(/New incidents of/)).toBeNull();
+  });
+});
+
+describe("page log details", () => {
+  const stats = (over: Record<string, unknown> = {}) => ({ acknowledged: 0, medianAcknowledgeMinutes: null, people: [], ...over });
+
+  it("shows each status, why it was sent, how, and who it reached", async () => {
+    replies["/api/on-call/pages?limit=200"] = {
+      pages: [
+        page({ id: "d-1", status: "pending", kind: "fallback", method: "email", person: null, channel: null, incident: null, step: null, sentAt: null }),
+        page({ id: "d-2", status: "cancelled", kind: "shift", method: "push", person: null, channel: { id: "c-1", name: "Ops chat" }, incident: null, step: null }),
+        page({ id: "d-3", status: "nobody", kind: "upcoming", method: "chat", person: me, incident: null, step: null }),
+        page({ id: "d-4", status: "unknown", kind: "test", method: "sms", person: sam, incident: null, step: null }),
+        page({ id: "d-5", status: "sent", kind: "custom", method: "email", person: null, channel: { id: "c-1", name: "Ops chat" }, incident: null, step: null }),
+      ],
+      stats: stats(),
+    };
+    show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText("Sending")).toBeInTheDocument();
+    for (const text of ["Not needed", "Reached nobody", "unknown", "Project admins", "Shift start", "Shift tomorrow", "Test", "custom", "Phone", "sms", "Channel", "Nobody", "You", "Sam"]) {
+      expect(screen.getByText(text)).toBeInTheDocument();
+    }
+    expect(screen.getAllByText("Ops chat")).toHaveLength(2);
+    expect(screen.getByTitle("Half of the paged incidents were acknowledged faster than this")).toHaveTextContent("-");
+  });
+
+  it("formats quick acknowledgements and pages per person, and omits the breakdown without people", async () => {
+    replies["/api/on-call/pages?limit=200"] = {
+      pages: [page()],
+      stats: stats({
+        acknowledged: 4,
+        medianAcknowledgeMinutes: 0.4,
+        people: [{ id: "me", name: "Maya", pages: 3, nightPages: 0 }, { id: "sam", name: "Sam", pages: 5, nightPages: 2 }],
+      }),
+    };
+    const { unmount } = show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText("<1 min")).toBeInTheDocument();
+    expect(screen.getByText("Pages per person: You 3, Sam 5 (2 at night)")).toBeInTheDocument();
+    expect(screen.getByTitle("Paged incidents that someone acknowledged")).toHaveTextContent("4");
+    expect(screen.getByTitle("To people, not channels")).toHaveTextContent("8");
+    expect(screen.getByTitle("22:00 to 07:00 in the schedule's time zone")).toHaveTextContent("2");
+    unmount();
+
+    replies["/api/on-call/pages?limit=200"] = { pages: [page()], stats: stats({ medianAcknowledgeMinutes: 2.6 }) };
+    show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText("3 min")).toBeInTheDocument();
+    expect(screen.queryByText(/Pages per person/)).toBeNull();
+  });
+
+  it("says there are no pages yet, and shows an error instead of an empty log", async () => {
+    replies["/api/on-call/pages?limit=200"] = { pages: [], stats: stats() };
+    const { unmount } = show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText("No pages yet")).toBeInTheDocument();
+    unmount();
+    replies["/api/on-call/pages?limit=200"] = { error: "Nope" };
+    show(<PageLogPanel header={() => null} />);
+    expect(await screen.findByText("The page log could not be loaded")).toBeInTheDocument();
   });
 });
