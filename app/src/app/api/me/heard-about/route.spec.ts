@@ -51,7 +51,7 @@ describe("PUT /api/me/heard-about", () => {
     expect(saveUserAttribution).not.toHaveBeenCalled();
   });
   it("401 anonymous or bearer, 429 limited, 500 on failure", async () => {
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await PUT(req({ heardAbout: "x" }))).status).toBe(401);
     expect((await PUT(req({ heardAbout: "x" }, { authorization: "Bearer t" }))).status).toBe(401);
     (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });

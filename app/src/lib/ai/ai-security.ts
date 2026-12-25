@@ -516,34 +516,30 @@ export class AuthService {
     _request: Request,
     _testId: string,
   ): Promise<UserSession> {
-    try {
-      // Use the existing auth pattern from the app
-      const { requireAuth } = await import("@/lib/rbac/middleware");
-      const { getActiveOrganization } = await import("@/lib/session");
+    // Use the existing auth pattern from the app
+    const { requireAuth } = await import("@/lib/rbac/middleware");
+    const { getActiveOrganization } = await import("@/lib/session");
 
-      // Validate authentication using Better Auth session
-      const authResult = await requireAuth();
+    // Validate authentication using Better Auth session
+    const authResult = await requireAuth();
 
-      // Get user's active organization
-      const activeOrg = await getActiveOrganization();
+    // Get user's active organization
+    const activeOrg = await getActiveOrganization();
 
-      // Log access attempt for security auditing (in production)
-      if (process.env.NODE_ENV === "production") {
-        console.log(`User ${authResult.user.id} accessing test ${_testId}`);
-      }
-
-      return {
-        user: {
-          id: authResult.user.id,
-          email: authResult.user.email || "",
-          organizationId: activeOrg?.id,
-        },
-        tier: (activeOrg as unknown as Record<string, unknown> | undefined)
-          ?.tier as string | undefined,
-      };
-    } catch {
-      throw new Error("Authentication required");
+    // Log access attempt for security auditing (in production)
+    if (process.env.NODE_ENV === "production") {
+      console.log(`User ${authResult.user.id} accessing test ${_testId}`);
     }
+
+    return {
+      user: {
+        id: authResult.user.id,
+        email: authResult.user.email || "",
+        organizationId: activeOrg?.id,
+      },
+      tier: (activeOrg as unknown as Record<string, unknown> | undefined)
+        ?.tier as string | undefined,
+    };
   }
 
   /**

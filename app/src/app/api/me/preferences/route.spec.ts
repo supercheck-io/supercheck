@@ -34,7 +34,7 @@ describe("GET /api/me/preferences", () => {
     expect(getUserPreferences).toHaveBeenCalledWith("u1");
   });
   it("401 anonymous or bearer, 429 limited, 500 on failure", async () => {
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await GET(req("GET"))).status).toBe(401);
     expect((await GET(req("GET", undefined, { authorization: "Bearer t" }))).status).toBe(401);
     (checkSetupReadRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });
@@ -67,7 +67,7 @@ describe("PUT /api/me/preferences", () => {
     expect((await PUT(req("PUT", { persona: "x".repeat(70 * 1024) }))).status).toBe(413);
   });
   it("401, 429, 503, 500", async () => {
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await PUT(req("PUT", { persona: "qa" }))).status).toBe(401);
     expect((await PUT(req("PUT", { persona: "qa" }, { authorization: "Bearer t" }))).status).toBe(401);
     (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });

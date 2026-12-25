@@ -9,7 +9,10 @@
  * - URL validation
  */
 
-import { AISecurityService } from "./ai-security";
+jest.mock("@/lib/rbac/middleware", () => ({ requireAuth: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getActiveOrganization: jest.fn() }));
+
+import { AISecurityService, AuthService } from "./ai-security";
 import { AICodeValidator } from "./ai-code-validator";
 import { AIPromptBuilder } from "./ai-prompts";
 
@@ -625,5 +628,14 @@ describe("URL Validation Security", () => {
         expect(AISecurityService.validateReportUrl(url)).toBe(false);
       }
     });
+  });
+});
+
+describe("AuthService.validateUserAccess", () => {
+  const { requireAuth } = jest.requireMock("@/lib/rbac/middleware") as { requireAuth: jest.Mock };
+
+  it.each(["Authentication required", "connection refused"])("reports what went wrong: %s", async (message) => {
+    requireAuth.mockRejectedValueOnce(new Error(message));
+    await expect(AuthService.validateUserAccess(null as never, "test")).rejects.toThrow(message);
   });
 });
