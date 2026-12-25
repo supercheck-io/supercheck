@@ -20,7 +20,6 @@ jest.mock("@/utils/db", () => ({
 
 const redisSet = jest.fn();
 const redisEval = jest.fn();
-const redisDel = jest.fn();
 // Pass-through, so a test can see the bound of a time-scoped query.
 const mockGte = jest.fn();
 jest.mock("drizzle-orm", () => {
@@ -31,7 +30,7 @@ const mockInMaintenance = jest.fn(async () => false);
 jest.mock("@/lib/maintenance/predicate", () => ({ isMonitorInMaintenance: () => mockInMaintenance() }));
 let redisStatus = "ready";
 jest.mock("@/lib/queue", () => ({
-  getRedisConnection: jest.fn(async () => ({ get status() { return redisStatus; }, set: redisSet, del: redisDel, eval: redisEval })),
+  getRedisConnection: jest.fn(async () => ({ get status() { return redisStatus; }, set: redisSet, eval: redisEval })),
 }));
 const sendEmailToMultiple = jest.fn().mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmailToMultiple }) } }));
@@ -235,7 +234,7 @@ describe("participant emails", () => {
     sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["ada@example.com"], errors: {} });
     selectQueue.push([incident], participants, []);
     await notifyIncidentEvent({ ...base, event: "reopened", actorUserId: null, assigneeUserId: null });
-    expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee");
+    expect(redisEval).toHaveBeenCalledWith(expect.stringContaining("get"), 1, "supercheck:sre:incident-email:inc-1:reopened:assignee", expect.any(String));
   });
 
   it("frees both claims when Redis goes away during the send, for the client to run once it is back", async () => {
@@ -244,13 +243,12 @@ describe("participant emails", () => {
         redisStatus = "reconnecting";
         return { sentCount: 0, failedAddresses: ["ada@example.com"], errors: {} };
       });
-      redisDel.mockReturnValueOnce(new Promise(() => {}));
-      redisEval.mockReturnValueOnce(new Promise(() => {}));
+      redisEval.mockReturnValueOnce(new Promise(() => {})).mockReturnValueOnce(new Promise(() => {}));
       selectQueue.push([incident], participants, []);
       await expect(notifyIncidentEvent({ ...base, event: "reopened", actorUserId: null, assigneeUserId: null })).resolves.toBe(false);
       await new Promise(setImmediate);
-      expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee");
-      expect(redisEval).toHaveBeenCalledTimes(1);
+      expect(redisEval).toHaveBeenCalledWith(expect.stringContaining("get"), 1, "supercheck:sre:incident-email:inc-1:reopened:assignee", expect.any(String));
+      expect(redisEval).toHaveBeenCalledTimes(2);
     } finally {
       redisStatus = "ready";
     }
@@ -273,7 +271,7 @@ describe("participant emails", () => {
     redisSet.mockImplementation(async (key: string) => (key.includes("incident-email") ? null : "OK"));
     selectQueue.push([incident], participants, []);
     await notifyIncidentEvent({ ...base, event: "reopened", actorUserId: null, assigneeUserId: null });
-    expect(redisSet).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee", "1", "EX", 600, "NX");
+    expect(redisSet).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee", expect.any(String), "EX", 600, "NX");
     expect(sendEmailToMultiple).not.toHaveBeenCalled();
   });
 });
@@ -450,7 +448,7 @@ it("a reopen email still goes out, and is released on failure, when Redis never 
   jest.useFakeTimers();
   try {
     redisSet.mockReturnValue(new Promise(() => {}));
-    redisDel.mockReturnValue(new Promise(() => {}));
+    redisEval.mockReturnValue(new Promise(() => {}));
     sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: ["ada@example.com"], errors: {} });
     selectQueue.push([incident], people, []);
     const result = notifyIncidentEvent({ ...base, event: "reopened", automatic: true });
@@ -817,7 +815,7 @@ describe("watchers, policy and fallback", () => {
     redisSet.mockImplementation(async (key: string) => (key.includes("incident-email") ? null : "OK"));
     selectQueue.push([incident], people, []);
     await notifyIncidentEvent({ ...base, event: "commented", assigneeUserId: null, detail: "x" });
-    expect(redisSet).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:commented:viewer", "1", "EX", 300, "NX");
+    expect(redisSet).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:commented:viewer", expect.any(String), "EX", 300, "NX");
     expect(sendEmailToMultiple).not.toHaveBeenCalled();
   });
 
@@ -892,7 +890,12 @@ describe("watchers, policy and fallback", () => {
     }
     await new Promise(setImmediate);
     const id = who === "participant" ? "assignee" : who;
-    expect(redisDel.mock.calls).toEqual([[expect.stringMatching(new RegExp(`:${id}$`))]]);
+    const released = redisEval.mock.calls.filter(([, , key]) => key.includes("incident-email"));
+    expect(released.map(([, , key]) => key)).toEqual([expect.stringMatching(new RegExp(`:${id}$`))]);
+    // With the value this call stored, so a later call's claim is left alone.
+    const stored = redisSet.mock.calls.find(([key]) => key === released[0][2])![1];
+    expect(released[0][3]).toBe(stored);
+    expect(stored).not.toBe("1");
   });
 
   it("does not record an email channel as delivered when every address was skipped", async () => {
@@ -1102,11 +1105,11 @@ describe("reminders, escalation and paging fallback", () => {
     expect(sendEmailToMultiple).not.toHaveBeenCalled();
     // One that reached nobody (address skipped as undeliverable) frees the admin's claim, without waiting for Redis.
     redisSet.mockResolvedValue("OK");
-    redisDel.mockReturnValueOnce(new Promise(() => {}));
+    redisEval.mockReturnValueOnce(new Promise(() => {}));
     sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: [], errors: {} });
     queueReopen();
     await expect(notifyIncidentEvent({ ...reopen, dedupeDiscriminator: "third" })).resolves.toBe(false);
-    expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:admin");
+    expect(redisEval).toHaveBeenCalledWith(expect.stringContaining("get"), 1, "supercheck:sre:incident-email:inc-1:reopened:admin", expect.any(String));
   });
 
   it("escalation is skipped once the incident is acknowledged or resolved", async () => {
