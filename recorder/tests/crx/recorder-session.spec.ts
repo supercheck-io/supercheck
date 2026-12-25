@@ -253,6 +253,24 @@ test('should replay in every recording, not only the first', async ({ page, exte
   }
 });
 
+test('should show an error when replay reaches a tab the page opened', async ({ page, attachRecorder, recordAction, baseURL, mockPaths }) => {
+  // a mocked path can miss the first request of a new tab, so the tab opens a real file
+  await mockPaths({ 'root.html': `<button onclick="window.open('/input/button.html')">Open</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/root.html`));
+  const popupPromise = page.waitForEvent('popup');
+  await recordAction(() => page.locator('button').click());
+  const popup = await popupPromise;
+  await popup.locator('button').click();
+  const step = `  await page1.getByRole('button', { name: 'Click me' }).click();`;
+  await expect.poll(() => getCode(recorderPage)).toContain(step);
+
+  await recordButton(recorderPage).click();
+  await resumeButton(recorderPage).click();
+  await expect(recorderPage.locator('.source-line-error .CodeMirror-line')).toHaveText(step);
+  await expect(recorderPage.locator('.source-line-error-widget')).toHaveText('Resume cannot replay steps in a tab opened by the page (page1)');
+});
+
 test('should start again while the recorder is open without its tab', async ({ context, page, extensionServiceWorker }) => {
   const firstTab = context.waitForEvent('page', p => p.url() === 'about:blank');
   const firstRecorder = await startFromIcon(extensionServiceWorker, page);

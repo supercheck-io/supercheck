@@ -228,7 +228,7 @@ export default class CrxPlayer extends EventEmitter {
     const pageAlias = actionInContext.frame.pageAlias;
     const page = [...pageAliases.entries()].find(([, alias]) => pageAlias === alias)?.[0];
     if (!page)
-      throw new Error('Internal error: page not found');
+      return await innerPerformAction(null, actionInContext, () => Promise.reject(new Error(`Resume cannot replay steps in a tab opened by the page (${pageAlias})`)));
     const mainFrame = page.mainFrame();
 
     if (action.name === 'navigate')

@@ -225,6 +225,11 @@ export class ContextRecorder extends EventEmitter {
 
   loadScript({ actions, deviceName, contextOptions, text, highlight }: { actions: actions.ActionInContext[], deviceName: string, contextOptions: LanguageGeneratorOptions['contextOptions'], text: string, highlight?: SourceHighlight[] }): Source[] {
     this._needsStart = !this._collection.isEnabled() && !highlight && actions.every(({ action, frame }) => action.name === 'openPage' && frame.pageAlias === 'page');
+    // a tab recorded next needs a name the script does not have yet
+    for (const { frame, action } of actions) {
+      for (const alias of [frame.pageAlias, ...action.signals.map(signal => signal.name === 'popup' ? signal.popupAlias : '')])
+        this._lastPopupOrdinal = Math.max(this._lastPopupOrdinal, Number(alias.replace(/^page/, '')) || 0);
+    }
     if (highlight) {
       const index = this._recorderSources.findIndex(source => source.id === 'playwright-test');
       const toReplace = this._recorderSources[index];
