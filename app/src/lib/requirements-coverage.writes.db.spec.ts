@@ -151,7 +151,7 @@ it.each(["another project", "another organization"])("refuses a job edit that ad
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId, name: `Elsewhere ${randomUUID()}` }).returning();
   const [foreign] = await mockDatabase.insert(schema.tests).values({ organizationId, projectId: project.id, title: "Foreign", type: "browser" }).returning();
 
-  expect(await updateJob({ jobId: job.id, name: "Renamed", description: "", tests: [{ id: kept }, { id: foreign.id }] })).toMatchObject({ success: false });
+  expect(await updateJob({ jobId: job.id, name: `Renamed ${randomUUID()}`, description: "", tests: [{ id: kept }, { id: foreign.id }] })).toMatchObject({ success: false });
 
   expect(await mockDatabase.select({ testId: schema.jobTests.testId }).from(schema.jobTests).where(eq(schema.jobTests.jobId, job.id))).toEqual([{ testId: kept }]);
   expect(await mockDatabase.select({ name: schema.jobs.name }).from(schema.jobs).where(eq(schema.jobs.id, job.id))).toEqual([{ name: job.name }]);
