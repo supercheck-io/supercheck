@@ -54,6 +54,21 @@ it("A8: checking the cap does not use it up (only delivered sends count)", async
   expect(incr).not.toHaveBeenCalled();
 });
 
+it("A8: keeps the cap across failed reads and recovery without counting successful writes twice", async () => {
+  const now = new Date("2026-11-14T13:15:00Z");
+  for (let i = 0; i < ORG_SENDS_PER_HOUR - 1; i++) {
+    get.mockRejectedValueOnce(new Error("read timeout"));
+    expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+    await recordOrgIncidentSend("org-a", now);
+  }
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+  await recordOrgIncidentSend("org-a", now);
+  get.mockRejectedValue(new Error("read timeout"));
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(false);
+  expect(await allowOrgIncidentSend("org-b", now)).toBe(true);
+  expect(await allowOrgIncidentSend("org-a", new Date("2026-11-14T14:00:00Z"))).toBe(true);
+});
+
 it("A8: keeps the cap when Redis answers reads but refuses writes", async () => {
   incr.mockRejectedValue(new Error("READONLY"));
   const now = new Date("2026-11-14T13:15:00Z");
