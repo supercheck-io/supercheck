@@ -253,8 +253,9 @@ export interface ContainerExecutionResult {
    * Wall-clock time the execution container actually ran, from the container
    * status reported by Kubernetes. Zero when there is no evidence the container
    * started (preflight/validation failures, scheduling or image-pull timeouts,
-   * cancellation while pending). Billing and usage metering must use this, not
-   * `duration`.
+   * cancellation while pending), and zero for a run that our own restart or
+   * outage cut off, so use `started` to tell whether it ran. Billing and usage
+   * metering must use this, not `duration`.
    */
   billableMs?: number;
   timedOut: boolean;
@@ -286,6 +287,8 @@ interface ContainerStartEvidence {
   finishedAtMs: number | null;
   /** Time the Kubernetes API could not be read. A finished script waits for us meanwhile, so it is not billed. */
   outageMs?: number;
+  /** When a read of the pod last failed. Unlike our commands in its container, the run's own code cannot break that. */
+  apiFailedAtMs?: number;
 }
 
 /** Billable time for a container: zero unless Kubernetes reported it started. */
@@ -301,6 +304,33 @@ const CANCELLATION_LOOKUP_TIMEOUT_MS = 5_000;
 const KUBERNETES_REQUEST_TIMEOUT_MS = 30_000;
 /** Longest unbroken failure to read a pod before the run is given up (an API restart or failover is shorter). */
 const POD_READ_OUTAGE_MS = 120_000;
+/** Kubernetes counts a Job's deadline from a start time in whole seconds, so it can be a little ahead of our count. */
+const JOB_DEADLINE_MARGIN_MS = 2_000;
+/** Kubernetes shows that a machine shut down only after its containers have ended. */
+const POD_STATE_DELAY_MS = 5_000;
+
+/** Kubernetes stopped the pod because its machine was short of memory or disk. */
+const isEvicted = (pod: k8s.V1Pod): boolean => pod.status?.reason === 'Evicted';
+
+const hasCondition = (pod: k8s.V1Pod, type: string, status: string): boolean =>
+  pod.status?.conditions?.some(
+    (condition) => condition.type === type && condition.status === status,
+  ) === true;
+
+/**
+ * Whether the pod's machine stopped reporting, or Kubernetes took the pod off it. Kubernetes marks every pod of a
+ * silent machine as not ready. Ours has no readiness probe, so while its container runs nothing else does that.
+ */
+function lostItsMachine(pod: k8s.V1Pod): boolean {
+  return (
+    hasCondition(pod, 'DisruptionTarget', 'True') ||
+    (hasCondition(pod, 'Ready', 'False') &&
+      pod.status?.containerStatuses?.some(
+        (container) =>
+          container.name === 'execution' && !!container.state?.running,
+      ) === true)
+  );
+}
 
 function hasStartEvidence(evidence: ContainerStartEvidence): boolean {
   return (
@@ -1166,10 +1196,19 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // Once the Secrets exist the container may start without us observing it.
     let secretsReady = false;
     let jobCreated = false;
+    // Kubernetes itself stops the pod after this.
+    let jobEndsAt = Infinity;
     let logAbort: AbortController | null = null;
     let cancellationInterval: NodeJS.Timeout | null = null;
     let killed = false;
+    // We stopped it ourselves because of our own outage.
+    let killedByOutage = false;
     let timedOut = false;
+    // If it had timed out before, or the user had cancelled it as well, it is billed like any such run.
+    const stoppedByOutage = async () =>
+      killedByOutage &&
+      !timedOut &&
+      !(await this.cancellationRequested(options.runId!));
     let podStartupDurationMs = 0;
     let artifactExtractionDurationMs = 0;
     let artifactsExtracted = false;
@@ -1192,7 +1231,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         runtimeSecretName,
       });
 
-      const jobSubmittedAt = Date.now();
+      jobEndsAt =
+        Date.now() +
+        (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 -
+        JOB_DEADLINE_MARGIN_MS;
       const createdJob = await this.batchApi!.createNamespacedJob({
         namespace: this.executionNamespace,
         body: job,
@@ -1251,8 +1293,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         cancellationInterval = this.startKubernetesCancellationPoller(
           options.runId,
           jobName,
-          () => {
+          (ourOutage) => {
             killed = true;
+            killedByOutage = ourOutage;
           },
         );
       }
@@ -1333,8 +1376,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !killed &&
         !deletedByShutdown &&
         hasStartEvidence(startEvidence) &&
-        Date.now() - jobSubmittedAt >=
-          (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 &&
+        Date.now() >= jobEndsAt &&
         (outcome.podLost ||
           ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
             outcome.message !== 'OOMKilled'));
@@ -1412,6 +1454,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
 
       const duration = Date.now() - startTime;
+      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
       const exitCode = killed
         ? 137
         : (outcome.exitCode ?? (timedOut ? 124 : 1));
@@ -1425,7 +1468,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         ...output,
         stderr: '',
         duration,
-        billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+        // Our own fault cut it off, so the customer has no result. A script can cause its own eviction.
+        billableMs:
+          (await stoppedByOutage()) || (interrupted && !outcome.evicted)
+            ? 0
+            : billableMs,
         timedOut,
         // An interrupted run with no observed start may still have started: never call it unstarted.
         started: hasStartEvidence(startEvidence) || interrupted,
@@ -1449,8 +1496,26 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
                 : undefined,
       };
     } catch (error) {
+      // The wait for the read below is not the run's.
+      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
+      const duration = Date.now() - startTime;
+      const outputFault = error instanceof ExecutionOutputError;
+      // Kubernetes itself was out, so the run is free. The run's own code can cause the other faults, so they are
+      // billed. Read before the checks for a shutdown and a cancel, because either can come in meanwhile.
+      const clusterOutage =
+        !outputFault &&
+        !killed &&
+        podName !== null &&
+        hasStartEvidence(startEvidence) &&
+        (Date.now() - (startEvidence.apiFailedAtMs ?? 0) < POD_READ_OUTAGE_MS ||
+          (!this.shutdownDeletedRunIds.has(trackKey) &&
+            (await this.isPodLost(podName, jobEndsAt))));
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
+      // A cancel deletes the pod too, so one that came in during that read must not look like an outage.
+      const free =
+        (await stoppedByOutage()) ||
+        (!killed && (clusterOutage || deletedByShutdown));
       const message = error instanceof Error ? error.message : String(error);
       // Cancelled (before the pod existed, or a post-run step failed after the cancel deleted the Job): a cancellation, never a failure or re-queue.
       if (killed && !deletedByShutdown) {
@@ -1459,8 +1524,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           exitCode: 137,
           ...(podName ? logCollector.getOutput() : { stdout: '' }),
           stderr: '',
-          duration: Date.now() - startTime,
-          billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+          duration,
+          billableMs: free ? 0 : billableMs,
           timedOut,
           started: hasStartEvidence(startEvidence),
           cancelled: true,
@@ -1517,7 +1582,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             : EXECUTION_QUOTA_UNCONFIRMED_ERROR,
         };
       }
-      const outputFault = error instanceof ExecutionOutputError;
       const clusterLost = !outputFault && isTransientClusterError(error);
       let reason = message;
       if (clusterLost && !deletedByShutdown) {
@@ -1531,8 +1595,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         exitCode: 1,
         ...logCollector.getOutput(),
         stderr: deletedByShutdown ? '' : reason,
-        duration: Date.now() - startTime,
-        billableMs: computeBillableMs(startEvidence, limits.timeoutMs),
+        duration,
+        billableMs: free ? 0 : billableMs,
         timedOut,
         // After the Secrets exist an unobserved start cannot be ruled out, so it is not deferred.
         started:
@@ -2672,6 +2736,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     timedOut: boolean;
     /** The pod vanished or was evicted, so its exit code says nothing about the script. */
     podLost: boolean;
+    /** Lost because its machine ran short of memory or disk, which the script can cause. */
+    evicted?: boolean;
     message?: string;
   }> {
     const startedAt = Date.now();
@@ -2724,6 +2790,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             message: 'Pod deleted during execution',
           };
         }
+        startEvidence.apiFailedAtMs = Date.now();
         // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
         // only a successful read tells a finished script from a timed-out one.
         if (readFailingSince === undefined)
@@ -2799,9 +2866,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           podLost:
             !artifactsCollected &&
             terminated.exitCode !== 0 &&
-            pod.status?.conditions?.some(
-              (c) => c.type === 'DisruptionTarget' && c.status === 'True',
-            ) === true,
+            hasCondition(pod, 'DisruptionTarget', 'True'),
+          evicted: isEvicted(pod),
           // A script that ran can write its own termination message, so only a container that did not run has one.
           message:
             terminated.reason === 'Error'
@@ -3187,26 +3253,37 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
    * cancellation key is per run id, so using it would also cancel a replacement attempt of the same run.
    * Entries are consumed by the poller within a second and expire so one can never hit a later attempt.
    */
-  private readonly abortedRuns = new Map<string, number>();
+  private readonly abortedRuns = new Map<
+    string,
+    { at: number; ourOutage: boolean }
+  >();
 
-  abortRun(runId: string): void {
+  /** `ourOutage`: our own system is the reason, so the run is free. The first of two reasons counts. */
+  abortRun(runId: string, ourOutage = false): void {
     const now = Date.now();
-    for (const [id, at] of this.abortedRuns)
+    for (const [id, { at }] of this.abortedRuns)
       if (now - at > 30_000) this.abortedRuns.delete(id);
-    this.abortedRuns.set(runId, now);
+    this.abortedRuns.set(runId, {
+      at: now,
+      ourOutage: this.abortedRuns.get(runId)?.ourOutage ?? ourOutage,
+    });
   }
 
-  private consumeAbort(runId: string): boolean {
-    const at = this.abortedRuns.get(runId);
-    if (at === undefined) return false;
+  /** The attempt has ended, so a stop that came too late must not hit the next one. */
+  clearAbort(runId: string): void {
     this.abortedRuns.delete(runId);
-    return Date.now() - at <= 30_000;
+  }
+
+  private consumeAbort(runId: string): { ourOutage: boolean } | undefined {
+    const abort = this.abortedRuns.get(runId);
+    this.abortedRuns.delete(runId);
+    return abort && Date.now() - abort.at <= 30_000 ? abort : undefined;
   }
 
   private startKubernetesCancellationPoller(
     runId: string,
     jobName: string,
-    onCancelled: () => void,
+    onCancelled: (ourOutage: boolean) => void,
   ): NodeJS.Timeout {
     let cancelled = false;
     let deleting = false;
@@ -3215,9 +3292,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         if (deleting) return;
         try {
           if (!cancelled) {
+            const abort = this.consumeAbort(runId);
             const requested =
-              this.consumeAbort(runId) ||
-              (await this.cancellationService.isCancelled(runId));
+              !!abort || (await this.cancellationService.isCancelled(runId));
             // A later look may have answered first: never take back what it found.
             if (!requested || cancelled) return;
             cancelled = true;
@@ -3225,7 +3302,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             this.logger.warn(
               `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
             );
-            onCancelled();
+            onCancelled(abort?.ourOutage === true);
           }
           deleting = true;
           // The cluster can be away for a moment: keep trying, or the cancelled run goes on.
@@ -3329,6 +3406,44 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         timer = setTimeout(() => reject(new Error(REQUEST_TIMED_OUT)), ms);
       }),
     ]).finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * Whether Kubernetes does not answer, lost the pod's machine or took the pod away before its Job ended. Unlike a
+   * broken command, an eviction or the end of the Job, the run's own code does not cause these from inside its pod.
+   */
+  private async isPodLost(
+    podName: string,
+    jobEndsAt: number,
+  ): Promise<boolean> {
+    const read = () =>
+      this.bounded(
+        this.coreApi!.readNamespacedPod({
+          name: podName,
+          namespace: this.executionNamespace,
+        }),
+      );
+    const isLost = async () => {
+      const pod = await read().catch((error: unknown) => {
+        // One slow answer is no outage.
+        if (getErrorMessage(error) === REQUEST_TIMED_OUT) return read();
+        throw error;
+      });
+      return (
+        !isEvicted(pod) &&
+        (lostItsMachine(pod) ||
+          (!!pod.metadata?.deletionTimestamp && Date.now() < jobEndsAt))
+      );
+    };
+    try {
+      if (await isLost()) return true;
+      await this.sleep(POD_STATE_DELAY_MS);
+      return await isLost();
+    } catch (error) {
+      return (
+        (error as { code?: unknown })?.code !== 404 || Date.now() < jobEndsAt
+      );
+    }
   }
 
   private async sleep(ms: number): Promise<void> {

@@ -1893,21 +1893,11 @@ describe('K6ExecutionService', () => {
     });
 
     describe.each([
-      ['never started because of a worker restart', 0, true, false],
-      [
-        'interrupted by a worker restart after it started',
-        30_000,
-        false,
-        false,
-      ],
-      ['held back by the execution quota', 0, true, true],
-      [
-        'kept from starting by an unreachable Kubernetes API',
-        0,
-        true,
-        'cluster',
-      ],
-    ])('a run %s', (_name, billableMs, delayed, quota) => {
+      ['never started because of a worker restart', true, false],
+      ['interrupted by a worker restart after it started', false, false],
+      ['held back by the execution quota', true, true],
+      ['kept from starting by an unreachable Kubernetes API', true, 'cluster'],
+    ])('a run %s', (_name, delayed, quota) => {
       async function runInterrupted() {
         const fs = jest.requireMock('fs/promises');
         fs.access.mockRejectedValue(new Error('missing HTML'));
@@ -1934,8 +1924,9 @@ describe('K6ExecutionService', () => {
           .mockResolvedValue(0 as never);
         jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
           exitCode: 137,
-          billableMs,
-          billingVirtualUsers: billableMs ? 10 : undefined,
+          started: !delayed,
+          billableMs: 0,
+          billingVirtualUsers: delayed ? undefined : 10,
           stdout: '',
           stderr: '',
           error: 'Interrupted by worker restart',
@@ -2010,7 +2001,8 @@ describe('K6ExecutionService', () => {
             interrupted: true,
             cancelled: false,
             error: 'Interrupted by worker restart',
-            billableMs: 30_000,
+            containerStarted: true,
+            billableMs: 0,
           });
           expect(
             (mockDbService as unknown as { storeReportMetadata: jest.Mock })

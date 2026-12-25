@@ -30,6 +30,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
 - **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
+- **Runs during an outage.** On Supercheck Cloud, a test, job, load test or synthetic check that an outage or restart on our side cut off no longer uses your allowance and is not billed.
 - **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
 - **Stricter API and MCP input.** Fields and arguments that Supercheck does not know are now refused with a clear error instead of being ignored. This covers MCP tool arguments, new maintenance windows and incidents, and heartbeat settings. Unknown filter values for requirements, and status page languages that are not available, are refused too.
 - **Maintenance window targets.** Listing monitors or services on a window that covers the whole project is now an error. The list used to be ignored, so alerts were muted for every monitor.
@@ -38,6 +39,7 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Incident escalation.** Escalations and reminders now go out even if a send is interrupted halfway, so an unacknowledged incident is no longer left without its escalation. On rare occasions the same message can arrive twice. Escalations are also no longer limited to 30 per hour when many incidents open at once.
 - **Secrets in console output and reports.** The live and stored console output of a run now also hides a secret that a script prints URL-encoded, base64-encoded (also as part of a login header) or with colour codes inside it. The stored summary of a k6 run hides secrets too. Reports now also hide a secret in which Playwright highlights the characters that differ from the expected value.
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.

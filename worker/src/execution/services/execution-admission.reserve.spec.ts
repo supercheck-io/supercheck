@@ -49,7 +49,6 @@ const trial = (overrides: Record<string, unknown> = {}) => ({
 });
 
 interface Scenario {
-  lapsed?: Array<Record<string, unknown>>;
   stale?: Array<{ runId: string }>;
   org?: typeof paidOrg | typeof trialOrg;
   entitlement?: ReturnType<typeof trial>;
@@ -67,8 +66,6 @@ function build(scenario: Scenario) {
     select: jest
       .fn()
       .mockReturnValueOnce(rows(scenario.org ? [scenario.org] : []))
-      // Reservations whose owner stopped renewing are settled before capacity is counted.
-      .mockReturnValueOnce(rows(scenario.lapsed ?? []))
       .mockReturnValueOnce(rows([scenario.active ?? { count: 0, reserved: 0 }]))
       // Pruning of finished reservations runs after a successful admission.
       .mockReturnValue(rows(scenario.stale ?? [])),
@@ -344,7 +341,8 @@ describe('reserve', () => {
     await expect(
       service.reserve('org', 'run', 'playwright', 5000),
     ).resolves.toMatchObject({ runId: 'run' });
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    // One closes lapsed reservations, one takes over the row.
+    expect(tx.update).toHaveBeenCalledTimes(2);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 
@@ -378,15 +376,15 @@ describe('reserve', () => {
     expect(tx.delete).toHaveBeenCalledTimes(1);
   });
 
-  it("prunes only the reserving organization's rows, so another organization's unbilled crash is not discarded", async () => {
+  it("prunes only the reserving organization's rows, whose lock it holds", async () => {
     const { service, tx } = build({
       org: paidOrg,
       limits: { runningCapacity: 2 },
       stale: [{ runId: 'old-1' }],
     });
     await service.reserve('org', 'run', 'playwright', 5000);
-    // The prune select is the first select after the org lookup, lapsed-lease sweep and active count.
-    const pruneWhere = (tx.select.mock.results[3].value.where as jest.Mock).mock
+    // The prune select is the first select after the org lookup and active count.
+    const pruneWhere = (tx.select.mock.results[2].value.where as jest.Mock).mock
       .calls[0][0];
     const { sql, params } = new PgDialect().sqlToQuery(pruneWhere);
     expect(sql).toContain('"organization_id" = $');
@@ -446,7 +444,8 @@ describe('reserve', () => {
       },
     });
     await service.reserve('org', 'run', 'playwright', 5000);
-    expect(tx.update).toHaveBeenCalledTimes(1);
+    // One closes lapsed reservations, one takes over the row.
+    expect(tx.update).toHaveBeenCalledTimes(2);
     expect(tx.insert).not.toHaveBeenCalled();
   });
 });
@@ -679,7 +678,7 @@ describe('lease renewal', () => {
       const abortRun = jest.fn();
       const service = new ExecutionAdmissionService(
         { update: jest.fn() } as never,
-        { abortRun } as never,
+        { abortRun, clearAbort: jest.fn() } as never,
       );
       jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
@@ -700,16 +699,39 @@ describe('lease renewal', () => {
       );
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 3);
       expect(abortRun).toHaveBeenCalledTimes(1); // once, not per tick
-      expect(abortRun).toHaveBeenCalledWith('run');
+      expect(abortRun).toHaveBeenCalledWith('run', true); // our outage: free
       finishRun({ billableMs: 1 });
       await execution;
+    });
+
+    it('leaves the next attempt alone when a renewal answers after its own run ended', async () => {
+      const executor = { abortRun: jest.fn(), clearAbort: jest.fn() };
+      const service = new ExecutionAdmissionService(
+        { update: jest.fn() } as never,
+        executor as never,
+      );
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      let answer!: (held: boolean) => void;
+      jest
+        .spyOn(service, 'renew')
+        .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await service.run('org', 'run', 'playwright', 60_000, async () => {
+        await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS);
+        return { billableMs: 1 };
+      });
+      answer(false);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(executor.abortRun).not.toHaveBeenCalled();
+      // Nor does a stop that came too late for this run.
+      expect(executor.clearAbort).toHaveBeenCalledWith('run');
     });
 
     it('cancels the run when the database cannot be reached for a whole lease', async () => {
       const abortRun = jest.fn();
       const service = new ExecutionAdmissionService(
         { update: jest.fn() } as never,
-        { abortRun } as never,
+        { abortRun, clearAbort: jest.fn() } as never,
       );
       jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
@@ -736,7 +758,7 @@ describe('lease renewal', () => {
       );
       expect(abortRun).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 2);
-      expect(abortRun).toHaveBeenCalledWith('run');
+      expect(abortRun).toHaveBeenCalledWith('run', true); // our outage: free
       finishRun({ billableMs: 1 });
       await execution;
     });
