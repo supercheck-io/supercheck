@@ -2029,10 +2029,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   /** Repeats a call through a short outage of the Kubernetes API. */
   private async retryClusterCall<T>(
     call: (attempt: number) => Promise<T>,
-    evidence?: ContainerStartEvidence,
+    run?: { podName: string; evidence: ContainerStartEvidence },
   ): Promise<T> {
     const startedAt = Date.now();
-    const outage = evidence && trackOutage(evidence);
+    const outage = run && trackOutage(run.evidence);
     for (let attempt = 1; ; attempt++) {
       const calledAt = Date.now();
       try {
@@ -2040,7 +2040,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         outage?.over();
         return result;
       } catch (error) {
-        if (isTransientClusterError(error)) outage?.failed(calledAt);
+        if (run && (await this.provesOutage(error, run.podName)))
+          outage?.failed(calledAt);
         else outage?.over();
         if (
           !isTransientClusterError(error) ||
@@ -2052,6 +2053,21 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         await this.sleep(CLUSTER_CALL_RETRY_MS);
       }
     }
+  }
+
+  /**
+   * Whether a failed command in a run's pod was an outage. A script can stop or break every command in its own
+   * container, but not the reading of its pod.
+   */
+  private async provesOutage(
+    error: unknown,
+    podName: string,
+  ): Promise<boolean> {
+    if (!isTransientClusterError(error)) return false;
+    return this.coreApi!.readNamespacedPod({
+      name: podName,
+      namespace: this.executionNamespace,
+    }).then(() => false, isTransientClusterError);
   }
 
   private buildKubernetesEnv(
@@ -2860,9 +2876,10 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             signalOutage.over();
             return true;
           },
-          (error) => {
-            if (isTransientClusterError(error))
+          async (error) => {
+            if (await this.provesOutage(error, podName))
               signalOutage.failed(signalledAt);
+            else signalOutage.over();
             this.logger.debug(
               `Failed to signal execution pod exit for ${podName}: ${getErrorMessage(error)}`,
             );
@@ -3061,7 +3078,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
 
     const archive = await this.retryClusterCall(
       () => this.capturePodTarStream(podName, cleanSource),
-      evidence,
+      evidence && { podName, evidence },
     );
     if (archive.length === 0) {
       this.logger.debug(`No artifacts found at ${cleanSource} in ${podName}`);

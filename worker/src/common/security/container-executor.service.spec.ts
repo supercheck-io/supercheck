@@ -4104,8 +4104,13 @@ describe('ContainerExecutorService', () => {
         const base = Date.now();
         const evidence = { startedAtMs: null, finishedAtMs: null };
         let exitedAt = 0;
+        const backAt = base + copyAway + signalAway;
+        // The API goes away when the script is done, for every call.
+        let finished = false;
         usePodReads(
           jest.fn(async () => {
+            if (finished && Date.now() < backAt)
+              throw new Error('ECONNREFUSED');
             const startedAt = new Date(base - 60_000);
             return podState(
               exitedAt
@@ -4120,14 +4125,16 @@ describe('ContainerExecutorService', () => {
             );
           }),
         );
-        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(0);
+        service['readExecutionExitCode'] = jest.fn(async () => {
+          finished = true;
+          return 0;
+        });
         service['capturePodTarStream'] = jest.fn(async () => {
           if (Date.now() < base + copyAway) throw new Error('ECONNREFUSED');
           return Buffer.alloc(0);
         });
         service['signalExecutionExit'] = jest.fn(async () => {
-          if (Date.now() < base + copyAway + signalAway)
-            throw new Error('ECONNREFUSED');
+          if (Date.now() < backAt) throw new Error('ECONNREFUSED');
           exitedAt = Date.now();
         });
         const outcome = service['waitForExecutionOutcome'](
@@ -4153,6 +4160,7 @@ describe('ContainerExecutorService', () => {
     it('does not bill the retries of a report copy that never works', async () => {
       jest.useFakeTimers();
       const evidence = { startedAtMs: Date.now() - 60_000, finishedAtMs: null };
+      usePodReads(jest.fn().mockRejectedValue(new Error('ECONNREFUSED')));
       service['capturePodTarStream'] = jest
         .fn()
         .mockRejectedValue(new Error('ECONNREFUSED'));
@@ -4169,6 +4177,58 @@ describe('ContainerExecutorService', () => {
       await failure;
       expect(computeBillableMs(evidence, 300_000)).toBe(60_000);
     });
+
+    it.each(['the report copy', 'the exit signal'])(
+      'bills the whole run when a script stalls %s, since its pod can still be read',
+      async (stalled) => {
+        jest.useFakeTimers();
+        const base = Date.now();
+        const evidence = { startedAtMs: null, finishedAtMs: null };
+        usePodReads(
+          jest
+            .fn()
+            .mockResolvedValue(
+              podState({ running: { startedAt: new Date(base) } }),
+            ),
+        );
+        const stall = () =>
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' }),
+                ),
+              30_000,
+            ),
+          );
+        // A script can write the completion marker itself, and stop the commands that follow it.
+        service['readExecutionExitCode'] = jest.fn().mockResolvedValue(0);
+        service['capturePodTarStream'] = jest.fn(
+          stalled === 'the report copy' ? stall : async () => Buffer.alloc(0),
+        );
+        service['signalExecutionExit'] = jest.fn(stall);
+        const failure = service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          120_000,
+          evidence,
+          () =>
+            service['extractPodArtifacts'](
+              'pod',
+              '/tmp/run/report',
+              '/tmp/none',
+              '/tmp/run',
+              evidence,
+            ),
+        ).catch(() => Date.now());
+        await jest.advanceTimersByTimeAsync(400_000);
+        const endedAt = (await failure) as number;
+        expect(endedAt - base).toBeGreaterThan(60_000);
+        expect(computeBillableMs({ ...evidence, finishedAtMs: endedAt })).toBe(
+          endedAt - base,
+        );
+      },
+    );
 
     it('takes overlapping outages off the bill once', () => {
       const base = Date.now();
