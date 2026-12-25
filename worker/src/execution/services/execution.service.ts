@@ -564,6 +564,7 @@ export class ExecutionService implements OnModuleDestroy {
         task.runId || undefined, // Pass runId for cancellation tracking
         runtimeEnv,
         reservation,
+        isMonitorExecution, // Only a check is free when our own outage cut it off
       );
 
       billableMs = execResult.billableMs ?? 0;
@@ -1350,6 +1351,7 @@ export class ExecutionService implements OnModuleDestroy {
     runId?: string,
     runtimeEnvOverrides?: Record<string, string>,
     reservation?: ExecutionReservation,
+    checkForOutage = false,
   ): Promise<PlaywrightExecutionResult> {
     return this.executePlaywrightDirectly(
       testScript,
@@ -1359,6 +1361,7 @@ export class ExecutionService implements OnModuleDestroy {
       runId,
       runtimeEnvOverrides,
       reservation,
+      checkForOutage,
     );
   }
 
@@ -1378,6 +1381,7 @@ export class ExecutionService implements OnModuleDestroy {
     runId?: string,
     runtimeEnvOverrides?: Record<string, string>,
     reservation?: ExecutionReservation,
+    checkForOutage = false,
   ): Promise<PlaywrightExecutionResult> {
     // For jobs with multiple tests, run playwright test /tmp/ to execute all tests
     // For single tests, target specific file
@@ -1479,6 +1483,7 @@ export class ExecutionService implements OnModuleDestroy {
         // Extract playwright-reports directory contents (trailing /. copies contents, not the directory itself)
         extractFromContainer: `${containerReportsDir}/.`,
         extractToHost: extractedReportsDir,
+        checkForOutage,
       });
 
       // Improve error reporting - but preserve original error for cancellation detection
@@ -2110,6 +2115,7 @@ export class ExecutionService implements OnModuleDestroy {
       inlineScriptFileName?: string; // Filename for inline script
       additionalFiles?: Record<string, string>; // Additional files for job execution
       ensureDirectories?: string[]; // Directories to create inside container before execution
+      checkForOutage?: boolean;
     } = {},
   ): Promise<{
     success: boolean;
@@ -2198,6 +2204,7 @@ export class ExecutionService implements OnModuleDestroy {
           inlineScriptFileName: options.inlineScriptFileName,
           additionalFiles: options.additionalFiles, // Additional test files for job execution
           ensureDirectories: options.ensureDirectories,
+          checkForOutage: options.checkForOutage,
           onStdoutChunk: options.runId
             ? (chunk) => consoleStream.write(chunk)
             : undefined,

@@ -446,6 +446,7 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
       ['a test run that a restart cut off', restart, false, 30_000],
     ])('%s', async (_name, container, isMonitor, charged) => {
       const { service } = createService();
+      const executeInContainer = jest.fn().mockResolvedValue(container);
       Object.assign(service, {
         reportUploadService: {
           uploadReport: async () => ({ success: false, error: 'no report' }),
@@ -453,7 +454,7 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
         containerExecutorService: {
           resolveWorkerDir: async () => '/worker',
           resolveBrowsersPath: async () => '/browsers',
-          executeInContainer: async () => container,
+          executeInContainer,
         },
       });
       const run = (
@@ -477,6 +478,12 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
         )
         .finally(() => service.onModuleDestroy());
       expect(ms).toBe(charged);
+      // Only a check needs the extra read of the pod.
+      expect(executeInContainer).toHaveBeenCalledWith(
+        null,
+        expect.anything(),
+        expect.objectContaining({ checkForOutage: isMonitor }),
+      );
     });
   });
 

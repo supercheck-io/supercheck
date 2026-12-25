@@ -4160,7 +4160,10 @@ describe('ContainerExecutorService', () => {
     });
 
     describe('what a failed run says about the test', () => {
-      const run = async (stubs: Record<string, unknown>) => {
+      const run = async (
+        stubs: Record<string, unknown>,
+        checkForOutage = true,
+      ) => {
         service['batchApi'] = {
           createNamespacedJob: jest
             .fn()
@@ -4179,7 +4182,10 @@ describe('ContainerExecutorService', () => {
             .mockResolvedValue({ neverStarted: false }),
           ...stubs,
         });
-        return service.executeInContainer(null, ['node'], defaultOptions);
+        return service.executeInContainer(null, ['node'], {
+          ...defaultOptions,
+          checkForOutage,
+        });
       };
       const outcome = (result: object, startedAtMs: number | null = null) => ({
         waitForExecutionOutcome: jest.fn(
@@ -4270,16 +4276,20 @@ describe('ContainerExecutorService', () => {
           read: () => Promise<unknown>,
           failure: Error,
           evidence: object = { startedAtMs: Date.now() - 5_000 },
+          checkForOutage = true,
         ) => {
           usePodReads(jest.fn(read));
-          return run({
-            waitForExecutionOutcome: jest.fn(
-              async (_pod, _workspace, _timeout, seen) => {
-                Object.assign(seen, evidence);
-                throw failure;
-              },
-            ),
-          });
+          return run(
+            {
+              waitForExecutionOutcome: jest.fn(
+                async (_pod, _workspace, _timeout, seen) => {
+                  Object.assign(seen, evidence);
+                  throw failure;
+                },
+              ),
+            },
+            checkForOutage,
+          );
         };
         const readable = () => Promise.resolve(podState({ running: {} }));
         const copyStalled = () =>
@@ -4329,6 +4339,14 @@ describe('ContainerExecutorService', () => {
             expect(result).not.toHaveProperty('clusterOutage');
           },
         );
+
+        it('does not ask Kubernetes for a run that is billed either way', async () => {
+          const read = jest.fn(() => Promise.reject(refused()));
+          const result = await after(read, copyStalled(), undefined, false);
+          expect(result.runnerFault).toBe('cluster');
+          expect(result).not.toHaveProperty('clusterOutage');
+          expect(read).not.toHaveBeenCalled();
+        });
 
         it('does not charge any run for the time that check takes', async () => {
           const now = Date.now();

@@ -234,6 +234,9 @@ export interface ContainerExecutionOptions {
    */
   ensureDirectories?: string[];
 
+  /** After a runner fault, read the pod once more to tell our outage from a fault the run caused (`clusterOutage`). */
+  checkForOutage?: boolean;
+
   /**
    * Streaming hooks for stdout/stderr chunks (used for live log streaming).
    */
@@ -1541,7 +1544,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !deletedByShutdown &&
         podName !== null &&
         hasStartEvidence(startEvidence) &&
-        (startEvidence.apiFailed || (await this.isPodUnreadable(podName)));
+        (startEvidence.apiFailed ||
+          (options.checkForOutage === true &&
+            (await this.isPodUnreadable(podName))));
       return {
         success: false,
         exitCode: 1,
