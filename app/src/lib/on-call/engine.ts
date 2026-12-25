@@ -9,9 +9,7 @@ import { and, desc, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
-import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
-import { incidentChecksSwitchedOff } from "@/lib/sre/incident-lifecycle";
 import { noteHeldForMaintenance } from "@/lib/sre/incident-maintenance";
 import { listProjectAdmins } from "@/lib/sre/incident-watchers";
 import { isUuid } from "@/lib/uuid";
@@ -20,6 +18,7 @@ import { db } from "@/utils/db";
 import { loadRotation } from "./load-rotation";
 import { ringAgain, sendDelivery, sendHandled } from "./page-send";
 import { messagesTo, pageablePerson } from "./people";
+import { pagingHeld } from "./held";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stillNeeded } from "./still-needed";
 
@@ -124,9 +123,9 @@ async function takeStep(skip: string[]): Promise<boolean> {
     skip.push(due.id);
     if (!(await lockIfNeeded(tx, due.id))) return true;
     const now = new Date();
-    const maintenance = await isIncidentFullyInMaintenance(due.incidentId, now, tx);
-    if (maintenance || (await incidentChecksSwitchedOff(due.incidentId, tx))) {
-      if (maintenance) await noteHeldForMaintenance(due.incidentId, now, tx);
+    const held = await pagingHeld(due.incidentId, now, tx);
+    if (held) {
+      if (held === "maintenance") await noteHeldForMaintenance(due.incidentId, now, tx);
       await tx.update(onCallRuns).set({ nextStepAt: sql`now() + interval '1 minute'` }).where(eq(onCallRuns.id, due.id));
       return true;
     }
@@ -302,6 +301,11 @@ async function sendDue(lane: Lane, guarded: (work: () => Promise<unknown>) => Pr
   await Promise.all(senders);
 }
 
+async function runHeld(runId: string): Promise<boolean> {
+  const [run] = await db.select({ incidentId: onCallRuns.incidentId }).from(onCallRuns).where(eq(onCallRuns.id, runId)).limit(1);
+  return Boolean(run && (await pagingHeld(run.incidentId, new Date())));
+}
+
 async function deliver(delivery: Delivery): Promise<void> {
   // Nothing pages after the message to the admins, so that one is tried for as long as the incident is news.
   const lastResort = delivery.kind === "fallback" && Date.now() - delivery.createdAt.getTime() < MAX_AGE_DAYS * DAY_MS;
@@ -309,6 +313,10 @@ async function deliver(delivery: Delivery): Promise<void> {
   let retry = lastResort || delivery.attempts < MAX_ATTEMPTS;
   let unreachable = false;
   try {
+    // Maintenance may have begun since the first attempt. Not checked on the first: the step was, and a page someone passes on goes out anyway.
+    if (delivery.runId && delivery.attempts > 1 && (await runHeld(delivery.runId))) {
+      return void (await db.update(onCallDeliveries).set({ attempts: delivery.attempts - 1, retryAt: sql`now() + interval '1 minute'` }).where(and(eq(onCallDeliveries.id, delivery.id), eq(onCallDeliveries.status, "pending"))));
+    }
     // Past the last attempt when earlier ones never finished (the app died each time).
     if (lastResort || delivery.attempts <= MAX_ATTEMPTS) {
       outcome = await sendDelivery(delivery);

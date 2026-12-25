@@ -26,7 +26,7 @@ import { session, verification } from "@/db/schema";
 import { revokeUserApiCredentials } from "@/lib/security/password-reset-cleanup";
 import { DELETE, POST, PUT } from "./route";
 // The deletion transaction locks the user's memberships, then checks for sole ownership again.
-const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [] }) }) }) });
+const noMemberships = () => ({ from: () => ({ where: () => ({ orderBy: () => ({ for: async () => [] }) }), innerJoin: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ for: async () => [] }) }) }) }) });
 beforeEach(() => {
   jest.clearAllMocks();
   (readOrgPendingOn as jest.Mock).mockResolvedValue(true); // organizations this request scheduled are still pending

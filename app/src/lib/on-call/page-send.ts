@@ -5,7 +5,6 @@ import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } 
 import { onCallOverrides, onCallRuns, onCallSchedules, projects, sreIncidents, sreServices, user } from "@/db/schema";
 import { renderIncidentUpdateEmail, renderOnCallNoticeEmail, type RenderedEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
-import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { safeText } from "@/lib/mcp/redact";
 import { buildHandledMessage, buildOnCallNotice, buildPushMessage, type AlertContent } from "@/lib/mobile/push-copy";
 import { listPage, phonesOf, sendToPhones, type Phone } from "@/lib/mobile/push-page";
@@ -17,6 +16,7 @@ import { db } from "@/utils/db";
 
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
+import { pagingHeld } from "./held";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { runStillNeeded } from "./still-needed";
@@ -124,10 +124,10 @@ async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: s
   return sent ? "sent" : "failed";
 }
 
-/** The same page once more. Maintenance that began meanwhile keeps the phone quiet. */
+/** The same page once more. Maintenance that began meanwhile, or checks switched off, keep the phone quiet. */
 export async function ringAgain(delivery: Delivery): Promise<void> {
   const [run] = await db.select({ incidentId: onCallRuns.incidentId }).from(onCallRuns).where(eq(onCallRuns.id, delivery.runId!)).limit(1);
-  if (run && !(await isIncidentFullyInMaintenance(run.incidentId, new Date()))) await sendDelivery(delivery);
+  if (run && !(await pagingHeld(run.incidentId, new Date()))) await sendDelivery(delivery);
 }
 
 /** Tells the phones of someone who was paged who has the incident now, without a sound. */

@@ -658,6 +658,25 @@ describe("maintenance", () => {
     expect(sentTo()).toEqual(["you"]);
   });
 
+  it("does not retry a page once maintenance has begun, and sends it afterwards", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, false);
+    mockSend.mockRejectedValueOnce(new Error("mail server away"));
+    await onCallTick();
+    mockSend.mockClear();
+    await client`UPDATE monitors SET status = 'paused'`;
+    const due = () => client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+    await due();
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    expect((await client`SELECT attempts, status FROM on_call_deliveries`)[0]).toMatchObject({ attempts: 1, status: "pending" });
+    await client`UPDATE monitors SET status = 'down'`;
+    await due();
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it("holds the page while the check behind it is paused, and pages once it is on again", async () => {
     await policy([user(people.you)]);
     await failing(await incident(), false);
