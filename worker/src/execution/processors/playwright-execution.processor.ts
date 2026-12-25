@@ -363,6 +363,8 @@ export class PlaywrightExecutionProcessor
             durationSeconds.toString(),
             errorDetails,
             transaction,
+            undefined,
+            endTime,
           );
         await this.persistWithRetry(runId, () =>
           job.data.organizationId
@@ -707,6 +709,7 @@ export class PlaywrightExecutionProcessor
                     hasReport,
                   }
                 : undefined,
+              endTime,
             ),
         ),
       );

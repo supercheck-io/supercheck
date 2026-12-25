@@ -32,6 +32,29 @@ describe('blocked runs', () => {
   });
 });
 
+describe('a result whose save had to wait', () => {
+  it('is dated when the run ended', async () => {
+    const set = jest.fn((_data: Record<string, unknown>) => ({
+      where: async () => undefined,
+    }));
+    const service = new DbService(
+      { update: () => ({ set }) } as never,
+      {} as never,
+    );
+    const ended = new Date('2026-01-01T00:00:00Z');
+    await service.updateRunStatus(
+      'run-id',
+      'passed',
+      '1s',
+      undefined,
+      undefined,
+      undefined,
+      ended,
+    );
+    expect(set.mock.calls[0][0].completedAt).toBe(ended);
+  });
+});
+
 describe('error details', () => {
   it('replace NUL characters, so a test error that holds one still saves the final status', async () => {
     const set = jest.fn((_data: Record<string, unknown>) => ({
