@@ -260,6 +260,8 @@ export function JobProvider({ children }: { children: React.ReactNode }) {
       const status = String(payload.status).toLowerCase();
 
       if (status === "running") {
+        // A run started by a schedule, a trigger or another tab appears in open run lists without a reload.
+        if (payload.hasJobId === true) queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
         const current = activeRunsRef.current[jobId];
 
         if (current && current.runId === runId) {

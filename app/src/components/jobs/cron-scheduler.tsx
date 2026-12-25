@@ -2,6 +2,8 @@
 
 import React, { useEffect, useRef } from "react";
 import { Cron, OnError } from "react-js-cron";
+import { ConfigProvider, theme as antdTheme } from "antd";
+import { useTheme } from "next-themes";
 import "react-js-cron/dist/styles.css"; // Import base styles
 import { Input } from "@/components/ui/input"; // Import shadcn Input
 import { Button } from "@/components/ui/button"; // Import shadcn Button
@@ -18,6 +20,14 @@ interface CronSchedulerProps {
 // Default cron expression when user enables scheduling
 const DEFAULT_CRON = "0 0 * * 0"; // Weekly on Sunday at midnight UTC
 
+const SELECT_NAMES = {
+  "select-period": "Repeat every",
+  "custom-select-months": "Months",
+  "custom-select-month-days": "Days of the month",
+  "custom-select-week-days": "Days of the week",
+  "custom-select-hours": "Hours (UTC)",
+};
+
 const CronScheduler: React.FC<CronSchedulerProps> = ({
   value,
   onChange,
@@ -26,10 +36,27 @@ const CronScheduler: React.FC<CronSchedulerProps> = ({
   readOnly = false,
 }) => {
   const originalConsoleWarn = useRef<typeof console.warn>(console.warn);
+  const { resolvedTheme } = useTheme();
+  const containerRef = useRef<HTMLDivElement>(null);
 
   // Whether to show the scheduler is simply derived from whether there's a value
   // No need for separate state since handleEnableScheduling immediately sets a default value
   const isSchedulerVisible = !!value;
+
+  // The library cannot name its selects, and it adds and removes them itself as the period changes.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const nameSelects = () => {
+      for (const [testId, name] of Object.entries(SELECT_NAMES)) {
+        container.querySelector(`[data-testid="${testId}"] input`)?.setAttribute("aria-label", name);
+      }
+    };
+    nameSelects();
+    const observer = new MutationObserver(nameSelects);
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [isSchedulerVisible]);
 
   useEffect(() => {
     // Store original console.warn
@@ -99,30 +126,33 @@ const CronScheduler: React.FC<CronSchedulerProps> = ({
   }
 
   return (
-    <div className="cron-widget-container space-y-2"> 
+    <div ref={containerRef} className="cron-widget-container space-y-2"> 
       {/* The Cron component for visual editing */}
-      <Cron
-        value={value || DEFAULT_CRON}
-        setValue={onChange}
-        leadingZero // Use leading zeros for hours/minutes (e.g., 01 instead of 1)
-        clearButton={false} // Hide the default clear button if desired
-        shortcuts={false} // Disable shortcuts like @daily if not needed
-        clockFormat="24-hour-clock" // Set 24-hour format
-        disabled={disabled}
-        readOnly={readOnly}
-        onError={onError} // Pass the error handler
-        // Only allow hourly and larger periods (no minutes)
-        allowedPeriods={['year', 'month', 'week', 'day', 'hour']}
-        // Remove 'minutes' from dropdowns to prevent minute-level scheduling
-        allowedDropdowns={['period', 'months', 'month-days', 'week-days', 'hours']}
-        // Set default period to week for weekly scheduling
-        defaultPeriod="week"
-      />
+      <ConfigProvider theme={{ algorithm: resolvedTheme === "dark" ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm }}>
+        <Cron
+          value={value || DEFAULT_CRON}
+          setValue={onChange}
+          leadingZero // Use leading zeros for hours/minutes (e.g., 01 instead of 1)
+          clearButton={false} // Hide the default clear button if desired
+          shortcuts={false} // Disable shortcuts like @daily if not needed
+          clockFormat="24-hour-clock" // Set 24-hour format
+          disabled={disabled}
+          readOnly={readOnly}
+          onError={onError} // Pass the error handler
+          // Only allow hourly and larger periods (no minutes)
+          allowedPeriods={['year', 'month', 'week', 'day', 'hour']}
+          // Remove 'minutes' from dropdowns to prevent minute-level scheduling
+          allowedDropdowns={['period', 'months', 'month-days', 'week-days', 'hours']}
+          // Set default period to week for weekly scheduling
+          defaultPeriod="week"
+        />
+      </ConfigProvider>
       
       {/* Read-only input to display the generated cron string */}
       <div className="flex items-center space-x-2">
         <Input 
           readOnly 
+          aria-label="Cron expression"
           value={value} 
           placeholder="Cron schedule will appear here..." 
           className="flex-grow"
