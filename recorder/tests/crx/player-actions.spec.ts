@@ -160,4 +160,12 @@ test('should answer dialogs as the edited test does', async ({ page, recorderPag
   await recorderPage.getByTitle('Resume (F8)').click();
 
   await expect(page.getByRole('button')).toHaveText(['Deleted', 'Ada', 'Stayed']);
+
+  // The first of two handlers answers, and one that computes its answer stops Resume.
+  await editCode(recorderPage, (await getCode(recorderPage))
+      .replace(`  page.once('dialog'`, `  page.once('dialog', dialog => dialog.dismiss());\n  page.once('dialog'`)
+      .replace(prompted, `dialog.accept(dialog.message() + '!')`));
+  await recorderPage.getByTitle('Resume (F8)').click();
+  await expect(recorderPage.locator('.source-line-error-widget')).toContainText('Resume cannot run this dialog handler');
+  await expect(page.getByRole('button')).toHaveText(['Kept', 'Rename', 'Leave']);
 });

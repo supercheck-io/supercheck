@@ -36,6 +36,20 @@ test('accepts an edited dialog handler', () => {
   expect(prompted[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '', accept: { promptText: `It's me` } }]);
 });
 
+test('keeps a dialog handler that decides or computes its answer, and marks it for Resume', () => {
+  for (const answer of [
+    'dialog.accept(`user-${Date.now()}@x.io`)',
+    `dialog.accept(dialog.defaultValue() + '-1')`,
+    `dialog.accept(process.env.NAME)`,
+    `(dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss())`,
+  ]) {
+    const [{ actions }] = parse(recorded.replace('dialog.dismiss()', answer));
+    expect(actions[2].action.signals, answer).toEqual([{ name: 'dialog', dialogAlias: '', accept: { unsupported: true } }]);
+  }
+  const [{ actions }] = parse(recorded.replace('dialog.dismiss()', 'dialog.accept(` two `)'));
+  expect(actions[2].action.signals).toEqual([{ name: 'dialog', dialogAlias: '', accept: { promptText: ' two ' } }]);
+});
+
 test('rejects events of a tab the test does not have', () => {
   const click = `await page.getByRole('button').click();`;
   expect(() => parse(source(`page1.once('dialog', dialog => dialog.accept());\n${click}`))).toThrow('Invalid action expression');

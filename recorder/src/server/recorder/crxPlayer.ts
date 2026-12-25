@@ -252,10 +252,12 @@ export default class CrxPlayer extends EventEmitter {
       return await innerPerformAction(null, actionInContext, () => Promise.reject(new Error(`Resume cannot replay steps in a tab opened by the page (${pageAlias})`)));
     const mainFrame = page.mainFrame();
 
-    for (const signal of action.signals) {
-      if (signal.name === 'dialog' && signal.accept)
-        this._acceptNextDialog(page, signal.accept.promptText);
-    }
+    // With several handlers the first one answers, as in the test.
+    const answer = action.signals.find(signal => signal.name === 'dialog')?.accept;
+    if (answer?.unsupported)
+      return await innerPerformAction(mainFrame, actionInContext, () => Promise.reject(new Error('Resume cannot run this dialog handler. Use a plain dialog.accept() or dialog.dismiss().')));
+    if (answer)
+      this._acceptNextDialog(page, answer.promptText);
 
     if (action.name === 'navigate')
       return await innerPerformAction(mainFrame, actionInContext, callMetadata => mainFrame.goto(callMetadata, action.url, { timeout: kActionTimeout }));

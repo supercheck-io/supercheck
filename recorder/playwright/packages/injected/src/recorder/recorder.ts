@@ -254,8 +254,9 @@ class RecordActionTool implements RecorderTool {
         action,
         timeout: this._recorder.injectedScript.utils.builtins.setTimeout(() => this._commitPendingClickAction(), 200)
       };
-    } else if (event.detail > 2) {
-      // Quick clicks keep counting after the double-click, each of these is one more.
+    } else if (event.detail > 2 && !isTextField(this._recorder.deepEventTarget(event))) {
+      // Quick clicks keep counting after the double-click, each of these is one more. In a text field they select text,
+      // and one more click would clear what the double-click selected.
       this._performAction(action);
     }
   }
@@ -1501,6 +1502,11 @@ type HighlightModel = {
 type HighlightModelWithSelector = HighlightModel & {
   selector: string;
 };
+
+function isTextField(target: HTMLElement): boolean {
+  return target.isContentEditable || target.nodeName === 'TEXTAREA' ||
+    (target.nodeName === 'INPUT' && !['button', 'submit', 'reset', 'image'].includes((target as HTMLInputElement).type));
+}
 
 function asCheckbox(node: Node | null): HTMLInputElement | null {
   if (!node || node.nodeName !== 'INPUT')

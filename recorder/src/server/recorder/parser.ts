@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Action, ActionInContext, AssertAction, AssertCheckedAction, Signal } from '@recorder/actions';
+import type { Action, ActionInContext, AssertAction, AssertCheckedAction, DialogSignal, Signal } from '@recorder/actions';
 import * as acorn from 'acorn';
 import type { AwaitExpression, Expression, ExpressionStatement } from 'acorn';
 import * as walk from 'acorn-walk';
@@ -102,6 +102,38 @@ function parseSignal(line: string, pages: Set<string>): Signal | undefined {
   const [, dialogPage] = dialogHandlerRegex.exec(line) ?? [];
   if (pages.has(dialogPage))
     return { name: 'dialog', dialogAlias: '' };
+}
+
+// What Resume answers in place of the handler: Cancel (undefined), or OK with a plain text.
+// Only the test itself can run a handler that decides or computes something.
+function parseDialogAnswer(handler: acorn.Node): DialogSignal['accept'] {
+  const answers: acorn.CallExpression[] = [];
+  let decides = false;
+  const decision = () => { decides = true; };
+  walk.simple(handler, {
+    CallExpression(call) {
+      if (call.callee.type === 'MemberExpression' && call.callee.property.type === 'Identifier' && ['accept', 'dismiss'].includes(call.callee.property.name))
+        answers.push(call);
+    },
+    IfStatement: decision,
+    ConditionalExpression: decision,
+    LogicalExpression: decision,
+    SwitchStatement: decision,
+  });
+
+  const accept = answers.find(({ callee }) => ((callee as acorn.MemberExpression).property as acorn.Identifier).name === 'accept');
+  if (!accept)
+    return undefined;
+  const [text] = accept.arguments;
+  if (decides || answers.length > 1)
+    return { unsupported: true };
+  if (!text)
+    return {};
+  if (text.type === 'Literal' && typeof text.value === 'string')
+    return { promptText: text.value };
+  if (text.type === 'TemplateLiteral' && !text.expressions.length)
+    return { promptText: text.quasis[0].value.cooked ?? '' };
+  return { unsupported: true };
 }
 
 function parseShortcut(shortcut: string) {
@@ -442,14 +474,8 @@ export function parse(code: string, file: string = 'playwright-test') {
           continue;
         const signal = parseSignal(text, pages);
         if (signal) {
-          if (signal.name === 'dialog') {
-            walk.simple(stmt, {
-              CallExpression({ callee, arguments: args }) {
-                if (callee.type === 'MemberExpression' && callee.property.type === 'Identifier' && callee.property.name === 'accept')
-                  signal.accept = { promptText: args.length ? argsParser(args[0]) : undefined };
-              },
-            });
-          }
+          if (signal.name === 'dialog')
+            signal.accept = parseDialogAnswer(stmt);
           signals.push(signal);
           continue;
         }
