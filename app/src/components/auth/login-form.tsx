@@ -187,7 +187,7 @@ export function LoginForm({
               <>
                 <SocialAuthButtons
                   callbackUrl={inviteToken ? `/invite/${inviteToken}` : (nextPath ?? "/")}
-                  newUserCallbackUrl={attributionPath ?? undefined}
+                  newUserCallbackUrl={attributionPath ?? (inviteToken || nextPath ? undefined : "/setup")}
                   disabled={isLoading}
                 />
 

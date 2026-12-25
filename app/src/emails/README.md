@@ -107,8 +107,9 @@ try. Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
 **Choice** (`setup_email_choices`). UK and EU rules ask for a chance to say no both when someone signs up and in every
 email. So the first setup page of a new Cloud account (`components/setup/welcome.tsx`) has an unticked "Don't email me
 setup reminders or tips" box, for everyone because we do not store where people are. The answer is saved with either
-button. No row means the person was never asked (an invited member, an account from before the box, or someone who left
-that page), and they get neither the setup reminder nor the Playwright tip. An admin impersonating them cannot answer.
+button. New GitHub and Google accounts are sent to that page (`components/auth/login-form.tsx`), unless their link
+continues somewhere else, such as a device approval. No row means the person was never asked (an invited member, an
+account from before the box, or someone who did not reach or finish that page), and they get neither the setup reminder nor the Playwright tip. An admin impersonating them cannot answer.
 
 Both emails also have a signed link to `/email/unsubscribe/<token>` and one-click `List-Unsubscribe` headers
 (`/api/email/unsubscribe/<token>`); opening the page changes nothing. A no is never turned back into a yes. Replies go

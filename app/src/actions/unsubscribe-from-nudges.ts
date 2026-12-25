@@ -1,5 +1,6 @@
 "use server";
 
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { verifyEmailOptOutToken } from "@/lib/subscriber-tokens";
 import { UNSUBSCRIBE_WINDOW_SECONDS, withinUnsubscribeLimit } from "@/lib/unsubscribe-rate-limit";
@@ -13,7 +14,7 @@ export async function unsubscribeFromNudges(token: string) {
     await saveSetupEmailChoice(userId, false);
     return { success: true };
   } catch (error) {
-    console.error("Error turning off setup emails:", error);
+    console.error("Error turning off setup emails:", safeErrorFields(error));
     return { success: false, unavailable: true };
   }
 }

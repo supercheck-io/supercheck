@@ -6,6 +6,7 @@ import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/s
 import { rateLimitResponse, readJsonBody, rejectBearer, sessionUserId } from "@/lib/setup/route-guard";
 import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { getUserPreferences, setUserPersona } from "@/lib/setup/setup-state";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
 const bodySchema = z.object({
@@ -56,7 +57,7 @@ export async function PUT(request: NextRequest) {
     }
     return NextResponse.json(await setUserPersona(userId, persona));
   } catch (error) {
-    console.error("Error saving user preferences:", error);
+    console.error("Error saving user preferences:", safeErrorFields(error));
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
