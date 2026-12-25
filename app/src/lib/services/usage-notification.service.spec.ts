@@ -35,11 +35,10 @@ jest.mock("drizzle-orm", () => ({
   inArray: jest.fn((field, values) => ({ op: "inArray", field, values })),
 }));
 
+const mockSendEmail = jest.fn().mockResolvedValue({ success: true });
 jest.mock("@/lib/email-service", () => ({
   EmailService: {
-    getInstance: jest.fn(() => ({
-      sendEmail: jest.fn().mockResolvedValue({ success: true }),
-    })),
+    getInstance: jest.fn(() => ({ sendEmail: (...args: unknown[]) => mockSendEmail(...args) })),
   },
 }));
 
@@ -393,4 +392,39 @@ describe("UsageNotificationService", () => {
     expect(polarUsageService.getUsageMetrics).toHaveBeenCalledWith("org_123");
   });
 
+  describe("included usage notices", () => {
+    const usageAt = async (percentage: number, off: Record<string, false> = {}) => {
+      withSettings({ enableSpendingLimit: false, notifyAt50Percent: true, notifyAt100Percent: true, ...off });
+      (polarUsageService.getUsageMetrics as jest.Mock).mockResolvedValue({
+        ...(await (polarUsageService.getUsageMetrics as jest.Mock)()),
+        playwrightMinutes: { used: percentage, included: 100, percentage },
+      });
+      await usageNotificationService.checkAndNotify("org_123");
+      return (billingSettingsService.markNotificationSent as jest.Mock).mock.calls.map(([, key, resource]) => [key, resource]);
+    };
+
+    it.each([
+      [49, []], [50, ["50"]], [79, ["50"]], [80, ["80"]], [89, ["80"]], [90, ["90"]], [99, ["90"]], [100, ["100"]], [140, ["100"]],
+    ])("at %i%% records %j and sends that many emails", async (percentage, keys) => {
+      expect(await usageAt(percentage)).toEqual(keys.map((key) => [key, "playwright"]));
+      expect(mockSendEmail).toHaveBeenCalledTimes(keys.length);
+    });
+
+    it.each([
+      [50, { notifyAt50Percent: false }, []],
+      [90, { notifyAt90Percent: false }, ["80"]],
+      [90, { notifyAt50Percent: false, notifyAt80Percent: false, notifyAt90Percent: false }, []],
+    ] as const)("at %i%% with %j records %j", async (percentage, off, keys) => {
+      expect(await usageAt(percentage, off)).toEqual(keys.map((key) => [key, "playwright"]));
+      expect(mockSendEmail).toHaveBeenCalledTimes(keys.length);
+    });
+
+    it("sends and stores nothing when this period's notice already went out", async () => {
+      (billingSettingsService.hasNotificationBeenSent as jest.Mock).mockResolvedValue(true);
+      expect(await usageAt(90)).toEqual([]);
+      expect(billingSettingsService.hasNotificationBeenSent).toHaveBeenCalledWith("org_123", "90", "playwright");
+      expect(mockSendEmail).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+  });
 });

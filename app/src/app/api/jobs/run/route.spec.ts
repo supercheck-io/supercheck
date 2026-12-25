@@ -60,6 +60,8 @@ jest.mock("@/lib/execution-rate-limiter", () => ({ checkExecutionRateLimit: jest
 
 import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
+import { getExecutionPolicy } from "@/lib/execution/execution-policy";
+import { polarUsageService } from "@/lib/services/polar-usage.service";
 import { db } from "@/utils/db";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -92,6 +94,23 @@ describe("POST /api/jobs/run", () => {
     );
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Job not found" });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(addJobToQueue).not.toHaveBeenCalled();
+  });
+
+  it("answers 402 and stores no run once a paid organization reached its spending limit", async () => {
+    jest.clearAllMocks();
+    tables.jobs = [{ organizationId: "org-1", projectId: "p1", jobType: "playwright", name: "J" }];
+    tables.jobTests = [{ id: "saved-test" }];
+    tables.tests = [{ id: "saved-test", title: "Saved", script: "saved-script", type: "browser" }];
+    jest.mocked(getExecutionPolicy).mockResolvedValueOnce({ tier: "paid" } as never);
+    jest.mocked(polarUsageService.shouldBlockUsage).mockResolvedValueOnce({ blocked: true, reason: "Monthly spending limit of $70.00 reached." });
+    const res = await POST(
+      new NextRequest("http://localhost/api/jobs/run", { method: "POST", body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "saved-test" }] }) }),
+    );
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "BILLING_BLOCKED", blocked: true });
+    expect(polarUsageService.shouldBlockUsage).toHaveBeenCalledWith("org-1");
     expect(db.insert).not.toHaveBeenCalled();
     expect(addJobToQueue).not.toHaveBeenCalled();
   });
