@@ -1,7 +1,6 @@
 "use server";
 
-import { sql } from "drizzle-orm";
-import { db } from "@/utils/db";
+import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { verifyEmailOptOutToken } from "@/lib/subscriber-tokens";
 import { UNSUBSCRIBE_WINDOW_SECONDS, withinUnsubscribeLimit } from "@/lib/unsubscribe-rate-limit";
 
@@ -11,8 +10,7 @@ export async function unsubscribeFromNudges(token: string) {
     if (!(await withinUnsubscribeLimit("email-opt-out"))) return { success: false, rateLimited: true, retryAfter: UNSUBSCRIBE_WINDOW_SECONDS };
     const userId = verifyEmailOptOutToken(token);
     if (!userId) return { success: false };
-    // INSERT ... SELECT: a deleted account is a no-op, not a foreign key error.
-    await db.execute(sql`INSERT INTO email_opt_outs (user_id) SELECT id FROM "user" WHERE id = ${userId} ON CONFLICT DO NOTHING`);
+    await saveSetupEmailChoice(userId, false);
     return { success: true };
   } catch (error) {
     console.error("Error turning off setup emails:", error);

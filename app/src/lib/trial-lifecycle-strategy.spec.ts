@@ -155,8 +155,8 @@ it("sends setup reminders after the trial reminders, reports them only when on, 
   mockEndExpiredTrials.mockResolvedValue({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 });
   mockSendSetupNudges.mockResolvedValueOnce(null);
   expect((await strategy().execute()).details).not.toHaveProperty("setupNudges");
-  mockSendSetupNudges.mockResolvedValueOnce({ setupNudge: { sent: 1 } });
-  await expect(strategy().execute()).resolves.toMatchObject({ details: { setupNudges: { setupNudge: { sent: 1 } } } });
+  mockSendSetupNudges.mockResolvedValueOnce({ sent: 1 });
+  await expect(strategy().execute()).resolves.toMatchObject({ details: { setupNudges: { sent: 1 } } });
   expect(mockSendTrialReminders.mock.invocationCallOrder[0]).toBeLessThan(mockSendSetupNudges.mock.invocationCallOrder[0]);
   mockSendSetupNudges.mockRejectedValueOnce(new Error("db down"));
   const failed = await strategy().execute();

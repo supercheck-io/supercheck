@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 import { user } from "./auth";
 import { organization } from "./organization";
@@ -30,8 +30,12 @@ export const lifecycleEmails = pgTable(
   ],
 );
 
-/** People who opted out of setup reminders and tips; emails about the account still go out. */
-export const emailOptOuts = pgTable("email_opt_outs", {
+/**
+ * Each person's answer to setup reminders and tips, asked on the first setup page and changed by an unsubscribe link.
+ * No row means they were never asked, so they get neither. Emails about the account do not depend on it.
+ */
+export const setupEmailChoices = pgTable("setup_email_choices", {
   userId: uuid("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
-  optedOutAt: timestamp("opted_out_at", { withTimezone: true }).notNull().defaultNow(),
+  allowed: boolean("allowed").notNull(),
+  chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull().defaultNow(),
 });

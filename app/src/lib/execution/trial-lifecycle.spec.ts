@@ -512,7 +512,7 @@ describe("sendTrialReminders", () => {
   /** One due list per reminder kind (welcome, day3Tip, ending, ended, browser usage), then owners per organization. */
   function build(
     due: { welcome?: unknown[]; day3Tip?: unknown[]; ending?: unknown[]; ended?: unknown[]; browserHalf?: unknown[]; browserFull?: unknown[] },
-    owners: Array<{ email: string; role?: string }> = [{ email: "owner@example.com" }],
+    owners: Array<{ email: string; role?: string; allowsTips?: boolean }> = [{ email: "owner@example.com", allowsTips: true }],
   ) {
     const sets: Array<Record<string, unknown>> = [];
     const lists = [due.welcome ?? [], due.day3Tip ?? [], due.ending ?? [], due.ended ?? [], due.browserHalf ?? [], due.browserFull ?? []];

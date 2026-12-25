@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { IconChip, type IconTone } from "@/components/ui/icon-chip";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -97,6 +98,9 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
   const { isSelfHosted, isFetched: configLoaded } = useAppConfig();
   const [heardAbout, setHeardAbout] = useState("");
+  const [noSetupEmails, setNoSetupEmails] = useState(false);
+  // UK and EU rules: a chance to say no when signing up. Only a new Cloud account starts a trial and gets these emails.
+  const asksSetupEmails = mode === "creator" && configLoaded && !isSelfHosted;
   const save = useSavePersona();
   const saveAttribution = useSaveAttribution();
   // The campaign tags of the signup link arrive in the page query (/setup?utm_source=...); send them once.
@@ -126,7 +130,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
       saveAttribution.mutate({ heardAbout });
       track("heard_about_answered", { answer: heardAbout });
     }
-    save.mutate(value, {
+    save.mutate({ persona: value, ...(asksSetupEmails ? { setupEmails: !noSetupEmails } : {}) }, {
       onSuccess: () => {
         onDone();
       },
@@ -210,6 +214,24 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
               ))}
             </SelectContent>
           </Select>
+        </div>
+      )}
+
+      {asksSetupEmails && (
+        <div className="flex items-start gap-2">
+          <Checkbox
+            id="no-setup-emails"
+            className="mt-0.5 border-muted-foreground"
+            checked={noSetupEmails}
+            onCheckedChange={(checked) => setNoSetupEmails(checked === true)}
+            aria-describedby="no-setup-emails-help"
+          />
+          <div className="space-y-1">
+            <Label htmlFor="no-setup-emails">Don&apos;t email me setup reminders or tips</Label>
+            <p id="no-setup-emails-help" className="text-xs text-muted-foreground">
+              We may send you one or two during your free trial. Each one has an unsubscribe link.
+            </p>
+          </div>
         </div>
       )}
 

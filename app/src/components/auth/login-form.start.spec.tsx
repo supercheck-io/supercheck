@@ -31,7 +31,7 @@ describe("LoginForm on Cloud", () => {
 
   it.each([true, false])("tells new accounts about setup reminders (startTrial: %s)", (startTrial) => {
     render(<LoginForm {...base} startTrial={startTrial} />);
-    expect(screen.getByText(/we may email you setup reminders\. You can unsubscribe at any time\./)).toBeInTheDocument();
+    expect(screen.getByText(/we may email you setup reminders or tips\. You can say no during setup or unsubscribe at any time\./)).toBeInTheDocument();
   });
 
   it("leaves the reminder line out for an invitation, which starts no trial", () => {

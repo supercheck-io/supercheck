@@ -133,7 +133,7 @@ export function LoginForm({
       footer={
         shouldShowLegalFooter ? (
           // New Cloud accounts are created here, through GitHub or Google. An invited person starts no trial.
-          <AuthLegal>{!inviteData && " During a free trial we may email you setup reminders. You can unsubscribe at any time."}</AuthLegal>
+          <AuthLegal>{!inviteData && " During a free trial we may email you setup reminders or tips. You can say no during setup or unsubscribe at any time."}</AuthLegal>
         ) : undefined
       }
     >

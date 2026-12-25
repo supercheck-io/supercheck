@@ -1,5 +1,5 @@
 {
-  "id": "f930b813-f0f4-4f68-9384-6299ca0af8ac",
+  "id": "99f297ea-dd61-4c5a-b739-436194ef3986",
   "prevId": "30d12d57-fe46-4ae0-a7a1-68b0442b9642",
   "version": "7",
   "dialect": "postgresql",
@@ -25122,46 +25122,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.email_opt_outs": {
-      "name": "email_opt_outs",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "opted_out_at": {
-          "name": "opted_out_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "email_opt_outs_user_id_user_id_fk": {
-          "name": "email_opt_outs_user_id_user_id_fk",
-          "tableFrom": "email_opt_outs",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.lifecycle_emails": {
       "name": "lifecycle_emails",
       "schema": "",
@@ -25293,6 +25253,52 @@
           "value": "\"lifecycle_emails\".\"status\" IN ('claimed', 'sent', 'skipped', 'failed')"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.setup_email_choices": {
+      "name": "setup_email_choices",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "allowed": {
+          "name": "allowed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "chosen_at": {
+          "name": "chosen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "setup_email_choices_user_id_user_id_fk": {
+          "name": "setup_email_choices_user_id_user_id_fk",
+          "tableFrom": "setup_email_choices",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },

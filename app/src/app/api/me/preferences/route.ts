@@ -1,12 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { USER_PERSONAS } from "@/db/schema/project-setup";
+import { isImpersonatedSession } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { rateLimitResponse, readJsonBody, rejectBearer, sessionUserId } from "@/lib/setup/route-guard";
+import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { getUserPreferences, setUserPersona } from "@/lib/setup/setup-state";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 
-const bodySchema = z.object({ persona: z.enum(USER_PERSONAS).nullable() }).strict();
+const bodySchema = z.object({
+  persona: z.enum(USER_PERSONAS).nullable(),
+  /** The answer to setup reminders and tips; only sent where the question was shown. */
+  setupEmails: z.boolean().optional(),
+}).strict();
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,8 +43,12 @@ export async function PUT(request: NextRequest) {
     const raw = await readJsonBody(request);
     if (raw instanceof NextResponse) return raw;
     const parsed = bodySchema.safeParse(raw.body);
-    if (!parsed.success) return NextResponse.json({ error: "Invalid persona" }, { status: 400 });
-    return NextResponse.json(await setUserPersona(userId, parsed.data.persona));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid preferences" }, { status: 400 });
+    const { persona, setupEmails } = parsed.data;
+    // First, because saving the persona marks the question as answered and it is not shown again. Only the person
+    // can agree to emails, not an admin who is impersonating them.
+    if (setupEmails !== undefined && !(await isImpersonatedSession())) await saveSetupEmailChoice(userId, setupEmails);
+    return NextResponse.json(await setUserPersona(userId, persona));
   } catch (error) {
     console.error("Error saving user preferences:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

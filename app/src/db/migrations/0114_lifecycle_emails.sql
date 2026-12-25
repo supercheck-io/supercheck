@@ -1,8 +1,3 @@
-CREATE TABLE "email_opt_outs" (
-	"user_id" uuid PRIMARY KEY NOT NULL,
-	"opted_out_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE "lifecycle_emails" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"user_id" uuid NOT NULL,
@@ -18,7 +13,13 @@ CREATE TABLE "lifecycle_emails" (
 	CONSTRAINT "lifecycle_emails_status_check" CHECK ("lifecycle_emails"."status" IN ('claimed', 'sent', 'skipped', 'failed'))
 );
 --> statement-breakpoint
-ALTER TABLE "email_opt_outs" ADD CONSTRAINT "email_opt_outs_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE TABLE "setup_email_choices" (
+	"user_id" uuid PRIMARY KEY NOT NULL,
+	"allowed" boolean NOT NULL,
+	"chosen_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 ALTER TABLE "lifecycle_emails" ADD CONSTRAINT "lifecycle_emails_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "lifecycle_emails" ADD CONSTRAINT "lifecycle_emails_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "public"."organization"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "setup_email_choices" ADD CONSTRAINT "setup_email_choices_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "lifecycle_emails_organization_idx" ON "lifecycle_emails" USING btree ("organization_id");

@@ -121,12 +121,12 @@ export function useUserPreferences() {
 export function useSavePersona() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (persona: UserPersona | null) =>
+    mutationFn: async (body: { persona: UserPersona | null; setupEmails?: boolean }) =>
       readJson<UserPreferencesDto>(
         await fetch("/api/me/preferences", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ persona }),
+          body: JSON.stringify(body),
         }),
       ),
     onSuccess: (data) => queryClient.setQueryData(USER_PREFERENCES_QUERY_KEY, data),

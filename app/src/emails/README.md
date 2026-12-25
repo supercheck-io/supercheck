@@ -31,7 +31,7 @@ dependency on the app being up.
 |---|---|---|
 | `password-reset`, `email-verification`, `organization-invitation`, `test-email` | user | app |
 | `usage-notification`, `trial-notification` | org owners | app |
-| `setup-nudge` (setup reminder and setup question) | owners of a trial with nothing set up | app |
+| `setup-nudge` (setup reminder) | owners of a trial with nothing set up | app |
 | `status-page-verification`, `status-page-welcome` (sent once a subscriber verifies), `incident-notification` | public status-page subscribers | app |
 | `incident-update` | team (incident created/assigned/acknowledged/AI finding/resolved/recovered/reopened) | app (`renderIncidentUpdateEmail`) |
 | `monitor-alert` (also used for job failure/success/timeout) | alert recipients | worker |
@@ -44,8 +44,7 @@ Job and monitor alerts share one field builder in the worker (`buildEmailFields`
 Every email follows the same rules (`transactional-checklist.spec.tsx` checks them):
 
 - a specific preheader, `lang` set, and a plain-text part (`PLAIN_TEXT_RENDER_OPTIONS`);
-- one primary `EmailButton` that opens the resource (incident, monitor, run, invitation...), other links as text
-  (the setup question has none: it asks for a reply);
+- one primary `EmailButton` that opens the resource (incident, monitor, run, invitation...), other links as text;
 - absolute links built from `emailAppUrl()` (never a relative or `undefined/...` link);
 - timestamps with an explicit zone (`formatEmailTime`, or the status page's own zone);
 - a `reason` line saying why it was sent, and a manage link where one exists;
@@ -71,7 +70,7 @@ deletion pending. Times are measured from the trial start.
 | Email | When | Also needs | Button |
 |---|---|---|---|
 | Welcome (`welcome`) | first 2 days | | `/setup` |
-| Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, and no synthetic monitor | synthetic monitor docs |
+| Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, no synthetic monitor, and a yes to setup emails (see **Choice** below) | synthetic monitor docs |
 | Trial ending (`ending`) | last 3 days | | plan page; `/setup` with nothing set up |
 | Trial ended (`ended`) | after expiry, once resources are paused | | plan page; with nothing set up it asks for a reply |
 | Half of browser minutes used (`browserHalf`) | while the trial runs | 50% used, not all | plan page |
@@ -90,38 +89,38 @@ after the trial emails, so `TRIAL_LIFECYCLE_ENABLED=false` stops them too. The t
 | Email | When | Also needs | Button |
 |---|---|---|---|
 | Setup reminder (`setupNudge`) | 48 to 96 hours | | `/setup` |
-| Setup question (`setupQuestion`), signed by the founder, replies go to support | day 7 to day 10 | the reminder was sent 3 days or more before | none |
 
 **Who.** Every verified organization owner of a running trial with no monitor, status page, test or job in any
 project, or in any other organization they belong to (deleted monitors and jobs do not count). **Never:** an organization that pays or has paid or is being deleted; a banned or unverified
-user; a platform administrator; anyone who opted out. There is no separate list of test accounts, but addresses on
+user; a platform administrator; anyone who said no to setup emails or was never asked (see **Choice**). There is no separate list of test accounts, but addresses on
 a blocked domain (`SMTP_BLOCKED_RECIPIENT_DOMAINS`) are recorded as skipped. A missed window is not made up.
 
-**Limits.** At most one of each per person. A setup reminder is not sent within a day of another setup or trial
-email to the same person, and the tip is not sent within a day of a setup reminder; welcome, ending, ended and
-browser-minute emails are not held back. Each run sends at most 50 of each kind.
+**Limits.** At most one per person. It is not sent within a day of a trial email to the same person, and the tip is not sent within a day of a setup reminder; welcome, ending, ended and
+browser-minute emails are not held back. Each run sends at most 50.
 
 **Send record** (`lifecycle_emails`). A row is claimed, after re-checking the account, before the email goes out.
 `sent` and `skipped` are final. `failed` (the message certainly did not go out) is tried again, three times at
 most, inside the window. A row left at `claimed` (the process died, or the connection dropped mid-send) is never
 sent again. When the mail server itself fails, the run stops there and the next one carries on, without using up a
-try. Each run logs counts by kind and outcome, without addresses (`[SETUP_NUDGES]`).
+try. Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
 
-**Opt-out** (`email_opt_outs`). Every setup email has a signed link to `/email/unsubscribe/<token>` and one-click
-`List-Unsubscribe` headers (`/api/email/unsubscribe/<token>`); opening the page changes nothing. It stops the setup
-emails and the Playwright tip. Replies to these emails go to support. Trial ending, trial ended and browser-minute emails still go out. While setup
-reminders are on, the tip carries the same link and is held for a day after a setup reminder.
+**Choice** (`setup_email_choices`). UK and EU rules ask for a chance to say no both when someone signs up and in every
+email. So the first setup page of a new Cloud account (`components/setup/welcome.tsx`) has an unticked "Don't email me
+setup reminders or tips" box, for everyone because we do not store where people are. The answer is saved with either
+button. No row means the person was never asked (an invited member, an account from before the box, or someone who left
+that page), and they get neither the setup reminder nor the Playwright tip. An admin impersonating them cannot answer.
+
+Both emails also have a signed link to `/email/unsubscribe/<token>` and one-click `List-Unsubscribe` headers
+(`/api/email/unsubscribe/<token>`); opening the page changes nothing. A no is never turned back into a yes. Replies go
+to support. Welcome, trial ending, trial ended and browser-minute emails do not depend on the choice.
 
 **Before turning them on**
 
-1. A postal address in the setup email footer (none is set yet).
-2. The email provider has confirmed that setup reminders are allowed on the transactional account.
-3. SPF, DKIM and DMARC pass for app email.
-4. A decision for the UK and EU: whether a notice at signup is enough there, or new accounts need a way to opt out
-   at signup.
-5. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
-6. The app release with the notice on the sign-in page (`login-form.tsx`) and the privacy policy that describes these
-   emails are live. Set the start date after both, so that everyone who gets a reminder has seen the notice.
+1. The email provider has confirmed that setup reminders are allowed on the transactional account.
+2. SPF, DKIM and DMARC pass for app email.
+3. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
+4. The app release with the box above and the privacy policy that describes these emails are live. Set the start date
+   after both.
 
 To stop at any time, unset `LIFECYCLE_NUDGES_START_AT`.
 

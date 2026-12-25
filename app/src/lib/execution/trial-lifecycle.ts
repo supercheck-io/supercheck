@@ -1,12 +1,12 @@
 import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/visibility";
 import { and, asc, desc, eq, exists, gt, inArray, isNotNull, isNull, lte, ne, notExists, notInArray, or, sql } from "drizzle-orm";
 import {
-  emailOptOuts,
   executionEntitlements,
   jobs,
   member,
   monitors,
   organization,
+  setupEmailChoices,
   statusPages,
   tests,
   trialSuspensions,
@@ -14,7 +14,6 @@ import {
 } from "@/db/schema";
 import type { TrialNotificationKind } from "@/emails";
 import { db } from "@/utils/db";
-import { lifecycleNudgesStartAt } from "@/lib/feature-flags";
 import { hasPaidAccess } from "@/lib/execution/trial-limits";
 import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { HEARTBEAT_ANCHOR_ON_RESUME } from "@/lib/monitor-response";
@@ -508,7 +507,7 @@ export interface TrialReminderDelivery {
   /** No monitor, status page, test or job. */
   isEmpty: boolean;
   recipients: string[];
-  /** User ids by address, for the unsubscribe link of a tip; set only while setup reminders are on. */
+  /** Tip only: user ids by address, for each person's unsubscribe link. */
   optOutUserIds?: Record<string, string>;
 }
 
@@ -539,7 +538,7 @@ const REMINDER_COLUMN = {
 } as const;
 
 /** Trials that currently qualify for the reminder, never one already sent. */
-function reminderCondition(kind: TrialNotificationKind, now: Date, nudgesOn: boolean) {
+function reminderCondition(kind: TrialNotificationKind, now: Date) {
   const ends = executionEntitlements.expiresAt;
   const started = executionEntitlements.trialStartedAt;
   // The welcome goes to a trial that started in the last two days, so a few missed runs do not lose it. The migration
@@ -566,11 +565,9 @@ function reminderCondition(kind: TrialNotificationKind, now: Date, nudgesOn: boo
         OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId}))`,
       sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()})`,
       // Not within a day of a setup reminder to one of its owners or admins.
-      nudgesOn
-        ? sql`NOT EXISTS (SELECT 1 FROM lifecycle_emails l JOIN member m ON m.user_id = l.user_id
-            WHERE m.organization_id = ${executionEntitlements.organizationId} AND m.role IN ('org_owner', 'org_admin')
-            AND l.status IN ('claimed', 'sent') AND l.claimed_at > ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz)`
-        : undefined,
+      sql`NOT EXISTS (SELECT 1 FROM lifecycle_emails l JOIN member m ON m.user_id = l.user_id
+        WHERE m.organization_id = ${executionEntitlements.organizationId} AND m.role IN ('org_owner', 'org_admin')
+        AND l.status IN ('claimed', 'sent') AND l.claimed_at > ${new Date(now.getTime() - DAY_MS).toISOString()}::timestamptz)`,
     );
   }
   if (kind === "ending") {
@@ -659,7 +656,6 @@ export async function sendTrialReminders(options: {
 }): Promise<TrialReminderResult> {
   const now = options.now ?? new Date();
   const database = options.database ?? db;
-  const nudgesOn = lifecycleNudgesStartAt() !== null;
   const result: TrialReminderResult = { welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 };
 
   for (const kind of ["welcome", "day3Tip", "ending", "ended", "browserHalf", "browserFull"] as const) {
@@ -681,7 +677,7 @@ export async function sendTrialReminders(options: {
         eq(organization.id, executionEntitlements.organizationId),
       )
       // Not marked as sent: the deletion can still be cancelled.
-      .where(and(reminderCondition(kind, now, nudgesOn), notInPendingOrganization(executionEntitlements.organizationId)))
+      .where(and(reminderCondition(kind, now), notInPendingOrganization(executionEntitlements.organizationId)))
       // Soonest to close first. Ended has no window, so newest first keeps addresses that always fail at the back.
       .orderBy(kind === "ended" ? desc(executionEntitlements.expiresAt) : asc(executionEntitlements.expiresAt))
       .limit(REMINDER_BATCH_SIZE);
@@ -709,7 +705,7 @@ export async function sendTrialReminders(options: {
             id: user.id,
             email: user.email,
             role: member.role,
-            optedOut: sql<boolean>`EXISTS (SELECT 1 FROM ${emailOptOuts} WHERE ${emailOptOuts.userId} = ${user.id})`,
+            allowsTips: sql<boolean>`EXISTS (SELECT 1 FROM ${setupEmailChoices} WHERE ${setupEmailChoices.userId} = ${user.id} AND ${setupEmailChoices.allowed})`,
           })
           .from(member)
           .innerJoin(user, eq(user.id, member.userId))
@@ -723,9 +719,9 @@ export async function sendTrialReminders(options: {
           );
         // Owners first; when none has a verified address, the admins hear about the trial instead.
         const owned = owners.filter((owner) => owner.role === "org_owner");
-        // The tip honours the opt-out; emails about the trial and usage do not. Applied after choosing owners or
-        // admins, so an owner's opt-out does not pass the tip on to the admins.
-        const chosen = (owned.length ? owned : owners).filter((owner) => kind !== "day3Tip" || !owner.optedOut);
+        // The tip needs the person's yes; emails about the trial and usage do not. Applied after choosing owners or
+        // admins, so an owner's no does not pass the tip on to the admins.
+        const chosen = (owned.length ? owned : owners).filter((owner) => kind !== "day3Tip" || owner.allowsTips);
         const recipients = [...new Set(chosen.map((owner) => owner.email))];
         if (recipients.length === 0) {
           await markSent(entry.organizationId);
@@ -744,7 +740,7 @@ export async function sendTrialReminders(options: {
           statusPageCount: entry.statusPageCount,
           isEmpty: entry.isEmpty,
           recipients,
-          ...(nudgesOn && kind === "day3Tip"
+          ...(kind === "day3Tip"
             ? { optOutUserIds: Object.fromEntries(owners.map((owner) => [owner.email, owner.id])) }
             : {}),
         });

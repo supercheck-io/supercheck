@@ -25,7 +25,7 @@ interface TrialNotificationEmailProps {
   ctaUrl?: string;
   /** Billing page; adds a "Manage billing" footer link. */
   manageBillingUrl?: string;
-  /** Tip only, while setup reminders are on. */
+  /** Tip only. */
   unsubscribeUrl?: string;
 }
 

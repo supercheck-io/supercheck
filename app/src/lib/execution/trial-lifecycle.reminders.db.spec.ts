@@ -50,12 +50,13 @@ beforeEach(async () => {
   await mockDatabase.delete(schema.executionEntitlements);
 });
 
-/** A trial `elapsed` days old out of 30, with one verified owner. */
+/** A trial `elapsed` days old out of 30, with one verified owner who did not say no to tips. */
 async function trial(elapsed: number, options: { owner?: Partial<typeof schema.user.$inferInsert>; deleting?: boolean } = {}) {
   const [org] = await mockDatabase.insert(schema.organization)
     .values({ name: "Trial", createdAt: new Date(), deletionRequestedAt: options.deleting ? NOW : null }).returning();
   const [owner] = await mockDatabase.insert(schema.user)
     .values({ name: "Owner", email: `${randomUUID()}@acme.io`, emailVerified: true, ...options.owner }).returning();
+  await mockDatabase.insert(schema.setupEmailChoices).values({ userId: owner.id, allowed: true });
   await mockDatabase.insert(schema.member).values({ organizationId: org.id, userId: owner.id, role: "org_owner", createdAt: new Date() });
   const started = new Date(NOW.getTime() - elapsed * DAY);
   await mockDatabase.insert(schema.executionEntitlements).values({

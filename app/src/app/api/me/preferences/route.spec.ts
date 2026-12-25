@@ -4,15 +4,18 @@ import { NextRequest } from "next/server";
 jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({
   requireAuth: jest.fn(),
+  isImpersonatedSession: jest.fn(),
   resolveProjectPermissionContext: jest.fn(),
   checkPermissionWithContext: jest.fn(),
 }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSetupReadRateLimit: jest.fn(), checkSetupPersonaRateLimit: jest.fn() }));
 jest.mock("@/lib/setup/setup-state", () => ({ getUserPreferences: jest.fn(), setUserPersona: jest.fn() }));
+jest.mock("@/lib/setup/setup-email-choice", () => ({ saveSetupEmailChoice: jest.fn() }));
 
 import { GET, PUT } from "./route";
-import { requireAuth } from "@/lib/rbac/middleware";
+import { isImpersonatedSession, requireAuth } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { getUserPreferences, setUserPersona } from "@/lib/setup/setup-state";
 
 const req = (method: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -21,6 +24,8 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   jest.clearAllMocks();
   (requireAuth as jest.Mock).mockResolvedValue({ userId: "u1" });
+  (isImpersonatedSession as jest.Mock).mockResolvedValue(false);
+  (saveSetupEmailChoice as jest.Mock).mockResolvedValue(undefined);
   (checkSetupReadRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (getUserPreferences as jest.Mock).mockResolvedValue({ persona: "qa", seen: true });
@@ -60,6 +65,28 @@ describe("PUT /api/me/preferences", () => {
     (requireAuth as jest.Mock).mockResolvedValue({ userId: "eff" });
     await PUT(req("PUT", { persona: "leader" }));
     expect(setUserPersona).toHaveBeenCalledWith("eff", "leader");
+  });
+  it("saves the setup email answer for the session user, and nothing when it was not asked", async () => {
+    await PUT(req("PUT", { persona: null }));
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
+    for (const setupEmails of [true, false]) {
+      expect((await PUT(req("PUT", { persona: "qa", setupEmails }))).status).toBe(200);
+      expect(saveSetupEmailChoice).toHaveBeenLastCalledWith("u1", setupEmails);
+    }
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: "yes" }))).status).toBe(400);
+    expect(saveSetupEmailChoice).toHaveBeenCalledTimes(2);
+  });
+  it("does not let an impersonating admin answer for the person", async () => {
+    (isImpersonatedSession as jest.Mock).mockResolvedValue(true);
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: true }))).status).toBe(200);
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
+    expect(setUserPersona).toHaveBeenCalledWith("u1", "qa");
+  });
+  it("keeps the question open when the answer cannot be saved", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (saveSetupEmailChoice as jest.Mock).mockRejectedValueOnce(new Error("db"));
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: false }))).status).toBe(500);
+    expect(setUserPersona).not.toHaveBeenCalled();
   });
   it("400 for unknown persona and bad JSON, 413 when large", async () => {
     expect((await PUT(req("PUT", { persona: "ceo" }))).status).toBe(400);

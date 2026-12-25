@@ -73,7 +73,7 @@ describe("Welcome", () => {
     fireEvent.click(screen.getByRole("radio", { name: /QA engineers/ }));
     fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ persona: "qa" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ persona: "qa", setupEmails: true });
     expect(client.getQueryData(["user-preferences"])).toEqual({ persona: "qa", seen: true });
   });
 
@@ -84,7 +84,7 @@ describe("Welcome", () => {
     render(<Welcome mode="creator" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ persona: null });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ persona: null, setupEmails: true });
   });
 
   it("asks invited members the persona question only", async () => {
@@ -161,6 +161,37 @@ describe("Welcome", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not save your choice. Try again."));
     expect(onDone).not.toHaveBeenCalled();
+  });
+
+  describe("setup email choice", () => {
+    const box = () => screen.queryByRole("checkbox", { name: "Don't email me setup reminders or tips" });
+
+    it.each(["Start setup", "Skip"])("starts unticked, and a tick is saved as a no with %s", async (button) => {
+      respond({ persona: null, seen: true });
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      expect(box()).not.toBeChecked();
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByRole("radio", { name: /QA engineers/ }));
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ setupEmails: false });
+    });
+
+    it.each([
+      ["an invited member", "member" as const, { isFetched: true }],
+      ["a later change of focus", "change" as const, { isFetched: true }],
+      ["a self-hosted install", "creator" as const, { isFetched: true, isSelfHosted: true }],
+      ["a config that has not loaded", "creator" as const, { isFetched: false }],
+    ])("is not asked, and no answer is sent, for %s", async (_label, mode, config) => {
+      useAppConfig.mockReturnValue({ setupFeatures: FEATURES, ...config });
+      respond({ persona: "qa", seen: true });
+      render(<Welcome mode={mode} projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      expect(box()).toBeNull();
+      fireEvent.click(screen.getByRole("radio", { name: /QA engineers/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Start setup|Go to dashboard|Save/ }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ persona: "qa" });
+    });
   });
 
   describe("how did you hear about us", () => {

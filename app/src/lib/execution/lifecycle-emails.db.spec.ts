@@ -10,6 +10,7 @@ import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import { sendSetupNudges } from "./lifecycle-emails";
 import { sendTrialReminders, type TrialReminderDelivery } from "./trial-lifecycle";
+import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
 jest.mock("@/utils/db", () => ({
@@ -78,15 +79,18 @@ interface Seed {
   org?: Partial<typeof schema.organization.$inferInsert>;
   expired?: boolean;
   ownerId?: string;
+  /** Their answer at signup; null when they were never asked. */
+  choice?: boolean | null;
 }
 
-/** A trial `age` old, with one owner and one project. */
+/** A trial `age` old, with one project and one owner who did not say no to setup emails. */
 async function trial(age: number, seed: Seed = {}) {
   const [org] = await mockDatabase.insert(schema.organization)
     .values({ name: "Acme", createdAt: new Date(), subscriptionStatus: "none", ...seed.org }).returning();
   const email = `${randomUUID()}@acme.io`;
   const userId = seed.ownerId ?? (await mockDatabase.insert(schema.user)
     .values({ name: "Owner", email, emailVerified: true, ...seed.user }).returning())[0].id;
+  if (!seed.ownerId && seed.choice !== null) await saveSetupEmailChoice(userId, seed.choice ?? true);
   await mockDatabase.insert(schema.member).values({ organizationId: org.id, userId, role: "org_owner", createdAt: new Date() });
   const started = new Date(NOW.getTime() - age);
   await mockDatabase.insert(schema.executionEntitlements).values({
@@ -104,11 +108,13 @@ const monitor = (at: Trial, values: Partial<typeof schema.monitors.$inferInsert>
   });
 const run = (now = NOW) => sendSetupNudges({ now });
 const recipients = () => mockSend.mock.calls.map(([options]) => options.to as string).sort();
+const choice = (at: Trial) => mockDatabase.select().from(schema.setupEmailChoices).where(eq(schema.setupEmailChoices.userId, at.userId));
 const rows = (at: Trial) => mockDatabase.select().from(schema.lifecycleEmails).where(eq(schema.lifecycleEmails.userId, at.userId));
 
 it("sends the nudge only to a trial with nothing set up, once per owner", async () => {
   const empty = await trial(3 * DAY);
   const second = await mockDatabase.insert(schema.user).values({ name: "Two", email: `${randomUUID()}@acme.io`, emailVerified: true }).returning();
+  await saveSetupEmailChoice(second[0].id, true);
   await mockDatabase.insert(schema.member).values({ organizationId: empty.orgId, userId: second[0].id, role: "org_owner", createdAt: new Date() });
   const deletedMonitor = await trial(3 * DAY);
   await monitor(deletedMonitor, { deletingAt: NOW });
@@ -127,7 +133,7 @@ it("sends the nudge only to a trial with nothing set up, once per owner", async 
   const counts = await run();
   await run();
   expect(recipients()).toEqual([empty.email, second[0].email, deletedMonitor.email].sort());
-  expect(counts?.setupNudge).toEqual({ sent: 3, skipped: 0, failed: 0, unknown: 0 });
+  expect(counts).toEqual({ sent: 3, skipped: 0, failed: 0, unknown: 0 });
 });
 
 it.each([
@@ -139,17 +145,15 @@ it.each([
   ["an unverified owner", { user: { emailVerified: false } }],
   ["a platform administrator", { user: { role: "super_admin" } }],
   ["an expired trial", { expired: true }],
+  ["an owner who said no at signup", { choice: false }],
+  ["an owner who was never asked", { choice: null }],
 ])("sends nothing for %s", async (_label, seed: Seed) => {
   await trial(3 * DAY, seed);
   await run();
   expect(mockSend).not.toHaveBeenCalled();
 });
 
-it("sends nothing to someone who opted out, or for a trial from before the start date", async () => {
-  const optedOut = await trial(3 * DAY);
-  await mockDatabase.insert(schema.emailOptOuts).values({ userId: optedOut.userId });
-  await run();
-  expect(mockSend).not.toHaveBeenCalled();
+it("sends nothing for a trial from before the start date", async () => {
   process.env.LIFECYCLE_NUDGES_START_AT = new Date(NOW.getTime() - 2.5 * DAY).toISOString();
   await trial(3 * DAY);
   await run();
@@ -173,7 +177,7 @@ it("sends one email when two runs overlap on a slow send", async () => {
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 
-it("sends an owner of two empty organizations one email a day, even from two runs", async () => {
+it("sends an owner of two empty organizations one email, even from two runs", async () => {
   const first = await trial(3 * DAY);
   await trial(3 * DAY, { ownerId: first.userId });
   mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 200)));
@@ -182,7 +186,7 @@ it("sends an owner of two empty organizations one email a day, even from two run
   expect(mockSend).toHaveBeenCalledTimes(1);
 });
 
-it("keeps the daily limit when two runs claim different organizations of one owner at the same moment", async () => {
+it("keeps to one email when two runs claim different organizations of one owner at the same moment", async () => {
   // Each run sees only one of the two: the first is past the window for the later run, the second too new for the earlier.
   for (let i = 0; i < 5; i++) {
     const first = await trial(95 * HOUR);
@@ -293,24 +297,15 @@ it("records an undeliverable address as skipped", async () => {
   expect(await rows(at)).toMatchObject([{ status: "skipped", reason: "undeliverable address" }]);
 });
 
-it("asks the question on day 7 to 10, only three days after a sent nudge, with a reply address", async () => {
-  const nudged = await trial(3 * DAY);
-  const never = await trial(8 * DAY);
+it("sends the approved subject with a one-click unsubscribe header and the support reply address", async () => {
+  await trial(3 * DAY);
   await run();
-  expect(recipients()).toEqual([nudged.email]);
   expect(mockSend.mock.calls[0][0]).toMatchObject({
     subject: "[Supercheck] No monitor is running yet: Acme",
     headers: { "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+    replyTo: "hello@supercheck.io",
   });
   expect(mockSend.mock.calls[0][0].headers["List-Unsubscribe"]).toMatch(/^<https:\/\/app\.test\.io\/api\/email\/unsubscribe\/[0-9a-f-]{36}\.[\w-]{43}>$/);
-  expect(mockSend.mock.calls[0][0].replyTo).toBe("hello@supercheck.io");
-  mockSend.mockClear();
-  await run(new Date(NOW.getTime() + 3 * DAY)); // trial day 6: too early
-  expect(mockSend).not.toHaveBeenCalled();
-  await run(new Date(NOW.getTime() + 4 * DAY)); // trial day 7
-  expect(recipients()).toEqual([nudged.email]);
-  expect(mockSend.mock.calls[0][0]).toMatchObject({ subject: "[Supercheck] What were you hoping to monitor?", replyTo: "hello@supercheck.io" });
-  expect(await rows(never)).toEqual([]);
 });
 
 it.each([
@@ -332,15 +327,16 @@ async function tips(now = NOW) {
   return sent.filter((delivery) => delivery.kind === "day3Tip");
 }
 
-it("holds the day-3 tip for a day after a nudge, and drops it for someone who opted out", async () => {
+it("holds the day-3 tip for a day after a nudge, and drops it for someone who said no or was never asked", async () => {
   const nudged = await trial(3.5 * DAY);
   await run();
   await monitor(nudged);
-  const optedOut = await trial(3.5 * DAY);
+  await monitor(await trial(3.5 * DAY, { choice: null }));
+  const optedOut = await trial(3.5 * DAY, { choice: false });
   await monitor(optedOut);
-  await mockDatabase.insert(schema.emailOptOuts).values({ userId: optedOut.userId });
   // Their admin does not get it in their place.
   const [admin] = await mockDatabase.insert(schema.user).values({ name: "Admin", email: `${randomUUID()}@acme.io`, emailVerified: true }).returning();
+  await saveSetupEmailChoice(admin.id, true);
   await mockDatabase.insert(schema.member).values({ organizationId: optedOut.orgId, userId: admin.id, role: "org_admin", createdAt: new Date() });
   expect(await tips()).toEqual([]);
   expect(await tips(new Date(NOW.getTime() + 25 * HOUR))).toMatchObject([
@@ -348,29 +344,32 @@ it("holds the day-3 tip for a day after a nudge, and drops it for someone who op
   ]);
 });
 
-it("removes the send record and opt-out with their user or organization", async () => {
+it("removes the send record and the choice with their user or organization", async () => {
   const at = await trial(3 * DAY);
   await run();
-  await mockDatabase.insert(schema.emailOptOuts).values({ userId: at.userId });
   await mockDatabase.delete(schema.executionEntitlements).where(eq(schema.executionEntitlements.organizationId, at.orgId));
   await mockDatabase.delete(schema.member).where(eq(schema.member.organizationId, at.orgId));
   await mockDatabase.delete(schema.projects).where(eq(schema.projects.organizationId, at.orgId));
   await mockDatabase.delete(schema.organization).where(eq(schema.organization.id, at.orgId));
   expect(await rows(at)).toEqual([]);
   await mockDatabase.delete(schema.user).where(and(eq(schema.user.id, at.userId)));
-  expect(await mockDatabase.select().from(schema.emailOptOuts).where(eq(schema.emailOptOuts.userId, at.userId))).toEqual([]);
+  expect(await choice(at)).toEqual([]);
 });
 
 it("opts out on an authentic link only, answers a deleted account the same, and refuses a status page token", async () => {
   const { unsubscribeFromNudges } = await import("@/actions/unsubscribe-from-nudges");
   const { signEmailOptOutToken, signUnsubscribeToken, verifyUnsubscribeToken } = await import("@/lib/subscriber-tokens");
   const at = await trial(3 * DAY);
-  const optOuts = () => mockDatabase.select().from(schema.emailOptOuts).where(eq(schema.emailOptOuts.userId, at.userId));
   await expect(unsubscribeFromNudges(signUnsubscribeToken(at.userId))).resolves.toEqual({ success: false });
-  expect(await optOuts()).toEqual([]);
+  expect(await choice(at)).toMatchObject([{ allowed: true }]);
   expect(verifyUnsubscribeToken(signEmailOptOutToken(at.userId))).toBeNull();
   await expect(unsubscribeFromNudges(signEmailOptOutToken(at.userId))).resolves.toEqual({ success: true });
   await expect(unsubscribeFromNudges(signEmailOptOutToken(at.userId))).resolves.toEqual({ success: true });
-  expect(await optOuts()).toHaveLength(1);
+  expect(await choice(at)).toMatchObject([{ allowed: false }]);
+  // Answering the signup question again, for example from an old tab, does not undo it.
+  await saveSetupEmailChoice(at.userId, true);
+  expect(await choice(at)).toMatchObject([{ allowed: false }]);
+  await run();
+  expect(mockSend).not.toHaveBeenCalled();
   await expect(unsubscribeFromNudges(signEmailOptOutToken(randomUUID()))).resolves.toEqual({ success: true });
 });

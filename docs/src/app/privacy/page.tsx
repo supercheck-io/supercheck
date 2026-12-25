@@ -66,12 +66,12 @@ export default function PrivacyPage() {
                             list is separate from your account.
                         </p>
 
-                        <h3 className="mb-3 mt-6 text-xl font-medium">Setup Reminders</h3>
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Setup Reminders and Tips</h3>
                         <p className="mb-4">
-                            If you start a free trial and have not set anything up, we may email you a few reminders to
-                            help you get started. Every reminder has an unsubscribe link, which also stops our setup tips.
-                            We keep a record of the reminders sent to you and of your choice to unsubscribe until your
-                            account is deleted. Emails about your account, such as when your trial is ending, still go out.
+                            During a free trial we may email you a setup reminder or a tip to help you get started. You can
+                            say no when you set up your account, or later with the unsubscribe link in each of these
+                            emails. We keep your choice and a record of the reminder until your account is deleted.
+                            Emails about your account, such as when your trial is ending, still go out.
                         </p>
 
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>

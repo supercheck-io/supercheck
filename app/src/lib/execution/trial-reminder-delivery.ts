@@ -32,7 +32,7 @@ function trialCtaUrl(kind: TrialNotificationKind, isEmpty: boolean): string | un
  * false only when a send failed and reached nobody, so it is retried later.
  */
 export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
-  if (delivery.optOutUserIds && process.env.SECRET_ENCRYPTION_KEY) return deliverWithUnsubscribe(delivery, delivery.optOutUserIds);
+  if (delivery.optOutUserIds) return deliverWithUnsubscribe(delivery, delivery.optOutUserIds);
   const email = await renderReminder(delivery);
   const result = await EmailService.getInstance().sendEmailToMultiple({
     recipients: delivery.recipients,
