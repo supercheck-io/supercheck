@@ -7,7 +7,7 @@ import { Queue, Worker } from "bullmq";
 jest.mock("bullmq", () => jest.requireActual("bullmq"));
 jest.mock("ioredis", () => jest.requireActual("ioredis"));
 
-import { removeQueueIfEmpty } from "./remove-empty-queue";
+import { LIVE_JOB_TYPES, removeQueueIfEmpty } from "./remove-empty-queue";
 
 const suite = process.env.TEST_REDIS_URL ? describe : describe.skip;
 
@@ -41,6 +41,17 @@ suite("removeQueueIfEmpty (real Redis)", () => {
     });
     await worker.close();
   }
+
+  it("keeps work paused before the BullMQ 6 upgrade visible until resume", async () => {
+    const job = await queue.add("legacy", {});
+    await queue.pause();
+    await redis.rename(queue.toKey("wait"), queue.toKey("paused"));
+    expect(await queue.getRanges(LIVE_JOB_TYPES, 0, 249)).toContain(job.id);
+    expect(await queue.getJobCounts(...LIVE_JOB_TYPES)).toMatchObject({ paused: 1 });
+    expect(await removeQueueIfEmpty(queue, redis)).toBe(false);
+    await queue.resume();
+    expect(await queue.getRanges(LIVE_JOB_TYPES, 0, 249)).toContain(job.id);
+  });
 
   it("leaves no key behind, finished jobs included", async () => {
     await queue.add("ok", {});

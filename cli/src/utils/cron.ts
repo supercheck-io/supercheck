@@ -5,24 +5,17 @@ export function cronProblem(cron: unknown): string | null {
   const expression = typeof cron === 'string' ? cron.trim() : ''
   if (!expression) return null
   if (expression.split(/\s+/).length !== 5) return `"${expression}" is not a 5-field cron expression`
-  // The scheduler does not know the `H` hash syntax that this parser accepts.
+  // Keep job schedules deterministic. The parser randomizes H without a seed.
   if (/(^|[\s,/-])H/i.test(expression)) return `"${expression}" is not a valid cron expression`
   try {
-    return cronHasNoSuchDay(expression) ? `"${expression}" never runs, because none of its months has such a day` : null
-  } catch { return `"${expression}" is not a valid cron expression` }
-}
-
-/** Days of the month that exist in none of the months, such as 31 April: the server's scheduler never runs these. */
-function cronHasNoSuchDay(expression: string): boolean {
-  const { month, dayOfWeek } = CronExpressionParser.parse(expression).fields
-  const months = month.values
-  // Read without the months: next to `L` the parser drops a date that its month lacks.
-  const { dayOfMonth } = CronExpressionParser.parse(`0 0 ${expression.trim().split(/\s+/)[2]} * *`).fields
-  const dates = dayOfMonth.values.filter((day) => day !== 'L').map(Number)
-  const daysIn = (value: number) => (value === 2 ? 29 : [4, 6, 9, 11].includes(value) ? 30 : 31)
-  if (!dates.length || !months.every((value) => Math.min(...dates) > daysIn(value))) return false
-  // With a single month it is refused even next to `L` or a weekday. With several, 0-7 is every weekday but 0-6 is not.
-  return months.length === 1 || (dates.length === dayOfMonth.values.length && (dayOfWeek.isWildcard || dayOfWeek.values.length === 8))
+    CronExpressionParser.parse(expression)
+    return null
+  } catch (error) {
+    if (error instanceof Error && error.message === 'Invalid explicit day of month definition') {
+      return `"${expression}" never runs, because none of its months has such a day`
+    }
+    return `"${expression}" is not a valid cron expression`
+  }
 }
 
 /** Warning for a deployed job whose stored cron the server would reject on the next update, else null. */
