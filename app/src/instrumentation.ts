@@ -42,6 +42,14 @@ export async function register() {
       throw error;
     }
 
+    // Before the steps below, which wait for Redis: open incidents must escalate even when a pod boots without it.
+    try {
+      const { startIncidentReminders } = await import('@/lib/sre/incident-renotify');
+      startIncidentReminders();
+    } catch (error) {
+      console.error('[Instrumentation] Failed to start incident reminders and escalation:', error);
+    }
+
     // Initialize job schedulers (MOVED from SchedulerInitializer component)
     try {
       console.log('[Instrumentation] Initializing job schedulers...');
@@ -123,7 +131,7 @@ export async function register() {
       const { initializeIncidentRenotifyScheduler } = await import('@/lib/sre/incident-renotify');
       await initializeIncidentRenotifyScheduler();
     } catch (error) {
-      console.error('[Instrumentation] Failed to initialize incident re-notify scheduler:', error);
+      console.error('[Instrumentation] Failed to initialize incident sweep scheduler:', error);
     }
 
     // Initialize SRE alert triage processor only when explicitly enabled.

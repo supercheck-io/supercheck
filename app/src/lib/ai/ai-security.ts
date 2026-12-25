@@ -421,9 +421,12 @@ export class AISecurityService {
 
       const s3Client = createS3Client();
 
+      const MAX_MARKDOWN_LENGTH = 100_000; // 100KB of markdown context is plenty for prompting
       const command = new GetObjectCommand({
         Bucket: bucket,
         Key: key,
+        // A test script decides how large this file is. A character takes at most four bytes.
+        Range: `bytes=0-${MAX_MARKDOWN_LENGTH * 4 - 1}`,
       });
 
       const response = await s3Client.send(command);
@@ -436,7 +439,6 @@ export class AISecurityService {
       const content = await response.Body.transformToString();
 
       // Size validation with graceful truncation for very large reports
-      const MAX_MARKDOWN_LENGTH = 100_000; // 100KB of markdown context is plenty for prompting
       let sanitizedContent = content;
 
       if (sanitizedContent.length > MAX_MARKDOWN_LENGTH) {

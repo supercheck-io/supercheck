@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { Queue, Worker } from "bullmq";
 
 import { notificationProviders, sreIncidents, sreIncidentTimelineEvents } from "@/db/schema";
@@ -11,7 +11,7 @@ import { notifyIncidentEvent } from "@/lib/sre/incident-notifier";
 import { isPagingWebhook } from "@/lib/sre/notification-policy";
 import { sweepSreIncidents } from "@/sre/lib/incident-sweep";
 import { db } from "@/utils/db";
-import { checkedTick } from "@/lib/sentry-lazy";
+import { checkedTick, reportProblem } from "@/lib/sentry-lazy";
 import { watchConsumer } from "@/lib/consumer-watchdog";
 
 const QUEUE_NAME = "sre-incident-renotify";
@@ -19,12 +19,16 @@ const TICK_MS = 60_000;
 // A policy switched on late must not wake incidents from long ago.
 const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
 
-// Claim small batches so a restart mid-tick loses at most one batch; the cap keeps a late-enabled
-// policy on a busy project from bursting (the rest follows on later ticks).
-const CLAIM_BATCH = 10;
-/** Sends per tick, for reminders and (separately) for escalations. Held or capped claims do not count. */
+/**
+ * A claim holds its incident this long (in `*_retry_at`) and the page counts as sent only after the send, so a replica
+ * that dies in between leaves the claim to run out and the page goes out again. Incidents are claimed one at a time:
+ * this only has to outlast one send.
+ */
+const LEASE_MS = 5 * 60_000;
+/** Sends per tick and replica, for reminders and (separately) for escalations, so a late-enabled policy on a busy project
+ * cannot burst. Held or capped claims do not count. */
 const MAX_PER_TICK = 50;
-/** Hard bound on claims per tick, including ones given straight back (maintenance, org cap). */
+/** Hard bound on claims per tick (per kind), including ones given straight back (maintenance, org cap). */
 const MAX_CLAIMS_PER_TICK = 500;
 
 /** Incidents found held (maintenance, or every check switched off) are skipped by this process's claims for a few
@@ -52,78 +56,91 @@ export function resetHeldIncidentsForTest() {
   heldUntil.clear();
 }
 
-/** Reminder and escalation sends per organization per hour; a flapping monitor restarts the schedule on each reopen.
- * Escalations have their own budget, so a burst of reminders can never hold back the one escalation. */
+/** Reminders per organization per hour; a flapping monitor restarts the schedule on each reopen. Escalations have no
+ * such limit: holding one back would leave an incident nobody has seen. */
 export const ORG_SENDS_PER_HOUR = 30;
 
-/** A send that fails is retried after 2, 4, 8 and 16 minutes; after this many failures it is given up (noted on the
- * timeline), so a dead channel is not hit every minute for two days. */
+/** A send that fails is retried after 2, 4, 8 and 16 minutes; after this many attempts it is given up (noted on the
+ * timeline), so a dead channel is not hit every minute for two days. The claim counts the attempt, so one that never
+ * finished counts too. */
 export const MAX_SEND_FAILURES = 5;
 const retryDelayMs = (failures: number) => 2 ** failures * 60_000;
 
-type SendKind = "reminder" | "escalation";
+const orgCapKey = (organizationId: string, now: Date) => `supercheck:sre:renotify:org:${organizationId}:${Math.floor(now.getTime() / 3_600_000)}`;
 
-const orgCapKey = (kind: SendKind, organizationId: string, now: Date) =>
-  `supercheck:sre:${kind === "reminder" ? "renotify" : "escalate"}:org:${organizationId}:${Math.floor(now.getTime() / 3_600_000)}`;
-
-/** True while the org has sent fewer than the hourly cap of this kind. Only delivered sends count, so a channel that
+/** True while the org has sent fewer reminders than the hourly cap. Only delivered sends count, so a channel that
  * keeps failing cannot use up the org's budget. Fails open without Redis (like the send dedupe). */
-export async function allowOrgIncidentSend(organizationId: string, now = new Date(), kind: SendKind = "reminder"): Promise<boolean> {
+export async function allowOrgIncidentSend(organizationId: string, now = new Date()): Promise<boolean> {
   try {
     const redis = await getRedisConnection();
     // Bounded, so a Redis outage (the client queues commands) cannot stall the tick.
-    return Number((await withRedisDeadline(redis, () => redis.get(orgCapKey(kind, organizationId, now)))) ?? 0) < ORG_SENDS_PER_HOUR;
+    return Number((await withRedisDeadline(redis, () => redis.get(orgCapKey(organizationId, now)))) ?? 0) < ORG_SENDS_PER_HOUR;
   } catch (error) {
     queueLogger.warn({ err: error }, "Incident reminder rate limit unavailable; sending anyway");
     return true;
   }
 }
 
-/** Counts one delivered reminder or escalation against the org's hourly cap. */
-export async function recordOrgIncidentSend(organizationId: string, now = new Date(), kind: SendKind = "reminder"): Promise<void> {
+/** Counts one delivered reminder against the org's hourly cap. */
+export async function recordOrgIncidentSend(organizationId: string, now = new Date()): Promise<void> {
   try {
     const redis = await getRedisConnection();
-    const key = orgCapKey(kind, organizationId, now);
+    const key = orgCapKey(organizationId, now);
     if ((await withRedisDeadline(redis, () => redis.incr(key))) === 1) await withRedisDeadline(redis, () => redis.expire(key, 7200));
   } catch {
     // Fails open, like the check.
   }
 }
 
-type Claimed = {
-  id: string;
-  organizationId: string;
-  projectId: string;
-  reopenedAt: Date | null;
-  openedAt: Date;
-  count: number;
-  max: number;
-  prevCount: number;
-  prevAt: Date | null;
-  failures: number;
-};
-
-const toDate = (value: unknown) => (value == null ? null : value instanceof Date ? value : new Date(String(value)));
+type SendKind = "reminder" | "escalation";
+/** `attempt` counts from 1. `period` is the reopen that started this open period, as text: a Date would drop microseconds. */
+type Claim = { kind: SendKind; id: string; organizationId: string; projectId: string; attempt: number; period: string | null; at: Date; lease: Date };
+type ClaimedReminder = Claim & { n: number; of: number };
+type ClaimedEscalation = Claim & { channelId: string | null; userId: string | null };
 
 const skipSql = (column: string, ids: string[]) =>
   ids.length ? sql`AND ${sql.raw(column)} NOT IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``;
 
 /**
- * Claims due reminders in one statement (FOR UPDATE SKIP LOCKED), counting each, so ticks and replicas never send the
- * same reminder twice. First reminder: N minutes after opening (`renotified_at IS NULL`, which also skips incidents an
- * older replica already claimed). Later ones: every M minutes while fewer than K were sent. Rows written by older app
- * replicas during a rollout (a reopen that only cleared renotified_at, or a reminder that set renotified_at without a
- * count) are read as "first reminder due" and "one sent", so neither loses its reminders. A failed send waits for
- * its backoff (renotify_retry_at).
+ * Claims are atomic (FOR UPDATE SKIP LOCKED plus the lease), so ticks and replicas never send the same page at once.
+ * `due` must stay a CTE: as a subquery in FROM the planner may run it once per incident, and each run claims another one.
  */
-async function claimReminders(now: Date, limit: number, skip: string[], skipOrgs: string[]): Promise<Claimed[]> {
-  const nowTs = sql`${now.toISOString()}::timestamptz`;
-  const result = await db.execute(sql`
+async function claimOne(kind: SendKind, at: Date, due: SQL) {
+  const lease = new Date(at.getTime() + LEASE_MS);
+  const [retryAt, failures] = kind === "reminder" ? [sql.raw("renotify_retry_at"), sql.raw("renotify_failures")] : [sql.raw("escalate_retry_at"), sql.raw("escalate_failures")];
+  const [row] = (await db.execute(sql`
+    WITH due AS MATERIALIZED (${due} LIMIT 1 FOR UPDATE OF i2 SKIP LOCKED)
     UPDATE sre_incidents i
-    SET renotified_at = ${nowTs},
-      renotify_count = CASE WHEN i.renotified_at IS NULL THEN 1 ELSE greatest(i.renotify_count, 1) + 1 END
-    FROM (
-      SELECT i2.id, i2.renotified_at AS prev_at, i2.renotify_count AS prev_count, i2.renotify_failures AS failures,
+    SET ${retryAt} = ${lease.toISOString()}::timestamptz, ${failures} = i.${failures} + 1
+    FROM due
+    WHERE i.id = due.id
+    RETURNING i.organization_id, i.project_id, i.${failures} AS attempt, i.reopened_at::text AS period, due.*
+  `)) as unknown as Record<string, unknown>[];
+  if (!row) return undefined;
+  const claim: Claim = {
+    kind,
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    projectId: String(row.project_id),
+    attempt: Number(row.attempt),
+    period: row.period === null ? null : String(row.period),
+    at,
+    lease,
+  };
+  return { row, claim };
+}
+
+/**
+ * Claims the oldest due reminder. First reminder: N minutes after opening (`renotified_at IS NULL`, which also skips
+ * incidents an older replica already claimed). Later ones: every M minutes while fewer than K were sent. Rows written
+ * by older app replicas during a rollout (a reopen that only cleared renotified_at, or a reminder that set
+ * renotified_at without a count) are read as "first reminder due" and "one sent", so neither loses its reminders.
+ */
+async function claimReminder(at: Date, skip: string[], skipOrgs: string[]): Promise<ClaimedReminder | undefined> {
+  const nowTs = sql`${at.toISOString()}::timestamptz`;
+  const claimed = await claimOne("reminder", at, sql`
+      SELECT i2.id,
+        CASE WHEN i2.renotified_at IS NULL THEN 1 ELSE greatest(i2.renotify_count, 1) + 1 END AS n,
         CASE WHEN p.renotify_repeat_minutes IS NULL THEN 1 ELSE p.renotify_max END AS max
       FROM sre_incidents i2
       JOIN notification_policies p ON p.project_id = i2.project_id
@@ -141,49 +158,16 @@ async function claimReminders(now: Date, limit: number, skip: string[], skipOrgs
         ${skipSql("i2.id", skip)}
         ${skipSql("i2.organization_id", skipOrgs)}
       ORDER BY coalesce(i2.reopened_at, i2.created_at)
-      LIMIT ${limit}
-      FOR UPDATE OF i2 SKIP LOCKED
-    ) due
-    WHERE i.id = due.id
-    RETURNING i.id, i.organization_id, i.project_id, i.created_at, i.reopened_at, i.renotify_count, due.prev_at, due.prev_count, due.failures, due.max
   `);
-  return (result as unknown as Record<string, unknown>[]).map((row) => ({
-    id: String(row.id),
-    organizationId: String(row.organization_id),
-    projectId: String(row.project_id),
-    reopenedAt: toDate(row.reopened_at),
-    openedAt: (toDate(row.reopened_at) ?? toDate(row.created_at)) as Date,
-    count: Number(row.renotify_count),
-    max: Number(row.max),
-    prevCount: Number(row.prev_count),
-    prevAt: toDate(row.prev_at),
-    failures: Number(row.failures ?? 0),
-  }));
+  return claimed && { ...claimed.claim, n: Number(claimed.row.n), of: Number(claimed.row.max) };
 }
 
-/** Gives a reminder back (held, capped, or failed with a retry time). Guarded on the claim, so a reopen during the send
- * (which resets the count) is left alone. */
-async function releaseReminder(incident: Claimed, claimedAt: Date, retry?: { failures: number; at: Date }) {
-  await db
-    .update(sreIncidents)
-    .set({
-      renotifyCount: incident.prevCount,
-      renotifiedAt: incident.prevAt,
-      ...(retry ? { renotifyFailures: retry.failures, renotifyRetryAt: retry.at } : {}),
-    })
-    .where(and(eq(sreIncidents.id, incident.id), eq(sreIncidents.renotifyCount, incident.count), eq(sreIncidents.renotifiedAt, claimedAt)));
-}
-
-type ClaimedEscalation = { id: string; organizationId: string; projectId: string; channelId: string | null; userId: string | null; failures: number };
-
-/** Claims the one escalation step of incidents unacknowledged E minutes after opening; same shape as the reminder claim. */
-async function claimEscalations(now: Date, limit: number, skip: string[], skipOrgs: string[]): Promise<ClaimedEscalation[]> {
-  const nowTs = sql`${now.toISOString()}::timestamptz`;
-  const result = await db.execute(sql`
-    UPDATE sre_incidents i
-    SET escalated_at = ${nowTs}
-    FROM (
-      SELECT i2.id, p.escalate_channel_id, p.escalate_user_id, i2.escalate_failures AS failures
+/** Claims one incident unacknowledged E minutes after opening. Organizations take turns (`served`: most recent last),
+ * so a mass outage in one does not delay the others; oldest first within each. */
+async function claimEscalation(at: Date, skip: string[], served: string[]): Promise<ClaimedEscalation | undefined> {
+  const nowTs = sql`${at.toISOString()}::timestamptz`;
+  const claimed = await claimOne("escalation", at, sql`
+      SELECT i2.id, p.escalate_channel_id, p.escalate_user_id
       FROM sre_incidents i2
       JOIN notification_policies p ON p.project_id = i2.project_id
       WHERE i2.status <> 'resolved' AND i2.acknowledged_at IS NULL AND i2.renotify_stopped_at IS NULL
@@ -194,29 +178,49 @@ async function claimEscalations(now: Date, limit: number, skip: string[], skipOr
         AND coalesce(i2.reopened_at, i2.created_at) >= ${nowTs} - make_interval(secs => ${MAX_AGE_MS / 1000})
         AND coalesce(i2.reopened_at, i2.created_at) <= ${nowTs} - make_interval(mins => p.escalate_after_minutes)
         ${skipSql("i2.id", skip)}
-        ${skipSql("i2.organization_id", skipOrgs)}
-      ORDER BY coalesce(i2.reopened_at, i2.created_at)
-      LIMIT ${limit}
-      FOR UPDATE OF i2 SKIP LOCKED
-    ) due
-    WHERE i.id = due.id
-    RETURNING i.id, i.organization_id, i.project_id, due.escalate_channel_id, due.escalate_user_id, due.failures
+      ORDER BY array_position(ARRAY[${sql.join(served.map((id) => sql`${id}`), sql`, `)}]::uuid[], i2.organization_id) NULLS FIRST,
+        coalesce(i2.reopened_at, i2.created_at)
   `);
-  return (result as unknown as Record<string, unknown>[]).map((row) => ({
-    id: String(row.id),
-    organizationId: String(row.organization_id),
-    projectId: String(row.project_id),
-    channelId: row.escalate_channel_id ? String(row.escalate_channel_id) : null,
-    userId: row.escalate_user_id ? String(row.escalate_user_id) : null,
-    failures: Number(row.failures ?? 0),
-  }));
+  return (
+    claimed && {
+      ...claimed.claim,
+      channelId: claimed.row.escalate_channel_id ? String(claimed.row.escalate_channel_id) : null,
+      userId: claimed.row.escalate_user_id ? String(claimed.row.escalate_user_id) : null,
+    }
+  );
 }
 
-async function releaseEscalation(id: string, claimedAt: Date, retry?: { failures: number; at: Date }) {
-  await db
-    .update(sreIncidents)
-    .set({ escalatedAt: null, ...(retry ? { escalateFailures: retry.failures, escalateRetryAt: retry.at } : {}) })
-    .where(and(eq(sreIncidents.id, id), eq(sreIncidents.escalatedAt, claimedAt)));
+/** Runs the write that ends a claim, and its timeline note with it: a page nobody got is never used up silently.
+ * A failed write is logged and the claim runs out: better the same page twice than none. */
+async function endClaim(claim: Claim, values: Partial<typeof sreIncidents.$inferInsert>, where: SQL | undefined, note?: Record<string, unknown>) {
+  try {
+    await db.transaction(async (tx) => {
+      const rows = await tx.update(sreIncidents).set(values).where(and(eq(sreIncidents.id, claim.id), where)).returning({ id: sreIncidents.id });
+      if (note && rows.length > 0) {
+        await tx.insert(sreIncidentTimelineEvents).values({ incidentId: claim.id, eventType: "notification", actorType: "system", eventData: note });
+      }
+    });
+  } catch (error) {
+    queueLogger.error({ err: error, incidentId: claim.id }, "Incident page outcome could not be saved; it may be sent again");
+  }
+}
+
+/**
+ * Marks the page used. Also when the claim ran out during a slow send, or it would repeat for ever, but only in the
+ * same open period: a reopen starts over and must still be paged.
+ */
+function markSent(claim: ClaimedReminder | ClaimedEscalation, note?: Record<string, unknown>) {
+  const samePeriod = sql`${sreIncidents.reopenedAt}::text IS NOT DISTINCT FROM ${claim.period}::text`;
+  return "n" in claim
+    ? endClaim(claim, { renotifiedAt: claim.at, renotifyCount: claim.n, renotifyFailures: 0, renotifyRetryAt: null }, and(samePeriod, or(isNull(sreIncidents.renotifiedAt), lt(sreIncidents.renotifyCount, claim.n))), note)
+    : endClaim(claim, { escalatedAt: claim.at, escalateFailures: 0, escalateRetryAt: null }, and(samePeriod, isNull(sreIncidents.escalatedAt)), note);
+}
+
+/** Tries the page again at `retryAt`. Only while the claim is still ours. */
+function release(claim: Claim, failures: number, retryAt: Date | null) {
+  return claim.kind === "reminder"
+    ? endClaim(claim, { renotifyFailures: failures, renotifyRetryAt: retryAt }, eq(sreIncidents.renotifyRetryAt, claim.lease))
+    : endClaim(claim, { escalateFailures: failures, escalateRetryAt: retryAt }, eq(sreIncidents.escalateRetryAt, claim.lease));
 }
 
 /** The escalation target still exists and may receive it: an enabled, non-paging channel of the project, or a member who can act. */
@@ -249,161 +253,153 @@ async function escalationTargetUsable(incident: ClaimedEscalation): Promise<bool
   return false;
 }
 
-async function noteOnTimeline(incidentId: string, eventData: Record<string, unknown>) {
-  await db
-    .insert(sreIncidentTimelineEvents)
-    .values({ incidentId, eventType: "notification", actorType: "system", eventData })
-    .catch((error: unknown) => queueLogger.error({ err: error, incidentId }, "Incident notification timeline write failed"));
-}
-
-async function clearFailures(id: string, kind: SendKind) {
-  await db
-    .update(sreIncidents)
-    .set(kind === "reminder" ? { renotifyFailures: 0, renotifyRetryAt: null } : { escalateFailures: 0, escalateRetryAt: null })
-    .where(eq(sreIncidents.id, id));
-}
+/** Set at shutdown: the page being sent finishes, no other is started. */
+let stopping = false;
 
 /**
  * Sends the one escalation step and due reminders (first after N minutes, then every M minutes, at most K) to incidents
- * still unacknowledged. Escalations go first and have their own budget and org cap. Each send is claimed before it goes
- * out; a held or rate-limited send gives the claim back without using anything up. A failed send is
- * retried with backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count
- * toward the per-tick budget, and an org over its hourly cap is skipped for the rest of the tick, so one busy or held
- * org cannot starve the others. Returns the number of send attempts; `stats.failed` counts those that failed everywhere.
+ * still unacknowledged. Escalations go first, also before each next reminder, and are never rate limited. A page held by
+ * maintenance, by checks that are all switched off or by the reminder cap gives its claim back without using anything
+ * up. A failed send is retried with backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count toward the
+ * per-tick budget, and an org over its reminder cap is skipped for the rest of the tick, so one busy or held org cannot
+ * starve the others. Needs only Postgres. Returns the number of pages tried; `stats.failed` counts those that failed
+ * everywhere. `now` fixes the clock for tests; otherwise what is due is judged at each claim, as a tick can take minutes.
  */
-export async function renotifyUnacknowledgedIncidents(now = new Date(), stats?: { failed: number }) {
-  const held = recentlyHeld(now);
-  const cappedOrgs: Record<SendKind, string[]> = { reminder: [], escalation: [] };
-  /** Held or capped: the claim goes back unused. Returns true when the send must not happen now. */
-  const holdBack = async (incident: { id: string; organizationId: string }, kind: SendKind) => {
+export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { failed: number }) {
+  const clock = () => now ?? new Date();
+  const skip = recentlyHeld(clock());
+  /** Not sent and not used up: this tick leaves it alone, a later one takes it again. */
+  const giveBack = async (claim: Claim) => {
+    skip.push(claim.id);
+    await release(claim, claim.attempt - 1, null);
+  };
+  const isHeld = async (claim: Claim) => {
     // Lazy import: incident-lifecycle imports the notifier.
     const { incidentChecksSwitchedOff } = await import("./incident-lifecycle");
-    if ((await incidentHeldForMaintenance(incident.id, now).catch(() => false)) || (await incidentChecksSwitchedOff(incident.id).catch(() => false))) {
-      rememberHeld(incident.id, now);
-      return true;
-    }
-    if (cappedOrgs[kind].includes(incident.organizationId)) return true;
-    if (await allowOrgIncidentSend(incident.organizationId, now, kind)) return false;
-    cappedOrgs[kind].push(incident.organizationId);
+    if (!(await incidentHeldForMaintenance(claim.id, claim.at).catch(() => false)) && !(await incidentChecksSwitchedOff(claim.id).catch(() => false))) return false;
+    rememberHeld(claim.id, claim.at);
     return true;
   };
+  /** Sends a claimed page and records the outcome. Returns true when something went out. */
+  const send = async (claim: ClaimedReminder | ClaimedEscalation, message: Pick<Parameters<typeof notifyIncidentEvent>[0], "event" | "targets" | "reminder">) => {
+    let delivered = false;
+    const report: { skipped?: boolean } = {};
+    // Past the last attempt when earlier ones never finished (the replica died each time).
+    if (claim.attempt <= MAX_SEND_FAILURES) {
+      try {
+        delivered = await notifyIncidentEvent({
+          organizationId: claim.organizationId,
+          projectId: claim.projectId,
+          incidentId: claim.id,
+          ...message,
+          // Per attempt: with a key per page, the retry after a crash would be dropped as already announced.
+          dedupeDiscriminator: `${claim.kind === "reminder" ? "renotify" : "escalate"}:${claim.at.getTime()}`,
+          report,
+        });
+      } catch (error) {
+        queueLogger.error({ err: error, incidentId: claim.id }, `Incident ${claim.kind} send failed`);
+      }
+    }
+    if (delivered !== false) {
+      await markSent(claim);
+      // Suppressed on purpose (acknowledged or stopped meanwhile): nothing went out.
+      return !report.skipped;
+    }
+    if (stats) stats.failed++;
+    if (claim.attempt < MAX_SEND_FAILURES) await release(claim, claim.attempt, new Date(clock().getTime() + retryDelayMs(claim.attempt)));
+    // Given up: the page stays used (a later reminder follows the schedule), and the timeline says it never got through.
+    else await markSent(claim, { kind: claim.kind, ...message.reminder, reached: 0, failed: true, attempts: MAX_SEND_FAILURES, channels: [], emailed: 0 });
+    return false;
+  };
 
-  // Escalations first: the one step that brings in someone new must never wait behind reminders.
   let escalationSends = 0;
-  let claims = 0;
-  const releasedEscalations: string[] = [...held];
-  while (escalationSends < MAX_PER_TICK && claims < MAX_CLAIMS_PER_TICK) {
-    const claimed = await claimEscalations(now, Math.min(CLAIM_BATCH, MAX_PER_TICK - escalationSends), releasedEscalations, cappedOrgs.escalation);
-    if (!claimed.length) break;
-    claims += claimed.length;
-    for (const incident of claimed) {
-      if (await holdBack(incident, "escalation")) {
-        releasedEscalations.push(incident.id);
-        await releaseEscalation(incident.id, now);
+  let escalationClaims = 0;
+  const served: string[] = [];
+  const sendDueEscalations = async () => {
+    while (!stopping && escalationSends < MAX_PER_TICK && escalationClaims++ < MAX_CLAIMS_PER_TICK) {
+      const claim = await claimEscalation(clock(), skip, served);
+      if (!claim) return;
+      if (await isHeld(claim)) {
+        await giveBack(claim);
         continue;
       }
       let usable: boolean;
       try {
-        usable = await escalationTargetUsable(incident);
+        usable = await escalationTargetUsable(claim);
       } catch (error) {
-        queueLogger.error({ err: error, incidentId: incident.id }, "Incident escalation target lookup failed");
-        releasedEscalations.push(incident.id);
-        await releaseEscalation(incident.id, now);
+        queueLogger.error({ err: error, incidentId: claim.id }, "Incident escalation target lookup failed");
+        await giveBack(claim);
         continue;
       }
       if (!usable) {
-        // Terminal: the target was removed. Keep escalated_at so it neither loops nor passes silently.
-        await noteOnTimeline(incident.id, { kind: "escalation", reached: 0, channels: [], emailed: 0 });
+        // Terminal: the target was removed. Marked as sent so it neither loops nor passes silently.
+        await markSent(claim, { kind: "escalation", reached: 0, channels: [], emailed: 0 });
         continue;
       }
       escalationSends++;
-      let delivered = false;
-      const report: { skipped?: boolean } = {};
-      try {
-        delivered = await notifyIncidentEvent({
-          organizationId: incident.organizationId,
-          projectId: incident.projectId,
-          incidentId: incident.id,
-          event: "escalated",
-          targets: incident.channelId ? { providerIds: [incident.channelId] } : { userIds: [incident.userId as string] },
-          dedupeDiscriminator: `escalate:${now.getTime()}`,
-          report,
-        });
-      } catch (error) {
-        queueLogger.error({ err: error, incidentId: incident.id }, "Incident escalation send failed");
-      }
-      if (delivered !== false) {
-        // Suppressed on purpose (acknowledged or stopped meanwhile): nothing went out, so the cap is not used.
-        if (!report.skipped) await recordOrgIncidentSend(incident.organizationId, now, "escalation");
-        if (incident.failures > 0) await clearFailures(incident.id, "escalation");
-        continue;
-      }
-      if (stats) stats.failed++;
-      const failures = incident.failures + 1;
-      if (failures >= MAX_SEND_FAILURES) {
-        // Given up: escalated_at stays set, and the timeline says it never got through.
-        await clearFailures(incident.id, "escalation");
-        await noteOnTimeline(incident.id, { kind: "escalation", reached: 0, failed: true, attempts: failures, channels: [], emailed: 0 });
-      } else {
-        releasedEscalations.push(incident.id);
-        await releaseEscalation(incident.id, now, { failures, at: new Date(now.getTime() + retryDelayMs(failures)) });
-      }
+      if (served.includes(claim.organizationId)) served.splice(served.indexOf(claim.organizationId), 1);
+      served.push(claim.organizationId);
+      await send(claim, { event: "escalated", targets: claim.channelId ? { providerIds: [claim.channelId] } : { userIds: [claim.userId as string] } });
     }
-  }
+  };
+  // The one step that brings in someone new must never wait behind reminders.
+  await sendDueEscalations();
 
   let reminderSends = 0;
-  claims = 0;
-  const released: string[] = [...held];
-  while (reminderSends < MAX_PER_TICK && claims < MAX_CLAIMS_PER_TICK) {
-    const claimed = await claimReminders(now, Math.min(CLAIM_BATCH, MAX_PER_TICK - reminderSends), released, cappedOrgs.reminder);
-    if (!claimed.length) break;
-    claims += claimed.length;
-    // RETURNING has no order guarantee; send oldest first.
-    claimed.sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime());
-
-    for (const incident of claimed) {
-      // Maintenance windows extend incidentHeldForMaintenance: a held send gives its claim back, so paging resumes after.
-      if (await holdBack(incident, "reminder")) {
-        released.push(incident.id);
-        await releaseReminder(incident, now);
-        continue;
-      }
-      reminderSends++;
-      let delivered = false;
-      const report: { skipped?: boolean } = {};
-      try {
-        delivered = await notifyIncidentEvent({
-          organizationId: incident.organizationId,
-          projectId: incident.projectId,
-          incidentId: incident.id,
-          event: "unacknowledged",
-          // Per reopen cycle and per reminder, so each reminder has its own dedupe window.
-          dedupeDiscriminator: `renotify:${incident.reopenedAt?.getTime() ?? 0}:${incident.count}`,
-          reminder: { n: incident.count, of: incident.max },
-          report,
-        });
-      } catch (error) {
-        queueLogger.error({ err: error, incidentId: incident.id }, "Incident re-notify send failed");
-      }
-      if (delivered !== false) {
-        // Suppressed on purpose (acknowledged or stopped meanwhile): nothing went out, so the cap is not used.
-        if (!report.skipped) await recordOrgIncidentSend(incident.organizationId, now, "reminder");
-        if (incident.failures > 0) await clearFailures(incident.id, "reminder");
-        continue;
-      }
-      if (stats) stats.failed++;
-      const failures = incident.failures + 1;
-      if (failures >= MAX_SEND_FAILURES) {
-        // Given up: this reminder stays used (the next one follows the schedule), and the timeline says so.
-        await clearFailures(incident.id, "reminder");
-        await noteOnTimeline(incident.id, { kind: "reminder", n: incident.count, of: incident.max, reached: 0, failed: true, attempts: failures, channels: [], emailed: 0 });
-      } else {
-        released.push(incident.id);
-        await releaseReminder(incident, now, { failures, at: new Date(now.getTime() + retryDelayMs(failures)) });
-      }
+  const cappedOrgs: string[] = [];
+  for (let claims = 0; !stopping && reminderSends < MAX_PER_TICK && claims < MAX_CLAIMS_PER_TICK; claims++) {
+    const claim = await claimReminder(clock(), skip, cappedOrgs);
+    if (!claim) break;
+    // Maintenance windows extend incidentHeldForMaintenance: a held send gives its claim back, so paging resumes after.
+    if (await isHeld(claim)) {
+      await giveBack(claim);
+      continue;
     }
+    if (!(await allowOrgIncidentSend(claim.organizationId, claim.at))) {
+      cappedOrgs.push(claim.organizationId);
+      await giveBack(claim);
+      continue;
+    }
+    reminderSends++;
+    if (await send(claim, { event: "unacknowledged", reminder: { n: claim.n, of: claim.of } })) await recordOrgIncidentSend(claim.organizationId, claim.at);
+    await sendDueEscalations();
   }
   return reminderSends + escalationSends;
+}
+
+let reminderTimer: ReturnType<typeof setInterval> | undefined;
+let reminderTick: { startedAt: number; done: Promise<unknown> } | undefined;
+/** Also the stuck ones a later tick took over from: shutdown waits for their send too. */
+const unfinishedTicks = new Set<Promise<unknown>>();
+
+/**
+ * Runs reminders and escalation every 60 s in every replica (claims keep them apart). A plain timer and not a queue
+ * job, so open incidents still escalate while Redis is down. Call it before anything at boot that waits for Redis.
+ */
+export function startIncidentReminders() {
+  if (reminderTimer) return;
+  stopping = false;
+  reminderTimer = setInterval(() => {
+    // A tick stuck on one send must not stop paging in this replica for good.
+    if (reminderTick && Date.now() - reminderTick.startedAt < LEASE_MS) return;
+    const stats = { failed: 0 };
+    const tick = {
+      startedAt: Date.now(),
+      done: checkedTick("incident-renotify", { type: "interval", value: 1, unit: "minute" }, () => renotifyUnacknowledgedIncidents(undefined, stats))
+        .then((total) => {
+          // Not a failed check-in: an idle replica's next one would clear it. A single failure is likely one dead channel.
+          if (total > 1 && stats.failed === total) reportProblem("Every incident reminder and escalation of a tick failed", ["incident-renotify-failed"], { total });
+        })
+        .catch((error) => queueLogger.error({ err: error }, "Incident reminder tick failed"))
+        .finally(() => {
+          unfinishedTicks.delete(tick.done);
+          if (reminderTick === tick) reminderTick = undefined;
+        }),
+    };
+    unfinishedTicks.add(tick.done);
+    reminderTick = tick;
+  }, TICK_MS);
+  reminderTimer.unref?.();
 }
 
 /** Read by worker/src/monitor/heartbeat/heartbeat-sweep.service.ts. */
@@ -438,16 +434,8 @@ export async function initializeIncidentRenotifyScheduler() {
   queue.on("error", (error) => queueLogger.error({ err: error }, "Incident re-notify queue error"));
   worker = new Worker(
     QUEUE_NAME,
-    async () => {
-      try {
-        const stats = { failed: 0 };
-        // Every reminder failing to send is a failed tick (claims are released and retried).
-        await checkedTick("incident-renotify", { type: "interval", value: 1, unit: "minute" }, () => renotifyUnacknowledgedIncidents(new Date(), stats), (total) => (total > 0 && stats.failed === total ? "error" : true));
-      } finally {
-        // Same 60 s tick, independent of the above: lost recovery signals and detached triage runs (sweepSreIncidents).
-        await sweepSreIncidents().catch((error) => queueLogger.error({ err: error }, "Incident sweep failed"));
-      }
-    },
+    // Lost recovery signals and detached triage runs. Reminders and escalation have their own timer (startIncidentReminders).
+    () => sweepSreIncidents().catch((error) => queueLogger.error({ err: error }, "Incident sweep failed")),
     { connection: redis.duplicate(), concurrency: 1, lockDuration: 120_000, metrics: { maxDataPoints: 60 } },
   );
   watchConsumer(worker);
@@ -468,7 +456,10 @@ export async function shutdownIncidentRenotifyScheduler() {
   const q = queue;
   if (ingestTimer) clearInterval(ingestTimer);
   ingestTimer = undefined;
+  if (reminderTimer) clearInterval(reminderTimer);
+  reminderTimer = undefined;
+  stopping = true;
   worker = undefined;
   queue = undefined;
-  await Promise.allSettled([w?.close(), q?.close()]);
+  await Promise.allSettled([w?.close(), q?.close(), ...unfinishedTicks]);
 }

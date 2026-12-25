@@ -33,6 +33,7 @@ import {
   K6ExecutionTask,
   K6ExecutionResult,
   k6FailureReason,
+  toK6Summary,
 } from './k6-execution.service';
 import { k6DeadlineFromScript } from '../k6-deadline';
 import { S3Service } from '../../execution/services/s3.service';
@@ -43,6 +44,7 @@ import {
   EXECUTION_QUOTA_ERROR,
   CLUSTER_UNAVAILABLE_ERROR,
 } from '../../common/security/container-executor.service';
+import { MAX_RUN_JSON_VALUES } from '../../common/utils/run-json';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
 // Mock execa
@@ -131,9 +133,96 @@ describe('k6FailureReason', () => {
     );
   });
 
+  it('masks each name before it shortens it', () => {
+    const secret = 'topsecret';
+    const name = `${'n'.repeat(195)}${secret}${'n'.repeat(1_000_000)}`;
+    const reason = k6FailureReason(
+      { metrics: { [name]: { thresholds: { 'count<1': true } } } },
+      99,
+      (text) => text.replaceAll(secret, '********'),
+    )!;
+    expect(reason.length).toBeLessThan(400);
+    expect(reason).not.toContain('top');
+  });
+
   it('leaves passing runs and crashes to their own message', () => {
     expect(k6FailureReason({ metrics: {} }, 0)).toBeNull();
     expect(k6FailureReason(failing, 137)).toBeNull();
+  });
+});
+
+describe('toK6Summary', () => {
+  it.each([
+    [
+      '--summary-export',
+      {
+        metrics: {
+          http_reqs: { count: 5, rate: 0.5, thresholds: { 'rate>1': true } },
+          checks: { passes: 1, fails: 2, value: 0.3 },
+        },
+        root_group: { name: '' },
+      },
+    ],
+    [
+      'handleSummary',
+      {
+        metrics: {
+          http_req_duration: {
+            type: 'trend',
+            values: { avg: 1, 'p(95)': 2 },
+            thresholds: { 'p(95)<1': { ok: false } },
+          },
+        },
+      },
+    ],
+  ])('keeps a summary that k6 wrote with %s', (_name, summary) => {
+    expect(toK6Summary(structuredClone(summary))).toEqual(summary);
+  });
+
+  it('drops parts that have another type than k6 writes', () => {
+    expect(
+      toK6Summary({
+        metrics: {
+          a: 'text',
+          b: null,
+          c: { value: 1, thresholds: 'text' },
+          http_reqs: { count: ['5'], rate: '1' },
+          http_req_duration: { avg: null, 'p(95)': 3 },
+          checks: { passes: 1, fails: [[2]] },
+        },
+      }),
+    ).toEqual({
+      metrics: {
+        c: { value: 1 },
+        http_reqs: {},
+        http_req_duration: { 'p(95)': 3 },
+        checks: { passes: 1 },
+      },
+    });
+    expect(toK6Summary({ metrics: ['text'], other: 1 })).toEqual({ other: 1 });
+    for (const parsed of ['text', 5, null, [1]])
+      expect(toK6Summary(parsed)).toBeNull();
+  });
+
+  it.each([
+    ['metrics', (text: unknown) => ({ metrics: text })],
+    [
+      'thresholds',
+      (text: unknown) => ({ metrics: { a: { thresholds: text } } }),
+    ],
+    [
+      'a failed check count',
+      (_text: unknown, nested: unknown) => ({
+        metrics: { checks: { fails: nested } },
+      }),
+    ],
+  ])('stays fast on a long text as %s', (_name, build) => {
+    const text = 'a'.repeat(3_000_000);
+    let nested: unknown = text;
+    for (let i = 0; i < 2_000; i++) nested = ['b', nested];
+    const start = performance.now();
+    k6FailureReason(toK6Summary(build(text, nested))!, 99);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
 
@@ -1805,21 +1894,11 @@ describe('K6ExecutionService', () => {
     });
 
     describe.each([
-      ['never started because of a worker restart', 0, true, false],
-      [
-        'interrupted by a worker restart after it started',
-        30_000,
-        false,
-        false,
-      ],
-      ['held back by the execution quota', 0, true, true],
-      [
-        'kept from starting by an unreachable Kubernetes API',
-        0,
-        true,
-        'cluster',
-      ],
-    ])('a run %s', (_name, billableMs, delayed, quota) => {
+      ['never started because of a worker restart', true, false],
+      ['interrupted by a worker restart after it started', false, false],
+      ['held back by the execution quota', true, true],
+      ['kept from starting by an unreachable Kubernetes API', true, 'cluster'],
+    ])('a run %s', (_name, delayed, quota) => {
       async function runInterrupted() {
         const fs = jest.requireMock('fs/promises');
         fs.access.mockRejectedValue(new Error('missing HTML'));
@@ -1846,8 +1925,9 @@ describe('K6ExecutionService', () => {
           .mockResolvedValue(0 as never);
         jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
           exitCode: 137,
-          billableMs,
-          billingVirtualUsers: billableMs ? 10 : undefined,
+          started: !delayed,
+          billableMs: 0,
+          billingVirtualUsers: delayed ? undefined : 10,
           stdout: '',
           stderr: '',
           error: 'Interrupted by worker restart',
@@ -1922,7 +2002,8 @@ describe('K6ExecutionService', () => {
             interrupted: true,
             cancelled: false,
             error: 'Interrupted by worker restart',
-            billableMs: 30_000,
+            containerStarted: true,
+            billableMs: 0,
           });
           expect(
             (mockDbService as unknown as { storeReportMetadata: jest.Mock })
@@ -1988,13 +2069,13 @@ describe('K6ExecutionService', () => {
       }
     });
 
-    it('logs summary.json parse text only on a [run-output] line', async () => {
-      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    /** Runs a script that left this text as its summary.json. */
+    const runWithSummary = async (summary: string | Buffer, exitCode = 0) => {
       const fs = jest.requireMock('fs/promises');
       fs.access.mockRejectedValue(new Error('missing HTML'));
       // Earlier tests can leave queued readFile results behind.
       fs.readFile.mockReset();
-      fs.readFile.mockResolvedValue('Welcome John Smith');
+      fs.readFile.mockResolvedValue(summary);
       fs.rename = jest.fn().mockResolvedValue(undefined);
       fs.copyFile = jest.fn().mockResolvedValue(undefined);
       Object.assign(mockS3Service, {
@@ -2016,17 +2097,17 @@ describe('K6ExecutionService', () => {
         .spyOn(service, 'allocateDashboardPort' as never)
         .mockResolvedValue(0 as never);
       jest.spyOn(service, 'executeK6Binary' as never).mockResolvedValue({
-        exitCode: 0,
+        exitCode,
         billableMs: 1000,
         billingVirtualUsers: 1,
         stdout: '',
         stderr: '',
-        error: null,
+        error: exitCode ? `Process exited with code ${exitCode}` : null,
         timedOut: false,
         cancelled: false,
       } as never);
       try {
-        await service
+        return await service
           .runK6Test({
             runId: 'run-1',
             testId: 'test-1',
@@ -2037,19 +2118,63 @@ describe('K6ExecutionService', () => {
             location: 'local',
           })
           .catch(() => undefined);
-        const lines = warnSpy.mock.calls.map(([m]) => String(m));
-        expect(lines).toContain(
-          '[run-1] Failed to read summary.json (SyntaxError)',
-        );
-        const quoting = lines.filter((l) => l.includes('Welcome'));
-        expect(quoting).toHaveLength(1);
-        expect(quoting[0].startsWith('[run-output] [run-1]')).toBe(true);
       } finally {
         fs.access.mockResolvedValue(undefined);
         fs.readFile.mockReset();
         fs.readFile.mockResolvedValue('{}');
+      }
+    };
+
+    it.each<[string, () => string | Buffer, string, string]>([
+      [
+        'logs summary.json parse text only on a [run-output] line',
+        () => 'Welcome John Smith',
+        'SyntaxError',
+        'Welcome',
+      ],
+      [
+        'refuses a summary.json that a script filled with entries',
+        () => Buffer.from(`[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]`),
+        'Error',
+        'too many entries',
+      ],
+    ])('%s', async (_name, summary, errorName, reason) => {
+      const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      try {
+        await runWithSummary(summary());
+        const lines = warnSpy.mock.calls.map(([m]) => String(m));
+        expect(lines).toContain(
+          `[run-1] Failed to read summary.json (${errorName})`,
+        );
+        const quoting = lines.filter((l) => l.includes(reason));
+        expect(quoting).toHaveLength(1);
+        expect(quoting[0].startsWith('[run-output] [run-1]')).toBe(true);
+      } finally {
         warnSpy.mockRestore();
       }
+    });
+
+    it.each([
+      ['holds too many entries', `{"a":[${'0,'.repeat(300_000)}0]}`],
+      ['is too large', JSON.stringify({ a: 'a'.repeat(11 * 1024 * 1024) })],
+      ['is no object', '"text"'],
+      ['is damaged', '{"metrics":'],
+    ])('does not pass a run whose summary.json %s', async (_name, summary) => {
+      for (const exitCode of [0, 99])
+        expect(
+          await runWithSummary(Buffer.from(summary), exitCode),
+        ).toMatchObject({
+          success: false,
+          summary: null,
+          error: expect.stringContaining('summary.json') as unknown,
+        });
+    });
+
+    it('reads a summary.json of the wrong shape as one without metrics', async () => {
+      const summary = JSON.stringify({ metrics: 'text' });
+      const result = await runWithSummary(summary);
+      expect(result).toMatchObject({ success: true, error: null });
+      expect(result!.summary).toEqual({});
     });
 
     it('keeps the restart classification when the report of an interrupted run cannot be stored', async () => {
@@ -2629,6 +2754,17 @@ describe('native k6 allocation evidence', () => {
       'running (00m01.2s), 00/01 VUs, callback cannot erase the high-water mark\n';
     for (const character of output) tracker.write(character);
     expect(tracker.value()).toBe(2);
+  });
+  it('ignores more virtual users than a k6 container can hold', () => {
+    const tracker = createK6AllocationTracker();
+    tracker.write(
+      'running (00m30.0s), 50/50 VUs, 9 complete and 0 interrupted iterations\n' +
+        'running (00m30.0s), 1/15001 VUs, 0 complete\n' +
+        'running (00m30.0s), 1/9000000000000000 VUs, 0 complete\n',
+    );
+    expect(tracker.value()).toBe(50);
+    tracker.write('running (00m30.0s), 1/15000 VUs, 0 complete\n');
+    expect(tracker.value()).toBe(15_000);
   });
   it('bounds partial lines and reports unavailable allocation instead of guessing', () => {
     const tracker = createK6AllocationTracker();

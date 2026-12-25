@@ -2,7 +2,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { ConfigService } from '@nestjs/config';
-import { ExecutionService, NO_REPORT_ERROR } from './execution.service';
+import {
+  ExecutionService,
+  NO_REPORT_ERROR,
+  REPORT_UNREADABLE_ERROR,
+} from './execution.service';
 
 const TIME_LIMIT_ERRORS = [
   { message: 'Timed out waiting 300s for the test suite to run' },
@@ -21,7 +25,7 @@ const spec = (file: string, status: string) => ({
 });
 
 function runJob(
-  report: Record<string, unknown> | null,
+  report: Record<string, unknown> | string | null,
   container: Record<string, unknown>,
   uploadReport = jest
     .fn()
@@ -51,7 +55,7 @@ function runJob(
             mkdirSync(options.extractToHost, { recursive: true });
             writeFileSync(
               path.join(options.extractToHost, 'results.json'),
-              JSON.stringify(report),
+              typeof report === 'string' ? report : JSON.stringify(report),
             );
           }
           return {
@@ -254,6 +258,17 @@ describe('Playwright job results', () => {
       NO_REPORT_ERROR,
       NO_REPORT_ERROR,
     ]);
+  });
+
+  it('says that a report is there but cannot be read', async () => {
+    const result = await runJob('{"status":"passed"', {
+      success: true,
+      exitCode: 0,
+    });
+    expect(result).toMatchObject({
+      success: false,
+      error: REPORT_UNREADABLE_ERROR,
+    });
   });
 
   it('keeps the failure of another test as the reason of the run', async () => {

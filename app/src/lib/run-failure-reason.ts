@@ -27,6 +27,8 @@ const APP_FAILURE_MESSAGES = new Set([
   "Timed out waiting for the test report",
   "No valid test scripts found for the job.",
   "The tests ended without writing a report. A script that calls process.exit() can cause this.", // worker NO_REPORT_ERROR
+  "The report of this run is damaged or too large, so its result could not be read.", // worker REPORT_UNREADABLE_ERROR
+  "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.", // worker SUMMARY_UNREADABLE_ERROR
   "Failed to validate k6 script",
   "Unable to prepare k6 script for execution",
   "Failed to prepare test scripts",

@@ -119,7 +119,6 @@ export interface PlaywrightTestResult {
 }
 
 export interface PlaywrightTestEntry {
-  titlePath?: string[];
   title?: string;
   name?: string;
   status?: string;

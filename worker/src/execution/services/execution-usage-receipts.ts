@@ -40,7 +40,7 @@ export async function persistExecutionReceipt(
     input.eventType === 'k6_execution' &&
     input.durationMs > 0 &&
     input.virtualUsers === undefined;
-  const units = executionUsageUnits(
+  const measured = executionUsageUnits(
     missingAllocation ||
       (input.eventType === 'k6_execution' &&
         input.durationMs === 0 &&
@@ -48,9 +48,10 @@ export async function persistExecutionReceipt(
       ? { ...input, virtualUsers: 0 }
       : input,
   );
-  if (!Number.isFinite(units) || units >= 1_000_000) {
-    throw new Error('Execution usage exceeds ledger precision');
-  }
+  // The result is saved all the same, and a person looks at the usage.
+  const tooLarge = !(measured < 1_000_000);
+  const units = tooLarge ? 0 : measured;
+  const needsReview = missingAllocation || tooLarge;
   return db.transaction(async (tx) => {
     const [org] = await tx
       .select()
@@ -79,19 +80,20 @@ export async function persistExecutionReceipt(
           ...input.metadata,
           runId: input.runId,
           durationMs: input.durationMs,
-          ...(missingAllocation
-            ? { requiresAllocationReconciliation: true }
-            : {}),
+          ...(needsReview ? { requiresAllocationReconciliation: true } : {}),
+          ...(tooLarge ? { virtualUsers: input.virtualUsers } : {}),
         },
         billingPeriodStart: org.usagePeriodStart ?? now,
         billingPeriodEnd:
           org.usagePeriodEnd ??
           new Date(now.getFullYear(), now.getMonth() + 1, 1),
         createdAt: now,
-        nextAttemptAt: missingAllocation ? null : now,
+        nextAttemptAt: needsReview ? null : now,
         lastError: missingAllocation
           ? 'K6 allocation evidence missing; manual reconciliation required'
-          : null,
+          : tooLarge
+            ? 'Usage exceeds ledger precision; manual reconciliation required'
+            : null,
       });
     }
     await persistResult(tx);

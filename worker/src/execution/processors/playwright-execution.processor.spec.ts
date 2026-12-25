@@ -246,6 +246,23 @@ describe('PlaywrightExecutionProcessor', () => {
       );
     });
 
+    it.each([
+      ['test', mockTestTask],
+      ['job', mockJobTask],
+    ])(
+      'does not store the console output of a %s in the queue',
+      async (_name, task) => {
+        expect(await processor.process(createMockJob<any>(task))).toMatchObject(
+          {
+            success: true,
+            reportUrl: expect.any(String) as unknown,
+            stdout: '',
+            stderr: '',
+          },
+        );
+      },
+    );
+
     it('claims the run for the tenant the queue payload carries', async () => {
       await processor.process(createMockJob(mockTestTask));
       expect(mockDbService.claimRunExecution).toHaveBeenCalledWith(
@@ -1826,6 +1843,45 @@ describe('PlaywrightExecutionProcessor', () => {
         expect(
           mockJobNotificationService.handleJobNotifications,
         ).toHaveBeenCalledWith(expect.objectContaining({ cancelled: false }));
+      });
+
+      it('keeps the run time of a test that our own restart cut off, although it is free', async () => {
+        // A clock that stands still, also for `new Date()`. Timers stay real.
+        jest.useFakeTimers({
+          now: 1_800_000_000_000,
+          doNotFake: [
+            'nextTick',
+            'queueMicrotask',
+            'setImmediate',
+            'clearImmediate',
+            'setInterval',
+            'clearInterval',
+            'setTimeout',
+            'clearTimeout',
+          ],
+        });
+        mockExecutionService.runSingleTest.mockImplementation(() => {
+          jest.setSystemTime(1_800_000_042_500);
+          return Promise.reject(
+            new UnrecoverableError('Interrupted by worker restart'),
+          );
+        });
+        try {
+          await expect(
+            processor.process(createMockJob(mockTestTask)),
+          ).rejects.toThrow('Interrupted by worker restart');
+        } finally {
+          jest.useRealTimers();
+        }
+        expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
+          runId,
+          'failed',
+          '42',
+          'Interrupted by worker restart',
+        );
+        expect(
+          mockUsageTrackerService.completeRunWithUsage,
+        ).not.toHaveBeenCalled();
       });
 
       it('should not treat regular errors as cancellation', async () => {

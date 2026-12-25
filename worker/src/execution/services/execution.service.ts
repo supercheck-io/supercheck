@@ -31,6 +31,7 @@ import {
   withEncodedSecretsBlob,
 } from '../../common/utils/secret-stream';
 import { limitLiveOutput } from '../../common/utils/live-output-limit';
+import { parseRunJson } from '../../common/utils/run-json';
 import { decodeStoredTestScript } from '../../common/utils/test-script';
 import {
   ExecutionAdmissionService,
@@ -60,9 +61,13 @@ import {
 // Helper function to check if running on Windows
 export const isWindows = process.platform === 'win32';
 
-/** A runner that exits 0 without a readable report. */
+/** A runner that exits 0 without a report. */
 export const NO_REPORT_ERROR =
   'The tests ended without writing a report. A script that calls process.exit() can cause this.';
+
+/** A report is there, but it is broken or over the limits of `parseRunJson`. */
+export const REPORT_UNREADABLE_ERROR =
+  'The report of this run is damaged or too large, so its result could not be read.';
 
 /** Why a job failed although no test did. */
 export function testsNotRunError(names: string[]): string {
@@ -119,6 +124,16 @@ interface PlaywrightExecutionResult {
   executionTimeMs?: number; // Actual execution time in milliseconds
   billableMs?: number; // Container run time evidenced by Kubernetes
 }
+
+/** A job result repeats the failure text for each of its tests, and alerts and the run hold it too. */
+const MAX_FAILURE_TEXT_CHARS = 1_000;
+
+/** The test id in a job's `NNN-<testId>.spec.ts`. Read once per name: a script can write a very long one. */
+const jobTestId = (file: string) =>
+  file
+    .split(/[\\/]/)
+    .pop()
+    ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
 
 @Injectable()
 export class ExecutionService implements OnModuleDestroy {
@@ -671,9 +686,8 @@ export class ExecutionService implements OnModuleDestroy {
         // Playwright execution failed
         const specificError =
           execResult.error ||
-          (reportOutcome.foundReport
-            ? 'Playwright execution failed with an unknown error.'
-            : NO_REPORT_ERROR);
+          (reportOutcome.reportError ??
+            'Playwright execution failed with an unknown error.');
         this.logger.error(
           `[run-output] [${testId}] Playwright execution failed: ${specificError}`,
         );
@@ -1170,7 +1184,7 @@ export class ExecutionService implements OnModuleDestroy {
       } else if (await this.foundNoTests(report)) {
         finalError = testsNotRunError(notRun.map((ts) => ts.name || ts.id));
       }
-      if (!reportOutcome.foundReport) finalError ||= NO_REPORT_ERROR;
+      if (reportOutcome.reportError) finalError ||= reportOutcome.reportError;
       const testRetries = await this.readJobTestRetries(
         extractedReportsDir,
         testScripts.map((ts) => ts.id),
@@ -1511,7 +1525,10 @@ export class ExecutionService implements OnModuleDestroy {
         } else {
           // Name the failing tests and their errors from the report, so `run get` says why without opening it. The
           // summary line is missing when the runner's output could not be read, or only in part.
-          const summary = execResult.stdout?.match(/(\d+ failed)/)?.[1];
+          // The lookbehind starts one match per number: without it a very long one blocks the worker for minutes.
+          const summary = execResult.stdout?.match(
+            /(?<!\d)(\d{1,9} failed)/,
+          )?.[1];
           const failures = await this.playwrightFailures(
             extractedReportsDir,
             runtimeEnvOverrides,
@@ -1565,11 +1582,8 @@ export class ExecutionService implements OnModuleDestroy {
   private async loadPlaywrightReport(
     extractedReportsDir: string,
   ): Promise<PlaywrightReport> {
-    return JSON.parse(
-      await fs.readFile(
-        path.join(extractedReportsDir, 'results.json'),
-        'utf-8',
-      ),
+    return parseRunJson(
+      await fs.readFile(path.join(extractedReportsDir, 'results.json')),
     ) as PlaywrightReport;
   }
 
@@ -1624,7 +1638,11 @@ export class ExecutionService implements OnModuleDestroy {
     report: Promise<PlaywrightReport> = this.loadPlaywrightReport(
       extractedReportsDir,
     ),
-  ): Promise<{ hasFailures: boolean; foundReport: boolean }> {
+  ): Promise<{
+    hasFailures: boolean;
+    foundReport: boolean;
+    reportError?: string;
+  }> {
     const resultsPath = path.join(extractedReportsDir, 'results.json');
 
     try {
@@ -1637,10 +1655,7 @@ export class ExecutionService implements OnModuleDestroy {
 
       if (collectedTests.length > 0) {
         const summarized = collectedTests.slice(0, 5).map((test) => ({
-          title:
-            Array.isArray(test?.titlePath) && test.titlePath.length > 0
-              ? test.titlePath.join(' › ')
-              : (test?.title ?? test?.name ?? 'unknown'),
+          title: typeof test?.title === 'string' ? test.title : 'unknown',
           outcome: this.determinePlaywrightTestOutcome(test),
           attempts: Array.isArray(test?.results)
             ? test.results.map((result: PlaywrightTestResult) => result?.status)
@@ -1702,7 +1717,14 @@ export class ExecutionService implements OnModuleDestroy {
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      return { hasFailures: true, foundReport: false };
+      return {
+        hasFailures: true,
+        foundReport: false,
+        reportError:
+          (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+            ? NO_REPORT_ERROR
+            : REPORT_UNREADABLE_ERROR,
+      };
     }
   }
 
@@ -1763,14 +1785,11 @@ export class ExecutionService implements OnModuleDestroy {
     const statuses: Record<string, 'passed' | 'failed' | 'skipped'> = {};
     try {
       const parsed = await report;
-      const visit = (node: unknown, file?: string) => {
+      const visit = (node: unknown, inherited?: string) => {
         if (!node || typeof node !== 'object') return;
         const obj = node as Record<string, unknown>;
-        const currentFile = typeof obj.file === 'string' ? obj.file : file;
-        const testId = currentFile
-          ?.split(/[\\/]/)
-          .pop()
-          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        const testId =
+          typeof obj.file === 'string' ? jobTestId(obj.file) : inherited;
         if (testId && known.has(testId) && Array.isArray(obj.tests)) {
           for (const test of obj.tests as PlaywrightTestEntry[]) {
             if (!test) continue;
@@ -1796,7 +1815,7 @@ export class ExecutionService implements OnModuleDestroy {
         for (const key of ['suites', 'projects', 'specs']) {
           const children = obj[key];
           if (Array.isArray(children)) {
-            children.forEach((child) => visit(child, currentFile));
+            children.forEach((child) => visit(child, testId));
           }
         }
       };
@@ -1827,14 +1846,11 @@ export class ExecutionService implements OnModuleDestroy {
     const hardFailed = new Set<string>();
     try {
       const parsed = await report;
-      const visit = (node: unknown, file?: string) => {
+      const visit = (node: unknown, inherited?: string) => {
         if (!node || typeof node !== 'object') return;
         const obj = node as Record<string, unknown>;
-        const currentFile = typeof obj.file === 'string' ? obj.file : file;
-        const testId = currentFile
-          ?.split(/[\\/]/)
-          .pop()
-          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        const testId =
+          typeof obj.file === 'string' ? jobTestId(obj.file) : inherited;
         if (testId && known.has(testId) && Array.isArray(obj.tests)) {
           for (const test of obj.tests as PlaywrightTestEntry[]) {
             if (!test) continue;
@@ -1853,7 +1869,7 @@ export class ExecutionService implements OnModuleDestroy {
         for (const key of ['suites', 'projects', 'specs']) {
           const children = obj[key];
           if (Array.isArray(children)) {
-            children.forEach((child) => visit(child, currentFile));
+            children.forEach((child) => visit(child, testId));
           }
         }
       };
@@ -1936,7 +1952,8 @@ export class ExecutionService implements OnModuleDestroy {
         ? (stripAnsi(redact(text))
             .split('\n')
             .map((line) => line.trim())
-            .find(Boolean) ?? '')
+            .find(Boolean)
+            ?.slice(0, MAX_FAILURE_TEXT_CHARS) ?? '')
         : '';
     try {
       const report = await this.loadPlaywrightReport(extractedReportsDir);
@@ -1964,12 +1981,12 @@ export class ExecutionService implements OnModuleDestroy {
             (failed?.errors as unknown[] | undefined)?.[0]) as
             { message?: unknown } | undefined;
           // Drop the file name (the first suite): it is the generated spec file, not the user's test name.
-          const title = clean(path.slice(1).join(' › ') || path.join(' › '));
+          const title =
+            clean(path.slice(1).join(' › ') || path.join(' › ')) ||
+            'Unnamed test';
           const message = clean(error?.message);
-          if (title) {
-            found.push(message ? `${title}: ${message}` : title);
-            break; // one entry per spec, even when it failed in several projects
-          }
+          found.push(message ? `${title}: ${message}` : title);
+          break; // one entry per spec, even when it failed in several projects
         }
         for (const key of ['suites', 'specs'] as const) {
           for (const child of (Array.isArray(obj[key])

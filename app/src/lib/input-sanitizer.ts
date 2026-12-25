@@ -36,8 +36,20 @@ function removePatternIteratively(input: string, pattern: RegExp): string {
   return current;
 }
 
+/**
+ * Removes a pattern that ends with `end`. Nothing past the last `end` can match, and each unclosed start would be
+ * searched to the end of the text, which takes seconds on a long one.
+ */
+function removeClosed(input: string, pattern: RegExp, end: string): string {
+  // Only ASCII letters change case, so positions stay the same.
+  const last = input.replace(/[A-Z]/g, (letter) => letter.toLowerCase()).lastIndexOf(end);
+  if (last < 0) return input;
+  const closed = last + end.length;
+  return input.slice(0, closed).replace(pattern, '') + input.slice(closed);
+}
+
 // Event handler patterns (covers all on* attributes)
-const EVENT_HANDLER_PATTERN = /\s*\bon\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
+const EVENT_HANDLER_PATTERN = /(?<!\s)\s*\bon\w+\s*=\s*(?:["'][^"']*["']|[^\s>]+)/gi;
 
 // Dangerous protocols
 const DANGEROUS_PROTOCOLS = [
@@ -57,11 +69,11 @@ function removeDangerousTags(input: string): string {
   for (const tag of DANGEROUS_TAGS) {
     // Remove opening and closing tags with content
     const regex = new RegExp(`<${tag}\\b[^<]*(?:(?!</${tag}>)<[^<]*)*</${tag}>`, 'gi');
-    sanitized = sanitized.replace(regex, '');
+    sanitized = removeClosed(sanitized, regex, `</${tag}>`);
     
     // Remove self-closing tags
     const selfClosingRegex = new RegExp(`<${tag}\\b[^>]*/?\\s*>`, 'gi');
-    sanitized = sanitized.replace(selfClosingRegex, '');
+    sanitized = removeClosed(sanitized, selfClosingRegex, '>');
   }
   
   return sanitized;
@@ -110,11 +122,11 @@ export function sanitizeString(input: string | null | undefined, { eventHandlers
   sanitized = removeDangerousProtocols(sanitized);
   
   // Remove template literals that could be used for injection
-  sanitized = sanitized.replace(/\$\{[^}]*\}/g, '');
+  sanitized = removeClosed(sanitized, /\$\{[^}]*\}/g, '}');
   
   // Remove expression attributes (expression(), url() with javascript)
-  sanitized = sanitized.replace(/expression\s*\([^)]*\)/gi, '');
-  sanitized = sanitized.replace(/url\s*\(\s*["']?\s*javascript:/gi, '');
+  sanitized = removeClosed(sanitized, /expression\s*\([^)]*\)/gi, ')');
+  sanitized = sanitized.replace(/url\s*\(\s*(?:["']\s*)?javascript:/gi, '');
 
   // Trim whitespace
   return sanitized.trim();

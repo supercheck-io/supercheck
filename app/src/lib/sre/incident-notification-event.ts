@@ -51,7 +51,7 @@ export function describeNotificationEvent(
     const what = data.kind === "reminder" ? `Reminder ${typeof data.n === "number" ? data.n : 1}` : "Escalation";
     return {
       title: `${what} could not be delivered`,
-      body: `Every channel failed${attempts ? ` on ${attempts} attempts` : ""}; it was given up. Check the channels on the Notifications page.`,
+      body: `No channel confirmed it${attempts ? ` in ${attempts} attempts` : ""}; it was given up. Check the channels on the Notifications page.`,
       warning: true,
     };
   }

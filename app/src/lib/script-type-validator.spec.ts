@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import {
+  importsAgentTest,
   validateScriptTypeMatch,
   validateTestScript,
   normalizeTestType,
@@ -262,6 +263,16 @@ describe("agent-test import must be type agent", () => {
 
   it("detects a runtime import after a semicolonless type import", () => {
     expect(validateScriptTypeMatch("import type { AgentReply } from '@supercheck/agent-test'\nimport { test, expect } from '@supercheck/agent-test'", "browser")).toMatchObject({ valid: false, suggestedType: "agent" });
+  });
+
+  it.each([
+    ["comments that are never closed", "/*a".repeat(70_000)],
+    ["type imports without a module", `'${"import type ".repeat(20_000)}'`],
+    ["blanks after an import", `import${" ".repeat(60_000)}x`],
+  ])("stays fast on %s", (_name, script) => {
+    const start = performance.now();
+    expect(importsAgentTest(script)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("still detects a runtime import next to a URL comment", () => {

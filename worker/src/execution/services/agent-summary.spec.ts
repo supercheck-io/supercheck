@@ -76,6 +76,21 @@ describe('readAgentSummaries', () => {
     });
   });
 
+  it('stays fast on a very long file name or attachment path', async () => {
+    const long = report('../'.repeat(50_000));
+    const [suite] = long.suites;
+    suite.file = `${'a/'.repeat(500_000)}abc-123.agent.spec.ts`;
+    const specs = Array.from({ length: 200 }, () => ({
+      ...suite.specs[0],
+      file: undefined,
+    }));
+    const start = performance.now();
+    expect(
+      await readAgentSummaries({ suites: [{ ...suite, specs }] }, dir),
+    ).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('ignores a path outside the reports dir', async () => {
     expect(await readAgentSummaries(report('/etc/passwd'), dir)).toEqual([]);
     expect(
