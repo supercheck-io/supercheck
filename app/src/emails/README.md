@@ -55,6 +55,29 @@ Every email follows the same rules (`transactional-checklist.spec.tsx` checks th
 `incidentsUrl` (failure and warning emails link "View incidents" as text); every alert shows a status badge
 (recovery: "Resolved").
 
+## Onboarding and trial emails
+
+Supercheck Cloud only (self-hosted installs create no trial). The `trial_lifecycle` job
+(`TrialLifecycleStrategy` in `lib/data-lifecycle-service.ts`, every 15 minutes) sends them through
+`sendTrialReminders` (`lib/execution/trial-lifecycle.ts`: who and when) and `deliverTrialReminder`
+(`lib/execution/trial-reminder-delivery.ts`: button and reply address). The template is `trial-notification.tsx`.
+
+All of them go to verified, unbanned organization owners (org admins when no owner qualifies), once per trial
+(a `*_notified_at` column on `execution_entitlements`). All of them stop when the organization pays or has a
+deletion pending. Times are measured from the trial start.
+
+| Email | When | Also needs | Button |
+|---|---|---|---|
+| Welcome (`welcome`) | first 2 days | | `/setup` |
+| Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, and no synthetic monitor | synthetic monitor docs |
+| Trial ending (`ending`) | last 3 days | | plan page; `/setup` with nothing set up |
+| Trial ended (`ended`) | after expiry, once resources are paused | | plan page; with nothing set up it asks for a reply |
+| Half of browser minutes used (`browserHalf`) | while the trial runs | 50% used, not all | plan page |
+| All browser minutes used (`browserFull`) | while the trial runs | allowance used up | plan page |
+
+Ending and ended name what will be, or was, paused and archived, and say something else for an account with
+nothing set up (no monitor, status page, test or job).
+
 ## Changing a worker-rendered template
 
 1. Edit the file in `app/src/emails/`.

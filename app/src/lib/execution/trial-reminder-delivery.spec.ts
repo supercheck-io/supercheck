@@ -22,6 +22,9 @@ const delivery = {
   organizationName: "Acme",
   daysRemaining: 7,
   browserMinutes: 1000,
+  monitorCount: 1,
+  statusPageCount: 0,
+  isEmpty: false,
   recipients: ["owner@example.com"],
 };
 
@@ -81,10 +84,10 @@ describe("deliverTrialReminder", () => {
     });
   });
 
-  it("points the welcome button at monitor creation and the tip at the synthetic monitor docs", async () => {
+  it("points the welcome button at project setup and the tip at the synthetic monitor docs", async () => {
     mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
     await deliverTrialReminder({ ...delivery, kind: "welcome" });
-    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://app.supercheck.io/monitors/create" }));
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://app.supercheck.io/setup" }));
     await deliverTrialReminder({ ...delivery, kind: "day3Tip" });
     expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://supercheck.io/docs/app/monitor#synthetic-monitor" }));
     await deliverTrialReminder({ ...delivery, kind: "ended" });
@@ -98,5 +101,25 @@ describe("deliverTrialReminder", () => {
       errors: {},
     });
     await expect(deliverTrialReminder(delivery)).resolves.toBe(false);
+  });
+
+  it("does not send again when the message may already have gone out", async () => {
+    mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: ["owner@example.com"], errors: {}, skippedAddresses: [], maybeDelivered: true });
+    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
+  });
+
+  it("sends an empty account to setup before the end, and invites a reply after it", async () => {
+    mockSend.mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {}, skippedAddresses: [] });
+    await deliverTrialReminder({ ...delivery, isEmpty: true });
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: "https://app.supercheck.io/setup" }));
+    expect(mockSend.mock.lastCall[0].replyTo).toBeUndefined();
+    await deliverTrialReminder({ ...delivery, kind: "ended", isEmpty: true });
+    expect(mockRender).toHaveBeenLastCalledWith(expect.objectContaining({ ctaUrl: undefined }));
+    expect(mockSend.mock.lastCall[0].replyTo).toBe("hello@supercheck.io");
+  });
+
+  it("counts a reminder as handled when every address was skipped as undeliverable", async () => {
+    mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: ["owner@example.com"] });
+    await expect(deliverTrialReminder(delivery)).resolves.toBe(true);
   });
 });
