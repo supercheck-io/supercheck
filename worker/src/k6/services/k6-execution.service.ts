@@ -59,7 +59,7 @@ import { VariableResolverService } from '../../common/services/variable-resolver
  */
 const MAX_SUMMARY_VALUES = 250_000;
 const MAX_SUMMARY_BYTES = 10 * 1024 * 1024;
-const SUMMARY_UNREADABLE_ERROR =
+export const SUMMARY_UNREADABLE_ERROR =
   "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.";
 /** A threshold is named after its metric and tags, which can be any text of the script. */
 const MAX_THRESHOLD_NAME_CHARS = 200;

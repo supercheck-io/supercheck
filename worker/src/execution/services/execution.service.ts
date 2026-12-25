@@ -61,9 +61,13 @@ import {
 // Helper function to check if running on Windows
 export const isWindows = process.platform === 'win32';
 
-/** A runner that exits 0 without a readable report. */
+/** A runner that exits 0 without a report. */
 export const NO_REPORT_ERROR =
   'The tests ended without writing a report. A script that calls process.exit() can cause this.';
+
+/** A report is there, but it is broken or over the limits of `parseRunJson`. */
+export const REPORT_UNREADABLE_ERROR =
+  'The report of this run is damaged or too large, so its result could not be read.';
 
 /** Why a job failed although no test did. */
 export function testsNotRunError(names: string[]): string {
@@ -682,9 +686,8 @@ export class ExecutionService implements OnModuleDestroy {
         // Playwright execution failed
         const specificError =
           execResult.error ||
-          (reportOutcome.foundReport
-            ? 'Playwright execution failed with an unknown error.'
-            : NO_REPORT_ERROR);
+          (reportOutcome.reportError ??
+            'Playwright execution failed with an unknown error.');
         this.logger.error(
           `[run-output] [${testId}] Playwright execution failed: ${specificError}`,
         );
@@ -1179,7 +1182,7 @@ export class ExecutionService implements OnModuleDestroy {
         overallSuccess = false;
         finalError ||= testsNotRunError(notRun.map((ts) => ts.name || ts.id));
       }
-      if (!reportOutcome.foundReport) finalError ||= NO_REPORT_ERROR;
+      if (reportOutcome.reportError) finalError ||= reportOutcome.reportError;
       const testRetries = await this.readJobTestRetries(
         extractedReportsDir,
         testScripts.map((ts) => ts.id),
@@ -1607,7 +1610,11 @@ export class ExecutionService implements OnModuleDestroy {
     report: Promise<PlaywrightReport> = this.loadPlaywrightReport(
       extractedReportsDir,
     ),
-  ): Promise<{ hasFailures: boolean; foundReport: boolean }> {
+  ): Promise<{
+    hasFailures: boolean;
+    foundReport: boolean;
+    reportError?: string;
+  }> {
     const resultsPath = path.join(extractedReportsDir, 'results.json');
 
     try {
@@ -1682,7 +1689,14 @@ export class ExecutionService implements OnModuleDestroy {
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      return { hasFailures: true, foundReport: false };
+      return {
+        hasFailures: true,
+        foundReport: false,
+        reportError:
+          (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+            ? NO_REPORT_ERROR
+            : REPORT_UNREADABLE_ERROR,
+      };
     }
   }
 

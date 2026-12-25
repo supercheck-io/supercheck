@@ -10,6 +10,8 @@ const WORKER_FAILURE_MESSAGES = new Set([
   'Cancellation requested by user', // RUN_CANCELLATION_MARKER
   'No valid test scripts found to execute for this job.', // execution/services/execution.service.ts
   'The tests ended without writing a report. A script that calls process.exit() can cause this.', // NO_REPORT_ERROR, same file
+  'The report of this run is damaged or too large, so its result could not be read.', // REPORT_UNREADABLE_ERROR, same file
+  "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.", // SUMMARY_UNREADABLE_ERROR, k6/services/k6-execution.service.ts
   'The job was deleted while this run was in progress.', // K6_JOB_DELETED_RESULT
   'Execution timed out - marked as stalled by automatic recovery', // stalled-job-handler.service.ts
   'Execution capacity was full and the run could not be confirmed as not started, so it was not retried', // EXECUTION_QUOTA_UNCONFIRMED_ERROR

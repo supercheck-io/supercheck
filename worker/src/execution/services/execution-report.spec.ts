@@ -19,7 +19,11 @@ import type { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
 import { MAX_RUN_JSON_VALUES } from '../../common/utils/run-json';
 import { redactConsoleText } from '../../common/utils/secret-stream';
-import { ExecutionService } from './execution.service';
+import {
+  ExecutionService,
+  NO_REPORT_ERROR,
+  REPORT_UNREADABLE_ERROR,
+} from './execution.service';
 
 function createService(env: Record<string, string> = {}) {
   const configService = {
@@ -200,6 +204,7 @@ describe('ExecutionService report evaluation', () => {
     await expect(evaluate()).resolves.toEqual({
       hasFailures: true,
       foundReport: false,
+      reportError: NO_REPORT_ERROR,
     });
   });
 
@@ -212,6 +217,7 @@ describe('ExecutionService report evaluation', () => {
     await expect(evaluate()).resolves.toEqual({
       hasFailures: true,
       foundReport: false,
+      reportError: REPORT_UNREADABLE_ERROR,
     });
   });
 
@@ -670,7 +676,11 @@ describe('ExecutionService per-test statuses for job runs', () => {
     );
     await expect(
       service['evaluatePlaywrightReport'](directory),
-    ).resolves.toEqual({ hasFailures: true, foundReport: false });
+    ).resolves.toEqual({
+      hasFailures: true,
+      foundReport: false,
+      reportError: REPORT_UNREADABLE_ERROR,
+    });
   });
 });
 

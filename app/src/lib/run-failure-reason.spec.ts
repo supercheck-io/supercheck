@@ -45,6 +45,8 @@ describe("publicRunFailureReason", () => {
       "The execution cluster stopped answering while the test was running",
       "No test found in the script of: Login, Checkout",
       "The tests ended without writing a report. A script that calls process.exit() can cause this.",
+      "The report of this run is damaged or too large, so its result could not be read.",
+      "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
     }
