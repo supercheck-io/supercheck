@@ -324,7 +324,7 @@ async function recomputeCoverageSnapshot(requirementId: string, executor: Execut
     .where(eq(requirementCoverageSnapshots.requirementId, requirementId));
 }
 
-/** Requirements linked to any of these tests, in the fixed order that keeps their snapshot locks deadlock-free. */
+/** Requirements linked to any of these tests, in a fixed order so that callers lock their snapshots in the same order. */
 export async function requirementIdsOfTests(testIds: string[], executor: Executor = db): Promise<string[]> {
   if (testIds.length === 0) return [];
   const rows = await executor

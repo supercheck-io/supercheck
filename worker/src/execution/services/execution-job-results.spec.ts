@@ -26,6 +26,7 @@ function runJob(
   uploadReport = jest
     .fn()
     .mockResolvedValue({ success: true, reportUrl: 'https://s3/r' }),
+  mergeRunMetadata = jest.fn().mockResolvedValue(undefined),
 ) {
   const service = new ExecutionService(
     { get: () => undefined } as unknown as ConfigService,
@@ -37,7 +38,7 @@ function runJob(
     } as never,
     {
       storeReportMetadata: jest.fn().mockResolvedValue(undefined),
-      mergeRunMetadata: jest.fn().mockResolvedValue(undefined),
+      mergeRunMetadata,
     } as never,
     {} as never,
     { uploadReport } as never,
@@ -224,6 +225,26 @@ describe('Playwright job results', () => {
     expect(result).toMatchObject({ success: false, error });
     expect(result.results.map((r) => r.error)).toEqual([error, error]);
   });
+
+  it.each([
+    ['a script holds no test', ['a'], { a: 'passed', b: 'failed' }],
+    ['the report names no test at all', [], {}],
+  ])(
+    'stores the outcome of each test of the run when %s',
+    async (_name, reported, testStatuses) => {
+      const mergeRunMetadata = jest.fn().mockResolvedValue(undefined);
+      await runJob(
+        { suites: reported.map((id) => spec(`001-${id}.spec.ts`, 'passed')) },
+        { success: true, exitCode: 0 },
+        undefined,
+        mergeRunMetadata,
+      );
+      expect(mergeRunMetadata).toHaveBeenCalledWith(
+        'run-1',
+        expect.objectContaining({ testStatuses }),
+      );
+    },
+  );
 
   it('says why a run failed that ended without a report', async () => {
     // A script that calls process.exit(0): Playwright exits 0 and writes nothing.

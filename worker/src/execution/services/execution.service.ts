@@ -1178,7 +1178,16 @@ export class ExecutionService implements OnModuleDestroy {
       );
       // Always written: an empty object replaces stale statuses from an earlier attempt of a re-driven run.
       await this.dbService
-        .mergeRunMetadata(runId, { testStatuses, testRetries })
+        .mergeRunMetadata(runId, {
+          // Coverage reads a missing entry as "the test was not in this run", so a script without a test is stored as failed.
+          testStatuses: someNotRun
+            ? {
+                ...testStatuses,
+                ...Object.fromEntries(notRun.map((ts) => [ts.id, 'failed'])),
+              }
+            : testStatuses,
+          testRetries,
+        })
         .catch((err: unknown) =>
           this.logger.warn(
             `[${runId}] Failed to store per-test statuses: ${err instanceof Error ? err.message : String(err)}`,
