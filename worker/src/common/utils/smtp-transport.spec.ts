@@ -100,6 +100,18 @@ describe('smtp-transport', () => {
     expect(r.errors['c@x.io']).toBe('connect ETIMEDOUT');
   });
 
+  it('keeps the mail server and the rejected address out of the reported error', async () => {
+    const sendMail = jest
+      .fn()
+      .mockRejectedValue(
+        new Error('getaddrinfo ENOTFOUND smtp.mail-host.com for a@x.io'),
+      );
+    createTransport.mockReturnValue(transport(sendMail));
+    const { errors } = await sendMailToRecipients(['a@x.io'], message);
+    expect(errors['a@x.io']).toContain('getaddrinfo ENOTFOUND');
+    expect(errors['a@x.io']).not.toMatch(/mail-host|a@x\.io/);
+  });
+
   it('never hands reserved or blocked domains to SMTP', async () => {
     const sendMail = jest.fn().mockResolvedValue({});
     createTransport.mockReturnValue(transport(sendMail));
