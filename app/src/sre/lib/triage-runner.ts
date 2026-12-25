@@ -42,7 +42,7 @@ export type RunSreIncidentTriageResult =
       status: 402 | 404 | 409 | 502;
       error: string;
       investigationRunId?: string;
-      reason?: "org_concurrency_limit";
+      reason?: "org_concurrency_limit" | "resolved_incident";
     };
 
 type TriageIncident = {
@@ -100,6 +100,10 @@ export async function startSreIncidentTriage(input: RunSreIncidentTriageInput): 
 
   if (!incident) {
     return { success: false, status: 404, error: "Incident not found or access denied" };
+  }
+  // It can be resolved between the alert and this start. A person may still ask for one.
+  if (input.origin === "auto" && incident.status === "resolved") {
+    return { success: false, status: 409, error: "Incident is already resolved", reason: "resolved_incident" };
   }
 
   await failStaleSreInvestigationRunsForIncident(input);

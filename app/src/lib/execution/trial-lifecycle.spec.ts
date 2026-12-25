@@ -512,7 +512,7 @@ describe("sendTrialReminders", () => {
   /** One due list per reminder kind (welcome, day3Tip, ending, ended, browser usage), then owners per organization. */
   function build(
     due: { welcome?: unknown[]; day3Tip?: unknown[]; ending?: unknown[]; ended?: unknown[]; browserHalf?: unknown[]; browserFull?: unknown[] },
-    owners: Array<{ email: string; role?: string }> = [{ email: "owner@example.com" }],
+    owners: Array<{ email: string; role?: string; allowsTips?: boolean }> = [{ email: "owner@example.com", allowsTips: true }],
   ) {
     const sets: Array<Record<string, unknown>> = [];
     const lists = [due.welcome ?? [], due.day3Tip ?? [], due.ending ?? [], due.ended ?? [], due.browserHalf ?? [], due.browserFull ?? []];
@@ -533,7 +533,7 @@ describe("sendTrialReminders", () => {
 
   it("emails the verified owners once and records it", async () => {
     const { database, sets } = build({ welcome: [entry()] });
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
     ).resolves.toEqual({ welcome: 1, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
@@ -557,7 +557,7 @@ describe("sendTrialReminders", () => {
     const recorder = update.getMockImplementation()!;
     update.mockImplementationOnce(() => { throw new Error("db blip"); });
     update.mockImplementation(recorder);
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ welcome: 1, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(sets).toEqual([{ welcomeNotifiedAt: NOW }]);
@@ -568,7 +568,7 @@ describe("sendTrialReminders", () => {
     const update = (database as unknown as { update: jest.Mock }).update;
     update.mockImplementation(() => { throw new Error("db down"); });
     const error = jest.spyOn(console, "error").mockImplementation(() => undefined);
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({ welcome: 2, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
     expect(update).toHaveBeenCalledTimes(6);
     error.mockRestore();
@@ -585,7 +585,7 @@ describe("sendTrialReminders", () => {
         entry({ organizationId: "c", expiresAt: new Date(NOW_MS - DAY) }),
       ],
     });
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
     ).resolves.toEqual({ welcome: 1, day3Tip: 1, ending: 1, ended: 1, browserHalf: 0, browserFull: 0 });
@@ -610,7 +610,7 @@ describe("sendTrialReminders", () => {
       browserHalf: [entry({ organizationId: "a" })],
       browserFull: [entry({ organizationId: "b" })],
     });
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toEqual({
       welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 1, browserFull: 1,
     });
@@ -621,10 +621,21 @@ describe("sendTrialReminders", () => {
     expect(sets).toEqual([{ browserHalfNotifiedAt: NOW }, { browserFullNotifiedAt: NOW }]);
   });
 
+  it.each([[true, [{ welcomeNotifiedAt: NOW }], 1], [false, [], 0]])(
+    "ends the run when the mail server fails, so the rest wait for the next one (may have gone out: %s)",
+    async (done, recorded, welcome) => {
+      const { database, sets } = build({ welcome: [entry({ organizationId: "a" }), entry({ organizationId: "b" })], ended: [entry()] });
+      const deliver = jest.fn().mockResolvedValue({ done, serverFailed: true });
+      await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome, ended: 0 });
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(sets).toEqual(recorded);
+    },
+  );
+
   it("still emails the others when one account's reminder throws", async () => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     const { database, sets } = build({ welcome: [entry({ organizationId: "bad" }), entry()], ended: [entry()] });
-    const deliver = jest.fn().mockRejectedValueOnce(new Error("render failed for owner@example.com")).mockResolvedValue(true);
+    const deliver = jest.fn().mockRejectedValueOnce(new Error("render failed for owner@example.com")).mockResolvedValue({ done: true });
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome: 1, ended: 1 });
     expect(sets).toHaveLength(2);
     expect(JSON.stringify(log.mock.calls)).not.toContain("owner@example.com");
@@ -644,7 +655,7 @@ describe("sendTrialReminders", () => {
       }
       return read(fields);
     });
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(sendTrialReminders({ now: NOW, database, deliver })).resolves.toMatchObject({ welcome: 1, ended: 1 });
     expect(sets).toHaveLength(2);
     log.mockRestore();
@@ -652,7 +663,7 @@ describe("sendTrialReminders", () => {
 
   it("keeps a reminder due when it could not be delivered, so the next run retries it", async () => {
     const { database, sets } = build({ welcome: [entry()] });
-    const deliver = jest.fn().mockResolvedValue(false);
+    const deliver = jest.fn().mockResolvedValue({ done: false });
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
     ).resolves.toEqual({ welcome: 0, day3Tip: 0, ending: 0, ended: 0, browserHalf: 0, browserFull: 0 });
@@ -702,7 +713,7 @@ describe("sendTrialReminders", () => {
         }),
       ],
     });
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await expect(
       sendTrialReminders({ now: NOW, database, deliver }),
     ).resolves.toMatchObject({ ended: 1 });
@@ -720,7 +731,7 @@ describe("sendTrialReminders", () => {
     const { database } = build({ welcome: [entry()] }, [
       { email: "admin@example.com", role: "org_admin" },
     ]);
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await sendTrialReminders({ now: NOW, database, deliver });
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ recipients: ["admin@example.com"] }));
   });
@@ -730,7 +741,7 @@ describe("sendTrialReminders", () => {
       { email: "admin@example.com", role: "org_admin" },
       { email: "owner@example.com", role: "org_owner" },
     ]);
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await sendTrialReminders({ now: NOW, database, deliver });
     expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ recipients: ["owner@example.com"] }));
   });
@@ -741,7 +752,7 @@ describe("sendTrialReminders", () => {
       { email: "a@example.com" },
       { email: "b@example.com" },
     ]);
-    const deliver = jest.fn().mockResolvedValue(true);
+    const deliver = jest.fn().mockResolvedValue({ done: true });
     await sendTrialReminders({ now: NOW, database, deliver });
     expect(deliver.mock.calls[0][0].recipients).toEqual([
       "a@example.com",

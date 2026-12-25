@@ -36,6 +36,12 @@ function request(body: unknown) {
   });
 }
 
+/** Locking the incident's alerts finds none (its two subqueries only build the condition); reading the incident finds `rows`. */
+function selecting(rows: unknown[]) {
+  const where = () => ({ getSQL: () => sql`select 1`, orderBy: () => ({ for: async () => [] }), limit: async () => rows });
+  return jest.fn(() => ({ from: () => ({ where, innerJoin: () => ({ where }) }) }));
+}
+
 describe("POST /api/sre/incidents/[id]/resolve", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -54,9 +60,7 @@ describe("POST /api/sre/incidents/[id]/resolve", () => {
     const where = jest.fn(() => ({ returning }));
     const set = jest.fn(() => ({ where }));
     const update = jest.fn(() => ({ set }));
-    // The subqueries that pick the incident's alerts, used only to build the update's condition.
-    const subquery = () => ({ getSQL: () => sql`select 1` });
-    const select = jest.fn(() => ({ from: () => ({ where: subquery, innerJoin: () => ({ where: subquery }) }) }));
+    const select = selecting([]);
     const values = jest.fn().mockResolvedValue(undefined);
     const insert = jest.fn(() => ({ values }));
     mockTransaction.mockImplementation(async (callback) => callback({ execute: jest.fn(), update, insert, select }));
@@ -75,8 +79,7 @@ describe("POST /api/sre/incidents/[id]/resolve", () => {
   it("is idempotent when the incident is already resolved", async () => {
     const returning = jest.fn().mockResolvedValue([]);
     const update = jest.fn(() => ({ set: () => ({ where: () => ({ returning }) }) }));
-    const limit = jest.fn().mockResolvedValue([{ id: incidentId, incidentNumber: 42, title: "Checkout down", status: "resolved" }]);
-    const select = jest.fn(() => ({ from: () => ({ where: () => ({ limit }) }) }));
+    const select = selecting([{ id: incidentId, incidentNumber: 42, title: "Checkout down", status: "resolved" }]);
     const insert = jest.fn();
     mockTransaction.mockImplementation(async (callback) => callback({ execute: jest.fn(), update, select, insert }));
 

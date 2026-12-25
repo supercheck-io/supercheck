@@ -25,10 +25,11 @@ jest.mock("@/lib/resource-deletion/linked-records", () => ({ removeServiceResour
 const findFirst = jest.fn();
 const set = jest.fn();
 let writeError: unknown;
+let deletedMeanwhile = false;
 jest.mock("@/utils/db", () => ({
   db: {
     query: { tests: { findFirst: (...a: unknown[]) => findFirst(...a) } },
-    update: () => ({ set: (v: unknown) => (set(v), { where: () => ({ returning: async () => (writeError ? Promise.reject(writeError) : [{ id: ID, ...(v as object) }]) }) }) }),
+    update: () => ({ set: (v: unknown) => (set(v), { where: () => ({ returning: async () => (writeError ? Promise.reject(writeError) : deletedMeanwhile ? [] : [{ id: ID, ...(v as object) }]) }) }) }),
   },
 }));
 
@@ -59,6 +60,7 @@ beforeEach(() => {
   findFirst.mockReset().mockResolvedValue(stored);
   set.mockClear();
   writeError = undefined;
+  deletedMeanwhile = false;
   assertAgentTestSwitchRunnable.mockReset().mockResolvedValue(undefined);
 });
 
@@ -170,6 +172,16 @@ it("answers 409, not 401, when the losing title is itself an authentication phra
   writeError = Object.assign(new Error("Failed query"), { cause: violation });
   const res = await PUT(new NextRequest(`http://localhost/api/tests/${ID}`, { method: "PUT", body: JSON.stringify({ title: "Authentication required" }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ id: ID }) });
   expect(res.status).toBe(409);
+});
+
+it("answers 404 when the test is deleted while it is being saved", async () => {
+  requireAuthContext.mockResolvedValue(ctx("project_editor"));
+  deletedMeanwhile = true;
+  jest.mocked(logAuditEvent).mockClear();
+  const res = await put("browser");
+  expect(res.status).toBe(404);
+  expect(await res.json()).toEqual({ error: "Test not found" });
+  expect(logAuditEvent).not.toHaveBeenCalled();
 });
 
 it("PUT /api/tests/[id] returns the script as text, like GET", async () => {

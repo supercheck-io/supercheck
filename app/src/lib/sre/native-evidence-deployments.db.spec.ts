@@ -128,6 +128,28 @@ it("looks at the time an incident was reopened, not at its first outage", async 
   expect((await collectNativeEvidence(scope))!.window.source).toBe("alert.firedAt");
 });
 
+it("reaches past the reopen when the linked alert is from before it", async () => {
+  const [org] = await mockDatabase.insert(schema.organization).values({ name: "OrgL", createdAt: new Date() }).returning();
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();
+  const [svc] = await mockDatabase.insert(schema.sreServices).values({ organizationId: org.id, projectId: project.id, name: "api" }).returning();
+  const [monitor] = await mockDatabase.insert(schema.monitors).values({ organizationId: org.id, projectId: project.id, name: "API", type: "http_request", target: "https://example.com", status: "down" }).returning();
+  const [incident] = await mockDatabase.insert(schema.sreIncidents).values({
+    organizationId: org.id, projectId: project.id, incidentNumber: 1, title: "Errors", severity: "sev2", status: "triggered",
+    primaryServiceId: svc.id, createdAt: hoursAgo(1.5), reopenedAt: hoursAgo(1),
+  }).returning();
+  const [alert] = await mockDatabase.insert(schema.sreAlertEvents).values({
+    organizationId: org.id, projectId: project.id, sourceType: "monitor", sourceId: monitor.id, title: "API: Monitor down", severity: "sev2", status: "firing",
+    fingerprintHash: "c".repeat(64), dedupKey: "down", firedAt: hoursAgo(1.5),
+  }).returning();
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: alert.id, role: "trigger" });
+  await mockDatabase.insert(schema.monitorResults).values({ monitorId: monitor.id, checkedAt: hoursAgo(0.95), status: "down", isUp: false } as never);
+  await mockDatabase.insert(schema.sreServiceDeployments).values({ serviceId: svc.id, projectId: project.id, deployedAt: hoursAgo(1.1), source: "ci" as const, version: "v-bad" });
+
+  const { evidence } = (await collectNativeEvidence({ organizationId: org.id, projectId: project.id, incidentId: incident.id }))!;
+  expect(evidence.filter((e) => e.evidenceType === "deployment").map((e) => e.title)).toEqual(["Deploy of api: v-bad (succeeded)"]);
+  expect(evidence.filter((e) => e.title.startsWith("Monitor result"))).toHaveLength(1);
+});
+
 it("lists stored deploy evidence first, so a short newest-first cut for investigations keeps it", async () => {
   const [org] = await mockDatabase.insert(schema.organization).values({ name: "Org2", createdAt: new Date() }).returning();
   const [project] = await mockDatabase.insert(schema.projects).values({ organizationId: org.id, name: "P" }).returning();

@@ -457,6 +457,17 @@ describe('UsageTrackerService execution blocking', () => {
     };
   }
 
+  it.each(['true', '1', 'True', 'TRUE', ' true '])(
+    'never blocks a run in SELF_HOSTED=%p',
+    async (mode) => {
+      const { service } = admissionFixture();
+      process.env.SELF_HOSTED = mode;
+      await expect(service.shouldBlockExecution('org-1')).resolves.toEqual({
+        blocked: false,
+      });
+    },
+  );
+
   it('enforces the current monitor quota deterministically and resumes on upgrade', async () => {
     const f = admissionFixture();
     const limit = jest.fn().mockResolvedValue([{ id: 'oldest-monitor' }]);

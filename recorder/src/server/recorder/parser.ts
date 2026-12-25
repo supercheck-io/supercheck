@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Action, ActionInContext, AssertAction, AssertCheckedAction } from '@recorder/actions';
+import type { Action, ActionInContext, AssertAction, AssertCheckedAction, DialogSignal, Signal } from '@recorder/actions';
 import * as acorn from 'acorn';
 import type { AwaitExpression, Expression, ExpressionStatement } from 'acorn';
 import * as walk from 'acorn-walk';
@@ -90,6 +90,54 @@ const fnActions: Record<Exclude<ActionFnName, AssertFnAction>, (...args: any[]) 
 };
 
 const variableCallRegex = /^([a-zA-Z_$][\w$]*)\./;
+// The lines the recorder writes around an action that opens a tab or a dialog.
+const popupPromiseRegex = /^const ([\w$]+)Promise = ([\w$]+)\.waitForEvent\(['"]popup['"]\);?$/;
+const popupRegex = /^const ([\w$]+) = await \1Promise;?$/;
+const dialogHandlerRegex = /^([\w$]+)\.once\(['"]dialog['"],/;
+
+function parseSignal(line: string, pages: Set<string>): Signal | undefined {
+  const [, popupAlias, page] = popupPromiseRegex.exec(line) ?? [];
+  if (pages.has(page))
+    return { name: 'popup', popupAlias };
+  const [, dialogPage] = dialogHandlerRegex.exec(line) ?? [];
+  if (pages.has(dialogPage))
+    return { name: 'dialog', dialogAlias: '' };
+}
+
+// What Resume answers in place of the handler: Cancel (undefined), or OK with a plain text.
+// Only the test itself can run a handler that does more than log and answer once.
+function parseDialogAnswer(statement: any): DialogSignal['accept'] {
+  const handler = statement.expression.arguments?.[1];
+  if (!handler?.body)
+    return { unsupported: true };
+  let answer: { method: string, text: any } | undefined;
+  for (const line of handler.body.type === 'BlockStatement' ? handler.body.body : [handler.body]) {
+    let call = line.type === 'ExpressionStatement' ? line.expression : line;
+    if (call.type === 'AwaitExpression')
+      call = call.argument;
+    if (call.callee?.property?.name === 'catch')
+      call = call.callee.object;
+    if (call.type !== 'CallExpression')
+      return { unsupported: true };
+    if (call.callee.object?.name === 'console')
+      continue;
+    const method = call.callee.property?.name;
+    if (answer || !['accept', 'dismiss'].includes(method))
+      return { unsupported: true };
+    answer = { method, text: call.arguments[0] };
+  }
+
+  if (answer?.method !== 'accept')
+    return undefined;
+  const { text } = answer;
+  if (!text)
+    return {};
+  if (text.type === 'Literal' && typeof text.value === 'string')
+    return { promptText: text.value };
+  if (text.type === 'TemplateLiteral' && !text.expressions.length)
+    return { promptText: text.quasis[0].value.cooked ?? '' };
+  return { unsupported: true };
+}
 
 function parseShortcut(shortcut: string) {
   const parts = shortcut.split('+').map(s => s.trim());
@@ -415,14 +463,26 @@ export function parse(code: string, file: string = 'playwright-test') {
 
       if (
         fn.body.type !== 'BlockStatement' ||
-        !fn.body.body.every(e => (e.type === 'ExpressionStatement' && e.expression.type === 'AwaitExpression') || e.type === 'VariableDeclaration')
+        !fn.body.body.every(e => (e.type === 'ExpressionStatement' && (e.expression.type === 'AwaitExpression' || dialogHandlerRegex.test(code.substring(e.start, e.end)))) || e.type === 'VariableDeclaration')
       )
         parserError('Invalid test function body', fn.body.loc);
 
       const stmts = fn.body.body as (ExpressionStatement | acorn.VariableDeclaration)[];
       const pages = new Set<string>(['page']);
+      let signals: Signal[] = [];
 
       for (const stmt of stmts) {
+        const text = code.substring(stmt.start, stmt.end);
+        if (popupRegex.test(text))
+          continue;
+        const signal = parseSignal(text, pages);
+        if (signal) {
+          if (signal.name === 'dialog')
+            signal.accept = parseDialogAnswer(stmt);
+          signals.push(signal);
+          continue;
+        }
+
         const actionExpr = stmt.type === 'VariableDeclaration' ? stmt : stmt.expression as AwaitExpression;
         const candidateAction = parseActionExpression(actionExpr, pages);
         if (candidateAction.action.name === 'routeFromHAR') {
@@ -435,6 +495,12 @@ export function parse(code: string, file: string = 'playwright-test') {
           harAction = candidateAction.action as RouteFromHARAction;
           continue;
         }
+        candidateAction.action.signals = signals;
+        for (const signal of signals) {
+          if (signal.name === 'popup')
+            pages.add(signal.popupAlias);
+        }
+        signals = [];
         actions.push(candidateAction as ActionInContextWithLocation);
       }
 

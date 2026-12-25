@@ -1,6 +1,6 @@
 {
-  "id": "8ba16a7d-8f73-47e0-aa2b-71f432f147df",
-  "prevId": "0ca550b2-2f27-43a0-908a-e5ab79c51a94",
+  "id": "de031007-6448-40e4-9bbc-a29aaaa8b658",
+  "prevId": "99f297ea-dd61-4c5a-b739-436194ef3986",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13756,12 +13756,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "ring_at": {
-          "name": "ring_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -13783,22 +13777,6 @@
           ],
           "isUnique": false,
           "where": "status = 'pending'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "on_call_deliveries_ring_idx": {
-          "name": "on_call_deliveries_ring_idx",
-          "columns": [
-            {
-              "expression": "ring_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ring_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26426,8 +26404,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.mobile_alerts": {
-      "name": "mobile_alerts",
+    "public.lifecycle_emails": {
+      "name": "lifecycle_emails",
       "schema": "",
       "columns": {
         "id": {
@@ -26442,56 +26420,45 @@
           "primaryKey": false,
           "notNull": true
         },
-        "project_id": {
-          "name": "project_id",
+        "organization_id": {
+          "name": "organization_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "kind": {
           "name": "kind",
-          "type": "varchar(12)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "event": {
-          "name": "event",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "target_id": {
-          "name": "target_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "body": {
-          "name": "body",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "severity": {
-          "name": "severity",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "varchar(200)",
+        "status": {
+          "name": "status",
+          "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "pushed_at": {
-          "name": "pushed_at",
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -26505,68 +26472,11 @@
         }
       },
       "indexes": {
-        "mobile_alerts_user_dedupe_uidx": {
-          "name": "mobile_alerts_user_dedupe_uidx",
+        "lifecycle_emails_organization_idx": {
+          "name": "lifecycle_emails_organization_idx",
           "columns": [
             {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dedupe_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_user_created_idx": {
-          "name": "mobile_alerts_user_created_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_project_id_idx": {
-          "name": "mobile_alerts_project_id_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_alerts_created_at_idx": {
-          "name": "mobile_alerts_created_at_idx",
-          "columns": [
-            {
-              "expression": "created_at",
+              "expression": "organization_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -26579,9 +26489,9 @@
         }
       },
       "foreignKeys": {
-        "mobile_alerts_user_id_user_id_fk": {
-          "name": "mobile_alerts_user_id_user_id_fk",
-          "tableFrom": "mobile_alerts",
+        "lifecycle_emails_user_id_user_id_fk": {
+          "name": "lifecycle_emails_user_id_user_id_fk",
+          "tableFrom": "lifecycle_emails",
           "tableTo": "user",
           "columnsFrom": [
             "user_id"
@@ -26592,12 +26502,12 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "mobile_alerts_project_id_projects_id_fk": {
-          "name": "mobile_alerts_project_id_projects_id_fk",
-          "tableFrom": "mobile_alerts",
-          "tableTo": "projects",
+        "lifecycle_emails_organization_id_organization_id_fk": {
+          "name": "lifecycle_emails_organization_id_organization_id_fk",
+          "tableFrom": "lifecycle_emails",
+          "tableTo": "organization",
           "columnsFrom": [
-            "project_id"
+            "organization_id"
           ],
           "columnsTo": [
             "id"
@@ -26607,143 +26517,58 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "lifecycle_emails_user_org_kind_key": {
+          "name": "lifecycle_emails_user_org_kind_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "user_id",
+            "organization_id",
+            "kind"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
-        "mobile_alerts_kind_check": {
-          "name": "mobile_alerts_kind_check",
-          "value": "kind IN ('incident', 'job', 'monitor')"
+        "lifecycle_emails_status_check": {
+          "name": "lifecycle_emails_status_check",
+          "value": "\"lifecycle_emails\".\"status\" IN ('claimed', 'sent', 'skipped', 'failed')"
         }
       },
       "isRLSEnabled": false
     },
-    "public.mobile_deliveries": {
-      "name": "mobile_deliveries",
+    "public.setup_email_choices": {
+      "name": "setup_email_choices",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
+        "user_id": {
+          "name": "user_id",
           "type": "uuid",
           "primaryKey": true,
           "notNull": true
         },
-        "alert_id": {
-          "name": "alert_id",
-          "type": "uuid",
+        "allowed": {
+          "name": "allowed",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true
         },
-        "device_id": {
-          "name": "device_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "claim": {
-          "name": "claim",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lease_until": {
-          "name": "lease_until",
+        "chosen_at": {
+          "name": "chosen_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ticket_id": {
-          "name": "ticket_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "now()"
         }
       },
-      "indexes": {
-        "mobile_deliveries_alert_device_uidx": {
-          "name": "mobile_deliveries_alert_device_uidx",
-          "columns": [
-            {
-              "expression": "alert_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_deliveries_device_idx": {
-          "name": "mobile_deliveries_device_idx",
-          "columns": [
-            {
-              "expression": "device_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_deliveries_receipts_idx": {
-          "name": "mobile_deliveries_receipts_idx",
-          "columns": [
-            {
-              "expression": "sent_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "ticket_id IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "mobile_deliveries_alert_id_mobile_alerts_id_fk": {
-          "name": "mobile_deliveries_alert_id_mobile_alerts_id_fk",
-          "tableFrom": "mobile_deliveries",
-          "tableTo": "mobile_alerts",
+        "setup_email_choices_user_id_user_id_fk": {
+          "name": "setup_email_choices_user_id_user_id_fk",
+          "tableFrom": "setup_email_choices",
+          "tableTo": "user",
           "columnsFrom": [
-            "alert_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mobile_deliveries_device_id_mobile_devices_id_fk": {
-          "name": "mobile_deliveries_device_id_mobile_devices_id_fk",
-          "tableFrom": "mobile_deliveries",
-          "tableTo": "mobile_devices",
-          "columnsFrom": [
-            "device_id"
+            "user_id"
           ],
           "columnsTo": [
             "id"
@@ -26756,232 +26581,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.mobile_devices": {
-      "name": "mobile_devices",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "varchar(80)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "platform": {
-          "name": "platform",
-          "type": "varchar(10)",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "app_version": {
-          "name": "app_version",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "push_token": {
-          "name": "push_token",
-          "type": "varchar(200)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "break_through": {
-          "name": "break_through",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "critical_allowed": {
-          "name": "critical_allowed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "job_failures": {
-          "name": "job_failures",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
-        "hide_details": {
-          "name": "hide_details",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "quiet_hours": {
-          "name": "quiet_hours",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "quiet_start": {
-          "name": "quiet_start",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1320
-        },
-        "quiet_end": {
-          "name": "quiet_end",
-          "type": "smallint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 420
-        },
-        "timezone": {
-          "name": "timezone",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'UTC'"
-        },
-        "project_levels": {
-          "name": "project_levels",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "last_seen_at": {
-          "name": "last_seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_push_at": {
-          "name": "last_push_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sign_out_warned_at": {
-          "name": "sign_out_warned_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "mobile_devices_user_id_idx": {
-          "name": "mobile_devices_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_devices_session_id_uidx": {
-          "name": "mobile_devices_session_id_uidx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "mobile_devices_push_token_uidx": {
-          "name": "mobile_devices_push_token_uidx",
-          "columns": [
-            {
-              "expression": "push_token",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "mobile_devices_user_id_user_id_fk": {
-          "name": "mobile_devices_user_id_user_id_fk",
-          "tableFrom": "mobile_devices",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mobile_devices_session_id_session_id_fk": {
-          "name": "mobile_devices_session_id_session_id_fk",
-          "tableFrom": "mobile_devices",
-          "tableTo": "session",
-          "columnsFrom": [
-            "session_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "mobile_devices_platform_check": {
-          "name": "mobile_devices_platform_check",
-          "value": "platform IN ('ios', 'android')"
-        },
-        "mobile_devices_quiet_check": {
-          "name": "mobile_devices_quiet_check",
-          "value": "quiet_start BETWEEN 0 AND 1439 AND quiet_end BETWEEN 0 AND 1439"
-        }
-      },
       "isRLSEnabled": false
     }
   },

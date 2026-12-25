@@ -78,6 +78,7 @@ import { SHORTEST_RAW_RETENTION_DAYS } from "@/lib/raw-retention";
 import { getRawRetentionByOrganization } from "@/lib/monitor-result-retention";
 
 export { SHORTEST_RAW_RETENTION_DAYS, rawCutoff };
+import { sendSetupNudges } from "@/lib/execution/lifecycle-emails";
 import { deliverTrialReminder } from "@/lib/execution/trial-reminder-delivery";
 
 const QUEUE_EVENTS_READY_TIMEOUT_MS = 10_000;
@@ -2684,6 +2685,13 @@ export class TrialLifecycleStrategy implements ICleanupStrategy {
       result.details = { ...result.details, reminders: await sendTrialReminders({ deliver: deliverTrialReminder }) };
     } catch (error) {
       result.errors.push(`Trial reminders failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    // After the trial emails, which count toward the one email per person per day.
+    try {
+      const setupNudges = await sendSetupNudges();
+      if (setupNudges) result.details = { ...result.details, setupNudges };
+    } catch (error) {
+      result.errors.push(`Setup reminders failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     result.duration = Date.now() - startTime;
     return result;

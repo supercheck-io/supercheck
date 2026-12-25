@@ -4,6 +4,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
 import { AlertStatus, AlertType, TestRunStatus } from '../../db/schema';
 import { DbService } from './db.service';
+import { closedAsStalled } from './run-callback';
+import { WORKER_INTERRUPTED_ERROR } from '../../common/security/container-executor.service';
 import { isPagingPreset } from '../../notification/preset-lifecycle';
 import {
   NotificationPayload,
@@ -35,9 +37,12 @@ export interface JobNotificationParams {
   redeliveredFor?: Date;
 }
 
-// A user-cancelled run is stored as 'error'; it must not count toward or reset a streak.
+// A cancelled or restart-interrupted run must not count toward or reset a streak.
 function isCancelledRun(run: { errorDetails?: string | null }) {
-  return run.errorDetails === RUN_CANCELLATION_MARKER;
+  return (
+    run.errorDetails === RUN_CANCELLATION_MARKER ||
+    run.errorDetails === WORKER_INTERRUPTED_ERROR
+  );
 }
 
 /** A run that started after this one has failed: that failure is the job's state now, so this pass recovers nothing. */
@@ -183,6 +188,8 @@ export class JobNotificationService {
   }
 
   async handleJobNotifications(params: JobNotificationParams): Promise<void> {
+    // Recovery closed the run while this worker was cut off: the stored result, and its alert, are recovery's.
+    if (await closedAsStalled(this.dbService.db).catch(() => false)) return;
     try {
       await this.deliver(params);
     } catch {

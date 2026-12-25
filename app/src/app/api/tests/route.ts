@@ -298,6 +298,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (script !== undefined && script !== null && typeof script !== "string") {
+      return NextResponse.json({ error: "Script must be a string" }, { status: 400 });
+    }
+
     if (typeof script === "string" && script.length > MAX_SCRIPT_LENGTH) {
       return NextResponse.json(
         { error: `Script cannot exceed ${MAX_SCRIPT_LENGTH} characters` },

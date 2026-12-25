@@ -93,8 +93,6 @@ sudo docker save --platform "linux/$(dpkg --print-architecture)" "$WORKER_IMAGE"
 sudo docker compose up -d --wait --wait-timeout 300
 ```
 
-The app applies migrations at startup. No separate migration command is needed.
-
 ## 4. Verify
 
 For HTTP:

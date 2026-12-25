@@ -198,6 +198,7 @@ describe("provider rows and alertConfig stay one source of truth", () => {
     await mirrorProviderRowsToAlertConfig(tx, "m1");
     expect(set).toHaveBeenCalledWith({
       alertConfig: expect.objectContaining({ enabled: true, alertOnFailure: false, notificationProviders: [ID] }),
+      updatedAt: expect.any(Date),
     });
   });
 
@@ -209,7 +210,7 @@ describe("provider rows and alertConfig stay one source of truth", () => {
       update: () => ({ set }),
     } as never;
     await mirrorProviderRowsToAlertConfig(tx, "m1");
-    expect(set).toHaveBeenCalledWith({ alertConfig: expect.objectContaining({ enabled: false, notificationProviders: [ID] }) });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ alertConfig: expect.objectContaining({ enabled: false, notificationProviders: [ID] }) }));
   });
 });
 
@@ -457,7 +458,7 @@ describe("heartbeat write rules (B6, B15)", () => {
       update: () => ({ set }),
     } as never;
     await mirrorProviderRowsToAlertConfig(tx, "m1");
-    expect(set).toHaveBeenCalledWith({ alertConfig: expect.objectContaining({ notificationProviders: [PROVIDER], warnings: { heartbeat_late: true } }) });
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ alertConfig: expect.objectContaining({ notificationProviders: [PROVIDER], warnings: { heartbeat_late: true } }) }));
   });
 });
 

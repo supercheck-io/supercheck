@@ -51,6 +51,9 @@ import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
 import { ExecutionQueueError } from "@/lib/execution-errors";
 import { apiKeyRateLimiter } from "@/lib/api-key-rate-limiter";
+import { getExecutionPolicy } from "@/lib/execution/execution-policy";
+import { polarUsageService } from "@/lib/services/polar-usage.service";
+import { db } from "@/utils/db";
 
 const trigger = () =>
   POST(
@@ -85,4 +88,18 @@ it("answers 503 AGENT_WORKERS_PENDING with Retry-After and fails the run when th
   expect(res.status).toBe(503);
   expect(res.headers.get("Retry-After")).toBeTruthy();
   expect((await res.json()).code).toBe("AGENT_WORKERS_PENDING");
+});
+
+it("answers 402 and stores no run once a paid organization reached its spending limit", async () => {
+  selects = [[keyRow], [jobRow]];
+  jest.mocked(addJobToQueue).mockReset().mockResolvedValue({ status: "queued" } as never);
+  jest.mocked(db.insert).mockClear();
+  jest.mocked(getExecutionPolicy).mockResolvedValueOnce({ tier: "paid" } as never);
+  jest.mocked(polarUsageService.shouldBlockUsage).mockResolvedValueOnce({ blocked: true, reason: "Monthly spending limit of $70.00 reached." });
+  const res = await trigger();
+  expect(res.status).toBe(402);
+  expect(await res.json()).toMatchObject({ code: "BILLING_BLOCKED", blocked: true });
+  expect(polarUsageService.shouldBlockUsage).toHaveBeenCalledWith("org");
+  expect(db.insert).not.toHaveBeenCalled();
+  expect(addJobToQueue).not.toHaveBeenCalled();
 });

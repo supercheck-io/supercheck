@@ -17,7 +17,7 @@ import { db } from "@/utils/db";
 import { monitors, monitorResults } from "@/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { getS3FileContentFromUrl, getS3FileContent } from "@/lib/s3-proxy";
-import { getMonitorWindowStats } from "@/lib/ai/monitor-window-stats";
+import { monitorAggregationService, RAW_GAP_LOOKBACK_MS } from "@/lib/monitor-aggregation-service";
 import { MONITOR_READ_COLUMNS } from "@/lib/monitor-response";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
@@ -184,8 +184,24 @@ export async function POST(request: NextRequest) {
       .orderBy(desc(monitorResults.checkedAt))
       .limit(10);
 
-    // Step 7: Aggregated stats for the last 24h and 7d, computed in SQL
-    const { stats24h, stats7d } = await getMonitorWindowStats(monitorId);
+    // Step 7: The last 24h and 7d as the monitor page shows them (same reads as /stats and /history)
+    const now = new Date();
+    const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const start24h = monitor.rawPurgedBefore && monitor.rawPurgedBefore > dayAgo ? monitor.rawPurgedBefore : dayAgo;
+    const rawSince = now.getTime() - RAW_GAP_LOOKBACK_MS;
+    const [window24h, p95Raw24h, window7d, daily7d] = await Promise.all([
+      monitorAggregationService.getWindowMetrics(monitorId, "hourly", start24h, now),
+      monitorAggregationService.getRawP95(monitorId, start24h),
+      monitorAggregationService.getWindowMetrics(monitorId, "hourly", weekAgo, now, null, rawSince),
+      monitorAggregationService.getWindowMetrics(monitorId, "daily", weekAgo, now, null, rawSince),
+    ]);
+    const promptStats = (window: typeof window24h, p95ResponseMs: number | null) => ({
+      avgResponseMs: window.avgResponseMs,
+      p95ResponseMs,
+      successRate: window.uptimePercentage,
+      checkCount: window.totalChecks,
+    });
 
     // Step 8: For synthetic monitors, fetch HTML report if available
     let testReportHtml: string | null = null;
@@ -211,8 +227,8 @@ export async function POST(request: NextRequest) {
         config: monitorConfigForRead(monitor.config, false) as Record<string, unknown> | null,
       },
 
-      stats24h,
-      stats7d,
+      stats24h: promptStats(window24h, p95Raw24h),
+      stats7d: promptStats(window7d, daily7d.p95ResponseMs),
       recentResults: recentResults.map((r) => ({
         status: r.status as "up" | "down",
         responseTimeMs: r.responseTimeMs,
@@ -222,6 +238,7 @@ export async function POST(request: NextRequest) {
         mcpFailure: mcpFailureOf(r.details),
         checkedAt: r.checkedAt instanceof Date ? r.checkedAt.toISOString() : String(r.checkedAt),
         location: r.location || undefined,
+        inMaintenance: r.inMaintenance,
       })),
       testReportHtml: testReportHtml || undefined,
     });

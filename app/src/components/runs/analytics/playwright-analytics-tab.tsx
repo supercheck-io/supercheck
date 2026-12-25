@@ -161,6 +161,7 @@ export function PlaywrightAnalyticsTab({
             setLoading(true);
             const params = new URLSearchParams();
             params.set("period", period.toString());
+            params.set("tz", Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
             if (selectedJob && selectedJob !== "all") {
                 params.set("jobId", selectedJob);
             }

@@ -43,6 +43,7 @@ jest.mock("@/utils/db", () => ({
       from: () => ({ where: () => ({ limit: async () => [stored] }) }),
     }),
     query: { tests: { findFirst: async () => stored } },
+    transaction(callback: (tx: unknown) => unknown) { return callback(this); },
     update: () => ({
       set: (data: unknown) => {
         mockSet(data);

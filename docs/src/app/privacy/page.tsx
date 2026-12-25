@@ -74,6 +74,15 @@ export default function PrivacyPage() {
                             list is separate from your account.
                         </p>
 
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Setup Reminders and Tips</h3>
+                        <p className="mb-4">
+                            During a free trial we may email you a setup reminder or a tip to help you get started. You can
+                            say no when you set up your account, or later with the unsubscribe link in each of these
+                            emails. We keep your choice until your account is deleted. We delete the reminder record when
+                            your account or the organization is deleted, whichever comes first.
+                            Emails about your account, such as when your trial is ending, still go out.
+                        </p>
+
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>
                         <p className="mb-4">
                             For cloud-hosted paid plans, payment information is processed by our payment provider.
@@ -91,6 +100,7 @@ export default function PrivacyPage() {
                             <li>Process AI-assisted test creation, fixes, failure analysis, and SRE investigations</li>
                             <li>Track usage for billing purposes (cloud plans)</li>
                             <li>Communicate important updates about the Service</li>
+                            <li>Help you get started during a free trial, including by email</li>
                             <li>Improve and secure the Service</li>
                         </ul>
                     </section>
@@ -124,6 +134,7 @@ export default function PrivacyPage() {
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
+                            <li><strong>Email delivery provider:</strong> Receives your email address and the content of the emails we send you, such as sign-in, alert, trial and setup emails, to deliver them</li>
                             <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Mobile notifications:</strong> If you turn on notifications in the mobile app, Expo and

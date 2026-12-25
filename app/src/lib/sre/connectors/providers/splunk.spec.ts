@@ -48,6 +48,42 @@ describe("splunk provider", () => {
     expect(prepareSpl(spl)).toBe(expected);
   });
 
+  it.each([
+    'index=main "starttime=1700000000"',
+    'index=main "job hoursago=5 done" error',
+    'index=main "a | b earliest=5" error',
+    "index=main | eval hoursago=5 | stats count",
+    "index=main | where daysago=3",
+    'index=main | eval note="x | y", latest=5 | stats count',
+  ])("keeps quoted text and the fields of an eval or where: %s", (spl) => {
+    expect(prepareSpl(spl)).toBe(`search ${spl}`);
+  });
+
+  it.each([
+    ["| tstats count where index=main earliest=-30d", "| tstats count where index=main"],
+    ["index=main | where x=1 | search earliest=-30d error", "search index=main | where x=1 | search error"],
+    ['index=main earliest="-30d" "error"', 'search index=main "error"'],
+    ['index=main "unclosed earliest=-30d error', 'search index=main "unclosed error'],
+    ['index=main daysago=9"x earliest=-30d "', 'search index=main "'],
+    ["index=main daysago earliest=1 =90", "search index=main"],
+    // A subsearch hands its fields, and the text of a "search" field, to the outer search.
+    ["index=main [search index=a | eval earliest=0, daysago=90 | return earliest daysago]", "search index=main [search index=a | eval | return earliest daysago]"],
+    ['index=main [| makeresults | eval search="earliest=-30d now" | return $search]', 'search index=main [| makeresults | eval search=" now" | return $search]'],
+    // Escapes and single quotes: this quote or pipe is not one for Splunk.
+    ['index=main foo\\" earliest=-30d "x"', 'search index=main foo\\" "x"'],
+    ["index=main error\\| where earliest=-30d", "search index=main error\\| where"],
+    [`index=main | where x='a"b' | search earliest=-30d "y"`, `search index=main | where x='a"b' | search "y"`],
+  ])("still strips a modifier that could widen the window: %s", (spl, expected) => {
+    expect(prepareSpl(spl)).toBe(expected);
+  });
+
+  it.each(["index=main | earliest=1 delete", "index=main | earliest latest=1 =1 outputlookup x.csv", "| daysago=1 rest /services"])(
+    "refuses a blocked command that a stripped modifier was hiding: %s",
+    (spl) => {
+      expect(() => prepareSpl(spl)).toThrow(/is not allowed/);
+    },
+  );
+
   it("keeps a computed field that shares a modifier name", () => {
     expect(prepareSpl("index=main | eval starttime=strftime(_time, \"%H\")")).toBe("search index=main | eval starttime=strftime(_time, \"%H\")");
   });

@@ -88,7 +88,6 @@ jest.mock("@/lib/ai/ai-provider", () => ({
   })),
   getActualModelName: jest.fn(() => "gpt-4o-mini"),
   getProviderGenerationOptions: jest.fn((options) => options),
-  mapProviderError: jest.fn((e: Error) => e),
 }));
 
 jest.mock("ai", () => ({
@@ -522,6 +521,11 @@ describe("extractRequirementsFromDocument", () => {
       expect(result).toEqual({ success: false, error: "credits used" });
       expect(generateText).not.toHaveBeenCalled();
       expect(db.delete).toHaveBeenCalled();
+    });
+
+    it("explains a failed extraction without the provider's own words", async () => {
+      (generateText as jest.Mock).mockRejectedValueOnce(new Error("project proj_123 has no access"));
+      expect((await upload()).error).toBe("The AI could not read requirements from this document. Try again, or upload a shorter document.");
     });
 
     it("reserves one ai_create credit and refunds it when extraction fails", async () => {

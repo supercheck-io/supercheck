@@ -36,6 +36,7 @@ import {
   firedInCurrentOpenPeriod,
   recordRepeatAlert,
   getDefaultAssigneeId,
+  lockLiveSource,
   reopenRecentlyAutoResolved,
 } from "@/lib/sre/incident-lifecycle";
 import { sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
@@ -419,6 +420,9 @@ async function createOrGetIncidentForAlertHistory(alertHistoryId: string, failur
   const title = alertIncidentTitle(targetName, alert.type);
 
   const result = await db.transaction(async (tx) => {
+    if (!(await lockLiveSource(tx, { organizationId, projectId, sourceType, sourceId }))) {
+      return { skipped: true as const, reason: "alert_not_found" as const };
+    }
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
     );
@@ -1055,6 +1059,8 @@ export async function startAutomaticIncidentTriage(incident: {
     logger.warn({ incidentId: incident.incidentId }, "Background triage deferred: organization run limit");
     return { skipped: true, reason: "org_concurrency_limit" };
   }
+
+  if (!triage.success && triage.reason === "resolved_incident") return { skipped: true, reason: triage.reason };
 
   if (!triage.success && triage.status === 409) {
     // Another triage/investigation is already running for this incident; nothing to retry.

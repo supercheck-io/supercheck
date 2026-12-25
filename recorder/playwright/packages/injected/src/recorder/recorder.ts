@@ -238,22 +238,26 @@ class RecordActionTool implements RecorderTool {
       return;
     }
 
-    this._cancelPendingClickAction();
-
+    const action: actions.ClickAction = {
+      name: 'click',
+      selector: this._hoveredModel!.selector,
+      position: positionForEvent(event),
+      signals: [],
+      button: buttonForEvent(event),
+      modifiers: modifiersForEvent(event),
+      clickCount: 1
+    };
     // Stall click in case we are observing double-click.
     if (event.detail === 1) {
+      this._cancelPendingClickAction();
       this._pendingClickAction = {
-        action: {
-          name: 'click',
-          selector: this._hoveredModel!.selector,
-          position: positionForEvent(event),
-          signals: [],
-          button: buttonForEvent(event),
-          modifiers: modifiersForEvent(event),
-          clickCount: event.detail
-        },
+        action,
         timeout: this._recorder.injectedScript.utils.builtins.setTimeout(() => this._commitPendingClickAction(), 200)
       };
+    } else if (event.detail > 2 && !isTextField(this._recorder.deepEventTarget(event))) {
+      // Quick clicks keep counting after the double-click, each of these is one more. In a text field they select text,
+      // and one more click would clear what the double-click selected.
+      this._performAction(action);
     }
   }
 
@@ -268,6 +272,8 @@ class RecordActionTool implements RecorderTool {
     if (this._consumedDueToNoModel(event, this._hoveredModel))
       return;
 
+    // Without a pending click the first one was performed already, so only the second is left.
+    const clickCount = this._pendingClickAction ? event.detail : 1;
     this._cancelPendingClickAction();
 
     this._performAction({
@@ -277,7 +283,7 @@ class RecordActionTool implements RecorderTool {
       signals: [],
       button: buttonForEvent(event),
       modifiers: modifiersForEvent(event),
-      clickCount: event.detail
+      clickCount
     });
   }
 
@@ -346,7 +352,8 @@ class RecordActionTool implements RecorderTool {
 
   onMouseMove(event: MouseEvent) {
     const target = this._recorder.deepEventTarget(event);
-    if (this._hoveredElement === target)
+    // An action drops the model, and the element can have a new name by the time it is pressed again.
+    if (this._hoveredElement === target && this._hoveredModel && event.type === 'mousemove')
       return;
     this._hoveredElement = target;
     this._updateModelForHoveredElement();
@@ -371,7 +378,8 @@ class RecordActionTool implements RecorderTool {
     if (target.nodeName === 'INPUT' && (target as HTMLInputElement).type.toLowerCase() === 'file') {
       this._recorder.recordAction({
         name: 'setInputFiles',
-        selector: this._activeModel!.selector,
+        // The active element can be the button that opens a hidden input.
+        selector: this._recorder.injectedScript.generateSelector(target, { testIdAttributeName: this._recorder.state.testIdAttributeName }).selector,
         signals: [],
         files: [...((target as HTMLInputElement).files || [])].map(file => file.name),
       });
@@ -1494,6 +1502,11 @@ type HighlightModel = {
 type HighlightModelWithSelector = HighlightModel & {
   selector: string;
 };
+
+function isTextField(target: HTMLElement): boolean {
+  return target.isContentEditable || target.nodeName === 'TEXTAREA' ||
+    (target.nodeName === 'INPUT' && !['button', 'submit', 'reset', 'image'].includes((target as HTMLInputElement).type));
+}
 
 function asCheckbox(node: Node | null): HTMLInputElement | null {
   if (!node || node.nodeName !== 'INPUT')

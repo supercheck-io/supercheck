@@ -118,7 +118,7 @@ The Supercheck CLI is published as [`@supercheck/cli`](https://www.npmjs.com/pac
 cd app
 npm ci
 npm run lint
-npx tsc --noEmit
+npm run typecheck
 npm test
 npm run build:webpack
 ```

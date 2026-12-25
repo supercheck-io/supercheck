@@ -95,6 +95,14 @@ it("requires Content-Length and rejects oversized bodies before parsing", async 
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each([["application/json", '{"file":"x"}'], ["multipart/form-data; boundary=x", "not multipart"]])("answers 400, not 500, for a %s body that is not a form", async (type, body) => {
+  const request = new Request("http://localhost/upload", { method: "POST", headers: { "content-type": type, "content-length": String(body.length) }, body });
+  const res = await POST(request, params);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ success: false, message: "Send the file as multipart/form-data" });
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("rejects content that does not match the declared image type", async () => {
   const res = await upload(new Uint8Array(Buffer.from("<html><script>alert(1)</script></html>")), "image/png");
   expect(res.status).toBe(400);

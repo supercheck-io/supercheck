@@ -17,7 +17,7 @@ jest.mock("@/lib/security/password-reset-cleanup", () => ({ revokeUserApiCredent
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 jest.mock("react", () => ({ ...jest.requireActual("react"), cache: (fn: unknown) => fn }));
 
-import { bootstrapFirstSuperAdmin, isSuperAdmin } from "./super-admin";
+import { grantSuperAdmin, isSuperAdmin } from "./super-admin";
 
 describe("isSuperAdmin", () => {
   const original = process.env.SELF_HOSTED;
@@ -42,15 +42,15 @@ describe("isSuperAdmin", () => {
   });
 });
 
-describe("bootstrapFirstSuperAdmin", () => {
+describe("grantSuperAdmin", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRows.mockResolvedValue([{ id: "u1", role: "project_viewer" }]);
+    mockRows.mockResolvedValue([{ id: "u1", role: "super_admin", twoFactorEnabled: true }]);
   });
 
   it("signs the user out and revokes API credentials when it promotes them", async () => {
     promotedRows = [{ id: "u1" }];
-    const result = await bootstrapFirstSuperAdmin("a@example.com");
+    const result = await grantSuperAdmin("u1", "admin");
     expect(result.success).toBe(true);
     expect(sessionDelete).toHaveBeenCalledTimes(1);
     expect(revoke).toHaveBeenCalledWith(tx, "u1");
@@ -58,7 +58,7 @@ describe("bootstrapFirstSuperAdmin", () => {
 
   it("leaves sessions and credentials alone when nothing was promoted", async () => {
     promotedRows = [];
-    await bootstrapFirstSuperAdmin("a@example.com");
+    await grantSuperAdmin("u1", "admin");
     expect(sessionDelete).not.toHaveBeenCalled();
     expect(revoke).not.toHaveBeenCalled();
   });

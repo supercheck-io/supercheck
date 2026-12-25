@@ -207,7 +207,7 @@ export function PublicIncidentDetail({
           <span aria-hidden="true" className={cn("absolute inset-y-0 start-0 w-1", INCIDENT_EDGE[incidentSeverityKey(incident)])} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             <span className={cn("font-medium", INCIDENT_LABEL[incidentSeverityKey(incident)])}>
-              {maintenance ? t.legendMaintenance : `${formatImpact(incident.impact)} ${t.impact}`}
+              {maintenance ? t.legendMaintenance : `${t.impact}: ${formatImpact(incident.impact)}`}
             </span>
             <span className="sp-muted inline-flex items-center gap-1.5 text-gray-600 dark:text-gray-300">
               <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", incidentStatusDot(incident.status))} />

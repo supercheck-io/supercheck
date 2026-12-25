@@ -205,6 +205,53 @@ describe("POST /api/cli/project-config/deploy", () => {
     ]);
   });
 
+  describe("a connector binding", () => {
+    const provider = { id: "provider-1", type: "webhook", isEnabled: true, config: { preset: "pagerduty" } };
+    const connector = { id: "connector-1", type: "pagerduty", status: "valid" };
+    const binding = {
+      id: "binding-1",
+      integrationKey: "pagerduty",
+      correlationStrategy: "dedup_key",
+      enabled: false,
+      notificationProviderId: provider.id,
+      externalConnectorId: connector.id,
+      serviceIds: ["service-1"],
+    };
+    const apply = (sent: object, stored: object) => {
+      selectRowsByTable({
+        notificationProviders: [provider],
+        externalConnectors: [connector],
+        sreIntegrationBindings: [{ id: binding.id }],
+        externalConnectorServices: [{ connectorId: connector.id, serviceId: "service-1" }],
+        ...stored,
+      });
+      (db.transaction as jest.Mock).mockResolvedValue({ notificationProviders: [], sreIntegrationBindings: [] });
+      return post({ mode: "apply", sreIntegrationBindings: [{ ...binding, ...sent }] });
+    };
+
+    it("is applied when everything it refers to exists and matches", async () => {
+      expect((await apply({}, {})).status).toBe(200);
+      expect(db.transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["an unknown binding", { id: "binding-2" }, {}, "id"],
+      ["an unknown provider", { notificationProviderId: "provider-2" }, {}, "notificationProviderId"],
+      ["a disabled provider", {}, { notificationProviders: [{ ...provider, isEnabled: false }] }, "notificationProviderId"],
+      ["an unknown connector", { externalConnectorId: "connector-2" }, {}, "externalConnectorId"],
+      ["a disabled connector", {}, { externalConnectors: [{ ...connector, status: "disabled" }] }, "externalConnectorId"],
+      ["a key that is not its provider's", { integrationKey: "splunk_on_call" }, { externalConnectors: [{ ...connector, type: "splunk" }] }, "integrationKey"],
+      ["a connector of another type", {}, { externalConnectors: [{ ...connector, type: "splunk" }] }, "externalConnectorId"],
+      ["a service the connector does not cover", { serviceIds: ["service-1", "service-2"] }, {}, "serviceIds"],
+    ])("with %s answers 400 and applies nothing", async (_name, sent, stored, field) => {
+      const response = await apply(sent, stored);
+      expect(response.status).toBe(400);
+      const { errors } = await response.json();
+      expect(errors.map((error: { path: string }) => error.path)).toEqual([`$.sreIntegrationBindings[0].${field}`]);
+      expect(db.transaction).not.toHaveBeenCalled();
+    });
+  });
+
   it("validates a dry run without writing anything", async () => {
     const response = await post(deployBody());
     expect(response.status).toBe(200);

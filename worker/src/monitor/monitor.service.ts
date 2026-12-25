@@ -3637,7 +3637,15 @@ export class MonitorService {
 
       // 2. Fetch test from database
       const testId = config.testId;
-      const test = await this.dbService.getTestById(testId, monitorId);
+      const test = await this.dbService
+        .getTestById(testId, monitorId)
+        .catch((error: unknown) => {
+          // Our database failed, which says nothing about the target: skipped like a lost runner.
+          this.logger.error(
+            `[${monitorId}] Failed to read test ${testId}: ${getErrorMessage(error)}`,
+          );
+          throw new Error(RUNNER_FAILED_ERROR);
+        });
 
       if (!test) {
         this.logger.error(
@@ -3726,6 +3734,8 @@ export class MonitorService {
           this.logger.error(
             `[${monitorId}] Failed to resolve variables: ${getErrorMessage(varError)}`,
           );
+          // The variables could not be read at all: our fault, so no verdict on the target.
+          if ((varError as Error).cause) throw new Error(RUNNER_FAILED_ERROR);
           this.resetInterruptedChecks(interruptedKey);
           return {
             status: 'error',

@@ -138,7 +138,7 @@ describe("ReviewStep", () => {
     const stopRef = { current: null as (() => Promise<void>) | null };
     const onActiveChange = jest.fn();
     const { unmount } = setup({ heartbeat, stopRef, onActiveChange });
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     await waitFor(() => expect(onActiveChange).toHaveBeenLastCalledWith(true));
     const stopped = stopRef.current!();
     release();
@@ -185,7 +185,7 @@ describe("ReviewStep", () => {
     const stopRef = { current: null as (() => Promise<void>) | null };
     const onActiveChange = jest.fn();
     setup({ stopRef, onActiveChange });
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     await waitFor(() => expect(onActiveChange).toHaveBeenLastCalledWith(true));
     const stopped = stopRef.current!();
     release();
@@ -215,7 +215,7 @@ describe("ReviewStep", () => {
     });
     const stopRef = { current: null as (() => Promise<void>) | null };
     setup({ stopRef });
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     await waitFor(() => expect(gates).toHaveLength(1));
     const stopped = stopRef.current!();
     gates[0]();
@@ -233,7 +233,7 @@ describe("ReviewStep", () => {
     const stopRef = { current: null as (() => Promise<void>) | null };
     setup({ heartbeat, stopRef });
     await stopRef.current!();
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     await waitFor(() => expect(heartbeat).toHaveBeenCalled());
   });
 
@@ -245,16 +245,16 @@ describe("ReviewStep", () => {
     expect(screen.getByText("Will be created")).toBeTruthy();
     expect(screen.getByTestId("setup-create-item-0").textContent).toContain("app.example.com");
     expect(screen.getByText(/Skipped: Requirements and tests/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create 6 items" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create 7 items" })).toBeTruthy();
   });
 
   it("creates every item with per-item progress and shows the heartbeat ping URL once", async () => {
     const { props } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Finish setup" })).toBeTruthy());
     expect(screen.getByTestId("setup-ping-url").textContent).toContain("https://ping.example/secret");
     expect(screen.getByRole("button", { name: "Copy ping URL" })).toBeTruthy();
-    expect(screen.getAllByText("Created").length).toBe(6);
+    expect(screen.getAllByText("Created").length).toBe(7);
     expect(actions.createComponent).toHaveBeenCalledTimes(2);
     expect(actions.save).toHaveBeenCalledWith(PROJECT_ID, expect.objectContaining({ renotifyUnackedMinutes: 10 }));
     expect(JSON.stringify((props.recordCreated as jest.Mock).mock.calls)).not.toContain("ping.example");
@@ -265,7 +265,7 @@ describe("ReviewStep", () => {
   it("shows the error with Retry for a failed item and retries just that one", async () => {
     monitorPost = () => ({ ok: false, status: 400, json: async () => ({ error: "Monitor limit reached" }) });
     setup();
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     expect(await screen.findAllByText("Monitor limit reached")).toHaveLength(2);
     expect(screen.getByText(/2 items failed/)).toBeTruthy();
     monitorPost = () => ({ ok: true, status: 201, json: async () => ({ id: `m${++seq}` }) });
@@ -285,7 +285,7 @@ describe("ReviewStep", () => {
   it("stops with a project-changed error", async () => {
     fetchMock.mockImplementation(async (url: string) => (url === "/api/context" ? { ok: true, status: 200, json: async () => ({ project: { id: "other" } }) } : { ok: true, status: 200, json: async () => ({}) }));
     setup();
-    fireEvent.click(screen.getByRole("button", { name: "Create 6 items" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create 7 items" }));
     expect(await screen.findByText("Project changed in another tab")).toBeTruthy();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
@@ -323,13 +323,13 @@ describe("ReviewStep", () => {
     const response = makeResponse();
     setup({ readOnly: true, response: { ...response, permissions: { ...response.permissions, canEdit: false } } });
     expect(screen.getByText(/You have view access/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create 6 items" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create 7 items" })).toBeDisabled();
   });
 
   it("does not blame permissions when only another tab holds the lock", () => {
     setup({ readOnly: true });
     expect(screen.queryByText(/You have view access/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Create 6 items" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create 7 items" })).toBeDisabled();
   });
 });
 

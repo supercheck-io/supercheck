@@ -22,6 +22,7 @@ import { compactLocationConfig } from '../utils/location-config.js'
 import { buildLocalResources, fetchRemoteResources, getApiEndpoint } from '../utils/resources.js'
 import { managedKinds } from '../config/schema.js'
 import { confirmPrompt } from '../utils/prompt.js'
+import { finishWrite } from '../utils/interrupt.js'
 import { withSpinner } from '../utils/spinner.js'
 import { normalizeTestTypeForApi, rejectGlobTestRefs, validateScripts, validateScriptTypeMatch } from '../utils/validation.js'
 import { encodeStoredTestScript } from '../utils/script.js'
@@ -646,23 +647,26 @@ export const deployCommand = new Command('deploy')
         const actionLabel = change.action === 'create' ? '+' : change.action === 'update' ? '~' : '-'
         const color = change.action === 'create' ? pc.green : change.action === 'update' ? pc.yellow : pc.red
 
-        const result = await applyChange(client, change, { state, deleteMissing: options.delete === true })
-        // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
-        const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
-        delete recorded.pingUrl
-        if (result.pingUrl) recorded.pingUrlHidden = true
-        results.push(recorded)
+        // Up to its result line: a stopped deploy that lost an ID or a one-time ping URL could not be repeated.
+        await finishWrite(async () => {
+          const result = await applyChange(client, change, { state, deleteMissing: options.delete === true })
+          // The one-time ping URL never goes into machine output (CI logs); table mode prints it once below.
+          const recorded: Record<string, unknown> = { action: change.action, type: change.type, name: change.name, id: result.id ?? change.id, ...result }
+          delete recorded.pingUrl
+          if (result.pingUrl) recorded.pingUrlHidden = true
+          results.push(recorded)
 
-        if (result.success) {
-          logger.info(color(`  ${actionLabel} ${change.type}/${change.name} ✓`))
-          if (result.pingUrl && getOutputFormat() === 'table') logger.output(`    Ping URL (shown only now): ${result.pingUrl}`, { redact: false })
-          else if (result.pingUrl) process.stderr.write(`${change.type}/${change.name}: ${PING_URL_HIDDEN(String(result.id))}\n`)
-          succeeded++
-        } else {
-          logger.error(`  ${actionLabel} ${change.type}/${change.name} ✗ ${result.error}`)
-          failed++
-          break
-        }
+          if (result.success) {
+            logger.info(color(`  ${actionLabel} ${change.type}/${change.name} ✓`))
+            if (result.pingUrl && getOutputFormat() === 'table') logger.output(`    Ping URL (shown only now): ${result.pingUrl}`, { redact: false })
+            else if (result.pingUrl) process.stderr.write(`${change.type}/${change.name}: ${PING_URL_HIDDEN(String(result.id))}\n`)
+            succeeded++
+          } else {
+            logger.error(`  ${actionLabel} ${change.type}/${change.name} ✗ ${result.error}`)
+            failed++
+          }
+        })
+        if (failed > 0) break
       }
 
       logger.newline()

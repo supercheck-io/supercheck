@@ -129,13 +129,13 @@ export function AuthBackLink({ href, children = "Back to sign in", ...props }: O
   );
 }
 
-/** Terms and privacy line, shown on cloud only (callers decide). */
-export function AuthLegal({ action = "continuing" }: { action?: string }) {
+/** Terms and privacy line, shown on cloud only (callers decide). `children` adds a sentence after it. */
+export function AuthLegal({ action = "continuing", children }: { action?: string; children?: React.ReactNode }) {
   return (
     <p className="px-6 text-center text-xs text-muted-foreground [&_a]:underline [&_a]:underline-offset-4 [&_a:hover]:text-foreground">
       By {action}, you agree to our{" "}
       <Link href="https://supercheck.io/terms">Terms of Service</Link> and{" "}
-      <Link href="https://supercheck.io/privacy">Privacy Policy</Link>.
+      <Link href="https://supercheck.io/privacy">Privacy Policy</Link>.{children}
     </p>
   );
 }

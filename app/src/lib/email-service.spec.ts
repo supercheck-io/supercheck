@@ -171,6 +171,13 @@ describe("EmailService", () => {
     ["Message failed: 451 try later", { code: "EMESSAGE", responseCode: 451 }, undefined],
     ["Message size larger than allowed 1000", { code: "EMESSAGE" }, undefined],
     ["Invalid login", { code: "EAUTH" }, undefined],
+    ["self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca", { code: "ESOCKET" }, undefined],
+    ["Hostname/IP does not match certificate's altnames: Host: smtp.test. is not in the cert's altnames", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A00042E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A000119:SSL routines:tls_get_more_records:decryption failed or bad record mac", { code: "ESOCKET" }, true],
+    ["Client network socket disconnected before secure TLS connection was established", { code: "ESOCKET" }, undefined],
   ])("says whether a failed send may have gone out (%s)", async (message, fields, maybeDelivered) => {
     mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error(message), fields)) });
     const result = await service.sendEmailToMultiple({ recipients: ["a@test.com"], subject: "S", text: "T", html: "H" });
@@ -200,7 +207,58 @@ describe("EmailService", () => {
         "second@test.com": "Connection timeout",
       },
       skippedAddresses: [],
+      serverFailed: true,
     });
+  });
+
+  it.each([
+    ["a rejected recipient", { responseCode: 550 }, true],
+    ["a temporary refusal", { responseCode: 451 }, true],
+    ["a failed login", { code: "EAUTH" }, true],
+    ["a refused connection", { code: "ESOCKET", message: "connect ECONNREFUSED 127.0.0.1:587" }, true],
+    ["a socket timeout mid-send", { code: "ETIMEDOUT", message: "Timeout" }, false],
+    ["a reset mid-send", { code: "ESOCKET", message: "read ECONNRESET" }, false],
+  ])("says whether %s certainly did not deliver", async (_label, fields, notDelivered) => {
+    mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error("failed"), fields)) });
+    await expect(service.sendEmail({ to: "user@test.com", subject: "s", text: "t", html: "h" })).resolves.toMatchObject({ success: false, notDelivered });
+  });
+
+  it("treats a failed TLS upgrade as the server failing, not the address", async () => {
+    mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error("failed"), { code: "ETLS" })) });
+    await expect(service.sendEmail({ to: "user@test.com", subject: "s", text: "t", html: "h" })).resolves.toMatchObject({ notDelivered: true, serverFailed: true });
+  });
+
+  it("lets one email override the reply address", async () => {
+    process.env.SMTP_REPLY_TO = "replies@test.com";
+    const sendMail = jest.fn().mockResolvedValue({});
+    mockedCreateTransport.mockReturnValue({ sendMail });
+    const email = { subject: "s", text: "t", html: "h", replyTo: "hello@test.com" };
+    await service.sendEmail({ to: "user@test.com", ...email });
+    await service.sendEmailToMultiple({ recipients: ["user@test.com"], ...email });
+    expect(sendMail.mock.calls.map(([message]) => message.replyTo)).toEqual(["hello@test.com", "hello@test.com"]);
+    delete process.env.SMTP_REPLY_TO;
+  });
+});
+
+describe("a failed send", () => {
+  it("names neither the mail server nor the rejected address", async () => {
+    process.env.SMTP_HOST = "smtp.mail-host.com";
+    process.env.SMTP_FROM_EMAIL = "alerts@example.com";
+    const failing = { sendMail: jest.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND smtp.mail-host.com for a@x.io")) };
+    (nodemailer.createTransport as jest.Mock).mockReturnValue(failing);
+    const service = EmailService.getInstance();
+    (service as unknown as { transporter?: unknown }).transporter = undefined;
+    const email = { subject: "s", text: "t", html: "h" };
+    const texts = [
+      (await service.sendEmail({ to: "a@x.io", ...email })).error,
+      (await service.sendEmailToMultiple({ recipients: ["a@x.io"], ...email })).errors["a@x.io"],
+    ];
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_FROM_EMAIL;
+    for (const text of texts) {
+      expect(text).toContain("getaddrinfo ENOTFOUND");
+      expect(text).not.toMatch(/mail-host|a@x\.io/);
+    }
   });
 });
 

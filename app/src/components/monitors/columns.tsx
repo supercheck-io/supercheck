@@ -67,7 +67,7 @@ export const columns: ColumnDef<Monitor>[] = [
   },
   {
     accessorKey: "name",
-    meta: { label: "Title", fill: true },
+    meta: { label: "Title", fill: true, fillMinClass: "min-w-44" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Title" />
     ),
@@ -98,15 +98,17 @@ export const columns: ColumnDef<Monitor>[] = [
       const { type, frequencyMinutes, config } = row.original;
       const mcpHost = type === "mcp_server" ? safeHost(target) : null;
       const isHeartbeat = type === "heartbeat";
+      // The target of a synthetic monitor is its test's id; its title says more.
+      const testTitle = type === "synthetic_test" ? config?.testTitle : undefined;
       const displayValue = isHeartbeat
         ? heartbeatScheduleLabel(frequencyMinutes, heartbeatGraceMinutes({ frequencyMinutes, config }), heartbeatSchedule(config))
-        : mcpHost ?? maskUrlPassword(target || legacyUrl || "—");
+        : testTitle ?? mcpHost ?? maskUrlPassword(target || legacyUrl || "—");
 
       // A schedule is prose, not a URL, so it is set in the body font, which also keeps it from truncating.
       return (
         <TruncatedTextWithTooltip
           text={displayValue}
-          className={`block text-sm ${isHeartbeat ? "" : "font-mono"}`}
+          className={`block text-sm ${isHeartbeat || testTitle ? "" : "font-mono"}`}
           maxWidth="100%"
         />
       );

@@ -71,3 +71,9 @@ describe("page branding", () => {
     expect(container.querySelector("style")).toBeNull();
   });
 });
+
+it("labels the impact so that it reads right in every language", () => {
+  const incident = { id: "g1", name: "Login errors", status: "investigating" as const, impact: "minor" as const, createdAt: new Date(), resolvedAt: null, updates: [] };
+  render(<PublicIncidentDetail incident={incident} idOrSubdomain="page" language="de" />);
+  expect(screen.getByText("Auswirkung: Gering")).toBeInTheDocument();
+});

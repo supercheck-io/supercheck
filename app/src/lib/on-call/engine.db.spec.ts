@@ -658,6 +658,18 @@ describe("maintenance", () => {
     expect(sentTo()).toEqual(["you"]);
   });
 
+  it("holds the page while the check behind it is paused, and pages once it is on again", async () => {
+    await policy([user(people.you)]);
+    await failing(await incident(), false);
+    await client`UPDATE monitors SET status = 'paused'`;
+    await onCallTick();
+    expect(mockSend).not.toHaveBeenCalled();
+    await client`UPDATE monitors SET status = 'down'`;
+    await waitOver();
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
   it("pages for an incident a person declared, even when a monitor that joined it is covered", async () => {
     await policy([user(people.you)]);
     const id = await incident();

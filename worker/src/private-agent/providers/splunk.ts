@@ -99,14 +99,37 @@ const STRIP_TIME_MODIFIER =
 const STRIP_LEGACY_TIME_MODIFIER =
   /\b(?:(?:start|end)?(?:days|hours|minutes|months)ago|searchtimespan(?:days|hours|minutes|months)|(?:start|end)timeu?)\s*=\s*(?:"\d[^"]*"|\d[^\s)\]|]*)/gi;
 
+// Quoted text and the fields of an eval or where are no time modifiers.
+const KEEP = '"[^"]*"|\\|\\s*(?:eval|where)\\b(?:"[^"]*"|[^"|])*';
+
+function stripTimeModifiers(query: string) {
+  // An escape or a single quote changes where a quote ends, and a subsearch can hand its text and fields to the outer
+  // search as modifiers: with any of these, strip everywhere.
+  const keep = /[\\'[]/.test(query) ? '' : `${KEEP}|`;
+  let stripped = query;
+  let previous: string;
+  // Again until nothing changes: removing one modifier can join the parts of another.
+  do {
+    previous = stripped;
+    for (const modifier of [STRIP_TIME_MODIFIER, STRIP_LEGACY_TIME_MODIFIER]) {
+      stripped = stripped.replace(
+        new RegExp(keep + modifier.source, 'gi'),
+        (part) => (/^["|]/.test(part) ? part : ' '),
+      );
+    }
+  } while (stripped !== previous);
+  return stripped;
+}
+
 export function prepareSpl(query: string) {
   assertReadOnlySpl(query);
-  const stripped = query
-    .replace(STRIP_TIME_MODIFIER, ' ')
-    .replace(STRIP_LEGACY_TIME_MODIFIER, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return /^(?:search\b|\|)/i.test(stripped) ? stripped : `search ${stripped}`;
+  const stripped = stripTimeModifiers(query).replace(/\s+/g, ' ').trim();
+  const spl = /^(?:search\b|\|)/i.test(stripped)
+    ? stripped
+    : `search ${stripped}`;
+  // Again: removing a modifier can put a blocked command right after its pipe.
+  assertReadOnlySpl(spl);
+  return spl;
 }
 
 function exportUrl(ctx: ProviderContext) {

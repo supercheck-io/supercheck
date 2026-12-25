@@ -450,6 +450,8 @@ export async function decideCopilotAction(context: CopilotActionContext, actionI
         .set({ status, result: { outcome, ...(unchanged ? { unchanged } : {}) } })
         .where(eq(sreCopilotActions.id, claimed.id))
         .returning();
+      // Its chat was deleted while the action ran, and the action went with it.
+      if (!row) throw new CopilotActionError("not_found", "That action was not found.");
       return toView(row, now);
     }
   }

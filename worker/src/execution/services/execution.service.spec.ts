@@ -766,11 +766,13 @@ describe('single Playwright execution outcome', () => {
       ) => Promise<{ error: string | null }>;
     };
     Object.assign(service, {
-      logger: { log: jest.fn(), debug: jest.fn() },
+      logger: { log: jest.fn(), debug: jest.fn(), warn: jest.fn() },
       containerExecutorService: {
         resolveWorkerDir: () => Promise.resolve('/worker'),
         resolveBrowsersPath: () => Promise.resolve('/browsers'),
       },
+      loadPlaywrightReport: () =>
+        Promise.reject(Object.assign(new Error('none'), { code: 'ENOENT' })),
       executeCommandSafely: jest.fn().mockResolvedValue({
         success: false,
         stdout: `${'1'.repeat(150_000)}\n  12 failed\n`,
@@ -1144,6 +1146,8 @@ describe('single Playwright execution outcome', () => {
           resolveWorkerDir: async () => '/worker',
           resolveBrowsersPath: async () => undefined,
         },
+        loadPlaywrightReport: () =>
+          Promise.reject(Object.assign(new Error('none'), { code: 'ENOENT' })),
         executeCommandSafely: jest
           .fn()
           .mockResolvedValue({ success: false, stdout, stderr: '' }),

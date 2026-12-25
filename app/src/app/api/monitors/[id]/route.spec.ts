@@ -14,9 +14,10 @@ jest.mock("@/lib/deletion/org-state", () => {
 const findFirst = jest.fn();
 const update = jest.fn();
 const transaction = jest.fn();
+const select = jest.fn();
 
 jest.mock("@/utils/db", () => ({
-  db: { query: { monitors: { findFirst: (...args: unknown[]) => findFirst(...args) } }, update: (...args: unknown[]) => update(...args), transaction: (...args: unknown[]) => transaction(...args) },
+  db: { query: { monitors: { findFirst: (...args: unknown[]) => findFirst(...args) } }, update: (...args: unknown[]) => update(...args), select: (...args: unknown[]) => select(...args), transaction: (...args: unknown[]) => transaction(...args) },
 }));
 jest.mock("@/lib/auth-context", () => ({
   requireAuthContext: jest.fn().mockResolvedValue({
@@ -233,18 +234,21 @@ describe("a monitor saved with SSL Check on an http:// target", () => {
     }
   });
 
+  const stillThere = () => ({ from: () => ({ where: async () => [{ id: stored.id }] }) });
+
   it("PUT answers 409 when the target changed while it turned SSL Check on", async () => {
     findFirst.mockResolvedValue({ ...stored, target: "https://example.com", config: { enableSslCheck: false } });
     transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
-      callback({ update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }) }));
+      callback({ update: () => ({ set: () => ({ where: () => ({ returning: async () => [] }) }) }), select: stillThere }));
     expect((await call(PUT, "PUT", { config: { enableSslCheck: true } })).status).toBe(409);
   });
 
   it.each([["PUT", PUT], ["PATCH", PATCH]] as const)("%s answers 409 when the target changed while it made another type a website with SSL Check on", async (method, handler) => {
     findFirst.mockResolvedValue({ ...existing("http_request", {}), target: "https://example.com" });
     const nothingMatched = { set: () => ({ where: () => ({ returning: async () => [] }) }) };
-    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => nothingMatched }));
+    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({ update: () => nothingMatched, select: stillThere }));
     update.mockReturnValue(nothingMatched);
+    select.mockImplementation(stillThere);
     expect((await call(handler, method, { type: "website", config: { enableSslCheck: true } })).status).toBe(409);
   });
 

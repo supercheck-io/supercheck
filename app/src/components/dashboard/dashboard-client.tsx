@@ -182,7 +182,7 @@ function ChartEmpty({ icon, message }: { icon: React.ReactNode; message: string 
 }
 
 /** Chart rows share the remaining viewport height on desktop so the page never scrolls. */
-const rowClass = "grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]";
+const rowClass = "grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]";
 
 const mutedIcon = "h-4 w-4 text-muted-foreground";
 
@@ -309,7 +309,7 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
   );
 
   const { data: dashboardData, isLoading: queryLoading, isRestoring, error: queryError } = useDashboard(seed, { refreshOnMount });
-  const { data: requirementsStats, isLoading: requirementsLoading } = useRequirementsStats();
+  const { data: requirementsStats, isLoading: requirementsLoading, isError: requirementsFailed } = useRequirementsStats();
   const { data: incidentsResult, isLoading: incidentsLoading } = useOpenIncidents();
   const hasData = dashboardData !== undefined && dashboardData !== null;
   const loading = !isMounted || isRestoring || (!hasData && queryLoading);
@@ -540,6 +540,7 @@ function DashboardView({ seed, refreshOnMount = false }: { seed: DashboardSeed |
             chartData={chartData}
             requirementsStats={requirementsStats}
             requirementsLoading={requirementsLoading}
+            requirementsFailed={requirementsFailed}
             incidentsResult={incidentsResult}
             incidentsLoading={incidentsLoading}
           />
@@ -554,6 +555,7 @@ interface DashboardOverviewProps {
   chartData: ChartData;
   requirementsStats: ReturnType<typeof useRequirementsStats>["data"];
   requirementsLoading: boolean;
+  requirementsFailed: boolean;
   incidentsResult: ReturnType<typeof useOpenIncidents>["data"];
   incidentsLoading: boolean;
 }
@@ -574,6 +576,7 @@ function DashboardOverview({
   chartData,
   requirementsStats,
   requirementsLoading,
+  requirementsFailed,
   incidentsResult,
   incidentsLoading,
 }: DashboardOverviewProps) {
@@ -608,7 +611,7 @@ function DashboardOverview({
           title="Requirements coverage"
           href="/requirements"
           value={hasRequirements ? `${requirementsStats.coveragePercent}%` : undefined}
-          emptyMessage={requirementsLoading ? "Loading…" : "No requirements"}
+          emptyMessage={requirementsLoading ? "Loading…" : requirementsFailed ? "Could not load requirements" : "No requirements"}
           caption={
             hasRequirements && requirementsStats.atRiskCount > 0 ? (
               <span className="text-warning">{requirementsStats.atRiskCount} high priority at risk</span>

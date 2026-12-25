@@ -445,6 +445,8 @@ describe("direct connectors", () => {
     const search = async (query: string) => (await connector.search({ ...params, query })).map((item) => item.title);
     expect(await search("status:triggered status:acknowledged")).toEqual(incidents.map((incident) => incident.title));
     expect(await search("status:triggered status:acknowledged checkout")).toEqual(["Checkout slow", "Checkout down"]);
+    for (const all of ["*", "status:triggered *", "service:*"]) expect(await search(all)).toHaveLength(3);
+    expect(await search("* checkout")).toEqual(["Checkout slow", "Checkout down"]);
   });
 
   it("asks Elasticsearch for the newest matches, also where an index lacks the time field", async () => {

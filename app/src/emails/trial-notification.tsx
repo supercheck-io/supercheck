@@ -25,6 +25,8 @@ interface TrialNotificationEmailProps {
   ctaUrl?: string;
   /** Billing page; adds a "Manage billing" footer link. */
   manageBillingUrl?: string;
+  /** Tip only. */
+  unsubscribeUrl?: string;
 }
 
 interface Account {
@@ -148,6 +150,7 @@ export const TrialNotificationEmail = ({
   subscribeUrl = "https://app.supercheck.io/subscribe",
   ctaUrl,
   manageBillingUrl,
+  unsubscribeUrl,
 }: TrialNotificationEmailProps) => {
   const copy = COPY[kind](daysRemaining, browserMinutes, { monitorCount, statusPageCount, isEmpty });
   return (
@@ -155,6 +158,7 @@ export const TrialNotificationEmail = ({
       preview={copy.heading}
       title="Free trial"
       reason={isOnboarding(kind) ? "You received this because your organization started a free trial." : "You received this because you manage billing for this organization."}
+      manage={unsubscribeUrl ? { href: unsubscribeUrl, label: "Unsubscribe from setup emails" } : undefined}
       footer={isOnboarding(kind) ? undefined : <ManageBillingLink href={manageBillingUrl} />}
     >
       <Section style={contentSection}>

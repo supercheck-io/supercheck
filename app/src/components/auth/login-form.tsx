@@ -133,7 +133,12 @@ export function LoginForm({
     <AuthCard
       className={className}
       data-testid="login-form"
-      footer={shouldShowLegalFooter ? <AuthLegal /> : undefined}
+      footer={
+        shouldShowLegalFooter ? (
+          // New Cloud accounts are created here, through GitHub or Google. An invited person starts no trial.
+          <AuthLegal>{!inviteData && " During a free trial we may email you setup reminders or tips. You can say no during setup or unsubscribe at any time."}</AuthLegal>
+        ) : undefined
+      }
     >
       <Form {...form}>
         <form method="post" onSubmit={onSubmit} data-testid="login-form-element">
@@ -185,7 +190,7 @@ export function LoginForm({
               <>
                 <SocialAuthButtons
                   callbackUrl={inviteToken ? `/invite/${inviteToken}` : (nextPath ?? "/")}
-                  newUserCallbackUrl={attributionPath ?? undefined}
+                  newUserCallbackUrl={attributionPath ?? (inviteToken || nextPath ? undefined : "/setup")}
                   disabled={isLoading}
                 />
 

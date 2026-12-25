@@ -15,11 +15,14 @@ jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/lib/job-scheduler", () => ({ deleteScheduledJob: jest.fn() }));
 jest.mock("@/lib/monitor-scheduler", () => ({ deleteScheduledMonitor: jest.fn(async () => true), removeScheduledMonitor: jest.fn() }));
 jest.mock("./queue", () => ({ triggerDeletion: jest.fn(async () => undefined) }));
+jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn(async () => undefined) }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/utils/auth", () => ({ auth: {} }));
 import { requestMonitorDeletion } from "./request";
 import { lockStatusPageComponents, reconcileStatusPages } from "@/lib/status-page-reconciliation";
 import { createStatusPageIncident, updateStatusPageIncident } from "@/lib/status-page-incident-core";
+import { resolveIncident } from "@/lib/sre/incident-lifecycle";
+import { processSreBackgroundAlertTriageJob } from "@/sre/lib/background-alert-triage";
 
 const name = `incident_lock_order_${randomUUID().replaceAll("-", "")}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -123,6 +126,59 @@ describe("SRE incident lock order", () => {
     expect(row.status).toBe("resolved");
     const [post] = await client`SELECT status FROM incidents WHERE id = ${publicIncident.id}`;
     expect(post.status).toBe("resolved");
+  }, 60000);
+
+  it("deleting a monitor and resolving its certificate incident by hand at the same moment do not deadlock", async () => {
+    const [org, project, user] = [randomUUID(), randomUUID(), randomUUID()];
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [monitor] = await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target) VALUES (uuidv7(), ${org}, ${project}, 'M', 'website', 'https://example.com') RETURNING id`;
+    // No passing check ends this alert, so the resolve has to.
+    const [alert] = await client`INSERT INTO sre_alert_events (id, organization_id, project_id, fingerprint_hash, dedup_key, source_type, source_id, title, status, fired_at) VALUES (uuidv7(), ${org}, ${project}, ${randomUUID().replaceAll("-", "")}, ${`monitor:${monitor.id}:ssl_expiring`}, 'monitor', ${monitor.id}, 'M: SSL certificate expiring', 'firing', now()) RETURNING id`;
+    const [incident] = await client`INSERT INTO sre_incidents (id, organization_id, project_id, incident_number, title) VALUES (uuidv7(), ${org}, ${project}, 1, 'cert') RETURNING id`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (uuidv7(), ${incident.id}, ${alert.id}, 'trigger')`;
+    // Widens the window: the resolve holds the incident for a while before its transaction moves on.
+    await client.unsafe(`CREATE FUNCTION slow_sre_incident_update() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_sre_incident_update BEFORE UPDATE ON sre_incidents FOR EACH ROW EXECUTE FUNCTION slow_sre_incident_update()`);
+
+    const resolve = resolveIncident({ organizationId: org, projectId: project, userId: user }, incident.id, "Renewed the certificate");
+    await sleep(300);
+    const deletion = requestMonitorDeletion({ id: monitor.id, projectId: project, organizationId: org, userId: user });
+    const [resolved, deleted] = await Promise.allSettled([resolve, deletion]);
+    await client.unsafe(`DROP TRIGGER slow_sre_incident_update ON sre_incidents`);
+
+    expect(deleted).toMatchObject({ status: "fulfilled", value: { status: "requested" } });
+    expect(resolved).toMatchObject({ status: "fulfilled", value: { ok: true, changed: true } });
+    const [row] = await client`SELECT i.status, i.resolution_summary, a.status AS alert_status FROM sre_incidents i, sre_alert_events a WHERE i.id = ${incident.id} AND a.id = ${alert.id}`;
+    expect(row).toEqual({ status: "resolved", resolution_summary: "Renewed the certificate", alert_status: "resolved" });
+  }, 60000);
+
+  it("deleting a monitor while its first failure is being processed leaves no open incident", async () => {
+    const [org, project, user] = [randomUUID(), randomUUID(), randomUUID()];
+    await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${org}, 'o', ${org}, now())`;
+    await client`INSERT INTO projects (id, organization_id, name, slug) VALUES (${project}, ${org}, 'p', ${project})`;
+    await client`INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at) VALUES (${user}, 'u', ${`${user}@example.com`}, true, now(), now())`;
+    const [monitor] = await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, status, alert_config) VALUES (uuidv7(), ${org}, ${project}, 'M', 'http_request', 'https://example.com', 'down', '{"enabled":false,"incidentEnabled":true}') RETURNING id`;
+    // Widens the window: the new incident stays uncommitted for a while.
+    await client.unsafe(`CREATE FUNCTION slow_sre_incident_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NEW; END $$`);
+    await client.unsafe(`CREATE TRIGGER slow_sre_incident_insert BEFORE INSERT ON sre_incidents FOR EACH ROW EXECUTE FUNCTION slow_sre_incident_insert()`);
+
+    const processed = processSreBackgroundAlertTriageJob({
+      sourceFailure: { sourceType: "monitor", sourceId: monitor.id, type: "monitor_failure", message: "down", firedAt: new Date().toISOString() },
+    });
+    await sleep(300);
+    // A check that reports while the incident opens does not wait for it.
+    const update = client`UPDATE monitors SET last_check_at = now() WHERE id = ${monitor.id}`.then(() => "updated");
+    expect(await Promise.race([update, processed.then(() => "processed")])).toBe("updated");
+    const deletion = requestMonitorDeletion({ id: monitor.id, projectId: project, organizationId: org, userId: user });
+    const [opened, deleted] = await Promise.allSettled([processed, deletion]);
+    await client.unsafe(`DROP TRIGGER slow_sre_incident_insert ON sre_incidents`);
+
+    expect(opened).toMatchObject({ status: "fulfilled", value: { success: true } });
+    expect(deleted).toMatchObject({ status: "fulfilled", value: { status: "requested" } });
+    const rows = await client`SELECT status, resolution_summary FROM sre_incidents WHERE organization_id = ${org}`;
+    expect([...rows]).toEqual([{ status: "resolved", resolution_summary: "Resolved automatically: M was deleted." }]);
   }, 60000);
 
   it("the reconcile tick and a resolve of another incident on the same components do not deadlock", async () => {

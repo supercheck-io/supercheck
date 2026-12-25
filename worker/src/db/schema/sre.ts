@@ -243,6 +243,10 @@ export const sreServices = pgTable(
       .$type<SreServiceStatus>()
       .notNull()
       .default('active'),
+    escalationPolicyId: uuid('escalation_policy_id'),
+    escalationPolicySince: timestamp('escalation_policy_since', {
+      withTimezone: true,
+    }),
     mergedIntoServiceId: uuid('merged_into_service_id'),
     createdAt: timestamp('created_at', { withTimezone: true })
       .defaultNow()

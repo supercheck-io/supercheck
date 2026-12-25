@@ -32,7 +32,9 @@ import { normalizeRole } from "@/lib/rbac/role-normalizer";
 import { TruncatedTextWithTooltip } from "@/components/ui/truncated-text-with-tooltip";
 import { PlaywrightLogo } from "@/components/logo/playwright-logo";
 import { K6Logo } from "@/components/logo/k6-logo";
+import { useQueryClient } from "@tanstack/react-query";
 import { notifyExecutionsChanged } from "@/hooks/use-executions";
+import { RUNS_QUERY_KEY } from "@/hooks/use-runs";
 import {
   formatBillingBlockedMessage,
   isBillingBlockedError,
@@ -63,6 +65,7 @@ function getEffectiveJobStatus(job: Job): string {
 
 // Create a proper React component for the run button
 export function RunButton({ job }: { job: Job }) {
+  const queryClient = useQueryClient();
   const { isJobRunning, setJobRunning, startJobRun, activeRuns } =
     useJobContext();
   const { currentProject } = useProjectContext();
@@ -184,6 +187,7 @@ export function RunButton({ job }: { job: Job }) {
         setLocalRunId(data.runId);
         // Use the global job context to manage toast notifications and SSE
         startJobRun(data.runId, job.id, job.name);
+        queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
         // Notify executions hook to refresh immediately (instant UI update)
         notifyExecutionsChanged();
       } else {

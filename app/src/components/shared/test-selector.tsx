@@ -116,6 +116,8 @@ export default function TestSelector({
   const [testSelections, setTestSelections] = useState<Record<string, number>>(
     {}
   );
+  // Tests ticked since the dialog opened. A later search no longer lists them, but they are still selected.
+  const [tickedTests, setTickedTests] = useState<Test[]>([]);
   const [testFilter, setTestFilter] = useState("");
   // Debounced search query for server-side filtering
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -231,6 +233,7 @@ export default function TestSelector({
 
   // Handle test selection with order tracking
   const handleTestSelection = (testId: string, checked: boolean) => {
+    if (checked) setTickedTests((prev) => [...prev, ...availableTests.filter((test) => test.id === testId)]);
     if (useSingleSelection) {
       // Single test selection (radio button mode)
       setTestSelections(checked ? { [testId]: 1 } : {});
@@ -263,7 +266,7 @@ export default function TestSelector({
   // Handle test selection confirmation - preserve selection order
   const handleSelectTests = () => {
     // Get selected tests sorted by their selection order
-    onTestsSelected(resolveSelectedTests(testSelections, tests, availableTests));
+    onTestsSelected(resolveSelectedTests(testSelections, tests, tickedTests));
     setIsSelectTestsDialogOpen(false);
   };
 
@@ -276,6 +279,7 @@ export default function TestSelector({
       initialSelections[test.id] = index + 1;
     });
     setTestSelections(initialSelections);
+    setTickedTests([]);
     setIsSelectTestsDialogOpen(true);
   };
 
@@ -905,10 +909,7 @@ export default function TestSelector({
                           ).length
                         }
                       </span>{" "}
-                      of{" "}
-                      <span className="font-bold">{availableTests.length}</span>{" "}
-                      test
-                      {availableTests.length !== 1 ? "s" : ""} selected
+                      {Object.values(testSelections).filter((order) => order > 0).length === 1 ? "test" : "tests"} selected
                     </>
                   )}
                 </div>
@@ -922,7 +923,7 @@ export default function TestSelector({
                   <Button
                     onClick={handleSelectTests}
                     // Nothing to add; with existing tests, confirming an empty set still clears them.
-                    disabled={tests.length === 0 && !availableTests.some((test) => testSelections[test.id] > 0)}
+                    disabled={tests.length === 0 && !Object.values(testSelections).some((order) => order > 0)}
                   >
                     {useSingleSelection ? "Select Test" : "Add Selected Tests"}
                   </Button>

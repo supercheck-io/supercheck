@@ -29,7 +29,7 @@ jest.mock("@/utils/db", () => ({
 const mockNotify = jest.fn();
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 jest.mock("@/lib/sre/incident-maintenance", () => ({ incidentHeldForMaintenance: async () => false }));
-jest.mock("./incident-lifecycle", () => ({ isAssignableUser: async () => true }));
+jest.mock("./incident-lifecycle", () => ({ isAssignableUser: async () => true, incidentChecksSwitchedOff: async () => false }));
 const mockReportProblem = jest.fn();
 jest.mock("@/lib/sentry-lazy", () => ({
   checkedTick: (_slug: string, _schedule: unknown, run: () => unknown) => run(),

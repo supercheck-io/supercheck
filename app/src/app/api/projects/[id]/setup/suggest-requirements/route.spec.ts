@@ -104,7 +104,7 @@ describe("guards", () => {
     (resolveProjectPermissionContext as jest.Mock).mockResolvedValueOnce(null);
     expect((await POST(req(), params)).status).toBe(404);
     expect((await POST(req(), { params: Promise.resolve({ id: "x" }) })).status).toBe(404);
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await POST(req(), params)).status).toBe(401);
     expect((await POST(req({}, { authorization: "Bearer t" }), params)).status).toBe(401);
     (checkSlidingWindowRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0 });

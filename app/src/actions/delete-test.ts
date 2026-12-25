@@ -9,6 +9,7 @@ import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
+import { requirementIdsOfTests, updateCoverageSnapshot } from "@/lib/requirements-internal";
 
 import { permissionDeniedResult } from "@/lib/deletion/org-state";
 export async function deleteTest(testId: string) {
@@ -112,6 +113,7 @@ export async function deleteTest(testId: string) {
 
     // Delete the test if not associated with any jobs (with project scoping for extra safety)
     const result = await db.transaction(async (tx) => {
+      const requirementIds = await requirementIdsOfTests([testId], tx); // the delete removes the links
       const deleted = await tx
         .delete(tests)
         .where(
@@ -122,7 +124,10 @@ export async function deleteTest(testId: string) {
           )
         )
         .returning();
-      if (deleted.length > 0) await removeServiceResourceLinks(tx, "test", [testId]);
+      if (deleted.length > 0) {
+        await removeServiceResourceLinks(tx, "test", [testId]);
+        for (const requirementId of requirementIds) await updateCoverageSnapshot(requirementId, tx);
+      }
       return deleted;
     });
 
