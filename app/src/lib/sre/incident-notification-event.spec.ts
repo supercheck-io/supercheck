@@ -76,3 +76,22 @@ it("reports a given-up reminder or escalation as undelivered, not sent or remove
   });
   expect(describeNotificationEvent({ kind: "escalation", failed: true, reached: 0 }).title).toBe("Escalation could not be delivered");
 });
+
+describe("on-call events", () => {
+  const refs = { providers: { c1: "Ops chat" }, users: { u1: "Sam" } };
+  it.each([
+    [{ state: "paged", step: 2, assigneeUserId: "u1" }, "Paged Sam", "Step 2", false],
+    [{ state: "paged", step: 1, channels: [{ providerId: "c1" }] }, "Paged Ops chat", "Step 1", false],
+    [{ state: "paged", step: 1, assigneeUserId: "gone" }, "Paged the on-call person", "Step 1", false],
+    [{ state: "nobody", step: 1 }, "Step 1 reached nobody", "Nobody was on call.", true],
+    [{ state: "nobody", step: 1, assigneeUserId: "u1" }, "Step 1 reached nobody", "Sam cannot be paged for this project.", true],
+    [{ state: "failed", retrying: false, assigneeUserId: "u1" }, "Page to Sam could not be sent", null, true],
+    [{ state: "failed", retrying: true, assigneeUserId: "u1" }, "Page to Sam could not be sent", "Supercheck keeps trying.", true],
+    [{ state: "escalated_now" }, "Moved to the next escalation step", null, false],
+    [{ state: "passed", assigneeUserId: "u1" }, "Page passed to Sam", null, false],
+    [{ state: "exhausted", emailed: 2 }, "Nobody acknowledged the pages", "Every step was tried. Emailing 2 project admins.", true],
+    [{ state: "exhausted", emailed: 0 }, "Nobody acknowledged the pages", "Every step was tried, and no project admin could be emailed.", true],
+  ])("%j", (data, title, body, warning) => {
+    expect(describeNotificationEvent({ kind: "on_call", ...data }, refs)).toEqual({ title, body, warning });
+  });
+});

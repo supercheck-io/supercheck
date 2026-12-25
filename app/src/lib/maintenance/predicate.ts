@@ -100,7 +100,8 @@ export async function isIncidentFullyInMaintenance(incidentId: string, at: Date,
         WHERE a.incident_id = ${incidentId}::uuid AND a.role IN ('trigger', 'related')
     ), counted AS (SELECT * FROM alerts WHERE firing OR NOT EXISTS (SELECT 1 FROM alerts WHERE firing))
     SELECT (
-      EXISTS (SELECT 1 FROM counted)
+      EXISTS (SELECT 1 FROM sre_incident_alerts WHERE incident_id = ${incidentId}::uuid AND role = 'trigger')
+      AND EXISTS (SELECT 1 FROM counted)
       AND NOT EXISTS (SELECT 1 FROM counted WHERE source_type <> 'monitor' OR source_id IS NULL OR NOT ${monitorInMaintenanceSql(sql`counted.source_id`, at)})
     ) AS held
   `);

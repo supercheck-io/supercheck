@@ -10,12 +10,14 @@ import { drizzle } from "drizzle-orm/postgres-js";
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
 jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
+jest.mock("@/lib/sentry-lazy", () => ({ reportProblem: jest.fn() }));
 const mockSend = jest.fn();
 jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(...a) }));
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
 import { onCallTick, passRun, escalateRun } from "./engine";
+import { reportProblem } from "@/lib/sentry-lazy";
 import { renotifyUnacknowledgedIncidents } from "@/lib/sre/incident-renotify";
 
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -90,11 +92,14 @@ const waitOver = async () => {
   await client`UPDATE on_call_runs SET next_step_at = now() - interval '1 second' WHERE status = 'paging'`;
   await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
 };
+const notes = async (id: string) =>
+  (await client`SELECT event_data FROM sre_incident_timeline_events WHERE incident_id = ${id} ORDER BY created_at, id`).map((e) => e.event_data as { state: string; assigneeUserId?: string });
 const sentTo = () => mockSend.mock.calls.map(([d]) => nameOf((d as { userId: string }).userId));
 
 beforeEach(async () => {
   mockSend.mockReset().mockResolvedValue(true);
   mockNotify.mockClear();
+  jest.mocked(reportProblem).mockClear();
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "sre_services", "escalation_policies", "on_call_schedules", "maintenance_windows", "sre_alert_events"]) await client.unsafe(`DELETE FROM ${table}`);
   await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour', deletion_requested_at = NULL WHERE id = ${org}`;
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
@@ -314,6 +319,74 @@ describe("two apps and crashes", () => {
     expect(await log(id)).toEqual(["page:0:you:failed", "page:1:sam:sent"]);
   });
 
+  it("keeps trying to reach the admins through a long mail outage, and says it could not send", async () => {
+    await policy([user(people.sam)]);
+    const id = await incident();
+    mockSend.mockRejectedValue(new Error("mail server down"));
+    await onCallTick();
+    for (let i = 0; i < 12; i += 1) {
+      await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+      await onCallTick();
+    }
+    expect(await log(id)).toEqual(["page:0:sam:failed", "fallback:1:you:pending"]);
+    // One note and one report each, however long the outage lasts.
+    expect((await notes(id)).filter((n) => n.state === "failed").map((n) => nameOf(n.assigneeUserId!))).toEqual(["sam", "you"]);
+    expect(reportProblem).toHaveBeenCalledTimes(2);
+    const [wait] = await client`SELECT retry_at <= now() + interval '5 minutes' AS soon FROM on_call_deliveries WHERE status = 'pending'`;
+    expect(wait!.soon).toBe(true);
+    mockSend.mockReset().mockResolvedValue(true);
+    await client`UPDATE on_call_deliveries SET retry_at = now() WHERE status = 'pending'`;
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:sam:failed", "fallback:1:you:sent"]);
+  });
+
+  it("stops trying to reach the admins after two days", async () => {
+    await policy([user(people.outsider)]);
+    const id = await incident();
+    mockSend.mockRejectedValue(new Error("mail server down"));
+    await onCallTick();
+    await client`UPDATE on_call_deliveries SET retry_at = now(), created_at = now() - interval '3 days', attempts = 9 WHERE status = 'pending'`;
+    await onCallTick();
+    expect(await log(id)).toContain("fallback:1:you:failed");
+  });
+
+  it("moves on when both people of a step could not be reached at the same moment", async () => {
+    await policy([user(people.you, 1440), user(people.sam)]);
+    const id = await incident();
+    mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(false), 20)));
+    await client`UPDATE notification_policies SET page_severities = '{sev1}'`;
+    for (let round = 0; round < 10; round += 1) {
+      await client`DELETE FROM on_call_runs`;
+      // Both messages of step 1 are due in one batch.
+      const run = randomUUID();
+      await client`INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, steps, repeat_count, position, next_step_at)
+        SELECT ${run}, ${org}, ${project}, id, created_at, ${JSON.stringify([user(people.you, 1440), user(people.sam)])}::text::jsonb, 0, 1, now() + interval '1 day' FROM sre_incidents WHERE id = ${id}`;
+      for (const who of [people.you, people.priya]) await client`INSERT INTO on_call_deliveries (id, organization_id, project_id, kind, run_id, position, user_id, method) VALUES (${randomUUID()}, ${org}, ${project}, 'page', ${run}, 0, ${who}, 'email')`;
+      await onCallTick();
+      const [row] = await client`SELECT next_step_at <= now() AS due FROM on_call_runs WHERE id = ${run}`;
+      expect(row!.due).toBe(true);
+    }
+  });
+
+  it("does not claim a message for an incident acknowledged after the stale ones were dropped", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${id}`;
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second'`;
+    // Dropping stale messages fails: the claim must hold on its own.
+    const execute = mockDatabase.execute.bind(mockDatabase);
+    const { PgDialect } = jest.requireActual<typeof import("drizzle-orm/pg-core")>("drizzle-orm/pg-core");
+    const spy = jest.spyOn(mockDatabase, "execute").mockImplementation(((query: never) => {
+      if (new PgDialect().sqlToQuery(query).sql.includes("SET status = 'cancelled'")) throw new Error("no");
+      return execute(query);
+    }) as never);
+    await onCallTick().catch(() => {});
+    spy.mockRestore();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it("moves on at once from an address that cannot get mail", async () => {
     await policy([user(people.you, 60), user(people.sam)]);
     const id = await incident();
@@ -352,6 +425,16 @@ describe("a person steps in", () => {
     expect(sentTo()).toEqual(["you", "priya", "sam"]);
   });
 
+  it.each(["passRun", "escalateRun"])("%s is refused once the incident is acknowledged", async (which) => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await incident();
+    await onCallTick();
+    await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${id}`;
+    const scope = { organizationId: org, projectId: project, userId: people.you };
+    expect(await (which === "passRun" ? passRun(scope, id, people.sam) : escalateRun(scope, id, 1))).toBe(false);
+    expect((await notes(id)).map((n) => n.state)).toEqual(["paged"]);
+  });
+
   it("refuses another project's incident and a person outside the project", async () => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();
@@ -363,12 +446,12 @@ describe("a person steps in", () => {
 });
 
 describe("maintenance", () => {
-  async function failing(id: string, covered: boolean) {
+  async function failing(id: string, covered: boolean, role = "trigger") {
     const monitor = randomUUID();
     const event = randomUUID();
     await client`INSERT INTO monitors (id, organization_id, project_id, name, type, target, frequency_minutes, status) VALUES (${monitor}, ${org}, ${project}, 'm', 'http_request', 'https://example.test', 5, 'down')`;
     await client`INSERT INTO sre_alert_events (id, organization_id, project_id, source_type, source_id, severity, title, status, dedup_key, fingerprint_hash, fired_at) VALUES (${event}, ${org}, ${project}, 'monitor', ${monitor}, 'sev1', 't', 'firing', ${event}, ${event}, now())`;
-    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, 'trigger')`;
+    await client`INSERT INTO sre_incident_alerts (id, incident_id, alert_event_id, role) VALUES (${randomUUID()}, ${id}, ${event}, ${role})`;
     if (!covered) return;
     const window = randomUUID();
     await client`INSERT INTO maintenance_windows (id, organization_id, project_id, title, scope, recurrence, timezone, local_start_time, duration_minutes, starts_on, occurrence_starts_at, occurrence_ends_at)
@@ -386,6 +469,31 @@ describe("maintenance", () => {
     await waitOver();
     await onCallTick();
     expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("pages for an incident a person declared, even when a monitor that joined it is covered", async () => {
+    await policy([user(people.you)]);
+    const id = await incident();
+    await failing(id, true, "related");
+    await onCallTick();
+    expect(sentTo()).toEqual(["you"]);
+  });
+
+  it("still pages the policy's own first step after someone passed a held page on", async () => {
+    await policy([user(people.sam)]);
+    const id = await incident();
+    await failing(id, true);
+    await onCallTick();
+    const scope = { organizationId: org, projectId: project, userId: people.you };
+    // Nothing to move on from: the first step has not gone out.
+    expect(await escalateRun(scope, id, 0)).toBe(false);
+    expect(await passRun(scope, id, people.priya)).toBe(true);
+    await onCallTick();
+    expect(sentTo()).toEqual(["priya"]);
+    await client`DELETE FROM maintenance_windows`;
+    await waitOver();
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:priya:sent", "page:0:sam:sent"]);
   });
 
   it("pages when one failing monitor is not covered", async () => {
