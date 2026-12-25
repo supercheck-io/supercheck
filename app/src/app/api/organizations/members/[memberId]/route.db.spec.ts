@@ -108,7 +108,7 @@ it("drops every assignment for roles that reach all projects without one", async
   expect(await assignments()).toEqual({});
 });
 
-type OrgRole = typeof schema.member.$inferInsert.role;
+type OrgRole = typeof schema.member.$inferSelect.role;
 /** Adds a user with this role in the organization (none when null) and signs in as them. */
 async function signInAs(role: OrgRole | null) {
   const [actor] = await mockDatabase.insert(schema.user).values({ name: "Actor", email: "actor@example.com" }).returning();
