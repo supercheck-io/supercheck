@@ -2004,6 +2004,25 @@ describe('ContainerExecutorService', () => {
     const disrupted = {
       conditions: [{ type: 'DisruptionTarget', status: 'True' }],
     };
+    it('ends the run before the wait for the second read, so that wait is not billed', async () => {
+      service['coreApi'] = {
+        readNamespacedPod: jest.fn().mockResolvedValue(ended(137, 'Error')),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      const seen = { startedAtMs: null, finishedAtMs: null };
+      const finishedBeforeWait: unknown[] = [];
+      service['sleep'] = jest.fn(async () => {
+        finishedBeforeWait.push(seen.finishedAtMs);
+      });
+      service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
+      await service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        5000,
+        seen,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      expect(finishedBeforeWait.at(-1)).toEqual(expect.any(Number));
+    });
     const gone = Object.assign(new Error('gone'), { code: 404 });
     const away = Object.assign(new Error('away'), { code: 503 });
     it.each([

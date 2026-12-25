@@ -2865,6 +2865,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           terminated.reason === 'DeadlineExceeded' ||
           terminated.message?.includes('DeadlineExceeded') === true;
         const endedAtMs = Date.now();
+        // Kubernetes gave no end time: the wait below is not the run's.
+        startEvidence.finishedAtMs ??= endedAtMs;
         // The mark of a machine shutdown can come after the end of the container. A pod that we delete is not marked.
         if (
           !artifactsCollected &&

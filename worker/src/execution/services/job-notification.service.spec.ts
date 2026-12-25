@@ -6,6 +6,7 @@ import {
 } from './job-notification.service';
 import { RUN_CANCELLATION_MARKER } from '../../common/services/cancellation.service';
 import { CLOUD_JOB_FAILURE_REASON } from '../../common/run-failure-reason';
+import * as runCallback from './run-callback';
 import { SUMMARY_UNREADABLE_ERROR } from '../../k6/services/k6-execution.service';
 import { REPORT_UNREADABLE_ERROR } from './execution.service';
 
@@ -104,6 +105,27 @@ describe('JobNotificationService', () => {
       sreAlertTriageQueueService,
     };
   }
+
+  it('leaves the alert to recovery when that closed the run as stalled', async () => {
+    const closed = jest
+      .spyOn(runCallback, 'closedAsStalled')
+      .mockResolvedValue(true);
+    try {
+      const { service, dbService, notificationService } = createService();
+      await service.handleJobNotifications({
+        jobId: 'job-1',
+        runId: 'run-1',
+        finalStatus: 'passed',
+        durationSeconds: 1,
+      });
+      expect(
+        notificationService.sendNotificationToMultipleProviders,
+      ).not.toHaveBeenCalled();
+      expect(dbService.clearPendingJobAlert).not.toHaveBeenCalled();
+    } finally {
+      closed.mockRestore();
+    }
+  });
 
   describe('paging resolve on recovery', () => {
     const passedRun = {
