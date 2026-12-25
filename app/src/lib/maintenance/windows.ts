@@ -615,13 +615,14 @@ export async function updateMaintenanceWindow(
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
   // Edits apply to future occurrences only: an active occurrence keeps its times, and a window that is not running
-  // takes one that has begun only if it began just now ("start now").
+  // takes one that has begun only if it began just now ("start now"). Without a schedule change the stored one stays:
+  // the scheduler moves it on, also to a repeat that has begun by now.
   const stored = scheduleOf(row);
-  let occurrence: Occurrence | null = state === "active"
-    ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
+  let occurrence: Occurrence | null = row.occurrenceStartsAt && row.occurrenceEndsAt && (state === "active" || !scheduleEdit)
+    ? { startsAt: row.occurrenceStartsAt, endsAt: row.occurrenceEndsAt }
     : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));
   // That start falls inside an occurrence the schedule already had and the window is not running: it was ended, so it stays over.
-  const had = state !== "active" && occurrence && occurrence.startsAt <= now ? occurrenceAtOrAfter(stored, occurrence.startsAt) : null;
+  const had = state !== "active" && scheduleEdit && occurrence && occurrence.startsAt <= now ? occurrenceAtOrAfter(stored, occurrence.startsAt) : null;
   if (had && had.startsAt <= occurrence!.startsAt) occurrence = nextOccurrence(merged, now, now);
   // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
   // starts again before this one ends, ending the window would leave its alerts muted.
