@@ -2559,8 +2559,9 @@ function __scInstallHelpers() {
 }
 `;
 
-    // Hoisted from below the script, so reports and stack traces keep the user's own line numbers.
-    return `__scInstallHelpers(); ${script}\n${runtimeHelpers}`;
+    // Hoisted from below the script, so reports and stack traces keep the user's own line numbers. The empty lines
+    // keep the helpers out of a code frame, which shows up to three lines after the error.
+    return `__scInstallHelpers(); ${script}\n\n\n${runtimeHelpers}`;
   }
 
   private decodeRuntimeSecretsFromEnv(

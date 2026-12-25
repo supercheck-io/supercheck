@@ -400,6 +400,8 @@ describe('ExecutionService variable and secret transport', () => {
         'const url = getVariable("BASE_URL");\nthrow new Error(url);';
       const prepared = service['prependVariableRuntimeHelpers'](script);
       expect(prepared.split('\n')[1]).toBe('throw new Error(url);');
+      // A code frame shows three lines after the error; none of them is ours.
+      expect(prepared.split('\n').slice(2, 5)).toEqual(['', '', '']);
       expect(() => evaluateScript(prepared)).toThrow('https://example.test');
     });
 
