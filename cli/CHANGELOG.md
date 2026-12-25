@@ -28,6 +28,7 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Terminal control characters.** Names from the server are printed without terminal control characters.
 - **Job schedules that never run.** `validate`, `diff` and `deploy` now refuse a `cronSchedule` for a day that does not exist, such as `0 0 31 4 *`. The server refuses it too.
 - **Local Playwright runs in folders with special characters.** `test run` and `job run --local` find the tests when the folder name contains characters such as `(`, `[` or `+`, and with Windows paths. They used to stop with "No tests found".
 - **Windows line endings.** `diff` and `deploy` no longer list a test as changed only because its file has Windows line endings.

@@ -135,7 +135,7 @@ describe("for any schedule", () => {
 
 describe("people who can no longer be paged", () => {
   const without = (...ids: string[]) => ({ ...weekly, unavailable: new Set(ids) });
-  const order = (r: Rotation) => shiftsBetween(r, at("2026-12-22T00:00:00Z"), at("2027-01-19T00:00:00Z")).map((s) => s.userId);
+  const order = (r: Rotation) => shiftsBetween(r, at("2026-12-22T00:00:00Z"), at("2027-01-18T00:00:00Z")).map((s) => s.userId);
 
   it("gives their turn to the next person and moves nobody else's shift", () => {
     expect(order(weekly)).toEqual(["you", "sam", "priya", "you"]);

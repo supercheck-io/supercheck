@@ -2835,7 +2835,7 @@
       "get": {
         "operationId": "getHealth",
         "summary": "Health check",
-        "description": "Returns the health status of the API and its dependencies.",
+        "description": "Returns the health status of the API and its dependencies. Overdue on-call paging shows as `degraded`, never `unhealthy`.",
         "tags": [
           "System"
         ],
@@ -2914,6 +2914,21 @@
                             },
                             "latencyMs": {
                               "type": "integer"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "onCall": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "error"
+                              ]
                             },
                             "error": {
                               "type": "string"
@@ -3018,6 +3033,21 @@
                             },
                             "latencyMs": {
                               "type": "integer"
+                            },
+                            "error": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "onCall": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "ok",
+                                "error"
+                              ]
                             },
                             "error": {
                               "type": "string"
@@ -25341,6 +25371,13 @@
             },
             "description": "People in rotation order."
           },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnCallPerson"
+            },
+            "description": "People still in the schedule or on cover who can no longer work on this project's incidents. The next person takes their turn."
+          },
           "covers": {
             "type": "array",
             "items": {
@@ -25406,6 +25443,7 @@
           "handoffTime",
           "handoffWeekday",
           "members",
+          "unavailable",
           "covers",
           "onCallNow",
           "next"
@@ -25508,6 +25546,7 @@
               "page",
               "fallback",
               "shift",
+              "upcoming",
               "test"
             ]
           },

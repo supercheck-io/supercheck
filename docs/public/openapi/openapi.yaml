@@ -2036,7 +2036,8 @@ paths:
     get:
       operationId: getHealth
       summary: Health check
-      description: Returns the health status of the API and its dependencies.
+      description: Returns the health status of the API and its dependencies. Overdue
+        on-call paging shows as `degraded`, never `unhealthy`.
       tags:
         - System
       security: []
@@ -2096,6 +2097,16 @@ paths:
                               - error
                           latencyMs:
                             type: integer
+                          error:
+                            type: string
+                      onCall:
+                        type: object
+                        properties:
+                          status:
+                            type: string
+                            enum:
+                              - ok
+                              - error
                           error:
                             type: string
                   build:
@@ -2166,6 +2177,16 @@ paths:
                               - error
                           latencyMs:
                             type: integer
+                          error:
+                            type: string
+                      onCall:
+                        type: object
+                        properties:
+                          status:
+                            type: string
+                            enum:
+                              - ok
+                              - error
                           error:
                             type: string
                 required:
@@ -17934,6 +17955,12 @@ components:
           items:
             $ref: "#/components/schemas/OnCallPerson"
           description: People in rotation order.
+        unavailable:
+          type: array
+          items:
+            $ref: "#/components/schemas/OnCallPerson"
+          description: People still in the schedule or on cover who can no longer work on
+            this project's incidents. The next person takes their turn.
         covers:
           type: array
           items:
@@ -17976,6 +18003,7 @@ components:
         - handoffTime
         - handoffWeekday
         - members
+        - unavailable
         - covers
         - onCallNow
         - next
@@ -18052,6 +18080,7 @@ components:
             - page
             - fallback
             - shift
+            - upcoming
             - test
         method:
           type: string

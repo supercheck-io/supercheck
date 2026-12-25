@@ -196,25 +196,27 @@ async function cancelStale() {
       AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
-async function claimDelivery(busy: string[]): Promise<Delivery | undefined> {
+async function claimDelivery(): Promise<Delivery | undefined> {
   const due = db.$with("due").as(
     db.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
       // Checked here too: someone may have acknowledged since the stale ones were dropped.
       .where(and(eq(onCallDeliveries.status, "pending"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
-      // An organization this app is sending for already waits its turn, so many incidents in one do not delay another.
-      .orderBy(sql`${onCallDeliveries.organizationId} = ANY(${`{${busy.join(",")}}`}::uuid[])`, onCallDeliveries.retryAt)
+      // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
+      .orderBy(sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`, onCallDeliveries.retryAt)
       .limit(1).for("update", { skipLocked: true }),
   );
   const [claimed] = await db.with(due).update(onCallDeliveries)
     .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
     .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`)
     .returning();
+  if (claimed) served = [...served.filter((id) => id !== claimed.organizationId), claimed.organizationId].slice(-100);
   return claimed;
 }
 
 /** Messages this app is sending now, over all ticks: a tick stuck on slow sends must not let the next one double them. */
 let sending = 0;
-const sendingFor: string[] = [];
+/** Organizations this app sent for, the latest last. */
+let served: string[] = [];
 
 /** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. */
 async function sendDue(guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
@@ -224,10 +226,9 @@ async function sendDue(guarded: (work: () => Promise<unknown>) => Promise<unknow
     senders.push((async () => {
       try {
         for (let delivery: Delivery | undefined; !stopping; ) {
-          await guarded(async () => { delivery = undefined; delivery = await claimDelivery(sendingFor); });
+          await guarded(async () => { delivery = undefined; delivery = await claimDelivery(); });
           if (!delivery) return;
-          sendingFor.push(delivery.organizationId);
-          await deliver(delivery).finally(() => sendingFor.splice(sendingFor.indexOf(delivery!.organizationId), 1));
+          await deliver(delivery);
         }
       } finally {
         sending -= 1;

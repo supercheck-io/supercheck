@@ -297,8 +297,9 @@ describe("two apps and crashes", () => {
     await policy([user(people.you)]);
     const id = await incident();
     // An app that never finished: the page is taken, and nothing was saved after it.
-    mockSend.mockImplementationOnce(() => new Promise(() => {}));
-    void onCallTick();
+    let finish: (outcome: string) => void = () => {};
+    mockSend.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const dead = onCallTick();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await log(id)).toEqual(["page:0:you:pending"]);
     await onCallTick();
@@ -307,6 +308,8 @@ describe("two apps and crashes", () => {
     await onCallTick();
     expect(mockSend).toHaveBeenCalledTimes(2);
     expect(await log(id)).toEqual(["page:0:you:sent"]);
+    finish("failed");
+    await dead;
   });
 
   it("retries a failed page, then gives up and moves on without waiting", async () => {
@@ -475,6 +478,7 @@ describe("sending", () => {
     mockSend.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve("sent"), 30)));
     await onCallTick();
     const turn = mockSend.mock.calls.findIndex(([d]) => (d as { organizationId: string }).organizationId === other);
+    await client`DELETE FROM projects WHERE id = ${theirs}`;
     await client`DELETE FROM organization WHERE id = ${other}`;
     expect(mockSend).toHaveBeenCalledTimes(31);
     expect(turn).toBeLessThan(10);
@@ -712,7 +716,9 @@ describe("the project's own reminders", () => {
     await renotifyUnacknowledgedIncidents();
     expect(mockNotify).toHaveBeenCalledTimes(1);
     const [row] = await client`SELECT escalated_at, renotified_at FROM sre_incidents WHERE id = ${id}`;
-    expect(row).toMatchObject({ escalated_at: null, renotified_at: expect.any(Date) });
+    // The drizzle client makes postgres-js return timestamps as strings.
+    expect(row).toMatchObject({ escalated_at: null });
+    expect(new Date(row!.renotified_at).getTime()).toBeGreaterThan(Date.now() - 60_000);
   });
 });
 

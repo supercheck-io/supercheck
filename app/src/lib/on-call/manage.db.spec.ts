@@ -24,7 +24,7 @@ const mockAllow = { allowed: true, remaining: 1 };
 const mockTestLimit = jest.fn();
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkOnCallWriteRateLimit: jest.fn(async () => mockAllow), checkOnCallTestRateLimit: () => mockTestLimit() }));
 jest.mock("@/lib/notification-providers/crypto", () => ({ decryptNotificationProviderConfig: (config: unknown) => config }));
-jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue(true) }));
+jest.mock("./page-send", () => ({ sendDelivery: jest.fn().mockResolvedValue("sent") }));
 
 import { SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 
