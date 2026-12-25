@@ -4,7 +4,7 @@
  * one, so no code that opens an incident has to remember to page. A step and its messages are saved together before
  * anything is sent; a message is marked sent after the send, so a crash can repeat one but never lose it.
  */
-import { and, eq, gt, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, gte, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { notInPendingOrganization } from "@/lib/deletion/visibility";
@@ -335,18 +335,21 @@ export async function escalateRun(scope: OnCallScope, incidentId: string, positi
   });
 }
 
-/** Pages one more person and starts the current wait again. */
-export async function passRun(scope: OnCallScope, incidentId: string, userId: string): Promise<boolean> {
+/** Pages one more person and starts the current wait again. "already" when this step paged them before. */
+export async function passRun(scope: OnCallScope, incidentId: string, userId: string): Promise<boolean | "already"> {
   if (!isUuid(userId)) return false;
   return db.transaction(async (tx) => {
     const run = await lockRun(tx, scope, incidentId);
     if (!run || !(await pageablePerson(scope.organizationId, scope.projectId, userId, tx))) return false;
     const position = Math.max(run.position - 1, 0);
-    if (await alreadyPaged(tx, run.id, position, userId)) return true;
+    if (await alreadyPaged(tx, run.id, position, userId)) return "already";
     await tx.insert(onCallDeliveries).values({ organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position, userId, method: "email" });
     const wait = run.steps[position % run.steps.length]!.waitMinutes;
     // Before the first step (held for maintenance) that step stays due, so the policy's own person is still paged.
-    if (run.position > 0) await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
+    // So does the next one when someone just chose "Escalate now".
+    const [escalated] = await tx.select({ id: sreIncidentTimelineEvents.id }).from(sreIncidentTimelineEvents)
+      .where(and(eq(sreIncidentTimelineEvents.incidentId, incidentId), gte(sreIncidentTimelineEvents.createdAt, run.nextStepAt), sql`${sreIncidentTimelineEvents.eventData}->>'state' = 'escalated_now'`)).limit(1);
+    if (run.position > 0 && !escalated) await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
     await note(tx, incidentId, { state: "passed", assigneeUserId: userId }, scope.userId);
     return true;
   });

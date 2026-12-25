@@ -257,6 +257,7 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   expect(await escalateNow(actor("project_editor"), id, paging.position)).toMatchObject({ code: "conflict" });
   await onCallTick();
   expect(ok(await incidentPaging(actor(), id)).paging!.pagedNow).toMatchObject({ person: { name: "sam" }, step: 2 });
+  expect(await passTo(actor(), id, people.sam)).toMatchObject({ code: "conflict", error: expect.stringContaining("already paged") });
 
   await client`UPDATE sre_incidents SET acknowledged_at = now(), acknowledged_by_user_id = ${people.sam} WHERE id = ${id}`;
   await onCallTick();
@@ -264,6 +265,20 @@ it("shows an incident's pages, passes and moves them on, and counts them", async
   const log = ok(await pageLog(actor()));
   expect(log.pages.map((page) => page.person?.name)).toEqual(["sam", "you"]);
   expect(log.stats).toMatchObject({ acknowledged: 1, medianAcknowledgeMinutes: expect.any(Number), people: [{ name: "sam", pages: 1 }, { name: "you", pages: 1 }] });
+});
+
+it("does not repeat the outcome of earlier pages once the incident is reopened", async () => {
+  ok(await createPolicy(actor(), { name: "A", steps: [toUser(people.you)], wholeProject: true }));
+  const id = await incident();
+  await onCallTick();
+  await client`UPDATE on_call_runs SET status = 'exhausted', ended_at = now() WHERE incident_id = ${id}`;
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ status: "exhausted" });
+  await client`UPDATE sre_incidents SET reopened_at = now() WHERE id = ${id}`;
+  expect(ok(await incidentPaging(actor(), id)).paging).toMatchObject({ status: "stopped" });
+});
+
+it("refuses a clock offset as a time zone", async () => {
+  expect(await createSchedule(actor(), { ...weekly, timezone: "+05:30" })).toMatchObject({ code: "invalid" });
 });
 
 it("counts an acknowledgement that came after the last step, so slow answers do not make the numbers look better", async () => {

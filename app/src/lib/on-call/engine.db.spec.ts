@@ -564,6 +564,9 @@ describe("health", () => {
     expect(await onCallIsBehind()).toBe(false);
     await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${randomUUID()}, ${org}, ${project}, 's', 'UTC', 'daily', '09:00', '2026-01-01', now() - interval '10 minutes')`;
     expect(await onCallIsBehind()).toBe(true);
+    await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`;
+    expect(await onCallIsBehind()).toBe(false);
+    await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
     await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`;
     expect(await onCallIsBehind()).toBe(false);
   });
@@ -583,13 +586,24 @@ describe("a person steps in", () => {
     expect(sentTo()).toEqual(["you", "sam"]);
   });
 
+  it("still moves on when the page is passed right after someone chose to escalate", async () => {
+    await policy([user(people.you), user(people.sam)]);
+    const id = await incident();
+    await onCallTick();
+    const scope = { organizationId: org, projectId: project, userId: people.you };
+    expect(await escalateRun(scope, id, 1)).toBe(true);
+    expect(await passRun(scope, id, people.priya)).toBe(true);
+    await onCallTick();
+    expect(sentTo().sort()).toEqual(["priya", "sam", "you"]);
+  });
+
   it("passes the page to someone, once, and restarts the wait", async () => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();
     await onCallTick();
     const scope = { organizationId: org, projectId: project, userId: people.you };
     await waitOver();
-    expect(await Promise.all([passRun(scope, id, people.priya), passRun(scope, id, people.priya)])).toEqual(expect.arrayContaining([true]));
+    expect(await Promise.all([passRun(scope, id, people.priya), passRun(scope, id, people.priya)])).toEqual(expect.arrayContaining([true, "already"]));
     await onCallTick();
     expect(sentTo()).toEqual(["you", "priya"]);
     await waitOver();

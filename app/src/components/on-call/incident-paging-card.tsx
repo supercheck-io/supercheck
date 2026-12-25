@@ -61,7 +61,7 @@ export function IncidentPagingCard({ incidentId, needsSomeone, canUpdate }: {
           action={live && canUpdate ? (
             <div className="flex flex-wrap gap-2">
               <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild><Button type="button" size="sm" variant="outline" disabled={pending || movingOn}><UserRoundPlus className="h-4 w-4" />Pass to...</Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-72 overflow-y-auto">
                   {(people.data?.people ?? []).map((person) => (
                     <DropdownMenuItem key={person.id} onSelect={() => void save("POST", path, { action: "pass", userId: person.id }, { success: `Page passed to ${person.id === currentUserId ? "you" : person.name}`, incidentId })}>{personName(person, currentUserId)}</DropdownMenuItem>

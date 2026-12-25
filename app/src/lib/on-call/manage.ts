@@ -43,7 +43,7 @@ const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
 const scheduleFields = {
   name,
-  timezone: z.string().trim().min(1).max(64).refine(isValidTimeZone, "Unknown time zone"),
+  timezone: z.string().trim().min(1).max(64).refine((zone) => isValidTimeZone(zone) && !/^[+-]/.test(zone), "Unknown time zone. Use a name such as Europe/Berlin"),
   rotation: z.enum(["daily", "weekly"]),
   handoffTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM"),
   /** Weekly only: 0 is Sunday. */
@@ -172,7 +172,10 @@ export async function listSchedules(actor: OnCallActor): Promise<OnCallResult<{ 
   const refused = await gate(actor, "view");
   if (refused) return refused;
   const rows = await db.select().from(onCallSchedules).where(and(eq(onCallSchedules.organizationId, actor.organizationId), eq(onCallSchedules.projectId, actor.project.id))).orderBy(asc(onCallSchedules.name)).limit(MAX_SCHEDULES);
-  return { ok: true, schedules: await Promise.all(rows.map((row) => toScheduleView(row, false))) };
+  const schedules: ScheduleView[] = [];
+  // One at a time: a long list must not take the database connections that paging needs.
+  for (const row of rows) schedules.push(await toScheduleView(row, false));
+  return { ok: true, schedules };
 }
 
 export async function getSchedule(actor: OnCallActor, id: string): Promise<OnCallResult<{ schedule: ScheduleView }>> {
@@ -591,11 +594,10 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
   if (refused) return refused;
   const [run] = await db.select().from(onCallRuns)
     .where(and(eq(onCallRuns.incidentId, incidentId), eq(onCallRuns.organizationId, actor.organizationId), eq(onCallRuns.projectId, actor.project.id))).orderBy(desc(onCallRuns.openedAt)).limit(1);
-  if (!run) {
-    const [incident] = await db.select({ id: sreIncidents.id }).from(sreIncidents)
-      .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
-    return incident ? { ok: true, paging: null } : fail("not_found", "Incident not found");
-  }
+  const [incident] = await db.select({ openedAt: sql<Date>`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt})`.mapWith(sreIncidents.createdAt) }).from(sreIncidents)
+    .where(and(eq(sreIncidents.id, incidentId), eq(sreIncidents.organizationId, actor.organizationId), eq(sreIncidents.projectId, actor.project.id))).limit(1);
+  if (!incident) return fail("not_found", "Incident not found");
+  if (!run) return { ok: true, paging: null };
   const list = await pages(eq(onCallDeliveries.runId, run.id), 100);
   let next: IncidentPaging["next"] = null;
   if (run.status === "paging") {
@@ -614,7 +616,9 @@ export async function incidentPaging(actor: OnCallActor, incidentId: string): Pr
     next = { at: run.nextStepAt, type: upcoming?.targetType ?? "admins", name: target };
   }
   const pagedNow = run.status === "paging" ? (list.find((page) => page.status === "sent" || page.status === "pending") ?? null) : null;
-  return { ok: true, paging: { status: run.status, position: run.position, pagedNow, next, pages: list } };
+  // Reopened since: what became of the earlier pages says nothing about now.
+  const status = run.status === "exhausted" && run.openedAt < incident.openedAt ? "stopped" : run.status;
+  return { ok: true, paging: { status, position: run.position, pagedNow, next, pages: list } };
 }
 
 const NOT_PAGING = "Nobody is being paged for this incident any more, or the page has already moved on. Refresh to see the latest.";
@@ -636,7 +640,9 @@ export async function passTo(actor: OnCallActor, incidentId: string, userId: unk
   if (refused) return refused;
   const unknown = await unknownPerson(actor, [parsed.data], db);
   if (unknown) return unknown;
-  if (!(await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data))) return fail("conflict", NOT_PAGING);
+  const passed = await passRun({ ...scopeOf(actor), userId: actor.userId }, incidentId, parsed.data);
+  if (!passed) return fail("conflict", NOT_PAGING);
+  if (passed === "already") return fail("conflict", "This person was already paged in this step. Pick someone else, or escalate now.");
   await audit(actor, "on_call_passed", "sre_incident", incidentId, { toUserId: parsed.data });
   return { ok: true };
 }
