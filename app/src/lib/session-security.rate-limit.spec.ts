@@ -1,6 +1,11 @@
 /** @jest-environment node */
 const mockEval = jest.fn();
 let mockRedis: { eval: jest.Mock; zcard?: jest.Mock } | null = { eval: mockEval };
+const mockLog = jest.fn();
+jest.mock("@/lib/logger/index", () => {
+  const log = (...args: unknown[]) => mockLog(...args);
+  return { createLogger: () => ({ debug: log, info: log, warn: log, error: log }) };
+});
 jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis }));
 
 import { checkAdminRateLimit, checkPasswordResetRateLimit } from "@/lib/session-security";
@@ -30,6 +35,15 @@ describe("checkAdminRateLimit", () => {
     mockRedis = { eval: mockEval };
     mockEval.mockRejectedValue(new Error("down"));
     await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: true });
+  });
+
+  it.each([["is away", null], ["fails", { eval: mockEval, zcard: mockEval }]])("logs the limit but not the email address when Redis %s", async (_what, redis) => {
+    mockRedis = redis;
+    mockEval.mockRejectedValue(new Error("down"));
+    mockLog.mockClear();
+    await checkPasswordResetRateLimit("person@example.com");
+    expect(mockLog).toHaveBeenCalledWith(expect.objectContaining({ limit: "password-reset" }), expect.any(String));
+    expect(JSON.stringify(mockLog.mock.calls)).not.toContain("person@");
   });
 
   // The shared client waits for as long as Redis is away; it does not fail.

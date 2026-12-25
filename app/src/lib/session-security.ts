@@ -318,12 +318,14 @@ async function checkRateLimit(
   maxOperations: number,
   windowMs: number
 ): Promise<{ allowed: boolean; resetTime?: number }> {
+  // The rest of the key is an email address or an IP address: not for the log.
+  const limit = key.split(":")[0];
   try {
     const redis = await getRedisConnection();
     if (!redis) {
       // Fail open if Redis is unavailable
       rateLimitLogger.warn(
-        { key },
+        { limit },
         "Redis unavailable for rate limiting, allowing request"
       );
       return { allowed: true };
@@ -347,7 +349,7 @@ async function checkRateLimit(
     if (allowed !== 1) {
       const oldest = parseInt(oldestScore, 10);
       const resetTime = Number.isFinite(oldest) ? oldest + windowMs : now + windowMs;
-      rateLimitLogger.debug({ key, limit: maxOperations }, "Rate limit exceeded");
+      rateLimitLogger.debug({ limit, maxOperations }, "Rate limit exceeded");
       return { allowed: false, resetTime };
     }
 
@@ -355,7 +357,7 @@ async function checkRateLimit(
   } catch (error) {
     // Fail open on any Redis error
     rateLimitLogger.error(
-      { error, key },
+      { error, limit },
       "Rate limiting error, allowing request"
     );
     return { allowed: true };
