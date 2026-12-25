@@ -12,7 +12,6 @@
 
 import { cache } from "react";
 import { AsyncLocalStorage } from 'async_hooks';
-import { rethrowWithSafeCause } from "@/lib/log-safe-error";
 
 // Type for session cache entries
 interface CacheMapEntry {
@@ -143,7 +142,7 @@ async function loadAuthSession() {
   return getCachedSession('auth:session', async () => {
     const authSession = await authModule!.auth.api.getSession({
       headers: await headersModule!.headers(),
-    }).catch(rethrowWithSafeCause);
+    });
     // Reject sessions that outlive a suspension (e.g. ban set outside suspendAccount); expired bans pass.
     const { isCredentialOwnerActive } = await import('@/lib/security/credential-owner');
     return authSession && isCredentialOwnerActive(authSession.user) ? authSession : null;

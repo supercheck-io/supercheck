@@ -5,7 +5,6 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { eq } from "drizzle-orm";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
-import { rethrowWithSafeCause } from "@/lib/log-safe-error";
 import { auth } from "@/utils/auth";
 import { db } from "@/utils/db";
 import { member } from "@/db/schema";
@@ -82,7 +81,7 @@ export default async function McpConsentPage({
   }
 
   const requestHeaders = await headers();
-  const session = await auth.api.getSession({ headers: requestHeaders }).catch(rethrowWithSafeCause);
+  const session = await auth.api.getSession({ headers: requestHeaders });
   if (!session?.user || !isCredentialOwnerActive(session.user)) {
     // The sign-in page replays this request against the authorize endpoint once signed in.
     redirect(`/sign-in?${oauthQuery}`);
