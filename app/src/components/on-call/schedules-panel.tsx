@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CalendarClock, Plus } from "lucide-react";
+import { CalendarClock, Plus, TriangleAlert } from "lucide-react";
 
 import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
 import { personName, shiftTime } from "@/components/on-call/format";
@@ -37,7 +37,7 @@ const columns: ColumnDef<Schedule>[] = [
     accessorKey: "name",
     header: "Schedule",
     meta: { fill: true },
-    cell: ({ row }) => <div className="flex min-w-0 items-center gap-2"><Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>{row.original.unavailable.length > 0 && <TableBadge tone="warning" compact>Needs a change</TableBadge>}</div>,
+    cell: ({ row }) => <div className="flex min-w-0 items-center gap-2"><Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>{row.original.unavailable.length > 0 && <span className="inline-flex shrink-0 items-center gap-1 text-xs text-warning" title="Needs a change"><TriangleAlert className="h-3.5 w-3.5" aria-hidden /><span className="sr-only sm:not-sr-only">Needs a change</span></span>}</div>,
   },
   {
     id: "now",
