@@ -1,9 +1,9 @@
 /** @jest-environment node */
 const mockEval = jest.fn();
-let mockRedis: { eval: jest.Mock } | null = { eval: mockEval };
+let mockRedis: { eval: jest.Mock; zcard?: jest.Mock } | null = { eval: mockEval };
 jest.mock("@/lib/queue", () => ({ getRedisConnection: async () => mockRedis }));
 
-import { checkAdminRateLimit } from "@/lib/session-security";
+import { checkAdminRateLimit, checkPasswordResetRateLimit } from "@/lib/session-security";
 
 beforeEach(() => {
   mockEval.mockReset();
@@ -30,5 +30,17 @@ describe("checkAdminRateLimit", () => {
     mockRedis = { eval: mockEval };
     mockEval.mockRejectedValue(new Error("down"));
     await expect(checkAdminRateLimit("user-1", "billing_portal", 10, 600_000)).resolves.toEqual({ allowed: true });
+  });
+
+  // The shared client waits for as long as Redis is away; it does not fail.
+  it("fails open when Redis does not answer", async () => {
+    jest.useFakeTimers();
+    const never = jest.fn(() => new Promise(() => {}));
+    mockRedis = { eval: never, zcard: never };
+    const result = checkPasswordResetRateLimit("a@example.com");
+    await jest.advanceTimersByTimeAsync(5000);
+    jest.useRealTimers();
+    await expect(Promise.race([result, "still waiting"])).resolves.toMatchObject({ allowed: true });
+    expect(never).toHaveBeenCalledTimes(2);
   });
 });
