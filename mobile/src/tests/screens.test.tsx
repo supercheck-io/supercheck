@@ -7,6 +7,7 @@ import HomeScreen, { verdict } from "@/app/(tabs)/index";
 import IncidentScreen from "@/app/incident/[id]";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { redirectSystemPath } from "@/app/+native-intent";
+import AlertsScreen from "@/app/alerts";
 import AllowAlertsScreen from "@/app/allow-alerts";
 import MonitorScreen from "@/app/monitor/[id]";
 import RunScreen from "@/app/run/[id]";
@@ -333,6 +334,25 @@ describe("Run", () => {
     await fireEvent.press(screen.getAllByRole("button", { name: "Cancel run" })[0]!);
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/api/runs/r1/cancel", body: undefined }]));
   });
+});
+
+it("Alerts opens what an alert is about, and nothing for a kind this version does not know", async () => {
+  const alert = { event: "created", projectId: "p1", projectName: "Storefront", body: "", severity: "sev1", createdAt: now };
+  serve(ALL, {
+    "/api/mobile/alerts": { alerts: [
+      { ...alert, id: "a1", kind: "incident", targetId: "i1", title: "Checkout fails" },
+      { ...alert, id: "a2", kind: "job", targetId: "r1", title: "Nightly tests" },
+      { ...alert, id: "a3", kind: "monitor", targetId: "m1", title: "Orders API" },
+      { ...alert, id: "a4", kind: "shift", targetId: "s1", title: "Your shift starts" },
+    ] },
+  });
+  await show(<AlertsScreen />);
+  for (const [name, pathname, id] of [[/Checkout fails/, "/incident/[id]", "i1"], [/Nightly tests/, "/run/[id]", "r1"], [/Orders API/, "/monitor/[id]", "m1"]] as const) {
+    await fireEvent.press(await screen.findByRole("button", { name }));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({ pathname, params: { id } });
+  }
+  expect(screen.getByText("Your shift starts")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Your shift starts/ })).toBeNull();
 });
 
 it("Settings promises to wake someone only when every part allows it", () => {

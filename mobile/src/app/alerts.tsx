@@ -1,13 +1,16 @@
 import { useRouter } from "expo-router";
 import { Fragment } from "react";
 
-import { CircleCheck, CircleX, Globe, Siren } from "@/components/icons";
+import { BellRing, CircleCheck, CircleX, Globe, Siren } from "@/components/icons";
 import { Screen } from "@/components/screen";
 import { Empty, Heading, List, Row, Txt } from "@/components/ui";
 import { clock, day } from "@/lib/format";
 import { openProject, useAlerts, useProject } from "@/lib/queries";
 import { useColors } from "@/lib/theme";
 import type { Alert } from "@/lib/types";
+
+/** A newer server may list a kind this version does not know: that one opens nothing. */
+const SCREENS: Partial<Record<string, "/incident/[id]" | "/run/[id]" | "/monitor/[id]">> = { incident: "/incident/[id]", job: "/run/[id]", monitor: "/monitor/[id]" };
 
 /** What happened in this person's projects, so an alert swiped away in a hurry is not lost. */
 export default function AlertsScreen() {
@@ -19,16 +22,18 @@ export default function AlertsScreen() {
   for (const alert of alerts.data?.alerts ?? []) days.set(day(alert.createdAt), [...(days.get(day(alert.createdAt)) ?? []), alert]);
 
   const open = (alert: Alert) => {
-    openProject(alert.projectId);
-    const params = { id: alert.targetId };
-    if (alert.kind === "incident") router.push({ pathname: "/incident/[id]", params });
-    else if (alert.kind === "job") router.push({ pathname: "/run/[id]", params });
-    else router.push({ pathname: "/monitor/[id]", params });
+    const pathname = SCREENS[alert.kind];
+    if (!pathname) return undefined;
+    return () => {
+      openProject(alert.projectId);
+      router.push({ pathname, params: { id: alert.targetId } });
+    };
   };
   const icon = (alert: Alert) => {
     if (alert.event === "resolved" || alert.event === "recovered") return <CircleCheck size={20} color={colors.success} />;
     if (alert.kind === "incident") return <Siren size={20} color={alert.severity === "sev1" || alert.severity === "sev2" ? colors.failure : colors.warning} />;
-    return alert.kind === "job" ? <CircleX size={20} color={colors.failure} /> : <Globe size={20} color={colors.failure} />;
+    if (alert.kind === "job") return <CircleX size={20} color={colors.failure} />;
+    return SCREENS[alert.kind] ? <Globe size={20} color={colors.failure} /> : <BellRing size={20} color={colors.mutedText} />;
   };
   return (
     <Screen query={alerts}>
@@ -45,7 +50,7 @@ export default function AlertsScreen() {
                   detail={[alert.body, `${clock(alert.createdAt)}${alert.projectId === projectId ? "" : `, ${alert.projectName}`}`].filter(Boolean).join("\n")}
                   lines={4}
                   left={icon(alert)}
-                  onPress={() => open(alert)}
+                  onPress={open(alert)}
                 />
               ))}
             </List>
