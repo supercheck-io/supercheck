@@ -93,17 +93,34 @@ export function parseReportFailures(html: string): ReportFailure[] {
   return failures;
 }
 
+/** The app asks again and again while an incident is open. A finished report never changes, so each is read once. */
+const known = new Map<string, Promise<ReportFailure[] | null>>();
+const MAX_KNOWN = 200;
+
 /**
  * Failed tests from a stored report. `storedUrl` is the report's own location in storage.
  * Never throws: without the report the app still shows that the run failed, and why in general.
  */
 export async function loadReportFailures(storedUrl: string | null | undefined): Promise<ReportFailure[]> {
   if (!storedUrl) return [];
+  let failures = known.get(storedUrl);
+  if (!failures) {
+    failures = readStoredReport(storedUrl);
+    known.set(storedUrl, failures);
+    if (known.size > MAX_KNOWN) known.delete(known.keys().next().value!);
+  }
+  const found = await failures;
+  if (!found) known.delete(storedUrl);
+  return found ?? [];
+}
+
+/** Null when it could not be read this time. */
+async function readStoredReport(storedUrl: string): Promise<ReportFailure[] | null> {
   try {
     const [bucket, ...key] = new URL(storedUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent);
     if (!bucket || key.at(-1) !== "index.html") return [];
     const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: key.join("/") }));
-    if (!object.Body) return [];
+    if (!object.Body) return null;
     if ((object.ContentLength ?? Infinity) > MAX_REPORT_BYTES) {
       (object.Body as { destroy?: () => void }).destroy?.();
       return [];
@@ -111,6 +128,6 @@ export async function loadReportFailures(storedUrl: string | null | undefined): 
     return parseReportFailures(await object.Body.transformToString());
   } catch (error) {
     console.warn("Could not read failures from a report:", error instanceof Error ? error.name : "Unknown error");
-    return [];
+    return null;
   }
 }

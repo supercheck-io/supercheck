@@ -6,6 +6,8 @@ import { logAuditEvent } from "@/lib/audit-logger";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { db } from "@/utils/db";
 
+import { isPagingWebhook } from "./paging-webhook";
+
 export type NotificationPolicy = {
   channelIds: string[];
   emailServiceOwnersOnSev12: boolean;
@@ -78,13 +80,7 @@ export async function getNotificationPolicy(projectId: string): Promise<Notifica
   return row ?? DEFAULT_NOTIFICATION_POLICY;
 }
 
-/** Webhooks with a paging preset or a body template are shaped for one receiver; incident messages never go to them. */
-export function isPagingWebhook(type: string, config: Record<string, unknown>) {
-  if (type !== "webhook") return false;
-  const preset = typeof config.preset === "string" ? config.preset.trim() : "";
-  const template = typeof config.bodyTemplate === "string" ? config.bodyTemplate.trim() : "";
-  return (preset !== "" && preset !== "custom") || template !== "";
-}
+export { isPagingWebhook };
 
 /** Enabled providers of this project that the policy names; ids of other projects or deleted channels drop out. */
 export async function listPolicyProviders(organizationId: string, projectId: string, channelIds: string[], executor: Pick<typeof db, "select"> = db) {

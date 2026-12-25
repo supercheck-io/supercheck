@@ -77,14 +77,15 @@ export async function requireMobileDevice(): Promise<{ device: MobileDevice; use
 /** Saves the phone's settings and keeps it signed in: called every time the app opens. */
 export async function updateDevice(device: MobileDevice, update: DeviceUpdate, now = new Date()): Promise<MobileDevice | null> {
   return db.transaction(async (tx) => {
+    // Only a live session is extended: a suspension that lands during this request must hold.
+    const [live] = await tx.update(session).set({ expiresAt: mobileSessionExpiry(now), updatedAt: now }).where(and(eq(session.id, device.sessionId), gt(session.expiresAt, now))).returning({ id: session.id });
+    if (!live) return null;
     // One phone, one token: after a reinstall or a change of account the old row must not ring the same phone.
     if (update.pushToken) {
       await tx.update(mobileDevices).set({ pushToken: null }).where(and(eq(mobileDevices.pushToken, update.pushToken), ne(mobileDevices.id, device.id)));
     }
     const [saved] = await tx.update(mobileDevices).set({ ...update, lastSeenAt: now }).where(eq(mobileDevices.id, device.id)).returning();
-    if (!saved) return null; // Signed out meanwhile.
-    await tx.update(session).set({ expiresAt: mobileSessionExpiry(now), updatedAt: now }).where(eq(session.id, device.sessionId));
-    return saved;
+    return saved ?? null;
   });
 }
 

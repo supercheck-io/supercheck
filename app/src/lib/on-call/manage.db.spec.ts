@@ -281,7 +281,7 @@ describe("calendar", () => {
 
   it("shows past and future days with cover that ended long ago, and only to its own project", async () => {
     const { schedule } = ok(await createSchedule(actor(), { ...weekly, name: "Calendar" }));
-    const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20)}, ${day(-19)}) RETURNING id`;
+    const [cover] = await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (uuidv7(), ${schedule.id}, ${people.sam}, ${day(-20).toISOString()}, ${day(-19).toISOString()}) RETURNING id`;
     const { shifts } = ok(await scheduleCalendar(actor("project_viewer"), schedule.id, { from: day(-25).toISOString(), to: day(30).toISOString() }));
     expect(shifts).toContainEqual(expect.objectContaining({ coverId: cover!.id, person: { id: people.sam, name: "sam" } }));
     expect(shifts.at(-1)!.endsAt.getTime()).toBeGreaterThanOrEqual(day(30).getTime() - 1000);

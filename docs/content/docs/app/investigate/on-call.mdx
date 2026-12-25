@@ -16,12 +16,12 @@ On-call is a beta that Supercheck switches on for your organization. Contact sup
 <Step>
 ### Create a schedule
 
-Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on this project's incidents can be on call. The person on call is emailed when their shift starts.
+Open **Respond → On-call → Schedules** and select **New schedule**. Enter a name, choose **Every week** or **Every day**, set the handoff day (weekly only), time and time zone, and add the people in order. Anyone who can work on this project's incidents can be on call. The person on call is told when their shift starts.
 </Step>
 <Step>
 ### Create an escalation policy
 
-Open **Escalation policies** and select **New policy**. Add 1 to 5 steps. Each step pages a schedule, a person or a notification channel. A channel step takes a chat, email or plain webhook channel, not a paging service. The first step pages at once. Each later step runs after the wait set on the previous step, from 1 to 1,440 minutes. The wait counts from when the page is sent. After the last step, choose how many times to repeat all steps (0 to 5, default 1), then Supercheck emails the project admins.
+Open **Escalation policies** and select **New policy**. Add 1 to 5 steps. Each step pages a schedule, a person or a notification channel. A channel step takes a chat, email or plain webhook channel, not a paging service. The first step pages at once. Each later step runs after the wait set on the previous step, from 1 to 1,440 minutes. The wait counts from when the page is sent. After the last step, choose how many times to repeat all steps (0 to 5, default 1), then Supercheck pages the project admins once.
 </Step>
 <Step>
 ### Link it and choose severities
@@ -45,19 +45,30 @@ An incident is paged when it is open, unacknowledged, has a severity selected in
 | Situation | Result |
 |---|---|
 | Someone acknowledges | Paging stops |
-| Nobody acknowledges | After the wait, the next step runs. After the last step, steps repeat as selected, then project admins are emailed |
+| Nobody acknowledges | After the wait, the next step runs. After the last step, steps repeat as selected, then project admins are paged once |
 
 ### What the paged person sees and does
 
-The page email says *You are being paged for this incident. Acknowledge it to stop the next page.* It lists the incident number, title, severity, service and status, with a link to open the incident. When every step went unanswered, the email to project admins says so. Open the incident and select **Acknowledge** to stop further pages.
+A page goes to the person's email and to every phone where they are signed in to the [mobile app](#pages-on-your-phone). The email says *You are being paged for this incident. Acknowledge it to stop the next page.* It lists the incident number, title, severity, service and status, with a link to open the incident. When every step went unanswered, the message to project admins says so. Open the incident and select **Acknowledge** to stop further pages.
 
 Once an incident is paged, its page has a **Paging** card. It shows who is being paged now, who is next and when, and every page so far with its time, method and status. People who can update the incident can select **Escalate now** to move to the next step without waiting, once the first step has been sent, or **Pass to...** to page someone else now and start the current wait again. Both send a real page.
 
-A shift-start email says *You are on call now* for the schedule and until when, with a link to **On-call**. An email up to a day before a shift says *You are on call soon* and when the shift starts and ends.
+A shift-start message says *You are on call now* for the schedule and until when. Up to a day before a shift, a message says *You are on call soon* and when the shift starts and ends. Both arrive by email and in the mobile app.
+
+## Pages on your phone
+
+The Supercheck mobile app is not in the app stores yet. Once you are signed in to it:
+
+- A page rings like an alarm, also in quiet hours and for projects you turned off. It rings again every minute until someone acknowledges or the next step starts.
+- The rest of the team gets a normal alert.
+- When someone acknowledges, the page on your phone is replaced without a sound and says who has the incident.
+- **On-call** in the app shows your shifts, who is on call and a two-week calendar. Use **Hand over** to give your shift to someone and **Take over** to take theirs. Schedules and policies are edited on the web.
+
+A phone can only wake you when Supercheck may send alerts and break through silent mode. The app warns you while you are on call and it cannot. An iPhone does not ring while its silent switch is on. A schedule on the web shows a warning when no phone can wake someone on it.
 
 ## Test a policy
 
-Open an escalation policy, save any changes, and select **Send test page**. You can also select **Send test page** from the policy's row menu. Supercheck emails everyone the policy would page right now, marked as a test. Notification channels are skipped. A project can send up to 5 test pages in 10 minutes. If nobody would be paged, the test is refused.
+Open an escalation policy, save any changes, and select **Send test page**. You can also select **Send test page** from the policy's row menu. Supercheck pages everyone the policy would page right now, by email and phone, marked as a test. Notification channels are skipped. A project can send up to 5 test pages in 10 minutes. If nobody would be paged, the test is refused.
 
 ## Page log
 

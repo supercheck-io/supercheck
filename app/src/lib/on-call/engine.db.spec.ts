@@ -105,6 +105,7 @@ beforeEach(async () => {
   jest.mocked(reportProblem).mockClear();
   for (const table of ["on_call_deliveries", "on_call_runs", "sre_incidents", "notification_policies", "sre_services", "escalation_policies", "on_call_schedules", "maintenance_windows", "sre_alert_events"]) await client.unsafe(`DELETE FROM ${table}`);
   await client`UPDATE organization SET on_call_enabled_at = now() - interval '1 hour', deletion_requested_at = NULL WHERE id = ${org}`;
+  await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
   await client`UPDATE "user" SET banned = false, ban_expires = NULL`;
 });
 

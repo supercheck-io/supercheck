@@ -1,6 +1,9 @@
 /** @jest-environment node */
 import { deflateRawSync } from "node:zlib";
-import { parseReportFailures, readableError } from "./report-failure";
+const mockSend = jest.fn();
+jest.mock("@/lib/s3-proxy", () => ({ getS3Client: () => ({ send: mockSend }) }));
+
+import { loadReportFailures, parseReportFailures, readableError } from "./report-failure";
 
 /** The smallest zip a Playwright report can hold: local headers, the directory and its end record. */
 function zip(files: Record<string, unknown>, method: 0 | 8 = 8) {
@@ -63,4 +66,18 @@ it("returns nothing for a page without results and refuses a report that inflate
 it("shortens an error to what a phone can show", () => {
   expect(readableError("x".repeat(2000))).toHaveLength(1201);
   expect(readableError("   at spec.ts:1")).toBeNull();
+});
+
+it("reads a stored report once, and again only after a failed read", async () => {
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  const url = "http://storage/reports/run-1/index.html";
+  mockSend.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ ContentLength: 13, Body: { transformToString: async () => "<html></html>" } });
+  expect(await loadReportFailures(url)).toEqual([]);
+  await Promise.all([loadReportFailures(url), loadReportFailures(url)]);
+  expect(await loadReportFailures(url)).toEqual([]);
+  expect(mockSend).toHaveBeenCalledTimes(2);
+  for (let i = 0; i < 200; i += 1) await loadReportFailures(`http://storage/reports/other-${i}/index.html`);
+  mockSend.mockClear();
+  await loadReportFailures(url);
+  expect(mockSend).toHaveBeenCalledTimes(1);
 });

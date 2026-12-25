@@ -238,6 +238,14 @@ describe("devices", () => {
     expect(await mockDatabase.select().from(schema.mobileDevices)).toHaveLength(1);
     expect(await mockDatabase.select().from(schema.session).where(eq(schema.session.id, mine.session.id))).toHaveLength(0);
   });
+
+  it("does not bring back a session that ended while the app was saving its settings", async () => {
+    const phone = await addPhone(owner);
+    await mockDatabase.update(schema.session).set({ expiresAt: new Date(0) }).where(eq(schema.session.id, phone.session.id));
+    expect(await updateDevice(phone.device, { projectLevels: {} })).toBeNull();
+    const [session] = await mockDatabase.select().from(schema.session).where(eq(schema.session.id, phone.session.id));
+    expect(session!.expiresAt.getTime()).toBe(0);
+  });
 });
 
 async function addIncident(values: Partial<typeof schema.sreIncidents.$inferInsert> = {}) {

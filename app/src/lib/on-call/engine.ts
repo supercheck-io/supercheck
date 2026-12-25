@@ -7,6 +7,7 @@
 import { and, eq, gt, ne, sql, type SQL } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { createLogger } from "@/lib/logger/index";
 import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -33,6 +34,8 @@ const DAY_MS = 86_400_000;
 /** Longer than any send can take (page-send bounds it), so a live app never loses its claim. */
 const LEASE_SECONDS = 120;
 const MAX_ATTEMPTS = 5;
+/** Per person, schedule and hour, however often a shift changes hands: these can ring through silent mode. */
+const MAX_SHIFT_NOTICES = 3;
 const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 300);
 /** Messages one app sends at the same time. No more than the mail pool has connections: one waiting there would time out here and still go out later. */
 const SENDERS = { mail: 5, phone: 10 };
@@ -169,7 +172,7 @@ async function announceShift(): Promise<boolean> {
       .from(onCallSchedules)
       .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
       .innerJoin(projects, and(eq(projects.id, onCallSchedules.projectId), ne(projects.status, "deleted")))
-      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, sql`${organization.deletionRequestedAt} IS NULL`))
+      .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, notInPendingOrganization(organization.id)))
       .orderBy(onCallSchedules.nextCheckAt)
       .limit(1)
       .for("update", { of: onCallSchedules, skipLocked: true });
@@ -183,9 +186,10 @@ async function announceShift(): Promise<boolean> {
       : [];
     // Not again soon after the last one: cover added and removed over and over must not flood anyone.
     const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number, since?: Date) => {
-      const [recent] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
-        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`, since && gt(onCallDeliveries.createdAt, since))).limit(1);
-      if (!recent) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
+      const recent = await tx.selectDistinct({ at: onCallDeliveries.createdAt }).from(onCallDeliveries)
+        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(MAX_SHIFT_NOTICES);
+      const told = since ? recent.length >= MAX_SHIFT_NOTICES || recent.some(({ at }) => at > since) : recent.length > 0;
+      if (!told) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
     if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1, handedOver?.at);
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
@@ -202,7 +206,7 @@ async function cancelStale() {
   await db.execute(sql`
     UPDATE on_call_deliveries d SET status = 'cancelled'
     FROM organization org WHERE org.id = d.organization_id AND d.status = 'pending' AND d.retry_at <= now()
-      AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
+      AND (org.on_call_enabled_at IS NULL OR NOT ${notInPendingOrganization(sql`org.id`)} OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
 async function claimDelivery(lane: Lane): Promise<Delivery | undefined> {

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { db } from "@/utils/db";
 
 import { incidentsToPage, openedAt } from "./still-needed";
@@ -12,7 +13,7 @@ export async function onCallIsBehind(): Promise<boolean> {
     SELECT 1 FROM on_call_runs WHERE status = 'paging' AND next_step_at < ${late}
     UNION ALL SELECT 1 FROM on_call_deliveries WHERE status = 'pending' AND retry_at < ${late}
     UNION ALL SELECT 1 FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id
-      WHERE s.next_check_at < ${late} AND o.on_call_enabled_at < ${late} AND o.deletion_requested_at IS NULL
+      WHERE s.next_check_at < ${late} AND o.on_call_enabled_at < ${late} AND ${notInPendingOrganization(sql`o.id`)}
     UNION ALL SELECT 1 ${incidentsToPage} AND ${openedAt} < ${late}
     LIMIT 1`);
   return rows.length > 0;

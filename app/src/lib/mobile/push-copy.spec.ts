@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { alertLine, buildPushMessage, deviceWants, inQuietHours, type AlertContent, type AlertDevice } from "./push-copy";
+import { alertLine, buildOnCallNotice, buildPushMessage, deviceWants, inQuietHours, type AlertContent, type AlertDevice } from "./push-copy";
 
 const device = {
   id: "d", pushToken: "ExponentPushToken[abcdefghij]", platform: "ios", breakThrough: true, criticalAllowed: false, jobFailures: true, hideDetails: false,
@@ -72,4 +72,12 @@ it("puts text on one line, masks secrets and shortens it", () => {
   expect(alertLine("a".repeat(60), 20)).toHaveLength(20);
   expect(alertLine("Authorization: Bearer example-token-value-for-this-test", 100)).not.toContain("example-token-value");
   expect(alertLine(null, 10)).toBe("");
+});
+
+it("keeps the schedule name of a shift off the lock screen when details are hidden", () => {
+  const notice = { id: "n", projectId: "p", title: "You are on call now", body: "You are on call for Acme payments until Monday.", sound: "loud" as const };
+  expect(buildOnCallNotice(device, notice, noon).body).toContain("Acme payments");
+  const hidden = buildOnCallNotice({ ...device, hideDetails: true }, notice, noon);
+  expect(JSON.stringify(hidden)).not.toContain("Acme");
+  expect(hidden.title).toBe("You are on call now");
 });

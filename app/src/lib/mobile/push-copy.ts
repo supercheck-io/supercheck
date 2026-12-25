@@ -109,7 +109,7 @@ export function buildHandledMessage(device: AlertDevice & { pushToken: string },
 export function buildOnCallNotice(device: AlertDevice & { pushToken: string }, notice: { id: string; projectId: string; title: string; body: string; sound: "page" | "loud" | "normal" }, now: Date): PushMessage {
   const message = buildPushMessage(
     { ...device, hideDetails: false, breakThrough: true },
-    { kind: "incident", event: notice.sound === "page" ? "paged" : "shift", projectId: notice.projectId, targetId: "", title: notice.title, body: notice.body, severity: notice.sound === "loud" ? "sev1" : null },
+    { kind: "incident", event: notice.sound === "page" ? "paged" : "shift", projectId: notice.projectId, targetId: "", title: notice.title, body: device.hideDetails && notice.sound !== "page" ? "Open Supercheck to see when." : notice.body, severity: notice.sound === "loud" ? "sev1" : null },
     now,
   );
   const id = `on-call-${notice.id}`;

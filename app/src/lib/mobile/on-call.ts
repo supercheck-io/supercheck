@@ -1,7 +1,8 @@
 /** On-call as the app shows it: one person, over all their projects. */
-import { and, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 
 import { onCallDeliveries, onCallOverrides, onCallRuns, onCallScheduleMembers, onCallSchedules, organization, projects, sreIncidents } from "@/db/schema";
+import { notInPendingOrganization } from "@/lib/deletion/visibility";
 import { listSchedules, type ShiftView } from "@/lib/on-call/manage";
 import { runStillNeeded } from "@/lib/on-call/still-needed";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
@@ -31,7 +32,7 @@ export async function getMobileOnCall(userId: string, now = new Date()) {
   const [onSchedules, asked] = await Promise.all([
     db.selectDistinct({ projectId: onCallSchedules.projectId })
       .from(onCallSchedules)
-      .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), isNotNull(organization.onCallEnabledAt), isNull(organization.deletionRequestedAt)))
+      .innerJoin(organization, and(eq(organization.id, onCallSchedules.organizationId), isNotNull(organization.onCallEnabledAt), notInPendingOrganization(organization.id)))
       .where(or(
         exists(db.select({ one: sql`1` }).from(onCallScheduleMembers).where(and(eq(onCallScheduleMembers.scheduleId, onCallSchedules.id), eq(onCallScheduleMembers.userId, userId)))),
         exists(db.select({ one: sql`1` }).from(onCallOverrides).where(and(eq(onCallOverrides.scheduleId, onCallSchedules.id), eq(onCallOverrides.userId, userId), gt(onCallOverrides.endsAt, now)))),
