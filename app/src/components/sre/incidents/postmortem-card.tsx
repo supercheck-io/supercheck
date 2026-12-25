@@ -38,6 +38,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SreMessageContent } from "@/components/sre/sre-message-content";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { useProjectContext } from "@/hooks/use-project-context";
 import { getSreIncidentDetailQueryKey } from "@/lib/sre/query-keys";
 import { POSTMORTEM_SECTIONS, postmortemToMarkdown } from "@/lib/sre/postmortem-format";
@@ -246,6 +247,11 @@ export function PostmortemCard({
     switchMode(false);
   };
 
+  const leavePageDialog = useLeavePageDialog(
+    editing && Object.entries(currentSections()).some(([key, text]) => text !== (key === "follow_ups" ? serializeFollowUps(parseFollowUps(saved?.sections.follow_ups)) : (saved?.sections[key] ?? ""))),
+    "The post-mortem",
+  );
+
   // While editing, export what is on screen (unsaved edits included); otherwise the stored text as is.
   const exportMarkdown = () =>
     download(
@@ -317,6 +323,7 @@ export function PostmortemCard({
         </div>
       </div>
 
+      {leavePageDialog}
       <AlertDialog open={confirmReplace} onOpenChange={setConfirmReplace}>
         <AlertDialogContent>
           <AlertDialogHeader>

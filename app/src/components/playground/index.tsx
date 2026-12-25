@@ -1,7 +1,7 @@
 "use client";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
-import { useUnsavedNavigationGuard } from "@/hooks/use-unsaved-navigation-guard";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ExternalLink } from "lucide-react";
@@ -244,16 +244,7 @@ const Playground: React.FC<PlaygroundProps> = ({
     editorStateRef.current = { current: editorContent, initial: initialEditorContent };
   }, [editorContent, initialEditorContent]);
   const [pendingRecordedCode, setPendingRecordedCode] = useState<string | null>(null);
-  const navigationGuard = useUnsavedNavigationGuard(hasUnsavedChanges);
-  useEffect(() => {
-    if (!hasUnsavedChanges) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasUnsavedChanges]);
+  const leavePageDialog = useLeavePageDialog(hasUnsavedChanges, "Your editor");
   const [initialFormValues, setInitialFormValues] = useState<
     Partial<TestCaseFormData>
   >(
@@ -1615,23 +1606,7 @@ const Playground: React.FC<PlaygroundProps> = ({
                       </AlertDialogContent>
                     </AlertDialog>
 
-                    <AlertDialog
-                      open={navigationGuard.pending}
-                      onOpenChange={(open) => !open && navigationGuard.stay()}
-                    >
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Your editor has unsaved changes that will be lost if you leave this page.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Stay on page</AlertDialogCancel>
-                          <AlertDialogAction onClick={navigationGuard.leave}>Leave page</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+                    {leavePageDialog}
 
                     {/* Cancel Confirmation Dialog */}
                     <AlertDialog

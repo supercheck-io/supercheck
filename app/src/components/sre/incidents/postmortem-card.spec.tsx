@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@tanstack/react-query", () => ({ useQueryClient: () => ({ invalidateQueries: jest.fn().mockResolvedValue(undefined) }) }));
 jest.mock("@/hooks/use-project-context", () => ({ useProjectContext: () => ({ projectId: "p1" }) }));
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
@@ -272,5 +274,20 @@ describe("PostmortemCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate post-mortem draft" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too many drafts in a short time. Try again later."));
     expect(screen.getByText("No post-mortem yet")).toBeInTheDocument();
+  });
+});
+
+describe("PostmortemCard with unsaved edits", () => {
+  it("asks before a link leaves the page only once the text changed", async () => {
+    render(<><a href="/elsewhere">Elsewhere</a><PostmortemCard {...base} postmortem={stored} canEdit /></>);
+    openEditor();
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+
+    fireEvent.change(document.getElementById("postmortem-summary")!, { target: { value: "Rewritten" } });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+    expect(mockPush).toHaveBeenCalledWith("/elsewhere");
   });
 });

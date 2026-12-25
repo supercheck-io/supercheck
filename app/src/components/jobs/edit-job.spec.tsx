@@ -103,3 +103,29 @@ describe("EditJob save", () => {
     expect(toast.warning).not.toHaveBeenCalled();
   });
 });
+
+describe("EditJob with unsaved changes", () => {
+  const openForm = async () => {
+    render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
+    return screen.findByPlaceholderText("Enter job name");
+  };
+
+  it("asks before a link leaves the page, on every step", async () => {
+    fireEvent.change(await openForm(), { target: { value: "Nightly updated" } });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stay on page" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    await screen.findByRole("button", { name: "Next: CI/CD Settings" });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave page" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/elsewhere");
+  });
+
+  it("does not ask when nothing changed", async () => {
+    await openForm();
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});

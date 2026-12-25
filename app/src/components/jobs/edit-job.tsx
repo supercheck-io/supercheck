@@ -41,6 +41,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import TestSelector from "@/components/shared/test-selector";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import CronScheduler from "./cron-scheduler";
 
 import NextRunDisplay from "./next-run-display";
@@ -152,18 +153,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
     router.replace(newUrl, { scroll: false });
   }, [currentStep, router]);
 
-  // Warn user before leaving with unsaved changes
-  useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (formChanged) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [formChanged]);
+  const leavePageDialog = useLeavePageDialog(formChanged, "This job");
 
 
   const form = useForm<FormData>({
@@ -459,6 +449,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
   if (currentStep === 'alerts') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
             <CardTitle>Alert Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span></CardTitle>
@@ -509,6 +500,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
   if (currentStep === 'cicd') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
+        {leavePageDialog}
         <Card className="flex flex-1 flex-col">
           <CardHeader>
             <CardTitle>CI/CD Settings <span className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded">Optional</span> <UrlTriggerTooltip jobId={jobId} /></CardTitle>
@@ -551,6 +543,7 @@ export default function EditJob({ jobId, initialJobData }: EditJobProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {leavePageDialog}
       <Card className="flex flex-1 flex-col">
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-6">
           <div>

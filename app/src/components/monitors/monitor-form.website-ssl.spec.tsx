@@ -239,6 +239,28 @@ describe("website monitor SSL check while creating", () => {
     }
   });
 
+  it.each([
+    ["asks before a link drops an edit", true],
+    ["lets a link leave when nothing was edited", false],
+  ])("%s", async (_name, edit) => {
+    render(
+      <>
+        <a href="/elsewhere">Elsewhere</a>
+        <MonitorForm
+          editMode
+          id="m1"
+          monitorType="website"
+          initialData={{ name: "My site", type: "website", target: "https://example.com", interval: "300" } as never}
+          initialConfig={{}}
+        />
+      </>,
+    );
+    const title = await screen.findByLabelText("Title");
+    if (edit) fireEvent.change(title, { target: { value: "Renamed" } });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(Boolean(screen.queryByRole("alertdialog", { name: "Leave without saving?" }))).toBe(edit);
+  });
+
   it("returns to the form when an edit made there is not valid", async () => {
     const fetchMock = jest.fn();
     const originalFetch = global.fetch;

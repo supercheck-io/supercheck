@@ -76,6 +76,7 @@ import { CredentialField } from "./credential-field";
 import { monitorPrefill } from "./monitor-prefill";
 import { addAiEndpointIssues, AiEndpointFields, AI_ENDPOINT_DEFAULT_URL, buildAiEndpointConfig } from "./ai-endpoint-fields";
 import { addMcpIssues, buildMcpConfig, McpServerFields, MCP_DEFAULT_TIMEOUT } from "./mcp-server-fields";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { OptionalSection } from "./optional-section";
 import { HeartbeatFields } from "./heartbeat-fields";
 import { heartbeatToMinutes, type HeartbeatUnit } from "./heartbeat-format";
@@ -843,6 +844,9 @@ export function MonitorForm({
     initialAlertConfigValue,
   ]);
 
+  // The creation wizard keeps a draft instead.
+  const leavePageDialog = useLeavePageDialog(editMode && hasAnyConfigChanged(), "This monitor");
+
   const type = form.watch("type");
   // A certificate needs an https:// target. A new website monitor shows the SSL card before the target is entered.
   const sslTargetIsHttps = isHttpsTarget(form.watch("target"));
@@ -1412,6 +1416,7 @@ export function MonitorForm({
   if (showLocationSettings) {
     return (
       <div className="flex flex-1 flex-col p-4">
+        {leavePageDialog}
         <Card className="flex-1">
           <CardHeader>
             <CardTitle>
@@ -1459,6 +1464,7 @@ export function MonitorForm({
   if (showAlerts) {
     return (
       <div className="flex flex-1 flex-col p-4">
+        {leavePageDialog}
         <Card className="flex-1">
           <CardHeader>
             <CardTitle>
@@ -1524,6 +1530,7 @@ export function MonitorForm({
 
   return (
     <div className="flex flex-1 flex-col p-4">
+      {leavePageDialog}
       <Card className="flex-1">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 space-y-0 pb-4">
           <div>
