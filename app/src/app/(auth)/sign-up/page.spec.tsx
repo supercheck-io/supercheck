@@ -89,6 +89,15 @@ describe("sign-up page (cloud invite)", () => {
     expect(mockSignUp.mock.calls[0][0].email).toBe("Jane@Acme.com");
   });
 
+  it("shows an error and lets the person try again when the network fails", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockSignUp.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await submit();
+    expect(await screen.findByText("An unexpected error occurred. Please try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create account & join/i })).toBeEnabled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("ignores a non-UUID invite param: no API call, redirects to sign-in", async () => {
     mockQuery.value = "invite=..%2F..%2Fapi%2Fx";
     render(<SignUpPage />);
@@ -185,6 +194,12 @@ describe("sign-up page (cloud invite)", () => {
       await waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringContaining("/verify-email?email=")));
       expect(sendVerificationEmail).toHaveBeenCalled();
       expect(global.fetch).not.toHaveBeenCalledWith(`/api/invite/${VALID_TOKEN}`, { method: "POST" });
+    });
+
+    it("still routes to verify-email when the verification email request fails", async () => {
+      (sendVerificationEmail as jest.Mock).mockRejectedValue(new TypeError("Failed to fetch"));
+      await submit();
+      await waitFor(() => expect(push).toHaveBeenCalledWith(expect.stringContaining("/verify-email?email=")));
     });
 
     it("joins directly without SMTP: no verification email, the invitation is accepted", async () => {

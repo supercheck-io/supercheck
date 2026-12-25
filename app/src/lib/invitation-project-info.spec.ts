@@ -1,4 +1,4 @@
-import { buildInvitationProjectInfo } from "./invitation-project-info";
+import { buildInvitationProjectInfo, invitedProjectIds } from "./invitation-project-info";
 
 describe("buildInvitationProjectInfo", () => {
   it("returns plain text; the email template escapes it when rendering", () => {
@@ -11,5 +11,16 @@ describe("buildInvitationProjectInfo", () => {
     expect(buildInvitationProjectInfo("project_viewer", ["A", "B"])).toBe(
       "You'll have editor permissions in the following projects: A, B.",
     );
+  });
+});
+
+describe("invitedProjectIds", () => {
+  it("reads a list, and the JSON text of older invitations, without blanks, repeats or non-text", () => {
+    expect(invitedProjectIds(["a", " a ", "", 1, null, "b"])).toEqual(["a", "b"]);
+    expect(invitedProjectIds('["a","b"]')).toEqual(["a", "b"]);
+  });
+
+  it.each([null, undefined, "", "not json", "{}", {}])("is empty for %p", (value) => {
+    expect(invitedProjectIds(value)).toEqual([]);
   });
 });

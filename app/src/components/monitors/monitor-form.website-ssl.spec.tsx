@@ -30,7 +30,7 @@ describe("website monitor SSL check while creating", () => {
     render(<MonitorCreationWizard />);
     expect(await screen.findByText("SSL Check")).toBeInTheDocument();
     expect(screen.getByText("Available for https:// targets.")).toBeInTheDocument();
-    expect(screen.getByRole("switch")).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "SSL Check" })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/Target|URL/i), { target: { value: "https://example.com" } });
     expect(screen.getByRole("switch")).toBeEnabled();

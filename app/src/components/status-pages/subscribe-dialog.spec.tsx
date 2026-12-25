@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SubscribeDialog } from "./subscribe-dialog";
 import { subscribeToStatusPage } from "@/actions/subscribe-to-status-page";
+import { getTranslations } from "@/lib/status-page-translations";
 
 import { toast } from "sonner";
 import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
@@ -138,4 +139,60 @@ it("shows an invalid email inline, tied to the field, and does not submit", asyn
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(input).toHaveAttribute("aria-describedby", error.id);
   expect(subscribeToStatusPage).not.toHaveBeenCalled();
+});
+
+const submitEmail = (language: string) => {
+  render(<SubscribeDialog {...props} language={language} />);
+  fireEvent.click(screen.getByRole("button"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "test@example.com" } });
+  fireEvent.click(screen.getByRole("button", { name: getTranslations(language).subscribeViaEmail }));
+};
+
+it("promises no email after subscribing by email: it says what to do whether or not the address is already subscribed", async () => {
+  jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+  try {
+    jest.mocked(subscribeToStatusPage).mockResolvedValue({ success: true, message: "ok", requiresVerification: true });
+    submitEmail("en");
+    expect(await screen.findByRole("heading", { name: "Check your inbox" })).toBeInTheDocument();
+    const advice = /If it is already subscribed, nothing changed: to receive different updates, use the unsubscribe link/;
+    expect(screen.getByText(advice)).toBeInTheDocument();
+    expect(screen.queryByText(/successfully subscribed/i)).not.toBeInTheDocument();
+    // Two sentences to read, so the dialog waits for the visitor to close it.
+    act(() => { jest.advanceTimersByTime(10_000); });
+    expect(screen.getByText(advice)).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([
+  ["rate_limited", "subscribeTooManyRequests"],
+  ["not_available", "subscribeNotAvailable"],
+  ["nothing_selected", "selectSubscriptionTarget"],
+  ["selection_gone", "subscribeSelectionGone"],
+  ["limit_reached", "subscribeLimitReached"],
+  ["already_subscribed", "subscribeAlreadySubscribed"],
+  // Nothing more exact is translated: the advice for this channel beats an English sentence.
+  ["not_delivered", "toastSubscriptionFailedDescription"],
+] as const)("shows the refusal %s in the language of the page", async (code, key) => {
+  jest.mocked(subscribeToStatusPage).mockResolvedValue({ success: false, code, message: "English text" });
+  submitEmail("de");
+  const t = getTranslations("de");
+  await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(t.toastSubscriptionFailed, { description: t[key] }));
+});
+
+it("keeps the exact server message on an English page, and when the server sent no code", async () => {
+  jest.mocked(subscribeToStatusPage).mockResolvedValue({ success: false, code: "not_delivered", message: "Failed to send verification email." });
+  submitEmail("en");
+  await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith("Subscription failed", { description: "Failed to send verification email." }));
+  cleanup();
+  jest.mocked(subscribeToStatusPage).mockResolvedValue({ success: false, message: "From an older server" });
+  submitEmail("de");
+  await waitFor(() => expect(toast.error).toHaveBeenLastCalledWith(getTranslations("de").toastSubscriptionFailed, { description: "From an older server" }));
+});
+
+it.each([["ar", "rtl"], ["ar-SA", "rtl"], ["en", "ltr"]])("lays the tabs out in the direction of the page (%s)", (language, dir) => {
+  render(<SubscribeDialog {...props} allowSlackSubscribers language={language} />);
+  fireEvent.click(screen.getByRole("button"));
+  expect(screen.getByRole("tablist").closest("[dir]")).toHaveAttribute("dir", dir);
 });

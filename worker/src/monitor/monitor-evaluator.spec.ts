@@ -566,6 +566,7 @@ describe('MonitorEvaluator recovery alert retries', () => {
         ).persistRecoveryHold(
           'm1',
           new Date().toISOString(),
+          new Date().toISOString(),
           outageKey,
           sameOutage,
         );
@@ -580,6 +581,115 @@ describe('MonitorEvaluator recovery alert retries', () => {
 
   describe('a recovery held by maintenance', () => {
     const key = '11111111-1111-4111-8111-111111111111';
+
+    it.each([
+      ['several locations', true],
+      ['one location', false],
+    ])(
+      'remembers when the outage ended until the alert goes out (%s)',
+      async (_name, multi) => {
+        let stored: Record<string, unknown> = { outageKey: key };
+        let inWindow = true;
+        const sent: Record<string, unknown>[] = [];
+        const evaluator = new MonitorEvaluator(
+          {
+            db: {
+              query: {
+                monitorResults: {
+                  findFirst: jest.fn(async () => ({
+                    id: 'r1',
+                    consecutiveSuccessCount: 1,
+                    alertsSentForRecovery: 0,
+                    details: { outageKey: key, recoverySequence: true },
+                  })),
+                },
+              },
+              update: jest.fn(() => ({
+                set: ({ config }: { config?: SQL }) => ({
+                  where: () => {
+                    if (!config) return;
+                    // What the merge writes: held at, recovered at, and the key.
+                    const { params } = new PgDialect().sqlToQuery(config);
+                    const [recoveryHeldAt, recoveredAt, keyed] =
+                      params as string[];
+                    stored = {
+                      ...stored,
+                      recoveryHeldAt,
+                      recoveredAt,
+                      ...(JSON.parse(keyed) as object),
+                    };
+                  },
+                }),
+              })),
+            },
+          } as never,
+          {
+            sendNotification: jest.fn((...args: unknown[]) => {
+              if (inWindow)
+                return Promise.resolve({
+                  delivered: false,
+                  suppressed: true,
+                  reason: 'maintenance',
+                });
+              sent.push(args[3] as Record<string, unknown>);
+              return Promise.resolve({ delivered: true });
+            }),
+            signalRecovery: jest.fn(),
+          } as never,
+        );
+        jest
+          .spyOn(evaluator as never, 'persistAggregatedAlertState')
+          .mockResolvedValue(true as never);
+        const check = (observedAt: Date) =>
+          evaluator.evaluateAndSendAlert({
+            monitorId: 'm1',
+            monitor: {
+              alertConfig: {
+                enabled: true,
+                alertOnRecovery: true,
+                failureThreshold: 1,
+                recoveryThreshold: 1,
+              },
+              config: { aggregatedAlertState: stored },
+            } as never,
+            previousStatus: 'up',
+            currentStatus: 'up',
+            reason: 'up',
+            observedAt,
+            metadata: multi ? { locationResults: [{}, {}] } : {},
+            ...(multi
+              ? {
+                  preparedAlertState: evaluator.getNextAggregatedAlertState(
+                    {
+                      consecutiveFailureCount: 0,
+                      consecutiveSuccessCount: 1,
+                      alertsSentForFailure: 0,
+                      alertsSentForRecovery: 0,
+                      recoverySequence: true,
+                      ...stored,
+                    },
+                    'up',
+                    'up',
+                  ),
+                }
+              : {}),
+          });
+
+        const now = Date.now();
+        const recovered = new Date(now - 3 * 60_000);
+        await check(recovered);
+        await check(new Date(now - 2 * 60_000));
+        inWindow = false;
+        await check(new Date(now - 60_000));
+
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toMatchObject({
+          observedAt: new Date(now - 60_000).toISOString(),
+          recoveredAt: recovered.toISOString(),
+        });
+      },
+    );
+
     async function evaluateAfterWindow(
       heldMsAgo: number | null,
       frequencyMinutes?: number,

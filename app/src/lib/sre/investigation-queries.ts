@@ -11,6 +11,7 @@ import {
 import {
   buildSreInvestigationReportExport,
 } from "@/lib/sre/investigation-report-export";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 import { db } from "@/utils/db";
 
 export async function getSreInvestigationReportExportForRun(input: {
@@ -54,7 +55,7 @@ export async function getSreInvestigationReportExportForRun(input: {
     return null;
   }
 
-  const [evidence, toolCalls, recommendations, evidenceTotal, toolCallTotal, recommendationTotal] = await Promise.all([
+  const [storedEvidence, toolCalls, recommendations, evidenceTotal, toolCallTotal, recommendationTotal] = await Promise.all([
     db
       .select({
         id: sreEvidenceItems.id,
@@ -150,6 +151,7 @@ export async function getSreInvestigationReportExportForRun(input: {
       ),
   ]);
 
+  const evidence = storedEvidence.map(redactStoredEvidence);
   const totals = {
     evidence: evidenceTotal[0]?.total ?? 0,
     toolCalls: toolCallTotal[0]?.total ?? 0,

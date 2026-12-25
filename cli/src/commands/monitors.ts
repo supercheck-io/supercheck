@@ -9,6 +9,7 @@ import { withSpinner } from '../utils/spinner.js'
 import { CLIError, ExitCode } from '../utils/errors.js'
 import { z } from 'zod'
 import { buildAlertConfig, buildRequestConfig, validateSslAlertFlag, type MonitorFlagOptions } from '../utils/monitor-flags.js'
+import { fetchLocationCodes, unknownLocationsMessage } from '../utils/locations.js'
 
 const HEARTBEAT_MAX_INTERVAL_MINUTES = 44640
 const HEARTBEAT_MAX_GRACE_MINUTES = 1440
@@ -305,14 +306,9 @@ export function buildLocationConfig(options: LocationOptions, mode: 'create' | '
 async function assertKnownLocations(client: ReturnType<typeof createAuthenticatedClient>, locationConfig: Record<string, unknown> | undefined): Promise<void> {
   const codes = locationConfig?.locations
   if (!Array.isArray(codes)) return
-  let known: string[]
-  try {
-    const { data } = await client.get<{ locations?: Array<{ code?: string }>; data?: Array<{ code?: string }> }>('/api/locations')
-    known = (data.locations ?? data.data ?? []).map((location) => location.code).filter((code): code is string => typeof code === 'string')
-  } catch { return }
-  if (known.length === 0) return
-  const unknown = (codes as string[]).filter((code) => !known.includes(code))
-  if (unknown.length > 0) throw new CLIError(`Unknown location code${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Available: ${known.join(', ')}.`, ExitCode.ConfigError)
+  const known = await fetchLocationCodes(client)
+  const message = known && unknownLocationsMessage(codes as string[], known)
+  if (message) throw new CLIError(message, ExitCode.ConfigError)
 }
 
 interface McpOptions { secret?: string; header?: string; protocol?: string; requireTool?: string[]; callTool?: string; callArgs?: string; expect?: string; slowMs?: string }
@@ -755,7 +751,7 @@ monitorCommand
     if (options.testId !== undefined) {
       if (!z.string().guid().safeParse(options.testId).success) throw new CLIError('--test-id must be a valid test UUID.', ExitCode.ConfigError)
       // As the app does: the target and the stored title follow the linked test.
-      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}`)
+      const { data: test } = await client.get<{ title?: string }>(`/api/tests/${encodeURIComponent(options.testId)}?includeScript=false`)
       body.target = options.testId
       Object.assign(config, { testId: options.testId, ...(test.title ? { testTitle: test.title } : {}) })
     }

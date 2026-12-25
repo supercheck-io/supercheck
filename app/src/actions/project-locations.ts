@@ -1,5 +1,6 @@
 "use server";
 
+import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 import { projectLocations, locations } from "@/db/schema/locations";
 import { projects } from "@/db/schema/organization";
@@ -121,6 +122,7 @@ export async function setProjectLocationRestrictions(
     }
 
     const uniqueLocationIds = Array.from(new Set(locationIds));
+    let locationCodes: string[] = [];
 
     // Validate all locations exist and are enabled
     if (uniqueLocationIds.length > 0) {
@@ -135,6 +137,7 @@ export async function setProjectLocationRestrictions(
         );
 
       const visibleValidLocations = getVisibleProjectRestrictions(validLocations);
+      locationCodes = visibleValidLocations.map((location) => location.code);
 
       if (visibleValidLocations.length !== uniqueLocationIds.length) {
         return {
@@ -145,10 +148,11 @@ export async function setProjectLocationRestrictions(
     }
 
     // Replace restrictions in a transaction
-    await db.transaction(async (tx) => {
-      await tx
+    const changed = await db.transaction(async (tx) => {
+      const previous = await tx
         .delete(projectLocations)
-        .where(eq(projectLocations.projectId, projectId));
+        .where(eq(projectLocations.projectId, projectId))
+        .returning({ locationId: projectLocations.locationId });
 
       if (uniqueLocationIds.length > 0) {
         await tx.insert(projectLocations).values(
@@ -158,9 +162,21 @@ export async function setProjectLocationRestrictions(
           }))
         );
       }
+      return previous.length !== uniqueLocationIds.length || previous.some((row) => !uniqueLocationIds.includes(row.locationId));
     });
 
     invalidateLocationCache();
+    if (changed) {
+      await logAuditEvent({
+        userId: context.userId,
+        organizationId: context.organizationId,
+        action: "project_locations_updated",
+        resource: "project",
+        resourceId: projectId,
+        metadata: { locationCodes },
+        success: true,
+      });
+    }
     return { success: true };
   } catch (error) {
     return {

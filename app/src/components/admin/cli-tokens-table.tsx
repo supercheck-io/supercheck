@@ -608,6 +608,7 @@ export function CliTokensTable() {
                                 />
                                 <div className="absolute right-1 top-1/2 -translate-y-1/2 flex gap-0.5">
                                   <Button
+                                    aria-label={showKey ? "Hide token" : "Show token"}
                                     size="icon"
                                     variant="ghost"
                                     className="h-7 w-7"
@@ -620,6 +621,7 @@ export function CliTokensTable() {
                                     )}
                                   </Button>
                                   <Button
+                                    aria-label="Copy token"
                                     size="icon"
                                     variant="ghost"
                                     className="h-7 w-7"

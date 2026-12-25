@@ -1,5 +1,6 @@
 /** @jest-environment node */
 
+jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn() }));
 jest.mock("@/utils/db", () => ({
   db: {
     query: {
@@ -25,6 +26,7 @@ jest.mock("@/lib/location-registry", () => ({
   invalidateLocationCache: jest.fn(),
 }));
 
+import { logAuditEvent } from "@/lib/audit-logger";
 import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
 import { hasPermission } from "@/lib/rbac/middleware";
@@ -81,7 +83,8 @@ describe("project-locations actions", () => {
     };
     (mockDb.select as jest.Mock).mockReturnValue(mockSelectChain);
 
-    const deleteWhere = jest.fn().mockResolvedValue(undefined);
+    const stored = [{ locationId: "loc-1" }];
+    const deleteWhere = jest.fn(() => ({ returning: async () => stored }));
     const deleteChain = {
       where: deleteWhere,
     };
@@ -118,5 +121,12 @@ describe("project-locations actions", () => {
       { projectId: targetProjectId, locationId: "loc-1" },
       { projectId: targetProjectId, locationId: "loc-2" },
     ]);
+    expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({ action: "project_locations_updated", resourceId: targetProjectId, metadata: { locationCodes: ["us-east", "eu-central"] } }));
+
+    // Saving the same choice again changes nothing, so it is not logged.
+    jest.mocked(logAuditEvent).mockClear();
+    stored.push({ locationId: "loc-2" });
+    expect(await setProjectLocationRestrictions(targetProjectId, ["loc-2", "loc-1"])).toEqual({ success: true });
+    expect(logAuditEvent).not.toHaveBeenCalled();
   });
 });

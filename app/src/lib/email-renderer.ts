@@ -259,6 +259,9 @@ export async function renderTrialNotificationEmail(params: {
   kind: TrialNotificationKind;
   daysRemaining: number;
   browserMinutes?: number;
+  monitorCount?: number;
+  statusPageCount?: number;
+  isEmpty?: boolean;
   subscribeUrl: string;
   ctaUrl?: string;
   manageBillingUrl?: string;

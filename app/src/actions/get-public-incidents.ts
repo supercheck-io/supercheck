@@ -3,7 +3,7 @@
 import { withOpenIntervals } from "@/lib/status-page-incident-intervals";
 import { db } from "@/utils/db";
 import { incidents, statusPages } from "@/db/schema";
-import { eq, desc, and, or, gte, ne } from "drizzle-orm";
+import { eq, desc, and, or, gte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PUBLIC_INCIDENT_COLUMNS, PUBLIC_UPDATE_COLUMNS, pickPublicIncident, toPublicUpdate } from "@/lib/status-pages/public-incident-dto";
 
@@ -64,7 +64,8 @@ export async function getPublicIncidents(statusPageId: string) {
       where: and(eq(incidents.statusPageId, statusPageId), or(ne(incidents.status, "resolved"), gte(incidents.createdAt, new Date(Date.now() - 90 * 86400000)), gte(incidents.resolvedAt, new Date(Date.now() - 90 * 86400000)))),
       limit: 500,
       columns: PUBLIC_INCIDENT_COLUMNS,
-      orderBy: [desc(incidents.createdAt)],
+      // Open ones first, so the limit never cuts an outage that is still going on.
+      orderBy: (incident) => [sql`${incident.status} = 'resolved'`, desc(incident.createdAt)],
       with: {
         // Eager load affected components
         affectedComponents: {
@@ -88,6 +89,8 @@ export async function getPublicIncidents(statusPageId: string) {
       },
     });
 
+    // Newest first again, as the page lists them.
+    incidentsList.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
     // Transform to expected format
     const incidentsWithDetails = incidentsList.map((incident) => ({
       ...pickPublicIncident(incident),

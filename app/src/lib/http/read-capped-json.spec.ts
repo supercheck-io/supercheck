@@ -71,4 +71,12 @@ describe("readJsonBody", () => {
     expect((await big.json()).error).toBe("Request body too large: the limit is 1 MiB");
     expect(await readJsonBody(jsonRequest("/x", "POST", { a: "x".repeat(64 * 1024) }))).toHaveProperty("body");
   });
+
+  it("replaces half of an emoji, which the database cannot store in JSON, and keeps whole ones", async () => {
+    const body = '{"cut":"bad \\ud83d half","whole":"\\ud83d\\ude00","nested":[{"cut":"\\ude00"}]}';
+    const expected = { cut: "bad \uFFFD half", whole: "😀", nested: [{ cut: "\uFFFD" }] };
+    for (const nul of [undefined, "replace"] as const) {
+      expect(await readJsonBody(new Request("http://localhost/x", { method: "POST", body }), 1024, { nul })).toEqual({ body: expected });
+    }
+  });
 });

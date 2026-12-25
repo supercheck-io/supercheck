@@ -131,7 +131,7 @@ The CLI does not read these from a project's `.env` file, because a hostile repo
 | Prefer trigger keys when you only need to trigger a job | Least privilege |
 | Avoid `--show-secrets` in CI logs, shared terminals and agent transcripts | It reveals sensitive values |
 
-Output redacts credential fields by default: notification webhook URLs, Discord and Teams webhook credentials and provider config headers. Monitor target URLs stay visible; `Authorization` and `Cookie` headers are masked.
+Output redacts credential fields by default: notification webhook URLs, Discord and Teams webhook credentials and provider config headers. `Authorization` and `Cookie` headers are masked. Monitor target URLs stay visible, except for credentials in them: a username and password, or a query parameter such as `token` or `api_key`.
 
 Organization and billing administration, member management, project creation, and deleting, restoring or cancelling deletion of an organization or project need a browser session. CLI tokens get `403` for these, even for organization administrators.
 

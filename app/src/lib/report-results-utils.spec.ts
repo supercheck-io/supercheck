@@ -1,7 +1,18 @@
 /** @jest-environment node */
 jest.mock("@/utils/db", () => ({ db: {} }));
 
-import { buildTimeoutResponse } from "./report-results-utils";
+import { buildTimeoutResponse, isCancellationError } from "./report-results-utils";
+
+it.each([
+  ["Cancellation requested by user", true],
+  ["Execution cancelled by user", true],
+  ["Execution cancelled (exit code 137)", true],
+  ["No test found in the script of: Cancelled order", false],
+  ["1 failed: subscription cancellation › shows the date", false],
+  [null, false],
+])("reads %p as a cancellation: %p", (details, expected) => {
+  expect(isCancellationError(details)).toBe(expected);
+});
 
 describe("buildTimeoutResponse details", () => {
   const original = process.env.SELF_HOSTED;

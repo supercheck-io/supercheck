@@ -378,6 +378,42 @@ describe('ExecutionService.executePlaywrightDirectly quota result', () => {
     service.onModuleDestroy();
   });
 
+  it('passes a runner fault and its reason from the container to the single test result', async () => {
+    const { service } = createService();
+    Object.assign(service, {
+      reportUploadService: {
+        uploadReport: async () => ({ success: false, error: 'no report' }),
+      },
+      containerExecutorService: {
+        resolveWorkerDir: async () => '/worker',
+        resolveBrowsersPath: async () => '/browsers',
+        executeInContainer: async () => ({
+          success: false,
+          exitCode: 78,
+          stdout: '',
+          stderr: '',
+          duration: 5,
+          billableMs: 0,
+          timedOut: false,
+          started: false,
+          runnerFault: 'cluster',
+          error: 'network isolation not enforced',
+        }),
+      },
+    });
+    const result = await (
+      service as unknown as {
+        runSingleTestReserved: (task: unknown) => Promise<object>;
+      }
+    ).runSingleTestReserved(singleTask);
+    expect(result).toMatchObject({
+      success: false,
+      runnerFault: 'cluster',
+      error: 'network isolation not enforced',
+    });
+    service.onModuleDestroy();
+  });
+
   it('passes the cluster-unavailable flag from the container through to the run', async () => {
     const { service } = createService();
     Object.assign(service, {

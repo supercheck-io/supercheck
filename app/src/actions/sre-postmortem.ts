@@ -23,9 +23,11 @@ import {
   toStoredPostmortem,
   type PostmortemContext,
 } from "@/lib/sre/postmortem";
+import { redactStoredEvidence } from "@/lib/sre/connectors/output-sanitizer";
 import { expectedUpdatedAtSchema, postmortemSaveSectionsSchema } from "@/lib/sre/postmortem-format";
 import { POSTMORTEM_STALE_ERROR, postmortemAtToken, postmortemUnchanged, savePostmortem } from "@/lib/sre/postmortem-save";
-import { checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { checkSreIncidentUpdateRateLimit, checkSrePostmortemRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { beforeReopen } from "@/lib/sre/incident-open-period";
 import { isNoEvidenceBrief, storedRootCause, withoutNoEvidenceNotice } from "@/lib/sre/evidence-brief-summary";
 import { loadTimelineRefs } from "@/lib/sre/timeline-refs";
 import { readStoredHypotheses } from "@/sre/lib/investigation-output";
@@ -61,6 +63,7 @@ async function loadResolvedIncident(organizationId: string, projectId: string, i
       severity: sreIncidents.severity,
       status: sreIncidents.status,
       createdAt: sreIncidents.createdAt,
+      reopenedAt: sreIncidents.reopenedAt,
       resolvedAt: sreIncidents.resolvedAt,
       resolutionSummary: sreIncidents.resolutionSummary,
       rootCauseSummary: sreIncidents.rootCauseSummary,
@@ -143,7 +146,7 @@ export async function generateSrePostmortem(
         )
         .limit(15),
       db
-        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot })
+        .select({ hypotheses: sreInvestigationRuns.hypotheses, snapshot: sreInvestigationRuns.agentStateSnapshot, completedAt: sreInvestigationRuns.completedAt })
         .from(sreInvestigationRuns)
         .where(
           and(
@@ -170,8 +173,10 @@ export async function generateSrePostmortem(
     const structured = run?.snapshot && typeof run.snapshot === "object"
       ? (run.snapshot as { structured?: { nextChecks?: unknown; outcome?: string } | null }).structured
       : null;
+    // A reopen clears the root cause, so one found by an earlier investigation is not what the incident stores now.
+    const investigated = Boolean(run) && !beforeReopen(incident, run);
     // Only a completed investigation rates the root cause; older briefs also stored a score on the incident.
-    const score = !run || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
+    const score = !investigated || incident.confidenceScore === null ? NaN : Number(incident.confidenceScore);
     const context: PostmortemContext = {
       incidentNumber: incident.incidentNumber,
       title: incident.title,
@@ -184,7 +189,7 @@ export async function generateSrePostmortem(
       // Without a completed investigation the stored root cause is only the evidence brief's headline.
       rootCauseSummary: isNoEvidenceBrief(incident.rootCauseSummary)
         ? null
-        : run
+        : investigated
         ? storedRootCause(incident.rootCauseSummary)
         : incident.rootCauseSummary
           ? `Unverified, from the evidence brief: ${storedRootCause(incident.rootCauseSummary)}`
@@ -194,7 +199,7 @@ export async function generateSrePostmortem(
       nextChecks: Array.isArray(structured?.nextChecks)
         ? structured.nextChecks.filter((check): check is string => typeof check === "string").slice(0, 5)
         : [],
-      evidence,
+      evidence: evidence.map(redactStoredEvidence),
       // Channel names stay out: this timeline goes into the model prompt, so notification rows keep counts only.
       timeline: postmortemTimeline(rows, {
         ...(await loadTimelineRefs(db, { organizationId: auth.organizationId, projectId: auth.projectId, rows })),
@@ -259,6 +264,8 @@ export async function saveSrePostmortem(
     if (!parsed.success) return { success: false, error: "Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" };
     const auth = await guard();
     if (!auth) return { success: false, error: "Insufficient permissions to edit a post-mortem" };
+
+    if (!(await checkSreIncidentUpdateRateLimit(auth.userId, parsed.data.incidentId)).allowed) return { success: false, error: "Too many incident updates. Try again in a minute." };
 
     const saved = await savePostmortem(auth, parsed.data.incidentId, parsed.data.sections, parsed.data.expectedUpdatedAt);
     if (!saved.ok) return { success: false, error: saved.error, ...(saved.stale && { stale: true as const }) };

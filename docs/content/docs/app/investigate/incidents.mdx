@@ -42,7 +42,7 @@ Tell customers: **Post to status page** in **Properties**, then updates from **A
 | **An alert** | Opens when a monitor or job alert fires. Repeat alerts for the same target join it. Or select **Open incident** next to a failure in **Communicate → Notifications → Delivery history**. No full AI investigation starts unless the project turned on **Investigate new incidents automatically** (see [Default policy](#notifications)) |
 | **By hand** | For problems no alert caught: **Declare incident** on **Respond → Incidents**, the **Create** menu, the command menu (Cmd+K), or a service or monitor page (prefilled). Also `supercheck incident create`, `POST /api/sre/incidents` and MCP `create_incident` |
 
-If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period.
+If AI triage fails, **Activity** records a *triage failed* event with the error code. If triage isn't attempted (daily AI limit reached, no paid plan or active trial, or too many runs in progress), it records one *AI triage skipped* event per open period. The **Summary** card also shows the reason until an AI run starts or the incident is resolved.
 
 ![Declare an incident](/screenshots/create-incident-dialog.webp)
 
@@ -92,7 +92,7 @@ Alert-opened incidents are titled `<target>: <alert type>`, for example *Checkou
 
 ## Incident workspace
 
-The header shows the number, title, status and severity. One primary button follows the incident: **Acknowledge**, then **Resolve incident**. The **...** menu holds **Edit incident**, **Add commander**, **Resolve incident** (before acknowledging) and **Ask Copilot**, which opens [Copilot](/docs/app/investigate/copilot) with this incident in scope.
+The header shows the number, title, status and severity. One primary button follows the incident: **Acknowledge**, then **Resolve incident**. **Ask Copilot** opens [Copilot](/docs/app/investigate/copilot) with this incident in scope. The **...** menu holds **Edit incident**, **Add commander** and **Resolve incident** (before acknowledging).
 
 An edit saved from a stale page is refused with **This incident was changed by someone else. Refresh and try again.**
 
@@ -210,7 +210,7 @@ API, CLI and config-as-code details:
 | **Skipped alerts** | An alert from a paused or disabled monitor opens nothing. A delayed retry of an already absorbed alert, arriving after resolution, starts no AI triage and adds nothing |
 | **Deleted source** | Deleting a monitor or job resolves its open incidents, acknowledged ones included: *Resolved automatically: the deleted monitor or job's name was deleted.* |
 | **Safety sweep** | Every minute, Supercheck resolves or re-triages incidents that missed a recovery or triage signal, so a restart leaves none stuck. Hand-made incidents are never touched |
-| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. Changing a resolved incident's status in **Edit** also reopens it, and clears its acknowledgement too |
+| **Reopen** | A failure within 30 minutes of an automatic resolution reopens the same incident and clears the old resolution summary, root cause and confidence. Changing a resolved incident's status in **Edit** also reopens it, and clears its acknowledgement too. An incident you reopen this way stays open until you resolve it, or until its check fails and recovers again. An earlier AI conclusion stays on the page, marked as from before the reopen, until there is a new one |
 | **Open from delivery history** | **Open incident** on a monitor-down, job failed or timed-out alert joins the open incident or reopens a recently auto-resolved one, never a duplicate. An alert older than 30 minutes only joins an open incident |
 
 Set per check under **Alert Settings → Incidents**: **Open an incident when this alerts**, **Severity** and **Resolve automatically on recovery if nobody acknowledged it** (both toggles on by default).
@@ -261,9 +261,9 @@ One **Default policy** per project, edited from **Organization → Projects → 
 | **Escalate if still unacknowledged** | Once, after 5 to 1,440 minutes, to one channel **or** one project member (email). Paging services can't be the target. If the target lost access, the timeline records that nobody was escalated to and the dialog says so. Other settings still save |
 | **Investigate new incidents automatically** | SEV1 and SEV2 get a full investigation, SEV3 and SEV4 a quick triage. Off by default, because full investigations count toward your allowance |
 
-**Automatic investigation** covers only incidents opened after you turn it on, and uses stored evidence, not live sources. Plan and usage limits are the same as for a manual start.
+**Automatic investigation** covers only incidents opened after you turn it on, and uses stored evidence, not live sources. It stops after three failed attempts on an incident, and you can still start one yourself. Plan and usage limits are the same as for a manual start.
 
-- It is skipped while three runs are in progress in the organization. Start it by hand once one finishes.
+- It is skipped while three runs are in progress in the organization, after waiting up to 30 minutes for an incident that an alert opened automatically. The incident then says why. Start it by hand once one finishes.
 - A failed run retries on a later trigger, up to three attempts.
 - A manual run of another type doesn't block it.
 

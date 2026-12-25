@@ -847,7 +847,7 @@ export function TestForm({
         </div>
         <div className="flex justify-between items-center">
           {errors.title && (
-            <p className="text-red-500 text-xs">{errors.title}</p>
+            <p className="text-destructive text-xs">{errors.title}</p>
           )}
           <p
             className={cn(
@@ -886,7 +886,7 @@ export function TestForm({
         />
         <div className="flex justify-between items-center">
           {errors.description && (
-            <p className="text-red-500 text-xs">{errors.description}</p>
+            <p className="text-destructive text-xs">{errors.description}</p>
           )}
           <p
             className={cn(
@@ -954,7 +954,7 @@ export function TestForm({
             </SelectContent>
           </Select>
           {errors.priority && (
-            <p className="mt-1.5 text-xs text-red-500">{errors.priority}</p>
+            <p className="mt-1.5 text-xs text-destructive">{errors.priority}</p>
           )}
         </div>
 
@@ -984,7 +984,7 @@ export function TestForm({
             })()}
           </div>
           {errors.type && (
-            <p className="mt-1.5 text-xs text-red-500">{errors.type}</p>
+            <p className="mt-1.5 text-xs text-destructive">{errors.type}</p>
           )}
         </div>
 

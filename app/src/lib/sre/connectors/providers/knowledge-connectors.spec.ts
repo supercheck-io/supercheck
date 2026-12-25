@@ -3,6 +3,7 @@ jest.mock("../pinned-fetch", () => ({
     global.fetch(...args),
 }));
 
+import { ConnectorQueryRejectedError } from "./provider-query-guards";
 import { createDirectConnector } from "../direct-connectors";
 import { sanitizeConnectorEvidence } from "../output-sanitizer";
 import type {
@@ -124,7 +125,7 @@ describe("Jira connector", () => {
     expect(parsed.searchParams.get("jql")).toMatch(
       /^text ~ "checkout" AND updated >= "-\d+m" ORDER BY updated DESC$/,
     );
-    expect(parsed.searchParams.get("maxResults")).toBe("5");
+    expect(parsed.searchParams.get("maxResults")).toBe("6");
     expect(init.method).toBe("GET");
     expect(init.headers.Authorization).toBe(
       `Basic ${Buffer.from("sre@acme.io:tok").toString("base64")}`,
@@ -436,7 +437,7 @@ describe("Notion connector", () => {
     expect(JSON.parse(init.body)).toMatchObject({
       query: "checkout",
       filter: { value: "page" },
-      page_size: 5,
+      page_size: 6,
     });
     expect(fetchMock.mock.calls[1][0]).toBe(
       `https://api.notion.com/v1/blocks/${pageId}/children?page_size=50`,
@@ -462,6 +463,41 @@ describe("Notion connector", () => {
     expect(fetchMock.mock.calls[0][0]).toBe(
       "https://api.notion.com/v1/users/me",
     );
+  });
+});
+
+describe("a query the provider rejects", () => {
+  it.each([400, 422])("is reported as a bad query the agent can correct (HTTP %s)", async (status) => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status, json: async () => ({ errorMessages: ["secret detail"] }) }) as unknown as typeof fetch;
+    for (const type of ["jira", "confluence", "notion"] as const) {
+      const connector = createDirectConnector({ ...base, type, endpointUrl: "https://acme.atlassian.net", credential: { apiKey: "token", email: "a@acme.test" } });
+      const error = await connector.search(params).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConnectorQueryRejectedError);
+      expect((error as Error).message).toMatch(/rejected the query/);
+      expect((error as Error).message).not.toContain("secret detail");
+    }
+  });
+});
+
+describe("results the provider left out", () => {
+  const list = <T,>(count: number, make: (index: number) => T) => Array.from({ length: count }, (_, index) => make(index));
+  it.each([
+    ["jira", (n: number) => ({ issues: list(n, (i) => ({ key: `OPS-${i + 1}`, fields: { summary: "x" } })) })],
+    ["confluence", (n: number) => ({ results: list(n, (i) => ({ title: `Page ${i}`, content: { id: `p${i}`, type: "page" } })) })],
+    ["notion", (n: number) => ({ results: list(n, (i) => ({ id: `n${i}`, properties: {} })) })],
+  ] as const)("%s: says so only when there are more", async (type, body) => {
+    const run = async (count: number) => {
+      const fetchMock = jest.fn().mockResolvedValue(ok(body(count)));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const connector = createDirectConnector({ ...base, type, endpointUrl: "https://acme.atlassian.net", credential: { apiKey: "token", email: "a@acme.test" } });
+      const evidence = await connector.search(params);
+      return { rows: evidence.length, truncated: connector.lastSearchTruncated, request: JSON.stringify(fetchMock.mock.calls[0]) };
+    };
+    const cut = await run(6);
+    expect(cut).toMatchObject({ rows: 5, truncated: true });
+    // One more than is kept, or the provider's own cut goes unseen.
+    expect(cut.request).toMatch(/maxResults=6|limit=6|page_size\\":6/);
+    expect(await run(5)).toMatchObject({ rows: 5, truncated: false });
   });
 });
 

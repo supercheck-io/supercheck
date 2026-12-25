@@ -31,6 +31,9 @@ const DEFAULT_PAGE_SIZE = 500;
 const MAX_PAGE_SIZE = 500;
 const MAX_PAGE = 100_000;
 
+const PRIORITIES: readonly string[] = ['low', 'medium', 'high'] satisfies RequirementPriority[];
+const COVERAGE_STATUSES: readonly string[] = ['covered', 'failing', 'missing'] satisfies RequirementCoverageStatus[];
+
 /** Parse a query integer, falling back to `fallback` for missing/NaN values and clamping to [min, max]. */
 function clampInt(raw: string | null, fallback: number, min: number, max: number): number {
   const value = Number.parseInt(raw ?? '', 10);
@@ -57,8 +60,15 @@ export async function GET(request: NextRequest) {
     const page = clampInt(searchParams.get('page'), DEFAULT_PAGE, 1, MAX_PAGE);
     const pageSize = clampInt(searchParams.get('pageSize'), DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
     const search = searchParams.get('search') || undefined;
-    const priority = searchParams.get('priority') as RequirementPriority | undefined;
-    const status = searchParams.get('status') as RequirementCoverageStatus | undefined;
+    const priority = searchParams.get('priority') as RequirementPriority | null;
+    const status = searchParams.get('status') as RequirementCoverageStatus | null;
+    // An unknown value would match nothing and read as "no requirements".
+    if (priority && !PRIORITIES.includes(priority)) {
+      return NextResponse.json({ error: `priority must be one of: ${PRIORITIES.join(', ')}` }, { status: 400 });
+    }
+    if (status && !COVERAGE_STATUSES.includes(status)) {
+      return NextResponse.json({ error: `status must be one of: ${COVERAGE_STATUSES.join(', ')}` }, { status: 400 });
+    }
 
     const offset = (page - 1) * pageSize;
 

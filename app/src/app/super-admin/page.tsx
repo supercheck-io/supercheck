@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { useBreadcrumbs } from "@/components/breadcrumb-context";
 import { TabLoadingSpinner } from "@/components/ui/table-skeleton";
+import { ListErrorState } from "@/components/shared/list-states";
 import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { cn } from "@/lib/utils";
 import { LocationsTable } from "@/components/admin/locations-table";
@@ -63,13 +64,13 @@ export default function AdminDashboard() {
     () => false
   );
 
-  const { stats, isLoading: statsLoading } = useSuperAdminStats();
+  const { stats, error: statsError, refetch: refetchStats } = useSuperAdminStats();
   const { users, truncated: usersTruncated, isLoading: usersLoading, error: usersError, refetch: refetchUsers } = useSuperAdminUsers();
   const { organizations, isLoading: orgsLoading, error: orgsError, refetch: refetchOrganizations } = useSuperAdminOrganizations();
   const { invalidateStats, invalidateUsers, invalidateOrganizations } = useSuperAdminDataInvalidation();
 
-  const hasData = stats !== null;
-  const isInitialLoading = !isMounted || (!hasData && statsLoading);
+  // No figures and no error: still loading, or the saved copy is being restored.
+  const isInitialLoading = !isMounted || (!stats && !statsError);
 
   const allowedTabs = ["overview", "users", "organizations", "locations", "deletions", "queues"];
   const requestedTab = searchParams.get("tab");
@@ -161,13 +162,7 @@ export default function AdminDashboard() {
 
   if (!stats) {
     return (
-      <div className="flex-1 space-y-4 p-4 pt-6">
-        <div className="flex items-center justify-center h-64">
-          <p className="text-muted-foreground">
-            Failed to load admin dashboard
-          </p>
-        </div>
-      </div>
+      <ListErrorState title="Could not load the admin dashboard" onRetry={() => void refetchStats()} />
     );
   }
 

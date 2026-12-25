@@ -5,7 +5,7 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ error: jest.fn()
 const validate = jest.fn();
 jest.mock("@/lib/ai/ai-provider", () => ({ validateAIConfiguration: () => validate() }));
 const assertCanStart = jest.fn();
-jest.mock("@/lib/sre/investigation-billing", () => ({ assertCanStartSreInvestigation: (...a: unknown[]) => assertCanStart(...a) }));
+jest.mock("@/lib/sre/investigation-billing", () => ({ SreInvestigationBillingError: class extends Error { constructor(m: string, readonly code: string) { super(m); } }, assertCanStartSreInvestigation: (...a: unknown[]) => assertCanStart(...a) }));
 const dailyLimit = jest.fn();
 jest.mock("@/lib/sre/sre-daily-token-limit", () => ({ sreDailyTokenLimitResponse: (...a: unknown[]) => dailyLimit(...a) }));
 const sreEnabled = jest.fn();
@@ -68,6 +68,7 @@ jest.mock("@/utils/db", () => ({
 const lapsedWriteBlock = jest.fn();
 jest.mock("@/lib/sre/lapsed-org-gate", () => ({ lapsedWriteBlock: (...a: unknown[]) => lapsedWriteBlock(...a) }));
 
+import { SreInvestigationBillingError } from "@/lib/sre/investigation-billing";
 import { maybeAutoInvestigateOnOpen } from "./auto-investigate";
 
 const input = { organizationId: "org-1", projectId: "p1", incidentId: "i1", userId: null };
@@ -215,6 +216,18 @@ it("retries after failed runs, but stops after three failed automatic attempts",
   expect(start).not.toHaveBeenCalled();
 });
 
+it("reports a triage refused by billing as billing, so the incident can say so", async () => {
+  incidentRows = [{ severity: "sev3", status: "triggered" }];
+  triage.mockResolvedValue({ success: false, status: 402, error: "limit" });
+  await expect(maybeAutoInvestigateOnOpen(input)).resolves.toEqual({ handled: false, reason: "billing", message: "limit" });
+});
+
+it("reports an investigation refused by the locked spending-cap check as billing too", async () => {
+  incidentRows = [{ severity: "sev1", status: "triggered" }];
+  start.mockResolvedValue({ success: false, status: 402, error: "cap" });
+  await expect(maybeAutoInvestigateOnOpen(input)).resolves.toEqual({ handled: false, reason: "billing", message: "cap" });
+});
+
 it("applies the daily token limit to triage as well", async () => {
   incidentRows = [{ severity: "sev4", status: "triggered" }];
   dailyLimit.mockResolvedValue({});
@@ -233,7 +246,9 @@ it("tells a limiter that cannot answer apart from a used-up daily limit", async 
 it("starts nothing when billing, the daily limit, the AI config or the incident state refuse", async () => {
   const call = () => maybeAutoInvestigateOnOpen(input);
   assertCanStart.mockRejectedValue(new Error("no plan"));
-  expect(await call()).toMatchObject({ handled: false, reason: "billing" });
+  expect(await call()).toMatchObject({ handled: false, reason: "billing", message: "AI SRE is unavailable for this organization." });
+  assertCanStart.mockRejectedValue(new SreInvestigationBillingError("cap", "spending_limit"));
+  expect(await call()).toMatchObject({ reason: "billing", message: expect.stringContaining("spending cap") });
   assertCanStart.mockResolvedValue(undefined);
   dailyLimit.mockResolvedValue({});
   expect(await call()).toMatchObject({ handled: false, reason: "daily_limit" });

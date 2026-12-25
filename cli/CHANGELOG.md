@@ -20,21 +20,38 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 - **Options that had no effect are refused.** These used to be ignored, and now fail with the reason:
   - `monitor create` and `monitor update`: `--url` on synthetic tests and heartbeats, `--timeout` on heartbeats, `--test-id` on other types than synthetic tests, `--method` on types other than HTTP and website, `--body` with a method that sends no body, and an empty `--prompt`.
   - `maintenance create` and `maintenance update`: `--days`, `--day` and `--until` when they do not fit the `--repeat` value. `maintenance update` without `--repeat` uses the saved one.
-- **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` at least 1 minute, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
+- **Values are checked before anything is sent.** `maintenance --duration` takes 5 minutes to 7 days, `maintenance extend --by` 1 minute to 7 days, `test status --idle-timeout` at least 10 seconds, and the times of `deployments record` and `deployments list` must be ISO 8601, in local time when they have no time zone. `test create` and `test update` refuse an empty script, and `discover` a `--root` that is not a folder.
 - **Clearer errors.** A failed request starts with the server's reason, lists the fields it rejected and suggests a next step where there is one. The JSON output is unchanged.
 - **`diff` and `deploy` list what is not in your config.** Resources that exist only in the project were left out of the plan, which could read "Everything is in sync". They are still kept unless you use `--delete`.
+- **Configs without a full `tests` section.** Test files in the default `_supercheck_/` folders are now found by every command, also when the config sets only `playwright` or only `k6`. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests. Run `supercheck diff` before your first deploy: old local files can replace newer scripts in the project.
 
 ### Fixed
 
+- **Job schedules that never run.** `validate`, `diff` and `deploy` now refuse a `cronSchedule` for a day that does not exist, such as `0 0 31 4 *`. The server refuses it too.
+- **Local Playwright runs in folders with special characters.** `test run` and `job run --local` find the tests when the folder name contains characters such as `(`, `[` or `+`, and with Windows paths. They used to stop with "No tests found".
+- **Windows line endings.** `diff` and `deploy` no longer list a test as changed only because its file has Windows line endings.
+- **`maintenance create --until none`.** It is accepted and means no end date, as in `maintenance update`. It was sent as a date and refused. An empty `--until` is now refused, instead of repeating with no end date.
 - **Testing a channel before saving it.** `notification test --type <type> --payload <json>` no longer fails with an invalid ID error.
 - **Uptime in `dashboard`.** Uptime is shown as a number instead of a date in 1970.
 - **Credentials in test scripts.** `test get --include-script`, `test create` and `test update` with `--json` mask credentials in URL query strings, as the table output already did.
 - **Color-only tag updates.** `tag update --color` no longer undoes a rename made at the same time. Servers up to 1.8 still need the name, so the CLI sends the current one there, as before.
 - **Monitor locations after `pull`.** `deploy` no longer switches off a monitor's selected locations when the config came from `pull`, and `diff` no longer lists them as changed when the config sets the defaults. If a deploy has already switched them off, deploy again with a config that still lists the locations.
+- **Synthetic monitors after `pull`.** `deploy` can link a pulled synthetic monitor to another test. Before, `diff` kept listing its `target` as changed after every deploy.
 - **Rate limit reasons.** When the server refuses a request with `429`, the CLI shows the reason it gave. With `--json` it is in `details`.
 - **Skipped file variables.** `pull --json` and `pull --dry-run --json` list file variables in `skippedResources`.
 - **`logout --json`.** The output has a `note` when the key was not revoked and may still be valid, as the text output already said.
 - **Rejected trigger keys.** `job trigger` now points to `SUPERCHECK_TRIGGER_KEY` when the trigger key is rejected, instead of asking you to sign in again.
+- **Long AI answers.** `sre ask` and other AI commands no longer time out while the AI is still thinking. An answer that reached its length limit is printed with a note.
+- **Unknown incidents in `sre ask`.** The command now names an incident it cannot find.
+- **Empty `@title` lines.** A test file with an empty `// @title` is named after the file. Before, it took the next line of the script as its title and ignored the annotations below.
+- **Unknown IDs in `analytics`.** `--job`, `--left-run` and `--right-run` report a job or run that does not exist as not found and exit with code `4`, instead of showing zeros. A job of the other type points to the right command.
+- **Warnings in `pull --json`.** The result and the `--dry-run` preview have a `warnings` list, for example for a monitor whose credentials were redacted and must be restored before you deploy. Only the text output showed them.
+- **Secret values that are not deployed.** `diff` and `deploy` now name the secret variables whose value in your config or environment they did not compare or send, and list them in `secretsNotCompared` with `--json`. This was skipped without a message. Another change to such a variable, for example its description, no longer overwrites the stored value. To rotate a secret, use `supercheck var set <key> --secret --value-stdin`.
+- **Renamed test files.** A test file that you rename or move keeps its test when its title is unchanged. Before, every deploy stopped with `UNMANAGED_RESOURCE` until the test's ID was in the file name.
+- **Fewer half-applied deploys.** `diff`, `deploy --dry-run` and `deploy` now check every new or changed resource first, list the problems they find and exit with code `3` before anything is written. This covers monitor and job settings, cron schedules, locations, notification providers, requirement tags, and references to unknown providers or tests. A resource that already exists under the same name now stops `diff` too. The server can still refuse a change for a reason the CLI does not check, and the changes made before it stay.
+- **New jobs with alerts on.** `deploy` turns on `alertOnFailure` for a new job when the config omits it, as the dashboard does. Before, a job from `pull` could not be created again because the server refused it.
+- **`validate` and `config validate` check jobs and notification providers.** A bad cron schedule, a test that is listed twice or has the wrong type, and a webhook URL without `https://` are errors on a new resource and warnings on one that is deployed already, which has an `id` or is in the state file. New monitors are also checked for a timeout over 300 seconds, a port check without a `protocol`, and alerts without an alert type. Monitor rules that were stricter than the server's are relaxed.
+- **Test files on Windows.** `deploy`, `diff` and the other commands find your test files on Windows. Before, `deploy` left them out and `deploy --delete` planned to remove all remote tests.
 
 ## [0.9.0] - 2026-12-19
 

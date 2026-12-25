@@ -14,6 +14,20 @@ describe("new relic provider", () => {
     expect(() => assertReadOnlyNrql("FROM Log SELECT message")).not.toThrow();
   });
 
+  it.each([
+    "SELECT message FROM Log -- newest first",
+    "SELECT message FROM Log // newest first",
+    "SELECT message FROM Log /* newest first",
+    "SELECT message FROM Log SINCE/**/90 days ago",
+    String.raw`SELECT message FROM Log WHERE a = 'x\'y' -- 'hidden'`,
+  ])("rejects comments, which could cut off the window and limit: %s", (query) => {
+    expect(() => prepareNrql(query, WINDOW, 10)).toThrow(/comments/);
+  });
+
+  it("allows comment characters inside quoted values", () => {
+    expect(() => assertReadOnlyNrql("SELECT count(*) FROM Log WHERE url LIKE 'https://a.example/%' AND flag = \"--force\"")).not.toThrow();
+  });
+
   it("replaces user SINCE/UNTIL with the investigation window and adds a limit", () => {
     const nrql = prepareNrql("SELECT count(*) FROM Transaction SINCE 3 days ago UNTIL now", WINDOW, 10);
     expect(nrql).toBe("SELECT count(*) FROM Transaction LIMIT 10 SINCE '2026-10-27T11:00:00+0000' UNTIL '2026-10-27T12:00:00+0000'");
@@ -88,5 +102,43 @@ describe("new relic provider", () => {
     await expect(validateNewRelic(makeContext(mockHttp([{}]).http, { accountId: "1" }))).rejects.toThrow(/User API key/);
     await expect(validateNewRelic(makeContext(mockHttp([{ json: { data: { actor: { account: null } } } }]).http, cred))).rejects.toThrow(/cannot read/);
     await expect(validateNewRelic(makeContext(mockHttp([{ json: { data: { actor: { account: { name: "A" } } } } }]).http, cred))).resolves.toBeUndefined();
+  });
+});
+
+describe("new relic time series", () => {
+  const start = WINDOW.start.getTime() / 1000;
+  const buckets = (row: (i: number) => Record<string, unknown>) =>
+    Array.from({ length: 60 }, (_, i) => ({ beginTimeSeconds: start + i * 60, endTimeSeconds: start + (i + 1) * 60, ...row(i) }));
+  const search = async (results: unknown[], maxRows = 25) =>
+    searchNewRelic(makeContext(mockHttp([ok(results)]).http, cred), params("SELECT count(*) FROM TransactionError TIMESERIES", { maxRows }));
+
+  it("summarizes all buckets, so a spike at the end is not cut off", async () => {
+    const result = await search(buckets((i) => ({ count: i >= 50 ? 900 : 0 })));
+    expect(result.truncated).toBe(false);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]).toMatchObject({ evidenceType: "metric", observedAt: "2026-10-27T11:59:00.000Z", title: "New Relic series: count" });
+    expect(result.records[0].summary).toBe("60 time buckets; last=900 min=0 max=900 (at 2026-10-27T11:50:00.000Z) avg=150");
+  });
+
+  it("keeps every facet and every value as its own series", async () => {
+    const rows = ["/", "/pay"].flatMap((facet) => buckets(() => ({ facet, name: facet, count: facet.length, "percentile.duration": { "95": 1.5 }, "average.duration": null })));
+    const result = await search(rows, 3);
+    expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=/, name=/)", "New Relic series: percentile.duration.95 (facet=/, name=/)", "New Relic series: count (facet=/pay, name=/pay)"]);
+    expect(new Set(result.records.map((r) => JSON.stringify(r.hashInput))).size).toBe(3);
+    expect(result.truncated).toBe(true);
+  });
+
+  it("returns the rows when the values are not numbers", async () => {
+    const version = await search(buckets((i) => ({ "latest.appVersion": i < 30 ? "1.4.0" : "1.5.0" })), 5);
+    expect(version.records).toHaveLength(5);
+    expect(version.records[0].summary).toContain("latest.appVersion=1.4.0");
+    expect(version.truncated).toBe(true);
+    const hosts = await search(buckets(() => ({ "uniques.host": ["web-1", "web-2"] })).slice(0, 3));
+    expect(hosts.records.map((r) => r.rawContent)).toEqual(Array(3).fill(expect.stringContaining('"web-2"')));
+  });
+
+  it("keeps facets with a numeric name apart", async () => {
+    const result = await search([200, 500].flatMap((facet) => buckets(() => ({ facet, count: facet === 500 ? 7 : 90 }))));
+    expect(result.records.map((r) => r.title)).toEqual(["New Relic series: count (facet=200)", "New Relic series: count (facet=500)"]);
   });
 });

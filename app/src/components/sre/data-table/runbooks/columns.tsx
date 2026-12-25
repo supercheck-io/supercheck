@@ -164,7 +164,7 @@ export const columns: ColumnDef<SreDiagnosticQueryListItem>[] = [
             <DropdownMenuItem
               onClick={() => meta?.onDelete?.(query)}
               disabled={meta?.isDisabling || query.status === "disabled"}
-              className="text-destructive focus:text-destructive"
+              variant="destructive"
             >
               Disable
             </DropdownMenuItem>

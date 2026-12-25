@@ -50,7 +50,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const parsedId = idSchema.transform((id) => id.toLowerCase()).safeParse((await params).id);
     if (!parsedId.success) return NextResponse.json({ error: "Invalid incident ID" }, { status: 400 });
-    const read = await readJsonBody(request, 64 * 1024);
+    // Six sections of 4000 characters: up to 72 KB of UTF-8, more when the client escapes them.
+    const read = await readJsonBody(request, 256 * 1024);
     if (read instanceof NextResponse) return read;
     const parsedBody = putSchema.safeParse(read.body);
     if (!parsedBody.success) return NextResponse.json({ error: "Sections are required. Sections must use the known section names, each 4000 characters or fewer, and expectedUpdatedAt must be an ISO timestamp or null" }, { status: 400 });

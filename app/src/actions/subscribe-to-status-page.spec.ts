@@ -46,6 +46,9 @@ jest.mock("@/lib/incident-notifications/webhook-verification", () => ({
   sendWebhookChallenge: jest.fn(async () => ({ verified: true })),
 }));
 
+const mockSubscriberLimit = jest.fn(async (): Promise<{ allowed: boolean; error?: string }> => ({ allowed: true }));
+jest.mock("@/lib/middleware/plan-enforcement", () => ({ checkSubscriberLimit: () => mockSubscriberLimit() }));
+
 import { eq, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { db } from "@/utils/db";
@@ -54,6 +57,7 @@ import { statusPageSubscribers } from "@/db/schema";
 import { deliverSlackText } from "@/lib/slack-delivery.service";
 import { renderStatusPageVerificationEmail } from "@/lib/email-renderer";
 import { subscribeToStatusPage } from "./subscribe-to-status-page";
+import { allowStatusPageSubscription } from "@/lib/status-page-subscription-rate-limit";
 import { sendWebhookChallenge } from "@/lib/incident-notifications/webhook-verification";
 
 const mockDb = db as jest.Mocked<typeof db>;
@@ -286,7 +290,7 @@ describe("subscribeToStatusPage", () => {
 
     it("still reports an active, healthy endpoint as already subscribed", async () => {
       existing({});
-      expect((await subscribe()).success).toBe(false);
+      expect(await subscribe()).toMatchObject({ success: false, code: "already_subscribed" });
       expect(set).not.toHaveBeenCalled();
     });
   });
@@ -344,9 +348,54 @@ describe("public subscribe hardening", () => {
   it("does not rotate the token of a pending email subscriber again within the cooldown", async () => {
     row({ mode: "email", email: "a@example.com", updatedAt: new Date() });
     claimedRows = []; // the atomic UPDATE ... WHERE updated_at < cutoff matched nothing
-    const result = await email();
-    expect(result).toMatchObject({ success: true, requiresVerification: true });
-    expect(result.message).toMatch(/sent recently/);
+    expect(await email()).toMatchObject({ success: true, requiresVerification: true });
+    expect(mockSendEmail).not.toHaveBeenCalled();
+  });
+
+  describe("what the reply gives away about an email address", () => {
+    const now = () => new Date();
+    const hourAgo = () => new Date(Date.now() - 60 * 60_000);
+    const states: Array<[string, () => void]> = [
+      ["new", () => {
+        (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
+        (mockDb.insert as jest.Mock).mockReturnValue({ values: () => ({ returning: async () => [{ id: "00000000-0000-4000-8000-000000000999" }] }) });
+        (mockDb.delete as jest.Mock).mockReturnValue({ where: async () => undefined });
+      }],
+      ["pending", () => row({ mode: "email", updatedAt: hourAgo() })],
+      ["pending and mailed a moment ago", () => { row({ mode: "email", updatedAt: now() }); claimedRows = []; }],
+      ["unsubscribed", () => row({ mode: "email", verifiedAt: hourAgo(), purgeAt: new Date(Date.now() + 86_400_000) })],
+      ["unsubscribed and just reactivated", () => { row({ mode: "email", purgeAt: new Date(Date.now() + 86_400_000) }); claimedRows = []; }],
+      ["confirmed", () => row({ mode: "email", verifiedAt: hourAgo() })],
+    ];
+    const reply = async (prepare: () => void) => {
+      claimedRows = [{ id: "x" }];
+      prepare();
+      return email();
+    };
+
+    it("is identical whether the address is new, pending or confirmed", async () => {
+      const replies = [];
+      for (const [, prepare] of states) replies.push(await reply(prepare));
+      expect(replies[0]).toMatchObject({ success: true, requiresVerification: true });
+      // Tells an existing subscriber how to change the selection, in every case.
+      expect(replies[0].message).toMatch(/already subscribed.*unsubscribe link in any update email, then subscribe again/i);
+      for (const other of replies) expect(other).toStrictEqual(replies[0]);
+    });
+
+    it("is identical on a page that is at its subscriber limit", async () => {
+      const page = await (mockDb.query.statusPages.findFirst as unknown as jest.Mock)();
+      (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({ ...page, organizationId: "org" });
+      (mockDb.select as jest.Mock).mockReturnValue({ from: () => ({ where: async () => [{ value: 1 }] }) });
+      mockSubscriberLimit.mockResolvedValue({ allowed: false, error: "Subscriber limit reached." });
+      try {
+        for (const [, prepare] of states) {
+          expect(await reply(prepare)).toStrictEqual({ success: false, code: "limit_reached", message: "Subscriber limit reached." });
+        }
+        expect(mockSendEmail).not.toHaveBeenCalled();
+      } finally {
+        mockSubscriberLimit.mockResolvedValue({ allowed: true });
+      }
+    });
   });
 
   it("resends the verification email once the cooldown has passed", async () => {
@@ -375,7 +424,7 @@ describe("public subscribe hardening", () => {
     (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(null);
     (mockDb.transaction as jest.Mock).mockRejectedValueOnce(new Error("A selected component no longer exists"));
     const result = await email();
-    expect(result).toEqual({ success: false, message: expect.stringMatching(/Reload the page/) });
+    expect(result).toEqual({ success: false, code: "selection_gone", message: expect.stringMatching(/Reload the page/) });
   });
 
   it("rejects a component deleted before the write, before any row is saved", async () => {
@@ -385,7 +434,7 @@ describe("public subscribe hardening", () => {
       statusPageId: pageId, subscriptionMode: "email", email: "a@example.com",
       subscribeToAllComponents: false, selectedComponentIds: ["00000000-0000-4000-8000-0000000000aa"], subscribeToAllIncidents: false,
     } as never);
-    expect(result).toEqual({ success: false, message: "A selected component is unavailable." });
+    expect(result).toEqual({ success: false, code: "selection_gone", message: "A selected component is unavailable." });
     expect(mockDb.insert).not.toHaveBeenCalled();
   });
 
@@ -402,6 +451,7 @@ describe("public subscribe hardening", () => {
 
     expect(result).toEqual({
       success: false,
+      code: "not_delivered",
       message: "Failed to send verification email. Please try again later or contact support.",
     });
     const deleted = (mockDb.delete as jest.Mock).mock.calls.at(-1)?.[0];
@@ -580,8 +630,44 @@ describe("public subscribe hardening", () => {
       statusPageId: pageId, email: "a@example.com", subscriptionMode: "email",
       subscribeToAllComponents: false, subscribeToAllIncidents: false, selectedComponentIds: [], selectedIncidentIds: ["00000000-0000-4000-8000-0000000000aa"],
     });
-    expect(result).toEqual({ success: false, message: "This incident is no longer available." });
+    expect(result).toEqual({ success: false, code: "selection_gone", message: "This incident is no longer available." });
     expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["too many requests", "rate_limited", () => jest.mocked(allowStatusPageSubscription).mockResolvedValueOnce(false), {}],
+    ["a page that is not published", "not_available", () => (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({ id: pageId, status: "draft" }), {}],
+    ["a channel that was turned off", "not_available", () => (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue({ id: pageId, status: "published", allowPageSubscribers: true, allowEmailSubscribers: false }), {}],
+    ["an empty selection", "nothing_selected", () => undefined, { subscribeToAllComponents: false }],
+    ["an invalid address", "invalid_address", () => undefined, { email: "nope" }],
+  ])("sends a stable code with the refusal for %s", async (_name, code, prepare, over) => {
+    prepare();
+    const result = await subscribeToStatusPage({ statusPageId: pageId, subscriptionMode: "email", email: "a@example.com", subscribeToAllComponents: true, subscribeToAllIncidents: false, ...over });
+    expect(result).toEqual({ success: false, code, message: expect.any(String) });
+  });
+
+  describe("a webhook or Slack subscription is refused with a stable code", () => {
+    const open = { id: pageId, status: "published", allowPageSubscribers: true, allowWebhookSubscribers: true, allowSlackSubscribers: true };
+    const webhook = "https://example.com/webhooks/status";
+    const slackUrl = "https://hooks.slack.com/services/T/B/x";
+    it.each([
+      ["the page is gone", "not_available", "webhook", webhook, null, undefined],
+      ["subscriptions are off", "not_available", "webhook", webhook, { ...open, allowPageSubscribers: false }, undefined],
+      ["webhooks are off", "not_available", "webhook", webhook, { ...open, allowWebhookSubscribers: false }, undefined],
+      ["Slack is off", "not_available", "slack", slackUrl, { ...open, allowSlackSubscribers: false }, undefined],
+      ["the webhook is on a private address", "invalid_address", "webhook", "https://10.0.0.1/hook", open, undefined],
+      ["the webhook is subscribed already", "already_subscribed", "webhook", webhook, open, { verifiedAt: new Date() }],
+      ["the limit is reached when a Slack channel comes back", "limit_reached", "slack", slackUrl, { ...open, organizationId: "org" }, { purgeAt: new Date(Date.now() + 86400000) }],
+    ] as const)("when %s", async (_name, code, subscriptionMode, endpoint, page, existing) => {
+      (mockDb.query.statusPages.findFirst as unknown as jest.Mock).mockResolvedValue(page);
+      (mockDb.query.statusPageSubscribers.findFirst as unknown as jest.Mock).mockResolvedValue(
+        existing && { id: "00000000-0000-4000-8000-000000000777", mode: subscriptionMode, endpoint, verifiedAt: null, purgeAt: null, quarantinedAt: null, ...existing },
+      );
+      if (code === "limit_reached") mockSubscriberLimit.mockResolvedValueOnce({ allowed: false });
+      const result = await subscribeToStatusPage({ statusPageId: pageId, subscriptionMode, endpoint, subscribeToAllComponents: true, subscribeToAllIncidents: false });
+      expect(result).toEqual({ success: false, code, message: expect.any(String) });
+      expect(mockDb.insert).not.toHaveBeenCalled();
+    });
   });
 
   describe("Slack channel verification", () => {

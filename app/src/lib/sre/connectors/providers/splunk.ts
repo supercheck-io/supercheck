@@ -8,9 +8,11 @@ import {
   requireEndpoint,
   requestJson,
   logRowLimit,
+  rowLimit,
   severityFromText,
   stringOf,
   summarizeFields,
+  timeSeriesResult,
   toIso,
   PROVIDER_MAX_RESPONSE_BYTES,
   bearerHeaders,
@@ -21,6 +23,7 @@ import {
 } from './provider-core';
 
 const PROVIDER = 'Splunk';
+const MAX_TIME_BUCKETS = 1000;
 
 // Commands that write, notify, run code or reach outside the search index.
 const BLOCKED_COMMANDS = [
@@ -29,7 +32,10 @@ const BLOCKED_COMMANDS = [
   'outputcsv',
   'outputtext',
   'collect',
+  // Aliases of collect.
   'summaryindex',
+  'sumindex',
+  'stash',
   'mcollect',
   'meventcollect',
   'tscollect',
@@ -89,11 +95,15 @@ export function splStatisticsError(query: string) {
 // earliest/latest inside the search would widen the window set on the job.
 const STRIP_TIME_MODIFIER =
   /\b(?:earliest|latest)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s)\]|]+)/gi;
+// Older modifiers do the same. Only literal values: an eval may use the same name for a field.
+const STRIP_LEGACY_TIME_MODIFIER =
+  /\b(?:(?:start|end)?(?:days|hours|minutes|months)ago|searchtimespan(?:days|hours|minutes|months)|(?:start|end)timeu?)\s*=\s*(?:"\d[^"]*"|\d[^\s)\]|]*)/gi;
 
 export function prepareSpl(query: string) {
   assertReadOnlySpl(query);
   const stripped = query
     .replace(STRIP_TIME_MODIFIER, ' ')
+    .replace(STRIP_LEGACY_TIME_MODIFIER, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return /^(?:search\b|\|)/i.test(stripped) ? stripped : `search ${stripped}`;
@@ -130,7 +140,9 @@ export async function searchSplunk(
     );
   }
   const search = prepareSpl(params.query);
-  const limit = logRowLimit(params);
+  // A timechart is summarized per column below, so it needs all its time buckets, not the first few.
+  const timechart = /\|\s*timechart\b/i.test(search);
+  const limit = timechart ? MAX_TIME_BUCKETS : logRowLimit(params);
   const body = new URLSearchParams({
     search: `${search} | head ${limit + 1}`,
     earliest_time: String(Math.floor(params.timeWindow.start.getTime() / 1000)),
@@ -177,7 +189,35 @@ export async function searchSplunk(
   }
 
   const endpoint = requireEndpoint(ctx, PROVIDER);
-  const records = rows.slice(0, limit).map((row): ProviderRecord => {
+  const sourceUri = `${endpoint}/services/search/jobs/export?search=${encodeURIComponent(search.slice(0, 200))}`;
+  const buckets = rows.map((row) => ({
+    at: Date.parse(stringOf(row._time) ?? ''),
+    labels: {},
+    values: Object.entries(row)
+      .filter(([name, value]) => !name.startsWith('_') && value !== '')
+      .map(([name, value]): [string, number] => [name, Number(value)]),
+  }));
+  // One row per time and numbers only; a long table or text values would be merged or lost as series.
+  if (
+    timechart &&
+    rows.length > 0 &&
+    new Set(buckets.map(({ at }) => at)).size === rows.length &&
+    buckets.every(
+      ({ at, values }) =>
+        !Number.isNaN(at) && values.every(([, value]) => !Number.isNaN(value)),
+    )
+  ) {
+    const series = timeSeriesResult('Splunk', buckets, rowLimit(params), {
+      tags: ['splunk'],
+      sourceUri,
+    });
+    return {
+      records: series.records,
+      truncated: series.truncated || rows.length > limit || response.truncated,
+    };
+  }
+  const shown = timechart ? logRowLimit(params) : limit;
+  const records = rows.slice(0, shown).map((row): ProviderRecord => {
     const raw = stringOf(row._raw, 4000);
     const title = (raw ?? summarizeFields(row, 6, 60)) || 'Splunk result';
     return {
@@ -201,7 +241,7 @@ export async function searchSplunk(
           })
           .filter((tag): tag is string => Boolean(tag)),
       ],
-      sourceUri: `${endpoint}/services/search/jobs/export?search=${encodeURIComponent(search.slice(0, 200))}`,
+      sourceUri,
       hashInput: row,
     };
   });

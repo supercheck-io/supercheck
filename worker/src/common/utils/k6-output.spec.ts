@@ -45,7 +45,6 @@ describe('pruneK6Output', () => {
 
     expect(await list()).toEqual([
       'console.log',
-      'metrics.json',
       'report/console.log',
       'report/index.html',
       'report/report.html',

@@ -96,7 +96,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           disabled={isCreating}
         />
         {errors.name && (
-          <p className="text-sm text-red-500">{errors.name.message}</p>
+          <p className="text-sm text-destructive">{errors.name.message}</p>
         )}
       </div>
 
@@ -117,7 +117,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           disabled={isCreating}
         />
         {errors.headline && (
-          <p className="text-sm text-red-500">{errors.headline.message}</p>
+          <p className="text-sm text-destructive">{errors.headline.message}</p>
         )}
       </div>
 
@@ -139,7 +139,7 @@ export function CreateStatusPageForm({ onSuccess, onCancel }: CreateStatusPageFo
           className="resize-none"
         />
         {errors.pageDescription && (
-          <p className="text-sm text-red-500">{errors.pageDescription.message}</p>
+          <p className="text-sm text-destructive">{errors.pageDescription.message}</p>
         )}
       </div>
 

@@ -13,9 +13,11 @@ import {
   sreServices,
   sreInvestigationToolCalls,
 } from "@/db/schema";
+import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { routeSreConnectorQuery } from "@/lib/private-agents/job-router";
 import { checkSreConnectorSearchRateLimit } from "@/lib/sre/sre-rate-limiter";
 import {
+  ConnectorCredentialUnreadableError,
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
   assertEndpointAllowedForExecution,
   boundedStageWindowMinutes,
@@ -27,6 +29,7 @@ import {
   parseStagedEvidenceToolName,
   PatternBudgetError,
   redactConnectorText,
+  redactStoredEvidence,
   renderDiagnosticQueryTemplate,
   resolveConnectorCredential,
   sanitizeConnectorEvidence,
@@ -521,7 +524,8 @@ export async function collectPrivateAgentEvidence(input: {
                 .set({ summary: item.summary, rawContentExcerpt: item.summary.slice(0, 4000) })
                 .where(eq(sreEvidenceItems.id, existing.id))
                 .returning();
-        persisted.push(refreshed);
+        // Rows from before redaction was added can still hold a secret.
+        persisted.push(redactStoredEvidence(refreshed));
         continue;
       }
 
@@ -547,7 +551,7 @@ export async function collectPrivateAgentEvidence(input: {
             connectorEvidenceId: item.id,
             source: input.connector.type,
           },
-          citationQuery: input.query,
+          citationQuery: redactConnectorText(input.query),
           citationResultHash: item.resultHash,
           observedAt: item.observedAtDate,
           createdAt: new Date(),
@@ -974,7 +978,7 @@ export async function searchIncidentLiveConnectorEvidence(
     });
 
     if (!route.routed) {
-      throw new Error(route.reason);
+      throw route.code === "private_agent_unhealthy" ? new PrivateAgentUnavailableError() : new Error(route.reason);
     }
 
     const policyDecisionHash = hashConnectorPayload({
@@ -1044,6 +1048,8 @@ export async function searchIncidentLiveConnectorEvidence(
       const queryRejected = isPrivateAgentQueryRejection(errorCode, connector.type);
       const errorMessage = errorCode === "connector_credential_expired"
         ? "Connector credential expired — re-authenticate the connector"
+        : errorCode === "connector_credential_unreadable"
+        ? new ConnectorCredentialUnreadableError().message
         : queryRejected
           ? `Private Agent query rejected: ${await privateAgentRejectionReason(errorCode ?? "", {
               organizationId: scope.organizationId,
@@ -1109,7 +1115,7 @@ export async function searchIncidentLiveConnectorEvidence(
         rawCount: parsePrivateAgentEvidenceSummaries(waitResult.job.resultSummary, Math.min(params.budget.maxRows, MAX_TOOL_ROWS)).length,
         truncated,
         persisted: Boolean(scope.incidentId),
-        message: `${scope.incidentId ? "Persisted" : "Returned"} ${persistedEvidence.length} connector evidence item(s)${windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""}`,
+        message: `${scope.incidentId ? "Persisted" : "Returned"} ${persistedEvidence.length} connector evidence item(s)${windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""}${incompleteResultNote(truncated, persistedEvidence.length, params.budget.maxRows)}`,
       };
     }
 
@@ -1228,11 +1234,7 @@ export async function searchIncidentLiveConnectorEvidence(
       persisted: Boolean(scope.incidentId),
       message: `${scope.incidentId ? "Persisted" : "Returned"} ${insertedEvidence.length} connector evidence item(s)${rawRows}${
         windowClamped ? ` (searched ${searchedWindow}; the connector's maximum window is ${requestedWindowMinutes} minutes)` : ""
-      }${
-        truncated || insertedEvidence.length >= Math.min(outputLimits.maxRows, input.maxRows, MAX_TOOL_ROWS)
-          ? ". This is a capped sample, not a complete list: it does not prove that other matching events are absent. Query for the specific signal (for example errors) explicitly."
-          : ""
-      }`,
+      }${incompleteResultNote(truncated, insertedEvidence.length, Math.min(outputLimits.maxRows, input.maxRows))}`,
     };
   } catch (error) {
     // A provider error can echo the credential back; scrub it before it is logged, stored or shown to the model.
@@ -1467,6 +1469,28 @@ export async function executeIncidentDiagnosticQuery(
   }
 }
 
+/** The agent usually comes back, so the connector stays usable in this run. */
+const AGENT_UNAVAILABLE_RESULT = {
+  executionMode: "error" as const,
+  queued: false,
+  evidence: [],
+  truncated: false,
+  error: true,
+  retryable: true,
+  message:
+    "This connector's Private Agent is not connected right now. Continue with other sources, then try this connector once more before reporting the gap.",
+};
+
+/** An empty or full result can be read as "nothing else matched"; say so when the search does not show that. */
+function incompleteResultNote(truncated: boolean, shown: number, maxRows: number): string {
+  if (truncated && shown === 0) {
+    return ". The source returned only part of its answer, so no rows here does not mean that nothing matched. Narrow the query or use a shorter time window.";
+  }
+  return truncated || shown >= Math.min(maxRows, MAX_TOOL_ROWS)
+    ? ". This is a capped sample, not a complete list: it does not prove that other matching events are absent. Query for the specific signal (for example errors) explicitly."
+    : "";
+}
+
 /** A failure reason safe to show the model and the trace: fixed text for network, SQL and body-parse errors. */
 function modelFacingFailureReason(error: unknown): string {
   if (!(error instanceof Error) || error instanceof DrizzleQueryError || error instanceof SyntaxError) return "";
@@ -1494,7 +1518,7 @@ export function createSreConnectorTools(scope: SreConnectorToolScope) {
     }),
     searchLiveConnectorEvidence: tool({
       description:
-        "Search one live read-only connector for the incident service or a selected project service. Staged log searches require an active investigation run; in chat, omit stage and use ordinary bounded queries. During an investigation, progress through statistics, sample, signatures, temporal_context, then correlation. Loki statistics require a LogQL metric function; Splunk statistics need a stats/timechart/top command and New Relic statistics an NRQL aggregation. Provider dialects: SPL (Splunk), NRQL (New Relic), KQL or metrics: (Azure Monitor), logs:/metrics: filters (Google Cloud), service:/trace: (Jaeger). Query-language rejections are retryable; fix the query. Incident-scoped results are persisted; general-chat results are temporary. Private Agent searches wait for a bounded server-authorized result; if queued is true, do not treat the pending search as evidence. For Kubernetes, never infer a label selector from a service name: use * with an explicit namespace until a returned pod or stored evidence verifies the label mapping. If a response has error=true, do not call the same connector again during this run; report the failure or use a different source.",
+        "Search one live read-only connector for the incident service or a selected project service. Staged log searches require an active investigation run; in chat, omit stage and use ordinary bounded queries. During an investigation, progress through statistics, sample, signatures, temporal_context, then correlation. Loki statistics require a LogQL metric function; Splunk statistics need a stats/timechart/top command and New Relic statistics an NRQL aggregation. Provider dialects: SPL (Splunk), NRQL (New Relic), KQL or metrics: (Azure Monitor), logs:/metrics: filters (Google Cloud), service:/trace: (Jaeger). Query-language rejections are retryable; fix the query. Incident-scoped results are persisted; general-chat results are temporary. Private Agent searches wait for a bounded server-authorized result; if queued is true, do not treat the pending search as evidence. For Kubernetes, never infer a label selector from a service name: use * with an explicit namespace until a returned pod or stored evidence verifies the label mapping. If a response has error=true and retryable=false, do not call the same connector again during this run; report the failure or use a different source.",
       inputSchema: connectorSearchInputSchema,
       execute: async (input) => {
         if (connectorFailureGuard.hasFailed(input.connectorId)) {
@@ -1526,6 +1550,7 @@ export function createSreConnectorTools(scope: SreConnectorToolScope) {
               message: `The connector rejected the query: ${redactConnectorText(error.message)}`,
             };
           }
+          if (error instanceof PrivateAgentUnavailableError) return AGENT_UNAVAILABLE_RESULT;
           connectorFailureGuard.markFailed(input.connectorId);
           // Network errors get their fixed description (no raw IPs or certificate names); SQL and body fragments are dropped.
           const reason = modelFacingFailureReason(error);
@@ -1571,6 +1596,7 @@ export function createSreConnectorTools(scope: SreConnectorToolScope) {
               message: error.message,
             };
           }
+          if (error instanceof PrivateAgentUnavailableError) return AGENT_UNAVAILABLE_RESULT;
           connectorFailureGuard.markFailed(input.connectorId);
           return {
             executionMode: "error" as const,

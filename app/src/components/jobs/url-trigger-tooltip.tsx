@@ -55,6 +55,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
       -H "Content-Type: application/json"`}</code>
                 </pre>
                 <Button
+                  aria-label="Copy cURL example"
                   variant="ghost"
                   size="sm"
                   className="absolute top-1 right-1 h-6 w-6 p-0"
@@ -82,6 +83,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
       -H "Content-Type: application/json"`}</code>
                 </pre>
                 <Button
+                  aria-label="Copy GitHub Actions example"
                   variant="ghost"
                   size="sm"
                   className="absolute top-1 right-1 h-6 w-6 p-0"
@@ -109,6 +111,7 @@ export function UrlTriggerTooltip({ jobId }: ApiDocsTooltipProps) {
 `}</code>
                 </pre>
                 <Button
+                  aria-label="Copy GitLab Pipeline example"
                   variant="ghost"
                   size="sm"
                   className="absolute top-1 right-1 h-6 w-6 p-0"

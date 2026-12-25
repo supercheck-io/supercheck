@@ -170,6 +170,18 @@ describe("Private Agent lifecycle hardening", () => {
     expect(new PgDialect().sqlToQuery(conditions[0]).sql).toMatch(/"status" <> \$/);
   });
 
+  it("rotate gives the jobs the old credential held back to the queue, except tool calls that may change data", async () => {
+    mockFindFirst.mockResolvedValue({ id, projectId: null, status: "connected", metadata: {} });
+    const { sets, conditions } = recordingTx([{ id, name: "a", status: "pending", lastHeartbeatAt: null }]);
+    expect((await rotatePrivateAgentToken({ id })).success).toBe(true);
+    expect(sets.at(-1)).toEqual({ status: "queued", leaseTokenHash: null, leaseExpiresAt: null, startedAt: null });
+    expect(new PgDialect().sqlToQuery(conditions.at(-1)!).params).toEqual([id, "leased", "running"]);
+    expect(sets.at(-2)).toMatchObject({ status: "failed", errorCode: "mcp_result_unknown" });
+    const failed = new PgDialect().sqlToQuery(conditions.at(-2)!);
+    expect(failed.params).toEqual([id, "leased", "running"]);
+    expect(failed.sql).toContain("'call_tool'");
+  });
+
   it("reports a stale unhealthy agent as disconnected but keeps pending agents pending", async () => {
     const base = { name: "a", version: "1", agentMode: "sre", supportsSreConnectors: true, region: null, networkLabel: null, lastError: null, projectId: null };
     mockRows = [

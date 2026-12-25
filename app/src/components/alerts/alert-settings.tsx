@@ -713,6 +713,7 @@ export function AlertSettings({
                       {providers.length > itemsPerPage && (
                         <div className="flex items-center justify-center space-x-2 mt-4">
                           <Button
+                            aria-label="Previous page"
                             variant="outline"
                             size="sm"
                             onClick={() =>
@@ -727,6 +728,7 @@ export function AlertSettings({
                             {Math.ceil(providers.length / itemsPerPage)}
                           </span>
                           <Button
+                            aria-label="Next page"
                             variant="outline"
                             size="sm"
                             onClick={() =>

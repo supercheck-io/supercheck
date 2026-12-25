@@ -116,7 +116,7 @@ describe('storeReportMetadata', () => {
   it('retries a transient failure and persists the passed status once', async () => {
     const { service, transaction, values, error } = setup([transient()]);
     const done = service.storeReportMetadata(metadata);
-    await jest.advanceTimersByTimeAsync(200);
+    await jest.advanceTimersByTimeAsync(250);
     await expect(done).resolves.toBeUndefined();
     expect(transaction).toHaveBeenCalledTimes(2);
     expect(values).toHaveBeenCalledTimes(1);
@@ -126,19 +126,29 @@ describe('storeReportMetadata', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('stops after 3 attempts, logs an error and does not throw', async () => {
-    const { service, transaction, values, error } = setup([
-      transient(),
-      transient(),
-      transient(),
-    ]);
+  it('keeps trying while the database is away for up to a minute', async () => {
+    const { service, values, error } = setup(
+      Array.from({ length: 12 }, transient),
+    );
     const done = service.storeReportMetadata(metadata);
-    await jest.advanceTimersByTimeAsync(200 + 400);
+    await jest.advanceTimersByTimeAsync(60_000);
     await expect(done).resolves.toBeUndefined();
-    expect(transaction).toHaveBeenCalledTimes(3);
+    expect(values).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('stops after a minute, logs an error and does not throw', async () => {
+    const { service, values, error } = setup(
+      Array.from({ length: 100 }, transient),
+    );
+    const done = service.storeReportMetadata(metadata);
+    await jest.advanceTimersByTimeAsync(61_000);
+    await expect(done).resolves.toBeUndefined();
     expect(values).not.toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('test/test-id after 3 attempt(s)'),
+      expect.stringContaining(
+        'Error storing report metadata for test/test-id:',
+      ),
       expect.anything(),
     );
   });
@@ -152,7 +162,7 @@ describe('storeReportMetadata', () => {
     ).resolves.toBeUndefined();
     expect(transaction).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('after 1 attempt(s)'),
+      expect.stringContaining('null value'),
       expect.anything(),
     );
   });

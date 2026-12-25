@@ -583,6 +583,9 @@ export function UploadDocumentDialog({
                                                 <Checkbox
                                                     checked={req.selected}
                                                     onCheckedChange={() => toggleRequirement(req.id)}
+                                                    // The row toggles too: without this a click on the box would toggle twice.
+                                                    onClick={(e) => e.stopPropagation()}
+                                                    aria-label={`Select ${req.title}`}
                                                     className="mt-0.5"
                                                 />
                                                 <div className="flex-1 min-w-0">

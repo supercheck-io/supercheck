@@ -27,6 +27,7 @@ jest.mock("@/lib/private-agents/job-router", () => ({
   })),
 }));
 
+import { PrivateAgentUnavailableError } from "@/lib/private-agents/agent-registry";
 import { joinPrivateAgentJob } from "@/lib/sre/private-agent-job-cancel";
 import { queueMcpPrivateAgentJob } from "./mcp-private-agent-job";
 
@@ -75,4 +76,13 @@ it("persists only the query-redacted MCP endpoint in job_spec", async () => {
   const stored = JSON.stringify(mockValues.mock.calls[0][0]);
   expect(stored).not.toContain("SECRET");
   expect(stored).toContain("https://mcp.example/mcp?…");
+});
+
+it("tells an agent that is offline for now apart from one that can never run the job", async () => {
+  const { routeSreConnectorQuery } = jest.requireMock("@/lib/private-agents/job-router") as { routeSreConnectorQuery: jest.Mock };
+  db.query.privateAgents.findFirst.mockResolvedValue({ id: "a" });
+  routeSreConnectorQuery.mockReturnValueOnce({ routed: false, code: "private_agent_unhealthy", reason: "not healthy" });
+  await expect(queueMcpPrivateAgentJob(input)).rejects.toBeInstanceOf(PrivateAgentUnavailableError);
+  routeSreConnectorQuery.mockReturnValueOnce({ routed: false, code: "private_agent_outdated", reason: "Upgrade it" });
+  await expect(queueMcpPrivateAgentJob(input)).rejects.toThrow("Upgrade it");
 });

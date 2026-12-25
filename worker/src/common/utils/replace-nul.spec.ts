@@ -17,4 +17,12 @@ describe('replaceNul', () => {
       missing: undefined,
     });
   });
+
+  it('replaces half of an emoji that a length limit cut, and keeps whole ones', () => {
+    const text = `${'x'.repeat(499)}😀`;
+    expect(replaceNul({ output: text.slice(0, 500), whole: '😀' })).toEqual({
+      output: `${'x'.repeat(499)}\uFFFD`,
+      whole: '😀',
+    });
+  });
 });

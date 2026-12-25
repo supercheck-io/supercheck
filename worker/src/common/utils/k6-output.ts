@@ -4,7 +4,6 @@ import * as path from 'path';
 /** The only files a k6 run uploads; the app reads nothing else from the output. */
 const K6_OUTPUT_ALLOWLIST = new Set([
   'summary.json',
-  'metrics.json',
   'console.log',
   'report/index.html',
   'report/report.html',

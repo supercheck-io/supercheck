@@ -35,8 +35,8 @@ describe("GET /api/sre/onboarding", () => {
     expect(status).toHaveBeenCalledWith(ctx);
   });
 
-  it("maps a failed result to 403", async () => {
+  it("reports a failed lookup as a server error, not as missing permission", async () => {
     status.mockResolvedValue({ success: false, error: "no" });
-    expect((await GET()).status).toBe(403);
+    expect((await GET()).status).toBe(500);
   });
 });

@@ -1,10 +1,18 @@
 /** @jest-environment node */
-jest.mock("@/utils/db", () => ({ db: {} }));
+const rows: Record<string, unknown[]> = {};
+jest.mock("@/utils/db", () => ({
+  db: {
+    select: (columns: object) => {
+      const found = () => ("orderPosition" in columns ? rows.links : rows.tests);
+      return { from: () => ({ where: () => Object.assign(Promise.resolve(found()), { orderBy: async () => found() }) }) };
+    },
+  },
+}));
 jest.mock("./variable-resolver", () => ({
   ...jest.requireActual("./variable-resolver"),
   resolveProjectVariables: jest.fn(),
 }));
-import { applyVariablesToTestScripts } from "./job-execution-utils";
+import { applyVariablesToTestScripts, prepareJobTestScripts } from "./job-execution-utils";
 import { VariableResolutionError } from "./variable-resolution-error";
 import { buildExecutionQueueErrorResponse, getSafeExecutionQueueErrorDetails } from "./execution-api-responses";
 import { resolveProjectVariables } from "./variable-resolver";
@@ -45,5 +53,27 @@ describe("applyVariablesToTestScripts", () => {
   it("ignores errors for variables no script references", async () => {
     resolved(["Failed to resolve variable 'OTHER_KEY': bad"]);
     await expect(applyVariablesToTestScripts(scripts, "p", "[x]")).resolves.toBeDefined();
+  });
+});
+
+describe("prepareJobTestScripts", () => {
+  beforeEach(() => {
+    jest.spyOn(console, "log").mockImplementation(() => undefined);
+    resolved();
+    rows.links = [{ testId: "t1", orderPosition: 0 }, { testId: "t2", orderPosition: 1 }];
+  });
+
+  it("keeps a test without a script, so the worker can report that it did not run", async () => {
+    rows.tests = [
+      { id: "t1", title: "Login", script: "test('x', () => {})", type: "browser" },
+      { id: "t2", title: "Empty", script: "", type: "browser" },
+    ];
+    const { testScripts } = await prepareJobTestScripts("job", "project", "run");
+    expect(testScripts.map(({ id, script }) => [id, script.trim()])).toEqual([["t1", "test('x', () => {})"], ["t2", ""]]);
+  });
+
+  it("refuses a job in which no test has a script", async () => {
+    rows.tests = [{ id: "t1", title: "Login", script: "", type: "browser" }, { id: "t2", title: "Empty", script: "", type: "browser" }];
+    await expect(prepareJobTestScripts("job", "project", "run")).rejects.toThrow("No valid test scripts found");
   });
 });

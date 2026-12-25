@@ -1555,6 +1555,41 @@ describe('PlaywrightExecutionProcessor', () => {
         },
       );
 
+      it.each([
+        ['test', 10_000, 'passed'],
+        ['job', 10_000, 'passed'],
+        ['job', 300_000, 'lost'],
+      ])(
+        'saves a %s result once the database is back after %i ms (%s)',
+        async (kind, outageMs, outcome) => {
+          jest.useFakeTimers();
+          try {
+            const { job, execute } = run(kind);
+            const back = Date.now() + outageMs;
+            const persist =
+              mockUsageTrackerService.completeRunWithUsage.getMockImplementation();
+            mockUsageTrackerService.completeRunWithUsage.mockImplementation(
+              async (...args: unknown[]) => {
+                if (Date.now() < back)
+                  throw Object.assign(new Error('connect ECONNREFUSED'), {
+                    code: 'ECONNREFUSED',
+                  });
+                return persist?.(...args);
+              },
+            );
+            const done = processor.process(job).catch((e: unknown) => e);
+            await jest.advanceTimersByTimeAsync(90_000);
+            const result = await done;
+            expect(execute).toHaveBeenCalledTimes(1);
+            if (outcome === 'passed')
+              expect(result).toMatchObject({ success: true });
+            else expect(result).toBeInstanceOf(ResultNotPersistedError);
+          } finally {
+            jest.useRealTimers();
+          }
+        },
+      );
+
       it.each(['test', 'job'])(
         'throws UnrecoverableError without re-running when %s saves keep failing',
         async (kind) => {

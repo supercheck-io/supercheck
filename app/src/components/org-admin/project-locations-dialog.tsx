@@ -23,6 +23,7 @@ import {
   getProjectLocationRestrictions,
   setProjectLocationRestrictions,
 } from "@/actions/project-locations";
+import { unreachable } from "@/lib/unreachable-action";
 
 interface ProjectLocationsDialogProps {
   open: boolean;
@@ -57,7 +58,7 @@ export function ProjectLocationsDialog({
     }
 
     (async () => {
-      const result = await getProjectLocationRestrictions(projectId);
+      const result = await getProjectLocationRestrictions(projectId).catch(unreachable);
       if (result.success && result.data) {
         setSelectedIds(new Set(result.data.map((r) => r.locationId)));
         setRestrictionEntries(result.data);
@@ -145,7 +146,7 @@ export function ProjectLocationsDialog({
       const result = await setProjectLocationRestrictions(
         projectId,
         idsToSave
-      );
+      ).catch(() => ({ success: false as const, error: unreachable().message }));
       if (result.success) {
         invalidateAll();
         toast.success("Location restrictions updated");

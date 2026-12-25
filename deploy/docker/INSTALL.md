@@ -12,7 +12,7 @@ sudo bash install.sh --version 1.8.1 --local --yes                              
 sudo bash install.sh --version 1.8.1 --domain app.example.com --email admin@example.com --yes   # public HTTPS
 ```
 
-Use `--dry-run` first to see the plan. Exit codes: 0 installed and healthy, 1 failed (log: `/var/log/supercheck/install.log`), 2 bad usage, 3 installed but the health check reports a problem, 130 interrupted (re-run the same command to resume). Re-running is safe: it keeps `.env` and skips finished steps.
+Use `--dry-run` first to see the plan. Exit codes: 0 installed and healthy, 1 failed (log: `/var/log/supercheck/install.log`), 2 bad usage, 3 installed but a final check reports a problem (the output says what to do), 130 interrupted (re-run the same command to resume). Re-running is safe: it keeps `.env` and skips finished steps.
 
 ## Manual installation
 
@@ -111,7 +111,13 @@ sudo docker compose ps
 curl --fail --silent --show-error https://app.example.com/api/health
 ```
 
-The app and worker must be healthy. Open the configured app URL, create an account, and run a test. Report the app URL, service health, and whether a test completed. If signup or a test was not performed, report that verification as pending.
+The app and worker must be healthy. Then check that the worker can start tests:
+
+```bash
+sudo bash setup-k3s.sh --check-worker
+```
+
+If a firewall such as `ufw` blocks the worker, this prints the rule to add. Open the configured app URL, create an account, and run a test. Report the app URL, service health, and whether a test completed. If signup or a test was not performed, report that verification as pending.
 
 If startup fails, inspect `sudo docker compose logs --tail=100 app worker` with the configured profiles. Fix the reported cause before retrying; do not reset data.
 

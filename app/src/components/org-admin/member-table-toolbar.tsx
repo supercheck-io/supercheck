@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { DataTableViewOptions } from "@/components/tests/data-table-view-options";
 import { DataTableFacetedFilter } from "@/components/tests/data-table-faceted-filter";
 
+import { formatRoleLabel } from "./member-columns";
 import { memberRoles, memberStatuses } from "./member-data";
 
 interface MemberTableToolbarProps<TData> {
@@ -53,7 +54,7 @@ export function MemberTableToolbar<TData>({
       .filter(roleValue => roleValue != null)
       .map(roleValue => ({
         value: roleValue as string,
-        label: (roleValue as string).charAt(0).toUpperCase() + (roleValue as string).slice(1),
+        label: formatRoleLabel(roleValue as string),
         icon: getRoleIcon(roleValue as string),
         color: getRoleColor(roleValue as string),
       })) : 

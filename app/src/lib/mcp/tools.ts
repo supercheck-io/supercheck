@@ -154,6 +154,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
       ...extra,
     );
 
+  // Arguments are strict: a misspelled filter or field would otherwise be dropped and the call would look successful.
   function tool<S extends z.ZodRawShape>(
     name: string,
     description: string,
@@ -163,7 +164,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   ) {
     server.registerTool(
       name,
-      { title: toolTitle(name), description, inputSchema: shape, outputSchema: MCP_OUTPUT_SCHEMAS[name], annotations: { ...ANNOTATIONS, title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE) },
+      { title: toolTitle(name), description, inputSchema: z.strictObject(shape), outputSchema: MCP_OUTPUT_SCHEMAS[name], annotations: { ...ANNOTATIONS, title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE) },
       (async (args: z.output<z.ZodObject<S>>) => {
         const started = Date.now();
         let success = true;
@@ -198,7 +199,7 @@ export function registerMcpTools(server: McpServer, ctx: McpCallContext): void {
   const gatedTool: ToolRegistrar = (name, description, gate, shape, run) => {
     server.registerTool(
       name,
-      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: shape, outputSchema: MCP_OUTPUT_SCHEMAS[name], annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE, gate.scope) },
+      { title: toolTitle(name), description: `${description} Needs the ${gate.scope} scope; without it the call returns scope_required.`, inputSchema: z.strictObject(shape), outputSchema: MCP_OUTPUT_SCHEMAS[name], annotations: { ...WRITE_ANNOTATIONS, ...(gate.destructive && { destructiveHint: true }), ...(gate.openWorld && { openWorldHint: true }), title: toolTitle(name) }, _meta: securitySchemes(MCP_READ_SCOPE, gate.scope) },
       (async (args: never) => {
         const started = Date.now();
         let success = true;

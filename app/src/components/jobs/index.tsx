@@ -593,6 +593,7 @@ export default function Jobs() {
 
                             </pre>
                             <Button
+                              aria-label="Copy command"
                               size="sm"
                               variant="ghost"
                               className="absolute top-2 right-2"

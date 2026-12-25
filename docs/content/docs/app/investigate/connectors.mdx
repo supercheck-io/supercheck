@@ -114,7 +114,7 @@ Connect a [Model Context Protocol](https://modelcontextprotocol.io) server insid
 Add a connector of type **MCP** with the server's endpoint URL, such as `https://mcp.internal.example.com/mcp`, and the Private Agent that can reach it. An optional credential is sent as `Authorization: Bearer <value>`, or as a custom header if you set a header name.
 </Step>
 <Step>
-Open **Manage MCP tools** from the connector menu and select **Discover tools**. The Private Agent lists the server's tools and their input schemas.
+Open **Manage MCP tools** from the connector menu and select **Discover tools**. The Private Agent lists up to 50 of the server's tools with their input schemas. If the server offers more, the dialog says so.
 </Step>
 <Step>
 Tick the tools investigations may call and save. Nothing is callable until allowlisted. You can fix arguments, such as a namespace, to a constant the AI cannot override.
@@ -161,6 +161,7 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 |---|---|
 | **GitLab** | `project:acme/checkout deploy` |
 | **PagerDuty** | `status:triggered service:checkout` |
+| **Datadog** | Event tags, such as `service:checkout env:prod`, `-env:dev` to leave a tag out, or `source:alert` for monitor alerts. `OR` and `NOT` are not supported. `*` returns every event |
 | **Prometheus** | PromQL, such as `sum(rate(http_requests_total{status=~"5.."}[5m]))` |
 | **Loki** | LogQL with a stream selector, such as `{service="checkout"} \|= "error"` |
 | **Kubernetes** | `*` or a verified label selector, with an explicit namespace |
@@ -170,11 +171,13 @@ The Notion endpoint is validated (a valid URL with no query string or fragment) 
 | **Google Cloud** | `logs: severity>=ERROR AND resource.labels.service_name="checkout"` or `metrics: metric.type="run.googleapis.com/request_count"` |
 | **Azure Monitor** | KQL, such as `AppExceptions \| summarize count() by ProblemId`, or `metrics: resource=<resource ID> names="Http5xx" agg=Total` |
 
-Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the connector's row, size and time limits, and truncation is marked.
+Most searches use the investigation time window. Exceptions: Jira JQL, Confluence, Notion and Kubernetes (current pods and events). Omit `SINCE`/`UNTIL` in NRQL and `earliest`/`latest` in SPL, since they are replaced. Results are capped by the connector's row, size and time limits, and truncation is marked. So is an answer that the source could only give in part, for example while one of its servers is down.
+
+Statistics over time (Prometheus, Loki, New Relic `TIMESERIES` and Splunk `timechart`) return one result per series, with its last, lowest, highest and average value in the window.
 
 Queries are read-only. Rejected: Splunk commands that write, notify, run scripts or fan out (`delete`, `outputlookup`, `collect`, `sendemail`, `rest`, `map`, and similar), NRQL that isn't a single `SELECT`/`FROM`/`SHOW`, and Azure KQL control commands starting with `.`.
 
-Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only.
+Kubernetes searches need a namespace. Grant the service account read-only access to those namespaces only. Pod annotations are left out of the evidence, because they can contain secrets.
 
 </Accordion>
 <Accordion title="How log evidence is grouped" id="log-grouping">
@@ -186,7 +189,7 @@ Log searches fetch more lines than they keep and group repeats, so one repeated 
 - **One evidence item per group:** the newest line, with its own link and citation. The summary starts with the count and first and last seen (UTC), such as `×90 · first 10:02:11 · last 10:14:55 UTC`.
 - **Order:** errors, then warnings, then others. Within a level, most repeated first, then lines seen once, then other repeats. The row limit applies after grouping.
 - **Secrets** are redacted from every kept line.
-- **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated.
+- **Trace:** shows both counts, such as `Returned 4 evidence item(s) from 93 raw row(s)`. A search that filled its fetch size is marked truncated. Other searches are marked when there may be more results than the row limit shows.
 - **JSON lines** may differ in other fields such as the request path. The group then shows the oldest line and adds `other fields may differ`.
 - **Retry:** a response over the size limit is retried once at the row limit.
 - Private Agent searches are grouped too, without over-fetching: the agent returns only the row limit.

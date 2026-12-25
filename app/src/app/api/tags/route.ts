@@ -1,3 +1,4 @@
+import { logAuditEvent } from "@/lib/audit-logger";
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { tags } from '@/db/schema';
@@ -131,6 +132,15 @@ export async function POST(request: NextRequest) {
     if (outcome.status === 400) {
       return NextResponse.json({ error: 'Maximum of 50 tags allowed per project' }, { status: 400 });
     }
+    await logAuditEvent({
+      userId: context.userId,
+      organizationId: context.organizationId,
+      action: 'tag_created',
+      resource: 'tag',
+      resourceId: outcome.newTag.id,
+      metadata: { tagName: outcome.newTag.name, projectId: context.project.id, projectName: context.project.name },
+      success: true,
+    });
     return NextResponse.json(outcome.newTag, { status: 201 });
   } catch (error) {
     if (isAuthError(error)) {

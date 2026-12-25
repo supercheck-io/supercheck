@@ -297,7 +297,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
   );
 
   const refresh = async () => {
-    const result = await getSreServiceDetail({ id: detail.service.id });
+    const result = await getSreServiceDetail({ id: detail.service.id }).catch(() => ({ success: false as const, error: "Could not refresh the service. Reload the page." }));
     if (!result.success) {
       toast.error(result.error);
       return false;
@@ -319,7 +319,7 @@ export function ServiceDetailView({ initialDetail, initialTab = "context" }: Ser
     onSuccess?: () => void,
   ) => {
     startTransition(async () => {
-      const result = await operation();
+      const result = await operation().catch(() => ({ success: false, error: "Could not save the change. Try again.", message: undefined }));
       if (!result.success) {
         toast.error(result.error ?? "Action failed");
         return;

@@ -3,7 +3,7 @@ import { createJiti } from 'jiti'
 import { deepmergeCustom } from 'deepmerge-ts'
 import { existsSync } from 'node:fs'
 import { resolve, dirname, basename } from 'node:path'
-import { supercheckConfigSchema, unknownAlertConfigKeys, type SupercheckConfig } from './schema.js'
+import { DEFAULT_TEST_MATCH, supercheckConfigSchema, unknownAlertConfigKeys, type SupercheckConfig } from './schema.js'
 import { logger } from '../utils/logger.js'
 import { CONFIG_FILES, LOCAL_CONFIG_FILES } from './config-files.js'
 import { CLIError, ConfigNotFoundError, ConfigurationError, ExitCode } from '../utils/errors.js'
@@ -158,7 +158,7 @@ export async function loadConfig(options: LoadConfigOptions = {}): Promise<LoadC
 
   const configPath = resolveConfigPath(cwd, options.configPath)
   if (!configPath) {
-    if (options.offline && options.allowMissing) return { config: { schemaVersion: '1.0', project: { organization: 'local', project: 'local' }, tests: { playwright: { testMatch: '_supercheck_/playwright/**/*.pw.ts', browser: 'chromium' }, k6: { testMatch: '_supercheck_/k6/**/*.k6.ts' } } }, configPath: null }
+    if (options.offline && options.allowMissing) return { config: { schemaVersion: '1.0', project: { organization: 'local', project: 'local' }, tests: { playwright: { testMatch: DEFAULT_TEST_MATCH.playwright, browser: 'chromium' }, k6: { testMatch: DEFAULT_TEST_MATCH.k6 } } }, configPath: null }
     throw new ConfigNotFoundError()
   }
 

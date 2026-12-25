@@ -7,6 +7,7 @@ import {
   dispatchMonitorWarning,
   type WarningSender,
 } from './monitor-warning-dispatch';
+import { notSuperseded } from './superseded-result';
 
 const logger = new Logger('AgentRunWarning');
 
@@ -56,6 +57,7 @@ async function warnLocation(
         and(
           eq(schema.monitorResults.monitorId, monitorId),
           eq(schema.monitorResults.location, failed.location),
+          notSuperseded,
         ),
       )
       .orderBy(desc(schema.monitorResults.checkedAt))

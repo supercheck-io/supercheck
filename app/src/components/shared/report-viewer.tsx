@@ -639,6 +639,7 @@ export function ReportViewer({
           !hideFullscreenButton && (
             <div className="absolute top-2 right-2 z-10">
               <Button
+                aria-label="Open report in full screen"
                 size="sm"
                 className="cursor-pointer flex items-center gap-1 bg-secondary hover:bg-secondary/90"
                 onClick={() => setShowFullscreen(true)}
@@ -832,6 +833,7 @@ export function ReportViewer({
                 )}
               </div>
               <Button
+                aria-label="Close full screen"
                 className="cursor-pointer bg-secondary hover:bg-secondary/90"
                 size="sm"
                 onClick={() => setShowFullscreen(false)}

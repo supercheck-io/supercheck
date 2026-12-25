@@ -202,6 +202,7 @@ export async function completeSreIncidentTriage(
         incidentId: incident.id,
       }),
       budget: { maxSteps: 4, maxOutputTokens: 1200, timeoutMs: 45_000 },
+      finalStepWithoutTools: true,
     });
 
     const completed = await db.transaction(async (tx) => {

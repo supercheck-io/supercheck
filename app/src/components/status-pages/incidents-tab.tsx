@@ -11,6 +11,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table";
 import {
@@ -301,8 +302,8 @@ export function IncidentsTab({
   if (loading) {
     return (
       <Card>
-        <CardHeader className="flex flex-row items-start justify-between pb-4">
-          <div className="space-y-1">
+        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-4">
+          <div className="min-w-48 flex-1 space-y-1">
             <div className="flex items-center gap-2">
               <OctagonAlert className="h-5 w-5 text-muted-foreground" />
               <CardTitle className="text-lg">Status updates</CardTitle>
@@ -331,16 +332,14 @@ export function IncidentsTab({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                <TableRow>
-                  <TableCell colSpan={7} className="h-24 text-center">
-                    <div className="flex justify-center items-center space-x-2">
-                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                      <span className="text-muted-foreground">
-                        Loading data...
-                      </span>
-                    </div>
-                  </TableCell>
-                </TableRow>
+                <TableMessageRow colSpan={7}>
+                  <div className="flex justify-center items-center space-x-2">
+                    <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    <span className="text-muted-foreground">
+                      Loading data...
+                    </span>
+                  </div>
+                </TableMessageRow>
               </TableBody>
             </Table>
           </div>
@@ -351,8 +350,8 @@ export function IncidentsTab({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-start justify-between pb-4">
-        <div className="space-y-1">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-4">
+        <div className="min-w-48 flex-1 space-y-1">
           <div className="flex items-center gap-2">
             <OctagonAlert className="h-5 w-5 text-muted-foreground" />
             <CardTitle className="text-lg">Status updates</CardTitle>
@@ -620,11 +619,11 @@ export function IncidentsTab({
 
             {/* Pagination Controls */}
             {incidents.length > 0 && (
-              <div className="flex items-center justify-between mt-4 px-2">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-y-2 px-2">
                 <div className="flex-1 text-sm text-muted-foreground">
                   Total {sortedIncidents.length} incidents
                 </div>
-                <div className="flex items-center space-x-6 lg:space-x-8">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 lg:gap-x-8">
                   <div className="flex items-center space-x-2">
                     <p className="text-sm">Rows per page</p>
                     <Select

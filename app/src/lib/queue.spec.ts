@@ -175,6 +175,21 @@ describe("queue location refresh", () => {
     Reflect.deleteProperty(globalThis, "__SUPERCHECK_QUEUE_SINGLETON__");
   });
 
+  it("confirms capacity drift found at startup within seconds, then every 5 minutes", async () => {
+    const { reconcileCapacityCounters } = await import("./capacity-manager");
+    await queueModule.getQueues();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(reconcileCapacityCounters).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(reconcileCapacityCounters).toHaveBeenCalledTimes(2);
+    // Workers may still be starting: only the regular passes may fail runs for having no worker.
+    expect((reconcileCapacityCounters as jest.Mock).mock.calls.map(([, autoCorrect, sweepUnserved]) => [autoCorrect, sweepUnserved])).toEqual([[true, true], [true, false]]);
+    await jest.advanceTimersByTimeAsync(4 * 60_000);
+    expect(reconcileCapacityCounters).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(reconcileCapacityCounters).toHaveBeenCalledTimes(3);
+  });
+
   it.each(["addTestToQueue", "addJobToQueue", "addK6TestToQueue", "addK6JobToQueue"] as const)("%s queues a trial run whose allowance is only held by in-flight runs", async (producer) => {
     reserveSlot.mockResolvedValue(2);
     getExecutionPolicy.mockResolvedValue({ tier: "trial", priority: 1, runningCapacity: 1, queuedCapacity: 5 });

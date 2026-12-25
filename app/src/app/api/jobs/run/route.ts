@@ -239,7 +239,6 @@ export async function POST(request: NextRequest) {
       .orderBy(jobTests.orderPosition);
 
     for (const test of savedTests as Array<{ id: string; name?: string; title?: string; type?: string }>) {
-      let testScript: string | undefined;
       let testName = test.name || test.title || `Test ${test.id}`;
       let testType: string | undefined = test.type;
       
@@ -270,13 +269,9 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      // Always use the server-side script as the authoritative source
-      if (testResult[0].script) {
-        testScript = await decodeTestScript(testResult[0].script);
-      } else {
-        console.error(`[${jobId}/${runId}] No script found for test ${test.id}, skipping.`);
-        continue;
-      }
+      // Always use the server-side script as the authoritative source. A test without one is sent too: the
+      // worker reports it as not run instead of the job passing without it.
+      const testScript = await decodeTestScript(testResult[0].script);
 
       testName = testResult[0].title || testName;
       testType = testResult[0].type ?? testType;
@@ -355,7 +350,7 @@ export async function POST(request: NextRequest) {
       testScripts.push({ id: test.id, name: testName, script: testScript, type: testType });
     }
 
-    if (testScripts.length === 0) {
+    if (!testScripts.some((test) => test.script)) {
         console.error(`[${jobId}/${runId}] No valid test scripts found after fetching. Aborting run.`);
         await db.update(runs).set({ status: "failed", completedAt: new Date(), errorDetails: "No valid test scripts found for the job." }).where(and(eq(runs.id, runId), inArray(runs.status, ['queued', 'running'])));
         return NextResponse.json(

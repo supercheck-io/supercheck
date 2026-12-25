@@ -24,6 +24,7 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableMessageRow,
   TableRow,
 } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
@@ -203,11 +204,9 @@ export function JobTestDataTable({
                 </TableRow>
               ))
             ) : (
-              <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
-                  No tests found.
-                </TableCell>
-              </TableRow>
+              <TableMessageRow colSpan={columns.length}>
+                No tests found.
+              </TableMessageRow>
             )}
           </TableBody>
         </Table>

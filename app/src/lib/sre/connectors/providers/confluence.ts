@@ -132,7 +132,7 @@ export class ConfluenceConnector extends KnowledgeConnector {
     const limit = this.resultLimit(params);
     const url = new URL(`${endpoint}/rest/api/search`);
     url.searchParams.set("cql", this.buildCql(params.query));
-    url.searchParams.set("limit", String(limit));
+    url.searchParams.set("limit", String(limit + 1));
     const timeoutMs = this.timeoutMs(params);
     const deadline = Date.now() + timeoutMs;
 
@@ -142,9 +142,10 @@ export class ConfluenceConnector extends KnowledgeConnector {
       headers,
       timeoutMs,
     })) as { results?: unknown; _links?: { base?: string } };
-    const hits = (
-      Array.isArray(payload.results) ? (payload.results as ConfluenceHit[]) : []
-    ).slice(0, limit);
+    const hits = this.capped(
+      Array.isArray(payload.results) ? (payload.results as ConfluenceHit[]) : [],
+      limit,
+    );
     const base = sameOriginBase(payload._links?.base, endpoint);
 
     // One shared deadline: body fetches get only what the search left.

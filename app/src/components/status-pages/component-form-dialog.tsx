@@ -201,7 +201,7 @@ export function ComponentFormDialog({
     watch,
     reset,
     setValue,
-    formState: { errors },
+    formState: { errors, defaultValues: loaded },
   } = useForm<ComponentFormData>({
     resolver: zodResolver(componentFormSchema),
     defaultValues: {
@@ -290,22 +290,49 @@ export function ComponentFormDialog({
         : false;
 
       if (component) {
+        // Only what was changed here: a monitor may have set the status since the form was opened, or a colleague
+        // another field.
+        const changed = <K extends keyof ComponentFormData>(...keys: K[]) =>
+          keys.some(
+            (key) =>
+              JSON.stringify(data[key]) !== JSON.stringify(loaded?.[key]),
+          );
         const updateData: UpdateComponentData = {
           id: component.id,
           statusPageId,
-          name: data.name,
-          description: data.description || null,
-          status: data.status,
-          monitorIds: data.monitorIds,
-          monitorWeights: data.monitorWeights,
-          showcase: data.showcase,
-          onlyShowIfDegraded,
-          aggregationMethod: data.aggregationMethod,
-          failureThreshold: data.failureThreshold,
-          autoCreateIncidents: data.autoCreateIncidents,
-          autoIncidentImpact: data.autoIncidentImpact,
-          autoIncidentNotify: data.autoIncidentNotify,
-          serviceId: data.serviceId || null,
+          ...(changed("name") && { name: data.name }),
+          ...(changed("description") && {
+            description: data.description || null,
+          }),
+          // Without monitors nothing else sets the status, so the one shown here is saved with the last one's removal.
+          ...((changed("status") ||
+            (changed("monitorIds") && data.monitorIds.length === 0)) && {
+            status: data.status,
+          }),
+          ...(changed("monitorIds", "monitorWeights") && {
+            monitorIds: data.monitorIds,
+            monitorWeights: data.monitorWeights,
+          }),
+          ...(changed("showcase") && { showcase: data.showcase }),
+          ...(changed("showcase", "onlyShowIfDegraded") && {
+            onlyShowIfDegraded,
+          }),
+          ...(changed("aggregationMethod") && {
+            aggregationMethod: data.aggregationMethod,
+          }),
+          ...(changed("failureThreshold") && {
+            failureThreshold: data.failureThreshold,
+          }),
+          ...(changed("autoCreateIncidents") && {
+            autoCreateIncidents: data.autoCreateIncidents,
+          }),
+          ...(changed("autoIncidentImpact") && {
+            autoIncidentImpact: data.autoIncidentImpact,
+          }),
+          ...(changed("autoIncidentNotify") && {
+            autoIncidentNotify: data.autoIncidentNotify,
+          }),
+          ...(changed("serviceId") && { serviceId: data.serviceId || null }),
         };
 
         const result = await updateComponent(updateData);
@@ -400,7 +427,7 @@ export function ComponentFormDialog({
                   disabled={isSubmitting}
                 />
                 {errors.name && (
-                  <p className="text-xs text-red-500">{errors.name.message}</p>
+                  <p className="text-xs text-destructive">{errors.name.message}</p>
                 )}
               </div>
 
@@ -415,7 +442,7 @@ export function ComponentFormDialog({
                   className="resize-none"
                 />
                 {errors.description && (
-                  <p className="text-xs text-red-500">
+                  <p className="text-xs text-destructive">
                     {errors.description.message}
                   </p>
                 )}
@@ -771,7 +798,7 @@ export function ComponentFormDialog({
                       {errors.failureThreshold && (
                         <p
                           id="component-threshold-error"
-                          className="text-xs text-red-500"
+                          className="text-xs text-destructive"
                         >
                           Enter a whole number from 1 to 100.
                         </p>

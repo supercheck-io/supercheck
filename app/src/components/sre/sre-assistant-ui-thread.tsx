@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEven
 import type { UIMessage } from "ai";
 import {
   AssistantRuntimeProvider,
+  AuiIf,
   ComposerPrimitive,
   MessagePrimitive,
   ThreadPrimitive,
@@ -449,18 +450,21 @@ function AssistantMessage() {
           hideWhenRunning
           className="mt-2 flex items-center gap-2"
         >
-          <ActionBarPrimitive.Reload asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Regenerate response"
-              title="Regenerate response"
-              className="h-6 w-6 text-muted-foreground hover:text-foreground"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${ACTION_ICON.refresh}`} />
-            </Button>
-          </ActionBarPrimitive.Reload>
+          {/* The request names the newest reply (see buildSendRequest), so an older one must not offer it. */}
+          <AuiIf condition={(state) => state.message.isLast}>
+            <ActionBarPrimitive.Reload asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Regenerate response"
+                title="Regenerate response"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${ACTION_ICON.refresh}`} />
+              </Button>
+            </ActionBarPrimitive.Reload>
+          </AuiIf>
           <ActionBarPrimitive.Copy asChild>
             <Button
               type="button"

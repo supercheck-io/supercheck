@@ -46,6 +46,7 @@ import {
   alertProvidersSent,
   frequencyMinutesError,
   heartbeatCreateAlertConfig,
+  keepSyntheticTarget,
   InvalidNotificationProvidersError,
   MonitorScheduleError,
   monitorNameError,
@@ -774,6 +775,7 @@ export async function PUT(req: NextRequest) {
 
     const typeChangeError = monitorTypeChangeError(monitorData[0].type, rawData.type);
     if (typeChangeError) return NextResponse.json({ error: typeChangeError }, { status: 400 });
+    keepSyntheticTarget(updateData, monitorData[0]);
 
     if (rawData.frequencyMinutes !== undefined) {
       const frequencyError = frequencyMinutesError(rawData.frequencyMinutes, monitorData[0].type);

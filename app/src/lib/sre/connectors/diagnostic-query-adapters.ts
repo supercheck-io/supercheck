@@ -31,7 +31,8 @@ const CONNECTOR_QUERY_TYPES: Record<string, DiagnosticQueryType[]> = {
   sentry: ["http_get"],
   grafana: ["http_get"],
   github: ["http_get"],
-  kubernetes: ["http_get"],
+  // Every Kubernetes search needs a namespace, which a saved query cannot carry.
+  kubernetes: [],
   jaeger: [...OBSERVABILITY_QUERY_TYPES.jaeger],
   newrelic: [...OBSERVABILITY_QUERY_TYPES.newrelic],
   splunk: [...OBSERVABILITY_QUERY_TYPES.splunk],

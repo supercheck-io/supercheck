@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -26,6 +26,7 @@ import { ConnectorQueryRejectedError } from "@/lib/sre/connectors/providers/prov
 import { isValidKubernetesLabelSelector } from "@/lib/sre/connectors/kubernetes-label-selector";
 import {
   DEFAULT_CONNECTOR_OUTPUT_LIMITS,
+  ConnectorCredentialUnreadableError,
   decryptConnectorCredential,
   encryptConnectorCredential,
   assertEndpointAllowedForExecution,
@@ -1238,6 +1239,9 @@ export async function validateSreConnector(
     } else if (!credentialRow && connectorRequiresCredentials(row.type)) {
       status = "invalid_credentials";
       outputSummary = "Connector is missing credentials";
+    } else if (credentialExpired(credentialRow)) {
+      status = "invalid_credentials";
+      outputSummary = CREDENTIAL_EXPIRED;
     } else if (row.privateAgentId) {
       const agent = await db.query.privateAgents.findFirst({
         where: and(
@@ -1276,19 +1280,24 @@ export async function validateSreConnector(
         status = policyError instanceof HostResolutionError ? "unreachable" : "policy_blocked";
         outputSummary = policyError instanceof Error ? policyError.message : "Endpoint is not allowed";
       } else if (isDirectValidationConnectorType(row.type)) {
-        const credential = credentialRow
-          ? decryptConnectorCredential(credentialRow.encryptedCredential, {
-              organizationId,
-              projectId: project.id,
-              connectorId: row.id,
-            })
-          : null;
-        const directConnector = createDirectConnector({
-          ...buildConnectorDefinition(row, []),
-          endpointUrl,
-          credential: directConnectorCredential(credential),
+        const validate = async () => {
+          const credential = credentialRow
+            ? decryptConnectorCredential(credentialRow.encryptedCredential, {
+                organizationId,
+                projectId: project.id,
+                connectorId: row.id,
+              })
+            : null;
+          return createDirectConnector({
+            ...buildConnectorDefinition(row, []),
+            endpointUrl,
+            credential: directConnectorCredential(credential),
+          }).validate();
+        };
+        const validation = await validate().catch((error: unknown) => {
+          if (!(error instanceof ConnectorCredentialUnreadableError)) throw error;
+          return { status: "invalid_credentials" as const, message: error.message };
         });
-        const validation = await directConnector.validate();
         status = validation.status;
         outputSummary =
           validation.message ??
@@ -1312,8 +1321,9 @@ export async function validateSreConnector(
             ? "configured"
             : "unreachable";
 
-    await db.transaction(async (tx) => {
-      await tx
+    const stillEnabled = await db.transaction(async (tx) => {
+      // The check takes seconds: a connector someone disabled meanwhile must stay disabled.
+      const updated = await tx
         .update(externalConnectors)
         .set({
           status: connectorStatus,
@@ -1324,7 +1334,8 @@ export async function validateSreConnector(
           lastValidationLatencyMs: durationMs,
           updatedAt: new Date(),
         })
-        .where(eq(externalConnectors.id, row.id));
+        .where(and(eq(externalConnectors.id, row.id), ne(externalConnectors.status, "disabled")))
+        .returning({ id: externalConnectors.id });
 
       await tx.insert(sreInvestigationToolCalls).values({
         connectorId: row.id,
@@ -1344,6 +1355,7 @@ export async function validateSreConnector(
         costEstimateCents: 0,
         executedAt: new Date(),
       });
+      return updated.length > 0;
     });
 
     await logAuditEvent({
@@ -1360,6 +1372,7 @@ export async function validateSreConnector(
       },
       success: status === "valid",
     });
+    if (!stillEnabled) return { success: false, error: "Disabled connectors cannot be validated" };
 
     revalidatePath("/org-admin");
     revalidatePath("/org-admin/integrations");
@@ -1378,6 +1391,12 @@ export async function validateSreConnector(
 }
 
 class ConnectorChangedError extends Error {}
+
+const CREDENTIAL_EXPIRED = "Connector credential expired. Rotate it and try again.";
+
+function credentialExpired(row: { expiresAt: Date | null } | undefined) {
+  return Boolean(row?.expiresAt && row.expiresAt.getTime() <= Date.now());
+}
 
 export async function rotateSreConnectorCredential(
   input: z.infer<typeof rotateConnectorCredentialSchema>,
@@ -1835,6 +1854,7 @@ export async function searchSreConnectorEvidence(
         orderBy: desc(externalConnectorCredentials.updatedAt),
       },
     );
+    if (credentialExpired(credentialRow)) return { success: false, error: CREDENTIAL_EXPIRED };
     const credential = credentialRow
       ? decryptConnectorCredential(credentialRow.encryptedCredential, {
           organizationId,
@@ -1956,6 +1976,7 @@ function sourceFailureReason(error: unknown): string | null {
 
 /** Policy rejections and faults the source reported get a clear message; anything else stays generic. */
 export function connectorSearchErrorMessage(error: unknown): string {
+  if (error instanceof ConnectorCredentialUnreadableError) return error.message;
   if (error instanceof ConnectorPolicyError) {
     return POLICY_ERROR_MESSAGES[error.decision.code] ?? error.decision.reason;
   }

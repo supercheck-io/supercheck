@@ -185,6 +185,8 @@ Checks that a TCP or UDP port accepts connections within the timeout, for exampl
 
 Silence does not prove a UDP service works: many never reply, and a firewall that drops packets looks open. Use TCP or an application-level check for proof.
 
+On Supercheck Cloud, monitors cannot connect to ports 2379, 2380, 6443, 9100, 9345, 10250 and 10255. Creating a port, HTTP, website or MCP monitor on one of them returns an error.
+
 ## Synthetic monitor
 
 Runs a Playwright browser test on a schedule to validate journeys such as login, signup and checkout.
@@ -206,6 +208,9 @@ Set the check interval (minimum 5 minutes), longer than the test's run time so r
 </Steps>
 
 ![Create Synthetic Monitor](/screenshots/create-synthetic-monitor.webp)
+
+- The test must be in the same project as the monitor. Otherwise the check reports that the test was not found.
+- If Supercheck loses the runner during a check, that check is skipped and does not count as downtime. The third in a row for a location is normally recorded as an error, which does count as down.
 
 ## MCP monitor
 
@@ -394,7 +399,7 @@ Schedule a window before planned work so nobody is paged for expected downtime. 
 | Setting | Detail |
 |---|---|
 | **Covers** | Chosen monitors, chosen services (every monitor mapped to them, including ones mapped later), or every monitor in the project |
-| **When** | A local start date and time, a duration (5 minutes to 7 days) and an IANA time zone. The app requires a future start for a one-off window; the API, CLI and MCP accept a past start while the window is still running. Recurring windows repeat daily, weekly on chosen days, or monthly on a day from 1 to 28 or the last day, until an optional end date. Start times follow the wall clock across daylight-saving changes |
+| **When** | A local start date and time, a duration (5 minutes to 7 days) and an IANA time zone. A one-off window must start in the future. The API, CLI and MCP can also start one now: they accept a start up to 5 minutes ago. Recurring windows repeat daily, weekly on chosen days, or monthly on a day from 1 to 28 or the last day, until an optional end date. Start times follow the wall clock across daylight-saving changes |
 | **Status page** | Optionally show the window as scheduled maintenance on status pages. Every monitor on the chosen components is muted too. Details are in the accordion below |
 
 During a window:
@@ -455,7 +460,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 
 Some checks are skipped and never counted as down:
 
-- A monitor's locations cannot run checks right now. If a location is unreachable, only the locations that ran are judged. If a location has no capacity, the whole cycle is skipped.
+- A monitor's locations cannot run checks right now. If one location cannot run its check, the others are judged. If leaving it out would change the monitor's status, the status stays as it is and no alert is sent, for at most three check intervals or 15 minutes, whichever is longer. A failure that another location saw still counts in the uptime.
 - A scheduled check waited in a busy queue for more than three times the interval (at least 3 minutes) and a newer result exists.
 
 Skipped checks record no result, downtime or alert.

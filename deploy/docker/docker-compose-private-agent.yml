@@ -9,7 +9,7 @@
 # - Worker: trusted execution worker, requires PostgreSQL/Redis/S3 access.
 #
 # Usage:
-#   1. Create a Private Agent in Settings/Admin -> Private Agents.
+#   1. Create a Private Agent in Settings -> Organization -> Private Agents.
 #   2. Copy the one-time token and agent ID.
 #   3. Create .env next to this file with the variables below.
 #   4. Run: docker compose -f docker-compose-private-agent.yml up -d

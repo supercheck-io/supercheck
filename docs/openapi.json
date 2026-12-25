@@ -380,11 +380,11 @@
           "404": {
             "description": "A service or monitor is not in the active project"
           },
-          "429": {
-            "description": "Too many incidents declared, or too many subscriber notifications for the status page; nothing was saved. See Retry-After, or send `statusPage.notifySubscribers: false`"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many incidents declared, or too many subscriber notifications for the status page; nothing was saved. See Retry-After, or send `statusPage.notifySubscribers: false`"
           },
           "503": {
             "description": "Subscribers cannot be notified right now; nothing was saved"
@@ -416,6 +416,42 @@
           },
           "400": {
             "description": "Invalid incident ID."
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Incident not found in the active project"
@@ -526,11 +562,11 @@
           "409": {
             "description": "The incident was changed by someone else; try again"
           },
-          "429": {
-            "description": "Too many incident updates"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many incident updates"
           }
         }
       }
@@ -559,6 +595,42 @@
           },
           "400": {
             "description": "Invalid incident ID."
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Incident not found in the active project"
@@ -780,11 +852,11 @@
           "409": {
             "description": "The incident is not resolved yet, or expectedUpdatedAt no longer matches because the post-mortem changed"
           },
-          "429": {
-            "description": "Too many incident updates"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many incident updates"
           }
         }
       }
@@ -855,6 +927,24 @@
           "400": {
             "description": "Invalid ID or missing/oversized resolution summary"
           },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient permission"
           },
@@ -863,6 +953,24 @@
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many updates to this incident; retry after the Retry-After delay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -926,6 +1034,42 @@
           },
           "400": {
             "description": "Invalid ID"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Incident not found in the active project"
@@ -1029,6 +1173,24 @@
           "400": {
             "description": "Invalid ID or body, or more than 50 resources"
           },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient permission"
           },
@@ -1038,11 +1200,11 @@
           "409": {
             "description": "The incident is resolved. Reopen it before changing its affected resources."
           },
-          "429": {
-            "description": "Too many incident updates"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many incident updates"
           }
         }
       }
@@ -1083,20 +1245,74 @@
           "401": {
             "description": "Authentication required"
           },
+          "402": {
+            "description": "An active organization subscription and valid billing customer are required on Supercheck Cloud."
+          },
           "403": {
             "description": "Insufficient permission, or organization pending deletion"
+          },
+          "404": {
+            "description": "Incident not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A triage run is already in progress, or too many AI runs are in progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "429": {
             "description": "Rate limited (10 starts per 5 minutes per person and incident) or the organization's daily AI token limit reached (`code: daily_ai_limit`); see Retry-After"
           },
+          "502": {
+            "description": "The AI provider did not return a usable result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "503": {
             "description": "SRE is disabled, or subscription verification or the service is temporarily unavailable."
-          },
-          "402": {
-            "description": "An active organization subscription and valid billing customer are required on Supercheck Cloud."
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1105,7 +1321,7 @@
       "post": {
         "operationId": "startSreInvestigation",
         "summary": "Start an asynchronous deep investigation",
-        "description": "Returns a durable investigationRunId before background execution finishes. Poll the incident details to review the run status and saved result. Live connectors require explicit opt-in and connector investigation permission.",
+        "description": "Returns a durable investigationRunId before background execution finishes. Poll GET /api/sre/runs/{id} with it for the run status and saved result. Live connectors require explicit opt-in and connector investigation permission.",
         "tags": [
           "AI SRE"
         ],
@@ -1260,14 +1476,14 @@
           "409": {
             "description": "An investigation is already running for this incident"
           },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
           "429": {
             "description": "Rate limited"
           },
           "503": {
             "description": "Feature disabled or temporarily unavailable"
-          },
-          "413": {
-            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1351,6 +1567,42 @@
           },
           "400": {
             "description": "Invalid investigation run ID"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Investigation run not found in the active project"
@@ -1448,20 +1700,56 @@
           "200": {
             "description": "Server-sent event stream of named events (`event:` line, JSON `data:`): `conversation` `{ id, incidentId, status }`; `message` for the stored user message `{ id, role }`; `agent.step` per agent step (tool names and redacted argument summaries); `agent.fallback` `{ reason: \"ai_unavailable\" }` when the model failed and a fallback reply is stored; `message` for the reply `{ id, role, content, modelId }`. The stream always ends with `done` `{ ok: true }` or `error` `{ message }`."
           },
-          "429": {
-            "description": "Rate limited (30 messages per minute per person) or the organization's daily AI token limit reached (`code: daily_ai_limit`); see Retry-After"
+          "400": {
+            "description": "The body is not a JSON object, or fails validation"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "402": {
             "description": "An active organization subscription and valid billing customer are required on Supercheck Cloud."
           },
-          "503": {
-            "description": "SRE is disabled, or subscription verification or the service is temporarily unavailable."
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
-          "400": {
-            "description": "The body is not a JSON object, or fails validation"
+          "429": {
+            "description": "Rate limited (30 messages per minute per person) or the organization's daily AI token limit reached (`code: daily_ai_limit`); see Retry-After"
+          },
+          "503": {
+            "description": "SRE is disabled, or subscription verification or the service is temporarily unavailable."
           }
         }
       }
@@ -1496,23 +1784,41 @@
           "200": {
             "description": "Server-sent event stream of unnamed `data:` lines, each JSON with a `type`: `content` `{ content }` for each text chunk, then exactly one terminal event, `done` `{ message, evidenceCount, connectorEvidenceCount, investigationRunId, brief: { suspectedFailureDomain, summary, confidenceScore, citedEvidenceIds, provider } }` or `error` `{ error }`."
           },
-          "429": {
-            "description": "Rate limited (3 per minute per person and incident); see Retry-After"
+          "400": {
+            "description": "The body is not a JSON object, or fails validation"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "402": {
             "description": "An active organization subscription and valid billing customer are required on Supercheck Cloud."
           },
-          "503": {
-            "description": "SRE is disabled, or subscription verification or the service is temporarily unavailable."
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
           },
-          "400": {
-            "description": "The body is not a JSON object, or fails validation"
+          "429": {
+            "description": "Rate limited (3 per minute per person and incident); see Retry-After"
           },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
+          "503": {
+            "description": "SRE is disabled, or subscription verification or the service is temporarily unavailable."
           }
         }
       }
@@ -1527,6 +1833,24 @@
         "responses": {
           "200": {
             "description": "Tenant-scoped service catalog"
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "403": {
             "description": "Insufficient permission"
@@ -1814,11 +2138,11 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "Deploy recorded. Body: `{ success, created: true, deployment: { id, serviceId, status } }`."
-          },
           "200": {
             "description": "An existing deploy with this `sourceRef` was updated (or kept, when it was already final and the call sent `in_progress`)."
+          },
+          "201": {
+            "description": "Deploy recorded. Body: `{ success, created: true, deployment: { id, serviceId, status } }`."
           },
           "400": {
             "description": "Invalid body"
@@ -1868,6 +2192,42 @@
           },
           "400": {
             "description": "Invalid service ID."
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
             "description": "Service not found in the active project"
@@ -3935,7 +4295,7 @@
       "patch": {
         "operationId": "updateJob",
         "summary": "Update a job",
-        "description": "Update job configuration. Only provided fields are changed. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Update job configuration. Only provided fields are changed: alerts, schedule and description stay as they are when left out. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -3971,6 +4331,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Another job in this project already has this name, or the job changed while this update was being saved. Read the job again and retry."
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -4021,7 +4384,7 @@
       "put": {
         "operationId": "replaceJobConfiguration",
         "summary": "Update a job configuration",
-        "description": "Update job configuration. Only provided fields are changed. PUT is retained for CLI deploy and backward compatibility; interactive partial updates should prefer PATCH. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
+        "description": "Update job configuration. Only provided fields are changed: alerts, schedule and description stay as they are when left out. PUT is retained for CLI deploy and backward compatibility; interactive partial updates should prefer PATCH. Resource IDs must be canonical UUIDs; malformed IDs return 404.",
         "tags": [
           "Jobs"
         ],
@@ -4057,6 +4420,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Another job in this project already has this name, or the job changed while this update was being saved. Read the job again and retry."
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -6686,6 +7052,9 @@
           },
           "413": {
             "description": "Request body or script too large"
+          },
+          "409": {
+            "description": "A test with this title already exists in this project."
           }
         }
       },
@@ -7558,7 +7927,24 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MonitorUpdateRequest"
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/MonitorUpdateRequest"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "expectedUpdatedAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time",
+                        "description": "The updatedAt of the monitor you read (null if it was null). The save fails with 409 if the monitor changed since. Omit the field to save without this check."
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
@@ -7590,7 +7976,7 @@
             "description": "Resuming needs an active subscription (Supercheck Cloud only), for example after a trial has ended. Body: `{ error, code }`."
           },
           "503": {
-            "description": "Too many concurrent resume requests (retry after the `Retry-After` interval), or the check schedule could not be updated.",
+            "description": "Too many concurrent resume requests (retry after the `Retry-After` interval), or the monitor was saved but its check schedule could not be updated. In that case the body has the saved `updatedAt`; send it as `expectedUpdatedAt` when you retry.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying.",
@@ -7601,7 +7987,7 @@
             }
           },
           "409": {
-            "description": "The monitor was changed by someone else while this update ran; reload it and retry"
+            "description": "The monitor changed since the `expectedUpdatedAt` you sent, or while this update ran. Nothing was saved; reload it and retry"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -9731,6 +10117,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid pagination parameters"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -9973,6 +10362,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid pagination parameters"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -11014,7 +11406,7 @@
       "get": {
         "operationId": "getMonitorLocationStats",
         "summary": "Get monitor location stats",
-        "description": "Return per-location aggregated statistics (uptime, response times) for a monitor over the requested window.",
+        "description": "Return per-location aggregated statistics (uptime, response times) for a monitor over the requested window. Counting starts later than requested when older checks are past retention; meta.startDate is the actual start.",
         "tags": [
           "Monitors"
         ],
@@ -14020,6 +14412,9 @@
               }
             }
           },
+          "400": {
+            "description": "Unknown priority or status filter"
+          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -15237,6 +15632,24 @@
           "400": {
             "description": "Invalid ID"
           },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient permission"
           },
@@ -15245,6 +15658,24 @@
           },
           "409": {
             "description": "Incident is already resolved"
+          },
+          "429": {
+            "description": "Too many updates to this incident; retry after the Retry-After delay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -15306,14 +15737,68 @@
           "400": {
             "description": "Invalid ID or the user cannot be assigned in this project"
           },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "403": {
             "description": "Insufficient permission"
           },
           "404": {
             "description": "Incident not found in the active project"
           },
+          "409": {
+            "description": "The incident is resolved, or changed since it was read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many updates to this incident; retry after the Retry-After delay",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -16603,6 +17088,15 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid maintenance window ID"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "description": "Window, service, monitor or status page not found in the active project"
           }
@@ -17599,11 +18093,11 @@
           "404": {
             "description": "Incident not found in the active project"
           },
-          "429": {
-            "description": "Too many incident updates"
-          },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "429": {
+            "description": "Too many incident updates"
           }
         }
       }
@@ -17917,6 +18411,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A newer automatic incident is already open for this component; update that one instead"
           },
           "413": {
             "$ref": "#/components/responses/PayloadTooLarge"
@@ -19826,11 +20323,12 @@
             "type": "string"
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "description": "An empty string clears it."
           },
           "cronSchedule": {
             "type": "string",
-            "description": "Standard five-field cron expression (one-minute minimum interval). Six-field and invalid expressions are rejected with 400."
+            "description": "Standard five-field cron expression (one-minute minimum interval). Six-field and invalid expressions are rejected with 400. An empty string removes the schedule."
           },
           "tests": {
             "type": "array",

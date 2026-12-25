@@ -31,6 +31,7 @@ jest.unstable_mockModule('../../utils/logger.js', () => ({
 }))
 const { pullCommand } = await import('../pull.js')
 const { loadConfig } = await import('../../config/loader.js')
+const formatter = await import('../../output/formatter.js')
 const { monitorDefinitionSchema } = await import('../../config/schema.js')
 
 const UNKNOWN_ID = '019a0000-0000-7000-8000-0000000000a1'
@@ -165,5 +166,35 @@ describe('pull skips resources the config schema rejects', () => {
     const { config } = await loadConfig({ cwd })
     expect(config.monitors?.map((monitor) => monitor.type)).toEqual(types)
     expect(text).toContain('mcp_server')
+  })
+})
+
+describe('pull --json warnings', () => {
+  afterEach(() => formatter.setOutputFormat('table'))
+
+  it.each([['pull', ['--force']], ['dry run', ['--dry-run']]])('lists what the text output warns about: %s', async (_name, flags) => {
+    resources = {
+      '/api/monitors': [{ id: KNOWN_ID, name: 'Shop', type: 'http_request', target: 'https://shop.example.com/?token=abc123', frequencyMinutes: 5 }],
+      '/api/jobs': [{ id: UNKNOWN_ID, name: 'Every second', cronSchedule: '* * * * * *', tests: [] }],
+      '/api/variables': [{ id: KNOWN_ID, key: 'AWS_SECRET_ACCESS_KEY', type: 'secret', isSecret: true }],
+      '/api/notification-providers': [{ id: KNOWN_ID, name: 'Pager', type: 'webhook', config: { name: 'Pager', url: 'https://events.pagerduty.com/v2/enqueue', bodyTemplate: '{"routing_key":"abc123abc123abc123abc123abc123ab"}' } }],
+    }
+    formatter.setOutputFormat('json')
+    await pullCommand.parseAsync(['node', 'pull', '--config-only', ...flags])
+    const result = JSON.parse(messages.find((line) => line.startsWith('{'))!)
+    expect(result.warnings).toEqual([
+      expect.stringContaining('Monitor "Shop" credentials were redacted'),
+      expect.stringContaining('Every second'),
+      expect.stringContaining('Secret variable "AWS_SECRET_ACCESS_KEY" cannot be linked'),
+      expect.stringContaining('Left the body template of Pager out of the config'),
+    ])
+    expect(JSON.stringify(result)).not.toContain('abc123')
+  })
+
+  it('has an empty list when there is nothing to warn about', async () => {
+    resources = { '/api/monitors': [{ id: KNOWN_ID, name: 'Shop', type: 'website', target: 'https://shop.example.com', frequencyMinutes: 5 }] }
+    formatter.setOutputFormat('json')
+    await pullCommand.parseAsync(['node', 'pull', '--config-only', '--force'])
+    expect(JSON.parse(messages.find((line) => line.startsWith('{'))!).warnings).toEqual([])
   })
 })

@@ -407,7 +407,9 @@ async function searchLogs(
       hashInput: record,
     };
   });
-  return { records, truncated: rows.length > records.length };
+  // Azure answers 200 with an error beside the tables when only part of the query ran.
+  const partial = isRecord(payload) && isRecord(payload.error);
+  return { records, truncated: partial || rows.length > records.length };
 }
 
 export async function searchAzure(

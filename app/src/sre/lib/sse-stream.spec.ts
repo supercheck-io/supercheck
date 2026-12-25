@@ -43,6 +43,19 @@ describe("SRE SSE stream", () => {
     expect(failure).toBeUndefined();
     await expect(first).resolves.toMatchObject({ done: true });
   });
+  it("sends keepalive comments while the producer is silent, and stops when it ends", async () => {
+    jest.useFakeTimers();
+    try {
+      let finish!: () => void;
+      const output = readStream(createSseStream(() => new Promise<void>((resolve) => { finish = resolve; })));
+      jest.advanceTimersByTime(45_000);
+      finish();
+      expect(await output).toBe(`${": keepalive\n\n".repeat(3)}event: done\ndata: {"ok":true}\n\n`);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
   it("encodes JSON SSE events", () => {
     const encoded = new TextDecoder().decode(encodeSseEvent({ event: "message", data: { ok: true } }));
 
