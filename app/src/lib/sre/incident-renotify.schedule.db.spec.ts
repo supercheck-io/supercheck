@@ -371,6 +371,28 @@ describe("a send that never finishes", () => {
   });
 
   it.each([
+    ["given up", true, { failed: true, attempts: 5 }],
+    ["without a usable target", false, { reached: 0 }],
+  ])("an escalation %s is not used up until the timeline says so", async (_name, usable, expected) => {
+    await policy({ escalate: 30, user: randomUUID() });
+    const id = await incident();
+    if (usable) for (let attempt = 0; attempt < 5; attempt++) await dieDuringSend(30 + attempt * 6);
+    isAssignableUser.mockResolvedValue(usable);
+    await client`ALTER TABLE sre_incident_timeline_events ADD CONSTRAINT no_notes CHECK (event_type <> 'notification') NOT VALID`;
+    try {
+      await renotifyUnacknowledgedIncidents(at(60));
+    } finally {
+      await client`ALTER TABLE sre_incident_timeline_events DROP CONSTRAINT no_notes`;
+    }
+    expect((await row(id)).escalated_at).toBeNull();
+    await renotifyUnacknowledgedIncidents(at(66));
+    expect((await row(id)).escalated_at).not.toBeNull();
+    const notes = await client`SELECT event_data FROM sre_incident_timeline_events WHERE incident_id = ${id}`;
+    expect(notes).toHaveLength(1);
+    expect(notes[0].event_data).toMatchObject({ kind: "escalation", ...expected });
+  });
+
+  it.each([
     ["escalation", { escalate: 15 }, "escalated_at"],
     ["reminder", { first: 15 }, "renotified_at"],
   ] as const)("a slow %s that succeeds after its claim ran out still counts, so it is not repeated for ever", async (_kind, schedule, column) => {
@@ -424,7 +446,7 @@ describe("a send that never finishes", () => {
   it("leaves the claim to run out when the outcome cannot be saved, and goes on with the other incidents", async () => {
     await policy({ escalate: 30, user: randomUUID() });
     const [first, second] = [await incident(), await incident({ openedAt: at(1) })];
-    const update = jest.spyOn(mockDatabase, "update").mockImplementationOnce(() => { throw new Error("connection lost"); });
+    const update = jest.spyOn(mockDatabase, "transaction").mockImplementationOnce(() => { throw new Error("connection lost"); });
     expect(await renotifyUnacknowledgedIncidents(at(31))).toBe(2);
     update.mockRestore();
     expect((await row(first)).escalated_at).toBeNull();

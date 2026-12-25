@@ -136,7 +136,8 @@ function eventKey(input: IncidentNotifyInput) {
   return `supercheck:sre:incident-notify:${input.incidentId}:${input.event}:${input.dedupeDiscriminator ?? input.commanderUserId ?? input.assigneeUserId ?? ""}`;
 }
 
-/** When every provider failed, the event was never announced; free the key so a retry can send. */
+/** When every provider failed, the event was never announced; free the key so a retry can send. Never awaited: without
+ * Redis the client queues the command and runs it once Redis is back. */
 async function releaseEvent(input: IncidentNotifyInput, token: string) {
   if (!token) return;
   // Retried: a key left behind suppresses the re-notify for DEDUPE_TTL_SECONDS and the reminder is lost.
@@ -144,13 +145,11 @@ async function releaseEvent(input: IncidentNotifyInput, token: string) {
     try {
       const redis = await getRedisConnection();
       // Compare-and-delete: never free a key another invocation has since claimed (so retrying is safe).
-      await withRedisDeadline(redis, () =>
-        redis.eval(
-          "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-          1,
-          eventKey(input),
-          token,
-        ),
+      await redis.eval(
+        "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+        1,
+        eventKey(input),
+        token,
       );
       return;
     } catch {
@@ -464,12 +463,12 @@ async function claimRecipient(input: IncidentNotifyInput, userId: string) {
   }
 }
 
-/** A failed send must not use up the window, or the next event would be suppressed too. */
+/** A failed send must not use up the window, or the next event would be suppressed too. Never awaited, like releaseEvent. */
 async function releaseRecipients(input: IncidentNotifyInput, userIds: string[]) {
   if (userIds.length === 0) return;
   try {
     const redis = await getRedisConnection();
-    await withRedisDeadline(redis, () => redis.del(...userIds.map((id) => recipientKey(input, id))));
+    await redis.del(...userIds.map((id) => recipientKey(input, id)));
   } catch {
     // Best effort; the claim expires on its own.
   }
@@ -730,9 +729,9 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
         if (accepted > 0) {
           sent += 1;
           emailed += accepted;
-        } else await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
+        } else void releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
       } catch (error) {
-        await releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
+        void releaseRecipients(input, [...direct.claimed, ...claimedWatchers]);
         logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to participants failed");
       }
     }
@@ -743,7 +742,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
     if (input.event === "escalated" && !input.targets?.providerIds?.length) {
       const ok = attempted > 0 && sent > 0;
       if (ok) await recordPageTimeline(incident.id, input, [], emailed);
-      else await releaseEvent(input, claim);
+      else void releaseEvent(input, claim);
       return ok;
     }
 
@@ -872,7 +871,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       await recordFallbackTimeline(incident.id, channelResults.filter((c) => c.ok).map((c) => (isFallback(c.providerId) ? { ...c, fallback: true } : c)), "delivery");
     }
     // Keep the claim once anything went out (participant emails): a retry would email those people again.
-    if (sent === 0 && delivered.length > 0 && !delivered.some((result) => result !== null)) await releaseEvent(input, claim);
+    if (sent === 0 && delivered.length > 0 && !delivered.some((result) => result !== null)) void releaseEvent(input, claim);
 
     // Nobody owns it and nothing reached a channel: tell the project's owners and admins.
     // Also for the one re-notify, so it is never silently lost.
@@ -897,26 +896,29 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
           attempted += 1;
           await sendEmail(emails, message)
             .then(async (accepted) => {
-              if (accepted === 0) return releaseRecipients(input, claimedAdmins);
+              if (accepted === 0) {
+                void releaseRecipients(input, claimedAdmins);
+                return;
+              }
               sent += 1;
               emailed += accepted;
               if (addPolicyFallback && input.report && input.report.fallback !== "policy_channels") input.report.fallback = "admins";
             })
             .catch(async (error: unknown) => {
-              await releaseRecipients(input, claimedAdmins);
+              void releaseRecipients(input, claimedAdmins);
               logger.warn({ incidentId: incident.id, error: error instanceof Error ? error.message : "send failed" }, "Incident email to project admins failed");
             });
         }
       }
     }
     if (attempted > 0 && sent === 0) {
-      await releaseEvent(input, claim);
+      void releaseEvent(input, claim);
       return false;
     }
     // A reminder or escalation that reached nobody (no channels, no one to email) is used up: the timeline says so.
     if (input.event === "unacknowledged" || input.event === "escalated") {
       if (input.event === "escalated" && attempted === 0) {
-        await releaseEvent(input, claim);
+        void releaseEvent(input, claim);
         return false;
       }
       await recordPageTimeline(incident.id, input, channelResults, emailed);
@@ -925,7 +927,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
   } catch (error) {
     logger.warn({ incidentId: input.incidentId, event: input.event, error: error instanceof Error ? error.message : "notify failed" }, "Incident notification skipped");
     // Release the claim so a retry (for example the re-notify sweep) is not deduped away.
-    if (claim) await releaseEvent(input, claim).catch(() => undefined);
+    if (claim) void releaseEvent(input, claim);
     return false;
   }
 }

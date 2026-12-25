@@ -94,6 +94,7 @@ describe("renotifyUnacknowledgedIncidents branching (SQL is covered by the .db s
       claimParams.push(params);
       return (text.includes("SET escalate_retry_at") ? escalationClaims : reminderClaims).shift() ?? [];
     });
+    db.transaction = (run: (tx: unknown) => unknown) => run(db);
     db.update = jest.fn(() => ({ set: (values: Record<string, unknown>) => { updates.push(values); return { where: () => ({ returning: async () => settled }) }; } }));
     db.insert = jest.fn(() => ({ values: (row: Record<string, unknown>) => { inserts.push(row); return Promise.resolve(); } }));
     db.select = jest.fn(() => ({ from: () => ({ where: () => ({ limit: async () => channelRows }) }) }));

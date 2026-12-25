@@ -22,7 +22,8 @@ const mockUpdated = jest.fn();
 jest.mock("@/utils/db", () => ({
   db: {
     execute: (...a: unknown[]) => mockExecute(...a),
-    update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => (mockUpdated(values), [{ id: "e" }]) }) }) }),
+    transaction: (run: (tx: unknown) => unknown) =>
+      run({ update: () => ({ set: (values: unknown) => ({ where: () => ({ returning: async () => (mockUpdated(values), [{ id: "e" }]) }) }) }) }),
   },
 }));
 const mockNotify = jest.fn();
@@ -134,6 +135,20 @@ describe("incident-renotify lifecycle", () => {
     });
 
     const escalation = (id: string) => [{ id, organization_id: "o", project_id: "p", escalate_channel_id: null, escalate_user_id: "u", attempt: 1, period: null }];
+
+    it("on shutdown also waits for a stuck tick that a later one took over from", async () => {
+      let release: (rows: unknown[]) => void = () => undefined;
+      mockExecute.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      startIncidentReminders();
+      await jest.advanceTimersByTimeAsync(6 * 60_000);
+      expect(mockExecute).toHaveBeenCalledTimes(3);
+      let closed = false;
+      const closing = shutdownIncidentRenotifyScheduler().then(() => { closed = true; });
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(closed).toBe(false);
+      release([]);
+      await closing;
+    });
 
     it("on shutdown finishes and records the page being sent, and starts no other", async () => {
       mockExecute.mockResolvedValueOnce(escalation("e1")).mockResolvedValue(escalation("e2"));

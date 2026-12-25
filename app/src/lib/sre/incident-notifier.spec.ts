@@ -29,7 +29,10 @@ jest.mock("drizzle-orm", () => {
 });
 const mockInMaintenance = jest.fn(async () => false);
 jest.mock("@/lib/maintenance/predicate", () => ({ isMonitorInMaintenance: () => mockInMaintenance() }));
-jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ set: redisSet, del: redisDel, eval: redisEval })) }));
+let redisStatus = "ready";
+jest.mock("@/lib/queue", () => ({
+  getRedisConnection: jest.fn(async () => ({ get status() { return redisStatus; }, set: redisSet, del: redisDel, eval: redisEval })),
+}));
 const sendEmailToMultiple = jest.fn().mockResolvedValue({ sentCount: 1, failedAddresses: [], errors: {} });
 jest.mock("@/lib/email-service", () => ({ EmailService: { getInstance: () => ({ sendEmailToMultiple }) } }));
 const fetchPublicEndpoint = jest.fn().mockResolvedValue({ ok: true });
@@ -233,6 +236,24 @@ describe("participant emails", () => {
     selectQueue.push([incident], participants, []);
     await notifyIncidentEvent({ ...base, event: "reopened", actorUserId: null, assigneeUserId: null });
     expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee");
+  });
+
+  it("frees both claims when Redis goes away during the send, for the client to run once it is back", async () => {
+    try {
+      sendEmailToMultiple.mockImplementationOnce(async () => {
+        redisStatus = "reconnecting";
+        return { sentCount: 0, failedAddresses: ["ada@example.com"], errors: {} };
+      });
+      redisDel.mockReturnValueOnce(new Promise(() => {}));
+      redisEval.mockReturnValueOnce(new Promise(() => {}));
+      selectQueue.push([incident], participants, []);
+      await expect(notifyIncidentEvent({ ...base, event: "reopened", actorUserId: null, assigneeUserId: null })).resolves.toBe(false);
+      await new Promise(setImmediate);
+      expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:assignee");
+      expect(redisEval).toHaveBeenCalledTimes(1);
+    } finally {
+      redisStatus = "ready";
+    }
   });
 
   it("still posts to channels when the participant lookup fails", async () => {
@@ -1044,6 +1065,13 @@ describe("reminders, escalation and paging fallback", () => {
     queueReopen();
     await notifyIncidentEvent({ ...reopen, dedupeDiscriminator: "second" });
     expect(sendEmailToMultiple).not.toHaveBeenCalled();
+    // One that reached nobody (address skipped as undeliverable) frees the admin's claim, without waiting for Redis.
+    redisSet.mockResolvedValue("OK");
+    redisDel.mockReturnValueOnce(new Promise(() => {}));
+    sendEmailToMultiple.mockResolvedValueOnce({ sentCount: 0, failedAddresses: [], errors: {} });
+    queueReopen();
+    await expect(notifyIncidentEvent({ ...reopen, dedupeDiscriminator: "third" })).resolves.toBe(false);
+    expect(redisDel).toHaveBeenCalledWith("supercheck:sre:incident-email:inc-1:reopened:admin");
   });
 
   it("escalation is skipped once the incident is acknowledged or resolved", async () => {

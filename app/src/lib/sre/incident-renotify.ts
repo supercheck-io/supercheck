@@ -190,15 +190,18 @@ async function claimEscalation(at: Date, skip: string[], served: string[]): Prom
   );
 }
 
-/** Runs the write that ends a claim. False when it matched nothing. A failed write is logged and the claim runs out:
- * better the same page twice than none. */
-async function endClaim(claim: Claim, values: Partial<typeof sreIncidents.$inferInsert>, where: SQL | undefined): Promise<boolean> {
+/** Runs the write that ends a claim, and its timeline note with it: a page nobody got is never used up silently.
+ * A failed write is logged and the claim runs out: better the same page twice than none. */
+async function endClaim(claim: Claim, values: Partial<typeof sreIncidents.$inferInsert>, where: SQL | undefined, note?: Record<string, unknown>) {
   try {
-    const rows = await db.update(sreIncidents).set(values).where(and(eq(sreIncidents.id, claim.id), where)).returning({ id: sreIncidents.id });
-    return rows.length > 0;
+    await db.transaction(async (tx) => {
+      const rows = await tx.update(sreIncidents).set(values).where(and(eq(sreIncidents.id, claim.id), where)).returning({ id: sreIncidents.id });
+      if (note && rows.length > 0) {
+        await tx.insert(sreIncidentTimelineEvents).values({ incidentId: claim.id, eventType: "notification", actorType: "system", eventData: note });
+      }
+    });
   } catch (error) {
     queueLogger.error({ err: error, incidentId: claim.id }, "Incident page outcome could not be saved; it may be sent again");
-    return false;
   }
 }
 
@@ -206,11 +209,11 @@ async function endClaim(claim: Claim, values: Partial<typeof sreIncidents.$infer
  * Marks the page used. Also when the claim ran out during a slow send, or it would repeat for ever, but only in the
  * same open period: a reopen starts over and must still be paged.
  */
-function markSent(claim: ClaimedReminder | ClaimedEscalation) {
+function markSent(claim: ClaimedReminder | ClaimedEscalation, note?: Record<string, unknown>) {
   const samePeriod = sql`${sreIncidents.reopenedAt}::text IS NOT DISTINCT FROM ${claim.period}::text`;
   return "n" in claim
-    ? endClaim(claim, { renotifiedAt: claim.at, renotifyCount: claim.n, renotifyFailures: 0, renotifyRetryAt: null }, and(samePeriod, or(isNull(sreIncidents.renotifiedAt), lt(sreIncidents.renotifyCount, claim.n))))
-    : endClaim(claim, { escalatedAt: claim.at, escalateFailures: 0, escalateRetryAt: null }, and(samePeriod, isNull(sreIncidents.escalatedAt)));
+    ? endClaim(claim, { renotifiedAt: claim.at, renotifyCount: claim.n, renotifyFailures: 0, renotifyRetryAt: null }, and(samePeriod, or(isNull(sreIncidents.renotifiedAt), lt(sreIncidents.renotifyCount, claim.n))), note)
+    : endClaim(claim, { escalatedAt: claim.at, escalateFailures: 0, escalateRetryAt: null }, and(samePeriod, isNull(sreIncidents.escalatedAt)), note);
 }
 
 /** Tries the page again at `retryAt`. Only while the claim is still ours. */
@@ -248,13 +251,6 @@ async function escalationTargetUsable(incident: ClaimedEscalation): Promise<bool
     return isAssignableUser(incident.organizationId, incident.projectId, incident.userId);
   }
   return false;
-}
-
-async function noteOnTimeline(incidentId: string, eventData: Record<string, unknown>) {
-  await db
-    .insert(sreIncidentTimelineEvents)
-    .values({ incidentId, eventType: "notification", actorType: "system", eventData })
-    .catch((error: unknown) => queueLogger.error({ err: error, incidentId }, "Incident notification timeline write failed"));
 }
 
 /** Set at shutdown: the page being sent finishes, no other is started. */
@@ -310,7 +306,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     if (stats) stats.failed++;
     if (claim.attempt < MAX_SEND_FAILURES) await release(claim, claim.attempt, new Date(clock().getTime() + retryDelayMs(claim.attempt)));
     // Given up: the page stays used (a later reminder follows the schedule), and the timeline says it never got through.
-    else if (await markSent(claim)) await noteOnTimeline(claim.id, { kind: claim.kind, ...message.reminder, reached: 0, failed: true, attempts: MAX_SEND_FAILURES, channels: [], emailed: 0 });
+    else await markSent(claim, { kind: claim.kind, ...message.reminder, reached: 0, failed: true, attempts: MAX_SEND_FAILURES, channels: [], emailed: 0 });
     return false;
   };
 
@@ -335,7 +331,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
       }
       if (!usable) {
         // Terminal: the target was removed. Marked as sent so it neither loops nor passes silently.
-        if (await markSent(claim)) await noteOnTimeline(claim.id, { kind: "escalation", reached: 0, channels: [], emailed: 0 });
+        await markSent(claim, { kind: "escalation", reached: 0, channels: [], emailed: 0 });
         continue;
       }
       escalationSends++;
@@ -371,6 +367,8 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
 
 let reminderTimer: ReturnType<typeof setInterval> | undefined;
 let reminderTick: { startedAt: number; done: Promise<unknown> } | undefined;
+/** Also the stuck ones a later tick took over from: shutdown waits for their send too. */
+const unfinishedTicks = new Set<Promise<unknown>>();
 
 /**
  * Runs reminders and escalation every 60 s in every replica (claims keep them apart). A plain timer and not a queue
@@ -392,9 +390,11 @@ export function startIncidentReminders() {
         })
         .catch((error) => queueLogger.error({ err: error }, "Incident reminder tick failed"))
         .finally(() => {
+          unfinishedTicks.delete(tick.done);
           if (reminderTick === tick) reminderTick = undefined;
         }),
     };
+    unfinishedTicks.add(tick.done);
     reminderTick = tick;
   }, TICK_MS);
   reminderTimer.unref?.();
@@ -459,5 +459,5 @@ export async function shutdownIncidentRenotifyScheduler() {
   stopping = true;
   worker = undefined;
   queue = undefined;
-  await Promise.allSettled([w?.close(), q?.close(), reminderTick?.done]);
+  await Promise.allSettled([w?.close(), q?.close(), ...unfinishedTicks]);
 }
