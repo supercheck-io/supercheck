@@ -238,6 +238,7 @@ export async function POST(request: NextRequest) {
         mcpFailure: mcpFailureOf(r.details),
         checkedAt: r.checkedAt instanceof Date ? r.checkedAt.toISOString() : String(r.checkedAt),
         location: r.location || undefined,
+        inMaintenance: r.inMaintenance,
       })),
       testReportHtml: testReportHtml || undefined,
     });
