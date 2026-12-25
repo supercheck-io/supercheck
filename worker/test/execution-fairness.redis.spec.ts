@@ -55,8 +55,8 @@ it.each([1, 20, 200])(
         const token = randomUUID();
         const job = await worker.getNextJob(token);
         expect(job).toBeDefined();
-        order.push(job!.id!);
-        await job!.moveToCompleted({}, token, false);
+        order.push(job.id!);
+        await job.moveToCompleted({}, token, false);
       }
       expect(order).toEqual(['limited-0', 'standard']);
     } finally {
@@ -94,8 +94,8 @@ it('lets an aged run precede future arrivals while preserving earlier standard F
     for (let index = 0; index < 3; index++) {
       const token = randomUUID();
       const job = await worker.getNextJob(token);
-      order.push(job!.id!);
-      await job!.moveToCompleted({}, token, false);
+      order.push(job.id!);
+      await job.moveToCompleted({}, token, false);
     }
     expect(order).toEqual(['earlier', 'aged', 'later']);
   } finally {

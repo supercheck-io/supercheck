@@ -1,6 +1,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import type SMTPPool from "nodemailer/lib/smtp-pool";
 import { isUndeliverableRecipient } from "@/lib/email-recipient-policy";
+import { scrubString } from "@/lib/sentry-scrub";
 
 export interface EmailOptions {
   to: string;
@@ -28,9 +29,14 @@ export interface MultiRecipientResult {
   skippedAddresses: string[];
   /** A failed send may still have gone out, so sending it again could duplicate it. */
   maybeDelivered?: boolean;
+  /** The mail server itself failed, so the next email would fail too. */
+  serverFailed?: boolean;
 }
 
 type SmtpConfigError = { error: string };
+
+/** Scrubbed, as it is logged and shown to users: it can name the mail server or quote the rejected address. */
+const smtpErrorText = (error: unknown) => scrubString(error instanceof Error ? error.message : String(error));
 
 function buildSmtpConfig(): SMTPPool.Options | SmtpConfigError {
   const smtpHost = process.env.SMTP_HOST;
@@ -85,8 +91,9 @@ function wasNotDelivered(error: unknown): boolean {
   if (typeof responseCode === "number" && responseCode >= 400) return true;
   // EMESSAGE: refused by the server, or before sending for its size.
   if (["EDNS", "EAUTH", "ENOAUTH", "EENVELOPE", "EMESSAGE", "ETLS"].includes(code ?? "")) return true;
-  // The last one is nodemailer's pool giving up on a message it never handed over.
-  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed/.test(message ?? "");
+  // A failed TLS handshake comes as ESOCKET with OpenSSL's text. "retries after" is nodemailer's pool giving up on a
+  // message it never handed over.
+  return /^connect |ECONNREFUSED|ENOTFOUND|Greeting never received|Connection timeout|retries after connection was closed|certificate|SSL routines|before secure TLS connection/.test(message ?? "");
 }
 
 /**
@@ -171,7 +178,7 @@ export class EmailService {
       return {
         success: false,
         message: "",
-        error: error instanceof Error ? error.message : String(error),
+        error: smtpErrorText(error),
         notDelivered: wasNotDelivered(error),
         serverFailed: isServerFailure(error),
       };
@@ -228,7 +235,7 @@ export class EmailService {
         });
         sentCount++;
       } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = smtpErrorText(error);
         failedAddresses.push(recipient);
         errors[recipient] = msg;
         if (!wasNotDelivered(error)) maybeDelivered = true;
@@ -236,6 +243,10 @@ export class EmailService {
       }
     }
 
-    return { sentCount, failedAddresses, errors, skippedAddresses, ...(maybeDelivered ? { maybeDelivered } : {}) };
+    return {
+      sentCount, failedAddresses, errors, skippedAddresses,
+      ...(maybeDelivered ? { maybeDelivered } : {}),
+      ...(connectionError ? { serverFailed: true } : {}),
+    };
   }
 }

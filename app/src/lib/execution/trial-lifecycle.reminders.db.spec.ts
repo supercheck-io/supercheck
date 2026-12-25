@@ -87,7 +87,7 @@ const job = (at: Trial) =>
 
 async function run() {
   const sent: TrialReminderDelivery[] = [];
-  await sendTrialReminders({ now: NOW, deliver: async (delivery) => { sent.push(delivery); return true; } });
+  await sendTrialReminders({ now: NOW, deliver: async (delivery) => { sent.push(delivery); return { done: true }; } });
   return sent;
 }
 const sentTo = (sent: TrialReminderDelivery[], at: Trial) => sent.filter((d) => d.organizationId === at.orgId).map((d) => d.kind);
@@ -177,7 +177,15 @@ it("counts what the end of the trial did pause from its records, ignoring resour
 });
 
 it("serves the newest ended trial first, so addresses that keep failing cannot hold up the rest", async () => {
-  for (let i = 0; i < 50; i++) await trial(60 + i);
+  for (let i = 0; i < 50; i++) await trial(32 + i / 20);
   const newest = await trial(31);
   expect(sentTo(await run(), newest)).toEqual(["ended"]);
+});
+
+it("stops trying the ended email a week after the trial closed", async () => {
+  const recent = await trial(36);
+  const old = await trial(38);
+  const sent = await run();
+  expect(sentTo(sent, recent)).toEqual(["ended"]);
+  expect(sentTo(sent, old)).toEqual([]);
 });

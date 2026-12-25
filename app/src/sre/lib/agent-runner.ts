@@ -4,6 +4,7 @@ import { streamText, stepCountIs, type LanguageModel, type ToolSet } from "ai";
 import { getActualModelName, getProviderModel, validateAIConfiguration } from "@/lib/ai/ai-provider";
 import { assertSreDailyTokenLimit, recordSreTokenUsage } from "@/lib/sre/sre-daily-token-limit";
 import { isSreEnabled } from "./feature-gates";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { logger } from "@/lib/logger/index";
 import { assertSreAgentPromptWithinBudget, resolveSreAgentBudget, type SreAgentBudgetInput } from "./budget-manager";
 
@@ -48,10 +49,13 @@ export class SreAgentEmptyResponseError extends Error {
 }
 
 export class SreAgentIncompleteResponseError extends Error {
-  /** `text`: what the model wrote before it was cut off. Never a finished report; the chat may show it as partial. */
-  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage, readonly text = "") {
+  /** What the model wrote before it was cut off. Never a finished report; the chat may show it as partial. */
+  declare readonly text: string;
+  constructor(readonly finishReason: string, readonly usage?: SreAgentUsage, text = "") {
     super(`SRE agent did not complete successfully (${finishReason})`);
     this.name = "SreAgentIncompleteResponseError";
+    // Not enumerable: the logger prints every enumerable field of an error.
+    Object.defineProperty(this, "text", { value: text });
   }
 }
 
@@ -99,6 +103,8 @@ export async function runSreAgent<TTools extends ToolSet = ToolSet>(input: RunSr
       : {}),
     maxOutputTokens: budget.maxOutputTokens,
     abortSignal,
+    // The SDK's default prints the raw error, which holds the whole prompt.
+    onError: ({ error }) => logger.error({ module: "sre-agent", modelId, error: safeErrorFields(error) }, "SRE model call failed"),
     onStepFinish: async (event) => {
       stepIndex += 1;
       // Record counts only, never prompts, evidence, tool arguments, or responses.

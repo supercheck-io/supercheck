@@ -53,8 +53,8 @@ const warning =
   "Job saved, but its schedule could not be registered. Save it again to retry.";
 
 // Walk the edit flow up to a changed form, then click the save button.
-async function saveEditedJob() {
-  render(<EditJob jobId="j1" initialJobData={job} />);
+async function saveEditedJob(initial: Omit<typeof job, "description"> & { description?: string } = job) {
+  render(<EditJob jobId="j1" initialJobData={initial} />);
 
   fireEvent.change(await screen.findByPlaceholderText("Enter job name"), {
     target: { value: "Nightly updated" },
@@ -85,6 +85,12 @@ describe("EditJob save", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it("saves a job the API or CLI created without a description", async () => {
+    mockUpdateJob.mockResolvedValue({ success: true, job: {} });
+    await saveEditedJob({ ...job, description: undefined });
+    await waitFor(() => expect(mockUpdateJob).toHaveBeenCalledWith(expect.objectContaining({ name: "Nightly updated", description: "" }), "p1"));
+  });
+
   it("sends an Auto incident severity as null, so a stored one is cleared", async () => {
     mockUpdateJob.mockResolvedValue({ success: true, job: { id: "j1" } });
 
@@ -101,5 +107,31 @@ describe("EditJob save", () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
     expect(toast.warning).not.toHaveBeenCalled();
+  });
+});
+
+describe("EditJob with unsaved changes", () => {
+  const openForm = async () => {
+    render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
+    return screen.findByPlaceholderText("Enter job name");
+  };
+
+  it("asks before a link leaves the page, on every step", async () => {
+    fireEvent.change(await openForm(), { target: { value: "Nightly updated" } });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stay on page" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    await screen.findByRole("button", { name: "Next: CI/CD Settings" });
+    fireEvent.click(screen.getByText("Elsewhere"));
+    fireEvent.click(await screen.findByRole("button", { name: "Leave page" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/elsewhere");
+  });
+
+  it("does not ask when nothing changed", async () => {
+    await openForm();
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 });

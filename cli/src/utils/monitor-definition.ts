@@ -19,8 +19,11 @@ export const TARGET_REQUIRED = 'target is required'
 const SSL_NEEDS_HTTPS = 'config.enableSslCheck needs an https:// target'
 const PORT_NEEDS_PROTOCOL = 'config.protocol must be tcp or udp'
 const TIMEOUT_LIMIT = `must be at most ${MAX_TIMEOUT_SECONDS} seconds`
+const TIMEOUT_OVER_INTERVAL = 'must not exceed the check interval'
+const SYNTHETIC_MINIMUM = `synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`
 /** Rules that a monitor saved before they existed may break: the server keeps it as it is. */
-export const mayBeStored = (problem: string): boolean => problem === SSL_NEEDS_HTTPS || problem === PORT_NEEDS_PROTOCOL || problem.endsWith(TIMEOUT_LIMIT)
+export const mayBeStored = (problem: string): boolean =>
+  [SSL_NEEDS_HTTPS, PORT_NEEDS_PROTOCOL, SYNTHETIC_MINIMUM].includes(problem) || problem.endsWith(TIMEOUT_LIMIT) || problem.includes(TIMEOUT_OVER_INTERVAL) || problem.startsWith('config.locationConfig.')
 
 /** Alert thresholds of a monitor or a job. */
 export function alertThresholdProblems(alertConfig: unknown): string[] {
@@ -70,10 +73,10 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
   const maxFrequency = type === 'heartbeat' ? HEARTBEAT_MAX_INTERVAL_MINUTES : MAX_FREQUENCY_MINUTES
   if (frequency !== undefined && (typeof frequency !== 'number' || !Number.isInteger(frequency) || frequency < MIN_FREQUENCY_MINUTES || frequency > maxFrequency)) {
     problems.push(`frequencyMinutes must be an integer from ${MIN_FREQUENCY_MINUTES} to ${maxFrequency} minutes`)
-  } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(`synthetic monitors can run no more often than every ${SYNTHETIC_MIN_MINUTES} minutes`)
+  } else if (type === 'synthetic_test' && typeof frequency === 'number' && frequency < SYNTHETIC_MIN_MINUTES) problems.push(SYNTHETIC_MINIMUM)
   if (timeoutOf(def) > Math.max(MAX_TIMEOUT_SECONDS, timeoutOf(stored))) problems.push(`config.timeoutSeconds (${timeoutOf(def)}s) ${TIMEOUT_LIMIT}`)
   else if (timeoutExcess(def) > Math.max(0, timeoutExcess(stored))) {
-    problems.push(`config.timeoutSeconds (${String(config.timeoutSeconds)}s) must not exceed the check interval (${Number(frequency) * 60}s)`)
+    problems.push(`config.timeoutSeconds (${String(config.timeoutSeconds)}s) ${TIMEOUT_OVER_INTERVAL} (${Number(frequency) * 60}s)`)
   }
   if (type === 'http_request' || type === 'website') {
     const { method, expectedStatusCodes: codes } = config
@@ -112,4 +115,22 @@ export function monitorDefinitionProblems(def: Definition, stored?: Definition):
   problems.push(...alertThresholdProblems(alert))
   if (Array.isArray(alert.notificationProviders) && alert.notificationProviders.some((id) => typeof id !== 'string' || !id.trim())) problems.push('alertConfig.notificationProviders must be provider IDs or the names of providers in this config')
   return problems
+}
+
+/**
+ * Whether the API lets an update leave this problem of the `stored` monitor in place. It skips some rules for a value
+ * that does not change, and others only for a field that is not `sent`.
+ */
+export function keptByUpdate(problem: string, sent: Definition, stored: Definition): boolean {
+  if (!monitorDefinitionProblems(stored).includes(problem)) return false
+  if (problem === SSL_NEEDS_HTTPS || problem.startsWith('Unknown monitor config key')) return true
+  if (problem === SYNTHETIC_MINIMUM) return sent.frequencyMinutes === undefined || sent.frequencyMinutes === stored.frequencyMinutes
+  if (problem.startsWith('frequencyMinutes ')) return sent.frequencyMinutes === undefined
+  if (problem.startsWith('alertConfig.')) return sent.alertConfig === undefined
+  const location = /^config\.locationConfig\.(\w+)/.exec(problem)?.[1]
+  if (location) {
+    const value = ({ config }: Definition) => JSON.stringify(isRecord(config) && isRecord(config.locationConfig) ? config.locationConfig[location] : undefined)
+    return sent.config === undefined || value(sent) === value(stored)
+  }
+  return sent.config === undefined && /^config\.(method|expectedStatusCodes|headers)\b/.test(problem)
 }

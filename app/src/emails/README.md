@@ -72,7 +72,7 @@ deletion pending. Times are measured from the trial start.
 | Welcome (`welcome`) | first 2 days | | `/setup` |
 | Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, no synthetic monitor, and a yes to setup emails (see **Choice** below) | synthetic monitor docs |
 | Trial ending (`ending`) | last 3 days | | plan page; `/setup` with nothing set up |
-| Trial ended (`ended`) | after expiry, once resources are paused | | plan page; with nothing set up it asks for a reply |
+| Trial ended (`ended`) | after expiry, once resources are paused, for up to 7 days | | plan page; with nothing set up it asks for a reply |
 | Half of browser minutes used (`browserHalf`) | while the trial runs | 50% used, not all | plan page |
 | All browser minutes used (`browserFull`) | while the trial runs | allowance used up | plan page |
 

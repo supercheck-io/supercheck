@@ -292,8 +292,10 @@ export function EditSreIncidentDialog({
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                {incident.status === "resolved" && stored !== "resolved"
-                  ? "Saving reopens the incident. It will need a new acknowledgement."
+                {incident.status === "resolved"
+                  ? stored === "resolved"
+                    ? "Choosing another status reopens the incident."
+                    : "Saving reopens the incident. It will need a new acknowledgement."
                   : "Use the Resolve incident action to close an incident with a recovery note."}
               </p>
             </div>

@@ -85,6 +85,27 @@ it("does not count skipped tests as passed: coverage stays missing", async () =>
   expect(snapshot).toMatchObject({ status: "missing", linked: 2, passed: 0, failed: 0 });
 });
 
+it("does not count a test as passed when the run recorded outcomes but none for it", async () => {
+  const snapshot = await scenario([{ status: "passed", at: "2026-01-02", testStatuses: { a: "passed" } }]);
+  expect(snapshot).toMatchObject({ status: "covered", linked: 2, passed: 1, failed: 0 });
+});
+
+it("keeps a test's last own result when a newer run did not run it", async () => {
+  const snapshot = await scenario([
+    { status: "failed", at: "2026-01-01", testStatuses: { a: "passed", b: "failed" } },
+    { status: "passed", at: "2026-01-02", testStatuses: { a: "passed" } },
+  ]);
+  expect(snapshot).toMatchObject({ status: "failing", linked: 2, passed: 1, failed: 1 });
+});
+
+it("uses the run status when the report said nothing about any test", async () => {
+  const snapshot = await scenario([
+    { status: "passed", at: "2026-01-01" },
+    { status: "failed", at: "2026-01-02", testStatuses: {} },
+  ]);
+  expect(snapshot).toMatchObject({ status: "failing", passed: 0, failed: 2 });
+});
+
 it("ignores a cancelled run: the latest non-cancelled run decides coverage", async () => {
   const snapshot = await scenario([
     { status: "passed", at: "2026-01-01" },

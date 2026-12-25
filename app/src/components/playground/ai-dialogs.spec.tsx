@@ -101,8 +101,30 @@ describe("AI create dialog", () => {
       await waitFor(() => expect(onAICreateSuccess).toHaveBeenCalledWith("const result = true;", "Checks the result."));
       expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ userRequest: "Check the API response.", testType: "api", currentScript: "existing script" });
       expect(onStreamingUpdate).toHaveBeenCalled();
-      expect(onStreamingEnd).toHaveBeenCalled();
+      expect(onStreamingEnd).toHaveBeenCalledWith(true);
     } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it("says that nothing was generated when the answer holds no script", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      body: { getReader: () => ({
+        read: jest.fn().mockResolvedValueOnce({ done: false, value: new TextEncoder().encode('data: {"type":"content","content":"I cannot do that."}\n\ndata: {"type":"done"}\n\n') }).mockResolvedValue({ done: true }),
+        releaseLock: jest.fn(),
+      }) },
+    });
+    const onAICreateSuccess = jest.fn();
+    const onStreamingEnd = jest.fn();
+    try {
+      render(<AICreateButton {...props} onAICreateSuccess={onAICreateSuccess} onStreamingEnd={onStreamingEnd} initialPrompt="Check the API response." />);
+      fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+      await waitFor(() => expect(onStreamingEnd).toHaveBeenCalledWith(false));
+      expect(onAICreateSuccess).not.toHaveBeenCalled();
+    } finally {
+      jest.mocked(toast.error).mockClear();
       globalThis.fetch = originalFetch;
     }
   });

@@ -7,6 +7,7 @@ import { RUN_CANCELLATION_MARKER, setCancellationSignal } from "@/lib/cancellati
 import { DELETION_TX_LIMITS, DELETION_TX_STATEMENT_LIMIT } from "@/lib/resource-deletion/chunks";
 import { lockStatusPageComponents } from "@/lib/status-page-reconciliation";
 import { resolveIncidentsOfDeletedSource } from "@/lib/sre/incident-lifecycle";
+import { updateCoverageSnapshotsForJob } from "@/lib/requirements-internal";
 import { insertDeletionJob } from "./jobs";
 import { triggerDeletion } from "./queue";
 
@@ -49,7 +50,10 @@ export async function requestJobDeletion(scope: Scope) {
       deleteScheduledJob(scope.id),
       db.select({ id: runs.id }).from(runs).where(and(eq(runs.jobId, scope.id), inArray(runs.status, ["queued", "running"]))).limit(200)
         .then((active) => Promise.allSettled(active.map((run) => setCancellationSignal(run.id)))),
-      triggerDeletion(result.data.deletionId),
+      // Coverage stops counting this job's runs. Before the purge starts, which deletes the links it is found by.
+      updateCoverageSnapshotsForJob(scope.id)
+        .catch((error) => console.error("[DELETE_JOB] Error refreshing requirement coverage (job still deleted):", error))
+        .then(() => triggerDeletion(result.data.deletionId)),
     ]));
   }
   return result;

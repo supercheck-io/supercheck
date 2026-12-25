@@ -25,14 +25,14 @@ const MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
  * this only has to outlast one send.
  */
 const LEASE_MS = 5 * 60_000;
-/** Sends per tick and replica, for reminders and (separately) for escalations, so a late-enabled policy on a busy project
- * cannot burst. Held or capped claims do not count. */
+/** Sends per tick and replica, for reminders and (separately) for escalations. Held or capped claims do not count.
+ * Escalations have no other limit: a policy switched on late sends one for each open incident of the last two days. */
 const MAX_PER_TICK = 50;
 /** Hard bound on claims per tick (per kind), including ones given straight back (maintenance, org cap). */
 const MAX_CLAIMS_PER_TICK = 500;
 
-/** Incidents found held for maintenance are skipped by this process's claims for a few minutes, so a large held
- * backlog cannot fill every tick's claim budget for the length of the window. Per process; a recheck after the TTL. */
+/** Incidents found held (maintenance, or every check switched off) are skipped by this process's claims for a few
+ * minutes, so a large held backlog cannot fill every tick's claim budget. Per process; a recheck after the TTL. */
 const HELD_TTL_MS = 5 * 60_000;
 const HELD_MAX = 2_000;
 const heldUntil = new Map<string, number>();
@@ -51,9 +51,10 @@ function recentlyHeld(now: Date) {
   return ids;
 }
 
-/** Test hook: forget remembered holds. */
+/** Test hook: forget remembered holds and uncounted sends. */
 export function resetHeldIncidentsForTest() {
   heldUntil.clear();
+  localSends.clear();
 }
 
 /** Reminders per organization per hour; a flapping monitor restarts the schedule on each reopen. Escalations have no
@@ -68,27 +69,35 @@ const retryDelayMs = (failures: number) => 2 ** failures * 60_000;
 
 const orgCapKey = (organizationId: string, now: Date) => `supercheck:sre:renotify:org:${organizationId}:${Math.floor(now.getTime() / 3_600_000)}`;
 
+/** Sends of this replica that Redis could not count, so an outage does not lift the cap. Only the current hour is kept. */
+const localSends = new Map<string, number>();
+
 /** True while the org has sent fewer reminders than the hourly cap. Only delivered sends count, so a channel that
- * keeps failing cannot use up the org's budget. Fails open without Redis (like the send dedupe). */
+ * keeps failing cannot use up the org's budget. Without Redis each
+ * replica counts for itself. */
 export async function allowOrgIncidentSend(organizationId: string, now = new Date()): Promise<boolean> {
+  const key = orgCapKey(organizationId, now);
+  const uncounted = localSends.get(key) ?? 0;
   try {
     const redis = await getRedisConnection();
     // Bounded, so a Redis outage (the client queues commands) cannot stall the tick.
-    return Number((await withRedisDeadline(redis, () => redis.get(orgCapKey(organizationId, now)))) ?? 0) < ORG_SENDS_PER_HOUR;
+    return Number((await withRedisDeadline(redis, () => redis.get(key))) ?? 0) + uncounted < ORG_SENDS_PER_HOUR;
   } catch (error) {
-    queueLogger.warn({ err: error }, "Incident reminder rate limit unavailable; sending anyway");
-    return true;
+    queueLogger.warn({ err: error }, "Incident reminder rate limit unavailable; counting in this process");
+    return uncounted < ORG_SENDS_PER_HOUR;
   }
 }
 
 /** Counts one delivered reminder against the org's hourly cap. */
 export async function recordOrgIncidentSend(organizationId: string, now = new Date()): Promise<void> {
+  const key = orgCapKey(organizationId, now);
   try {
     const redis = await getRedisConnection();
-    const key = orgCapKey(organizationId, now);
     if ((await withRedisDeadline(redis, () => redis.incr(key))) === 1) await withRedisDeadline(redis, () => redis.expire(key, 7200));
   } catch {
-    // Fails open, like the check.
+    const hour = key.slice(key.lastIndexOf(":"));
+    for (const old of localSends.keys()) if (!old.endsWith(hour)) localSends.delete(old);
+    localSends.set(key, (localSends.get(key) ?? 0) + 1);
   }
 }
 
@@ -97,6 +106,9 @@ type SendKind = "reminder" | "escalation";
 type Claim = { kind: SendKind; id: string; organizationId: string; projectId: string; attempt: number; period: string | null; at: Date; lease: Date };
 type ClaimedReminder = Claim & { n: number; of: number };
 type ClaimedEscalation = Claim & { channelId: string | null; userId: string | null };
+
+/** A deleted project can be restored for a while, so its incidents and policy are still there. */
+const notInDeletedProject = sql`NOT EXISTS (SELECT 1 FROM projects dp WHERE dp.id = i2.project_id AND dp.status = 'deleted')`;
 
 const skipSql = (column: string, ids: string[]) =>
   ids.length ? sql`AND ${sql.raw(column)} NOT IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``;
@@ -146,6 +158,7 @@ async function claimReminder(at: Date, skip: string[], skipOrgs: string[]): Prom
       JOIN notification_policies p ON p.project_id = i2.project_id
       WHERE i2.status <> 'resolved' AND i2.acknowledged_at IS NULL AND i2.renotify_stopped_at IS NULL
         AND ${notInPendingOrganization(sql`i2.organization_id`)}
+        AND ${notInDeletedProject}
         AND p.renotify_unacked_minutes IS NOT NULL
         AND (i2.renotify_retry_at IS NULL OR i2.renotify_retry_at <= ${nowTs})
         AND coalesce(i2.reopened_at, i2.created_at) >= ${nowTs} - make_interval(secs => ${MAX_AGE_MS / 1000})
@@ -173,6 +186,7 @@ async function claimEscalation(at: Date, skip: string[], served: string[]): Prom
       WHERE i2.status <> 'resolved' AND i2.acknowledged_at IS NULL AND i2.renotify_stopped_at IS NULL
         AND i2.escalated_at IS NULL
         AND ${notInPendingOrganization(sql`i2.organization_id`)}
+        AND ${notInDeletedProject}
         AND p.escalate_after_minutes IS NOT NULL
         AND (i2.escalate_retry_at IS NULL OR i2.escalate_retry_at <= ${nowTs})
         AND coalesce(i2.reopened_at, i2.created_at) >= ${nowTs} - make_interval(secs => ${MAX_AGE_MS / 1000})
@@ -259,8 +273,8 @@ let stopping = false;
 /**
  * Sends the one escalation step and due reminders (first after N minutes, then every M minutes, at most K) to incidents
  * still unacknowledged. Escalations go first, also before each next reminder, and are never rate limited. A page held by
- * maintenance or by the reminder cap gives its claim back without using anything up. A failed send is retried with
- * backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count toward the
+ * maintenance, by checks that are all switched off or by the reminder cap gives its claim back without using anything
+ * up. A failed send is retried with backoff and given up after MAX_SEND_FAILURES (noted on the timeline). Only real send attempts count toward the
  * per-tick budget, and an org over its reminder cap is skipped for the rest of the tick, so one busy or held org cannot
  * starve the others. Needs only Postgres. Returns the number of pages tried; `stats.failed` counts those that failed
  * everywhere. `now` fixes the clock for tests; otherwise what is due is judged at each claim, as a tick can take minutes.
@@ -273,8 +287,10 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     skip.push(claim.id);
     await release(claim, claim.attempt - 1, null);
   };
-  const heldForMaintenance = async (claim: Claim) => {
-    if (!(await incidentHeldForMaintenance(claim.id, claim.at).catch(() => false))) return false;
+  const isHeld = async (claim: Claim) => {
+    // Lazy import: incident-lifecycle imports the notifier.
+    const { incidentChecksSwitchedOff } = await import("./incident-lifecycle");
+    if (!(await incidentHeldForMaintenance(claim.id, claim.at).catch(() => false)) && !(await incidentChecksSwitchedOff(claim.id).catch(() => false))) return false;
     rememberHeld(claim.id, claim.at);
     return true;
   };
@@ -317,7 +333,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     while (!stopping && escalationSends < MAX_PER_TICK && escalationClaims++ < MAX_CLAIMS_PER_TICK) {
       const claim = await claimEscalation(clock(), skip, served);
       if (!claim) return;
-      if (await heldForMaintenance(claim)) {
+      if (await isHeld(claim)) {
         await giveBack(claim);
         continue;
       }
@@ -349,7 +365,7 @@ export async function renotifyUnacknowledgedIncidents(now?: Date, stats?: { fail
     const claim = await claimReminder(clock(), skip, cappedOrgs);
     if (!claim) break;
     // Maintenance windows extend incidentHeldForMaintenance: a held send gives its claim back, so paging resumes after.
-    if (await heldForMaintenance(claim)) {
+    if (await isHeld(claim)) {
       await giveBack(claim);
       continue;
     }

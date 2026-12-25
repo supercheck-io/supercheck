@@ -11,11 +11,11 @@ jest.mock("@/utils/db", () => ({
 jest.mock("./resolve-subscribers", () => ({ resolveSubscribers: jest.fn() }));
 jest.mock("@/lib/webhook-delivery.service", () => ({
   deliverWebhook: jest.fn(),
-  shouldQuarantine: jest.fn(),
+  shouldQuarantine: jest.requireActual("@/lib/webhook-delivery.service").shouldQuarantine,
 }));
 jest.mock("@/lib/slack-delivery.service", () => ({
   deliverSlackMessage: jest.fn(),
-  shouldQuarantine: jest.fn(),
+  shouldQuarantine: jest.requireActual("@/lib/slack-delivery.service").shouldQuarantine,
 }));
 jest.mock("@/lib/email-service", () => ({
   EmailService: { getInstance: () => ({ sendEmail: mockSendEmail }) },
@@ -134,4 +134,24 @@ it("counts a Slack failure toward quarantine only on the final attempt", async (
   expect(sets.every((s) => s.webhookFailures === undefined)).toBe(true);
   await sendSlackNotifications("incident", "page", update, "subscriber", false, true);
   expect(sets.some((s) => s.webhookFailures === 1)).toBe(true);
+});
+
+describe.each([
+  ["webhook", deliverWebhook, sendWebhookNotifications],
+  ["Slack", deliverSlackMessage, sendSlackNotifications],
+])("a failing %s subscriber", (_channel, deliver, send) => {
+  it.each([
+    ["is switched off when its 10th failure is settled", 9, true, true],
+    ["stays on after its 9th failure", 8, true, false],
+    ["is not switched off by an attempt that is still retried", 10, false, false],
+  ])("%s", async (_name, webhookFailures, finalAttempt, off) => {
+    const [subscriber] = await resolveSubscribers("page", "incident", "webhook");
+    (resolveSubscribers as jest.Mock).mockResolvedValue([{ ...subscriber, webhookFailures }]);
+    (deliver as jest.Mock).mockResolvedValue({ success: false, error: "boom" });
+    const set = jest.fn((_values: Record<string, unknown>) => ({ where: jest.fn() }));
+    (db.update as jest.Mock).mockReturnValue({ set });
+    await send("incident", "page", update, "subscriber", false, finalAttempt);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0][0].quarantinedAt).toEqual(off ? expect.any(Date) : undefined);
+  });
 });

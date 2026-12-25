@@ -259,6 +259,10 @@ describe("status page service", () => {
   });
 
   describe("updateStatusPageSettings", () => {
+    beforeEach(() => {
+      chainResult.value = [{ id: pageId }]; // the row the save wrote
+    });
+
     it("returns not_found for a page outside the project", async () => {
       pageFindFirst.mockResolvedValue(undefined);
       expect(await updateStatusPageSettings(ctx, pageId, { name: "x" })).toMatchObject({ ok: false, code: "not_found" });
@@ -596,6 +600,18 @@ describe("status page service", () => {
       await updateComponent(ctx, pageId, compId, { monitorIds: [monitorA], monitorWeights: { [monitorA]: 5 }, status: "operational" });
       expect(txSelect).toHaveBeenCalledTimes(1); // only the monitor lock, never the existing weights
       expect(insertChain.values).toHaveBeenCalledWith([expect.objectContaining({ monitorId: monitorA, weight: 5 })]);
+    });
+
+    it("answers not found when the component is deleted during the write, without linking monitors", async () => {
+      pageFindFirst.mockResolvedValue({ id: pageId });
+      componentFindFirst.mockResolvedValue({ id: compId, name: "API" });
+      chainResult.value = [{ id: monitorA }];
+      const gone = makeChain();
+      (gone.returning as jest.Mock).mockResolvedValue([]);
+      update.mockReturnValueOnce(gone);
+      expect(await updateComponent(ctx, pageId, compId, { monitorIds: [monitorA] })).toMatchObject({ ok: false, code: "not_found" });
+      expect(insert).not.toHaveBeenCalled();
+      expect(logAuditEvent).not.toHaveBeenCalled();
     });
 
     it("maps a monitor that began deleting during the write to a validation error, not a 500", async () => {

@@ -594,11 +594,14 @@ export async function updateMaintenanceWindow(
   const state = windowState(row, now);
   if (state === "completed" || state === "cancelled") return { ok: false, code: "conflict", error: "This window is over and cannot be edited" };
   const data = parsed.data;
-  // A body from GET is accepted (its read-only fields are ignored), but one with nothing to change is a mistake.
+  // Fields that cannot be edited are ignored, but a body with nothing to change is a mistake.
   if (Object.values(data).every((value) => value === undefined)) return { ok: false, code: "invalid", error: `Nothing to update. Send at least one of: ${Object.keys(windowUpdateSchema.shape).join(", ")}` };
-  const scheduleEdit = Object.keys(scheduleFields).some((key) => data[key as keyof typeof data] !== undefined);
+  const stored = scheduleOf(row);
+  // The dashboard sends the whole schedule with every save, so only a field that differs is an edit of it.
+  const scheduleEdit = (Object.keys(scheduleFields) as (keyof WindowSchedule)[])
+    .some((key) => data[key] !== undefined && JSON.stringify(data[key] ?? null) !== JSON.stringify(stored[key] ?? null));
   if (state === "active" && row.recurrence === "once" && scheduleEdit) return { ok: false, code: "conflict", error: "This window is in progress. End or extend it instead of changing its schedule." };
-  const merged: WindowSchedule = { ...scheduleOf(row), ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };
+  const merged: WindowSchedule = { ...stored, ...Object.fromEntries(Object.entries(data).filter(([key, value]) => key in scheduleFields && value !== undefined)) };
   // Days sent for a schedule that does not use them would be dropped silently, so refuse them.
   if (data.weekdays != null && merged.recurrence !== "weekly") return { ok: false, code: "invalid", error: "weekdays need a weekly recurrence", fieldErrors: { weekdays: "weekdays need a weekly recurrence" } };
   if (data.monthDay != null && merged.recurrence !== "monthly") return { ok: false, code: "invalid", error: "monthDay needs a monthly recurrence", fieldErrors: { monthDay: "monthDay needs a monthly recurrence" } };
@@ -615,14 +618,14 @@ export async function updateMaintenanceWindow(
     .from(maintenanceWindowTargets).where(eq(maintenanceWindowTargets.windowId, row.id));
 
   // Edits apply to future occurrences only: an active occurrence keeps its times, and a window that is not running
-  // takes one that has begun only if it began just now ("start now").
-  const stored = scheduleOf(row);
-  let occurrence: Occurrence | null = state === "active"
-    ? { startsAt: row.occurrenceStartsAt!, endsAt: row.occurrenceEndsAt! }
+  // takes one that has begun only if it began just now ("start now"). Without a schedule change the stored one stays:
+  // the scheduler moves it on, also to a repeat that has begun by now.
+  let occurrence: Occurrence | null = row.occurrenceStartsAt && row.occurrenceEndsAt && (state === "active" || !scheduleEdit)
+    ? { startsAt: row.occurrenceStartsAt, endsAt: row.occurrenceEndsAt }
     : nextOccurrence(merged, now, new Date(now.getTime() - START_NOW_GRACE_MS - 1));
-  // The schedule already had that start and the window is not running: it was ended, so it stays over.
-  if (state !== "active" && occurrence && occurrence.startsAt <= now
-    && occurrenceAtOrAfter(stored, occurrence.startsAt)?.startsAt.getTime() === occurrence.startsAt.getTime()) occurrence = nextOccurrence(merged, now, now);
+  // That start falls inside an occurrence the schedule already had and the window is not running: it was ended, so it stays over.
+  const had = state !== "active" && scheduleEdit && occurrence && occurrence.startsAt <= now ? occurrenceAtOrAfter(stored, occurrence.startsAt) : null;
+  if (had && had.startsAt <= occurrence!.startsAt) occurrence = nextOccurrence(merged, now, now);
   // The running occurrence keeps its times. A start moved past it would be lost for a one-off, and for a series that
   // starts again before this one ends, ending the window would leave its alerts muted.
   if (state === "active" && scheduleEdit) {

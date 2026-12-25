@@ -8,7 +8,7 @@ const chain = (rows: unknown[]) => {
   c.then = (r: (v: unknown) => unknown) => Promise.resolve(undefined).then(r);
   return c;
 };
-const mockLock = jest.fn(async () => []);
+const mockLock = jest.fn(async () => [{ status: "investigating" }]);
 const lockChain: Record<string, unknown> = {};
 for (const m of ["from", "where", "orderBy"]) lockChain[m] = () => lockChain;
 lockChain.for = mockLock;

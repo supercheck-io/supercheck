@@ -47,6 +47,47 @@ test('test', async ({ page }) => {
   await expect(recorderPage.locator('.source-line-error-widget')).toHaveText('Invalid action wrongAction (5:8)');
 });
 
+test('should accept the lines recorded for a dialog and a new tab after an edit', async ({ page, attachRecorder, recordAction, baseURL, mockPaths }) => {
+  await mockPaths({ 'root.html': `<button onclick="confirm('Delete?')">Delete</button><button onclick="window.open('/empty.html')">Open</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/root.html`));
+  await recordAction(() => page.getByRole('button', { name: 'Delete' }).click());
+  const popupPromise = page.waitForEvent('popup');
+  await recordAction(() => page.getByRole('button', { name: 'Open' }).click());
+  await popupPromise;
+  await expect.poll(() => getCode(recorderPage)).toContain('const page1 = await page1Promise;');
+
+  const edited = (await getCode(recorderPage)).replace('dialog.dismiss()', 'dialog.accept()');
+  await editCode(recorderPage, edited);
+  // the code is loaded
+  await page.waitForTimeout(1000);
+  await expect(recorderPage.locator('.source-line-error-widget')).toHaveCount(0);
+
+  await recordAction(() => page.getByRole('button', { name: 'Open' }).press('Escape'));
+  expect(await getCode(recorderPage)).toBe(edited.replace(/\}\);$/, `  await page.getByRole('button', { name: 'Open' }).press('Escape');\n});`));
+});
+
+test('should not reuse a tab name of the pasted test', async ({ page, attachRecorder, recordAction, baseURL, mockPaths }) => {
+  await mockPaths({ 'root.html': `<button onclick="window.open('/empty.html')">Open</button>` });
+  const recorderPage = await attachRecorder(page);
+  await recordAction(() => page.goto(`${baseURL}/root.html`));
+
+  const open = (alias: string) => `  const ${alias}Promise = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Open' }).click();
+  const ${alias} = await ${alias}Promise;`;
+  const pasted = `import { test, expect } from '@playwright/test';
+
+test('test', async ({ page }) => {
+  await page.goto('${baseURL}/root.html');
+${open('page1')}`;
+  await editCode(recorderPage, `${pasted}\n});`);
+  // the code is loaded
+  await page.waitForTimeout(1000);
+
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect.poll(() => getCode(recorderPage)).toBe(`${pasted}\n${open('page2')}\n});`);
+});
+
 test('should show assertion parsing error', async ({ page, attachRecorder, baseURL }) => {
   const recorderPage = await attachRecorder(page);
   await recorderPage.getByTitle('Record', { exact: true }).click();

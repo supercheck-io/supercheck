@@ -17,6 +17,8 @@ import { toast } from "sonner";
 import { Test } from "./schema";
 import { type AlertConfig } from "@/db/schema";
 import { useAppConfig } from "@/hooks/use-app-config";
+import { useHydrated } from "@/hooks/use-hydrated";
+import { SupercheckLoading } from "@/components/shared/supercheck-loading";
 import { useOpenedProjectId } from "@/hooks/use-project-context";
 import { PROJECT_HEADER } from "@/lib/project-header";
 import { useQueryClient } from "@tanstack/react-query";
@@ -25,7 +27,18 @@ import { track } from "@/lib/analytics/track";
 
 type JobAlertConfig = AlertConfig;
 
+/** The draft is in sessionStorage, which the server does not have, so the steps render only after hydration (#418). */
 export function JobCreationWizardK6() {
+  const hydrated = useHydrated();
+  if (hydrated) return <JobCreationStepsK6 />;
+  return (
+    <div className="flex min-h-[400px] items-center justify-center">
+      <SupercheckLoading size="md" message="Loading job wizard..." />
+    </div>
+  );
+}
+
+function JobCreationStepsK6() {
   const openedProjectId = useOpenedProjectId();
   // Drafts are per project, so a draft from another project never seeds this one.
   const draftKey = useCallback((name: string) => `${name}:${openedProjectId}`, [openedProjectId]);
@@ -305,6 +318,7 @@ export function JobCreationWizardK6() {
           hideAlerts={true}
           onSave={handleJobNext}
           onCancel={() => router.push("/jobs/create")}
+          initialValues={formData}
           selectedTests={selectedTest ? [selectedTest] : []}
           setSelectedTests={(tests) => {
             // For k6 jobs, only allow single test

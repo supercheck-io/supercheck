@@ -11,6 +11,7 @@ import {
   PostgresJsDatabase,
 } from 'drizzle-orm/postgres-js';
 import * as schema from '../../db/schema';
+import * as runCallback from './run-callback';
 import { UsageTrackerService } from './usage-tracker.service';
 import {
   persistExecutionReceipt,
@@ -203,6 +204,41 @@ describe.each(engines)('durable execution usage (%s)', (engine) => {
       receipts.reduce((sum, receipt) => sum + Number(receipt.units), 0),
     ).toBeCloseTo((2 * 61) / 60, 3);
   });
+
+  // The processors complete the run and then track the same usage again.
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    'counts nothing when recovery already closed the run (closed: %s)',
+    async (closed, counted) => {
+      const spy = jest
+        .spyOn(runCallback, 'closedAsStalled')
+        .mockResolvedValue(closed);
+      // The save locks the job before the run; checking the run first could deadlock with deleting the job.
+      const persist = jest.fn(() => {
+        expect(spy).not.toHaveBeenCalled();
+        return Promise.resolve();
+      });
+      const service = new UsageTrackerService(database);
+      try {
+        await service.completeRunWithUsage(completion, persist);
+        await service.trackPlaywrightExecution(orgId, 61000, { runId });
+        await service.trackK6Execution(orgId, closed ? 5 : 0, 61000, { runId });
+      } finally {
+        spy.mockRestore();
+      }
+      expect(persist).toHaveBeenCalledTimes(1);
+      expect(
+        await database.select().from(schema.executionUsageReceipts),
+      ).toHaveLength(counted);
+      const events = await database.select().from(schema.usageEvents);
+      expect(
+        events.filter((event) => event.eventType === 'playwright_execution'),
+      ).toHaveLength(counted);
+      if (closed) expect(events).toHaveLength(0);
+    },
+  );
 
   it('parks positive k6 runtime without native allocation instead of silently charging one VU', async () => {
     await persistExecutionReceipt(

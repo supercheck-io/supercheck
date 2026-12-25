@@ -140,10 +140,13 @@ export class CrxRecorderApp extends EventEmitter implements IRecorderApp {
   }
 
   async setMode(mode: Mode) {
-    if (!this._recorder._isRecording())
+    if (!this._recorder._isRecording()) {
       this._crx.player.pause().catch(() => {});
-    else
+    } else {
       this._crx.player.stop().catch(() => {});
+      // the recorder has to know a test pasted just before, which has its own start
+      this._editedCode?.loadPending();
+    }
 
     if (this._mode !== mode) {
       this._mode = mode;
@@ -391,6 +394,11 @@ class EditedCode {
   stopLoad() {
     clearTimeout(this._codeLoadDebounceTimeout);
     this._codeLoadDebounceTimeout = undefined;
+  }
+
+  loadPending() {
+    if (this._codeLoadDebounceTimeout)
+      this.load();
   }
 
   load() {

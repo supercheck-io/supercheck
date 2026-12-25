@@ -46,6 +46,7 @@ describe("publicRunFailureReason", () => {
       "No test found in the script of: Login, Checkout",
       "The tests ended without writing a report. A script that calls process.exit() can cause this.",
       "The report of this run is damaged or too large, so its result could not be read.",
+      "12 failed. The report of this run is damaged or too large, so its result could not be read.",
       "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
@@ -179,7 +180,7 @@ describe("worker job-alert allow-list", () => {
   it("matches only what the app also keeps, for each of its patterns", () => {
     const block = /const WORKER_FAILURE_PATTERNS = \[([\s\S]*?)\n\];/.exec(source)?.[1] ?? "";
     const patterns = [...block.matchAll(/^\s*\/(\^.+\$)\/,$/gm)].map((m) => m[1]);
-    expect(patterns).toHaveLength(3);
+    expect(patterns).toHaveLength(4);
     const app = jest.requireActual<typeof import("node:fs")>("node:fs").readFileSync(`${__dirname}/run-failure-reason.ts`, "utf8");
     for (const p of patterns) expect({ p, inApp: app.includes(`/${p}/`) }).toEqual({ p, inApp: true });
   });

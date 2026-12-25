@@ -16,6 +16,7 @@ jest.mock("@/lib/project-context", () => ({ requireProjectContext: jest.fn() }))
 jest.mock("@/lib/rbac/middleware", () => ({ checkPermissionWithContext: jest.fn() }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({
   ...jest.requireActual("@/lib/sre/incident-lifecycle"),
+  lockLiveSource: jest.fn().mockResolvedValue(true),
   reopenRecentlyAutoResolved: jest.fn().mockResolvedValue(null),
   findOpenIncidentForSource: jest.fn().mockResolvedValue(null),
   noteFailureReturned: jest.fn().mockResolvedValue(false),
@@ -36,7 +37,7 @@ import { db } from "@/utils/db";
 import { requireProjectContext } from "@/lib/project-context";
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { failStaleSreInvestigationRunsForIncident } from "@/sre/lib/stale-run-recovery";
-import { announceSystemTransition, findOpenIncidentForSource, reopenRecentlyAutoResolved } from "@/lib/sre/incident-lifecycle";
+import { announceSystemTransition, findOpenIncidentForSource, lockLiveSource, reopenRecentlyAutoResolved } from "@/lib/sre/incident-lifecycle";
 import { classifyLoadError } from "@/components/shared/page-error-state";
 import { createManualSreIncident, createSreIncidentFromAlert, getSreIncidentDetails, getSreIncidents, updateSreIncident } from "./sre-incidents";
 
@@ -534,6 +535,14 @@ describe("createSreIncidentFromAlert join/reopen rules", () => {
     return inserted;
   };
   const ref = { incidentNumber: 4, title: "API down" };
+
+  it("opens nothing when the monitor was deleted after the alert was read", async () => {
+    const inserted = arrange();
+    jest.mocked(lockLiveSource).mockResolvedValueOnce(false);
+    await expect(createSreIncidentFromAlert({ alertHistoryId: "00000000-0000-4000-8000-000000000009" })).resolves.toEqual({ success: false, error: "Alert not found or access denied" });
+    expect(lockLiveSource).toHaveBeenCalledWith(expect.anything(), { organizationId: "org-1", projectId: "project-1", sourceType: "monitor", sourceId: "mon-1" });
+    expect(inserted).toEqual([]);
+  });
 
   it("does not wait for, or fail on, the reopen announcement", async () => {
     arrange();

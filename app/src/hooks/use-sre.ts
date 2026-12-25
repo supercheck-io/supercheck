@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { getSreCopilotChatHistories } from "@/actions/sre-ai";
@@ -83,17 +84,26 @@ export function useSreIncidentPageData(incidentId: string) {
   });
 }
 
-export function useSreIncidentTimeline(incidentId: string) {
+/** `live`: the incident is open or an investigation runs, so entries can still appear on their own. */
+export function useSreIncidentTimeline(incidentId: string, live: boolean) {
   const { projectId } = useProjectContext();
-  return useQuery({
+  const query = useQuery({
     queryKey: getSreIncidentTimelineQueryKey(projectId, incidentId),
     queryFn: () => getSreIncidentTimeline(incidentId),
     enabled: Boolean(projectId && incidentId),
     staleTime: 15_000,
     refetchOnWindowFocus: true,
-    refetchInterval: OPEN_INCIDENT_POLL_MS,
+    refetchInterval: live ? OPEN_INCIDENT_POLL_MS : false,
     ...LIVE_QUERY,
   });
+  const { refetch } = query;
+  const wasLive = useRef(live);
+  useEffect(() => {
+    // One last load, for the entry that says how it ended.
+    if (wasLive.current && !live) void refetch();
+    wasLive.current = live;
+  }, [live, refetch]);
+  return query;
 }
 
 /** History changes rarely: cached for minutes and never part of the investigation polling. */

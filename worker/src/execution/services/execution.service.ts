@@ -1181,6 +1181,8 @@ export class ExecutionService implements OnModuleDestroy {
       if (someNotRun) {
         overallSuccess = false;
         finalError ||= testsNotRunError(notRun.map((ts) => ts.name || ts.id));
+      } else if (await this.foundNoTests(report)) {
+        finalError = testsNotRunError(notRun.map((ts) => ts.name || ts.id));
       }
       if (reportOutcome.reportError) finalError ||= reportOutcome.reportError;
       const testRetries = await this.readJobTestRetries(
@@ -1190,7 +1192,17 @@ export class ExecutionService implements OnModuleDestroy {
       );
       // Always written: an empty object replaces stale statuses from an earlier attempt of a re-driven run.
       await this.dbService
-        .mergeRunMetadata(runId, { testStatuses, testRetries })
+        .mergeRunMetadata(runId, {
+          // Coverage reads a missing entry as "the test was not in this run", so a script without a test is stored as failed.
+          testStatuses: someNotRun
+            ? {
+                ...testStatuses,
+                ...Object.fromEntries(notRun.map((ts) => [ts.id, 'failed'])),
+              }
+            : testStatuses,
+          testsNotRun: someNotRun ? notRun.map((ts) => ts.id) : [],
+          testRetries,
+        })
         .catch((err: unknown) =>
           this.logger.warn(
             `[${runId}] Failed to store per-test statuses: ${err instanceof Error ? err.message : String(err)}`,
@@ -1530,11 +1542,18 @@ export class ExecutionService implements OnModuleDestroy {
                 ? `First failure: ${failures[0]}`
                 : undefined,
           ].filter(Boolean);
-          extractedError = reasons.length
-            ? `${reasons.join('. ')}. See the report for details.`
-            : execResult.stdout
-              ? 'Script execution failed. See the report for details.'
-              : 'Script execution failed with no error message.';
+          const unreadable =
+            !failures.length &&
+            (await this.evaluatePlaywrightReport(extractedReportsDir))
+              .reportError === REPORT_UNREADABLE_ERROR;
+          if (unreadable)
+            extractedError = [...reasons, REPORT_UNREADABLE_ERROR].join('. ');
+          else
+            extractedError = reasons.length
+              ? `${reasons.join('. ')}. See the report for details.`
+              : execResult.stdout
+                ? 'Script execution failed. See the report for details.'
+                : 'Script execution failed with no error message.';
         }
       }
 
@@ -1574,6 +1593,23 @@ export class ExecutionService implements OnModuleDestroy {
     return parseRunJson(
       await fs.readFile(path.join(extractedReportsDir, 'results.json')),
     ) as PlaywrightReport;
+  }
+
+  /** Every script was empty. A script that does not load adds its own error to the list, and that one is the reason. */
+  private async foundNoTests(
+    report: Promise<PlaywrightReport>,
+  ): Promise<boolean> {
+    const errors: unknown = await report.then(
+      (r) => r?.errors,
+      () => undefined,
+    );
+    return (
+      Array.isArray(errors) &&
+      errors.length > 0 &&
+      errors.every((error: { message?: unknown } | null) =>
+        String(error?.message).startsWith('Error: No tests found'),
+      )
+    );
   }
 
   /**
@@ -2411,7 +2447,7 @@ export class ExecutionService implements OnModuleDestroy {
 
   private prependVariableRuntimeHelpers(script: string): string {
     const runtimeHelpers = `
-(() => {
+function __scInstallHelpers() {
   const env = (typeof process !== 'undefined' && process.env) ? process.env : {};
 
   function parseMap(key) {
@@ -2545,10 +2581,12 @@ export class ExecutionService implements OnModuleDestroy {
     const fs = require('fs');
     return fs.readFileSync(fullPath, encoding || 'utf-8');
   };
-})();
+}
 `;
 
-    return `${runtimeHelpers}\n${script}`;
+    // Hoisted from below the script, so reports and stack traces keep the user's own line numbers. The empty lines
+    // keep the helpers out of a code frame, which shows up to three lines after the error.
+    return `__scInstallHelpers(); ${script}\n\n\n${runtimeHelpers}`;
   }
 
   private decodeRuntimeSecretsFromEnv(

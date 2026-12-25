@@ -57,6 +57,8 @@ describe('k6 durable completion', () => {
         billableMs: 61000,
         billingVirtualUsers: 10,
         thresholdsPassed: true,
+        // Settling the reservation waited for the database since then.
+        finishedAtMs: Date.now() - 30_000,
         // A script can add any number to a built-in metric. The columns hold whole numbers up to 2^31 - 1.
         summary: {
           metrics: {
@@ -196,9 +198,15 @@ describe('k6 durable completion', () => {
             p95ResponseTimeMs: 2_147_483_647,
             p99ResponseTimeMs: 2,
             vusMax: 10,
+            completedAt: new Date(result.finishedAtMs),
           }),
         );
       }
+      expect(transactionSet).toHaveBeenCalledWith(
+        expect.objectContaining({
+          completedAt: new Date(result.finishedAtMs),
+        }),
+      );
       // Postgres cannot tell the type of a bare parameter in to_jsonb, so a run id in the file broke the save.
       expect(transactionSet).not.toHaveBeenCalledWith(
         expect.objectContaining({ metadata: expect.anything() as unknown }),

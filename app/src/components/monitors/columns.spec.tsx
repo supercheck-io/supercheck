@@ -102,3 +102,12 @@ it("the Status facet counts a heartbeat under the state its badge shows", () => 
   expect(unique({ type: "heartbeat", status: "pending", heartbeat: { state: "down" } })).toEqual(["down"]);
   expect(unique({ type: "website", status: "pending" })).toEqual(["pending"]);
 });
+
+it("shows the title of a synthetic monitor's test, not its id", () => {
+  const column = columns.find((c) => "accessorKey" in c && c.accessorKey === "target")!;
+  const cell = column.cell as (props: unknown) => React.ReactNode;
+  const original = { id: "s", type: "synthetic_test", frequencyMinutes: 60, config: { testId: "t-1", testTitle: "Checkout works" } };
+  render(<>{cell({ row: { original, getValue: () => "t-1" } })}</>);
+  expect(screen.getByText("Checkout works")).toBeInTheDocument();
+  expect(screen.queryByText("t-1")).toBeNull();
+});

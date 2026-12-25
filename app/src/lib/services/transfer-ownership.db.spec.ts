@@ -158,6 +158,28 @@ it("refuses a suspended member and a platform administrator, and accepts one who
   expect(await roles()).toMatchObject({ [editor]: "org_owner" });
 });
 
+describe("a member who owns another organization", () => {
+  const refused = { status: 409, message: expect.stringContaining("already owns another organization") };
+
+  it("is refused, because an account can open only one organization it owns", async () => {
+    await mockDatabase.insert(schema.member).values({ userId: outsider, organizationId, role: "org_admin", createdAt: new Date() });
+    await expect(transfer(outsider)).rejects.toMatchObject(refused);
+    expect(await roles()).toMatchObject({ [owner]: "org_owner", [outsider]: "org_admin" });
+    expect(await audits()).toHaveLength(0);
+  });
+
+  it("gets only one of two organizations handed over at the same moment", async () => {
+    const both = await Promise.allSettled([
+      transfer(editor),
+      transferOwnership({ organizationId: otherOrganizationId, actorUserId: outsider, newOwnerUserId: editor }),
+    ]);
+    expect(both.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(both.find((result) => result.status === "rejected")).toMatchObject({ reason: refused });
+    const owned = await mockDatabase.select().from(schema.member).where(and(eq(schema.member.userId, editor), eq(schema.member.role, "org_owner")));
+    expect(owned).toHaveLength(1);
+  });
+});
+
 it("refuses while the organization is pending deletion", async () => {
   await mockDatabase.update(schema.organization).set({ deletionRequestedAt: new Date(), deletionPurgeAfter: new Date(Date.now() + 86400000) }).where(eq(schema.organization.id, organizationId));
   await expect(transfer()).rejects.toMatchObject({ name: expect.any(String), message: expect.stringMatching(/delet/i) });

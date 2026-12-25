@@ -150,6 +150,15 @@ describe("saving a job", () => {
     expect(mockTransaction).toHaveBeenCalledTimes(1);
   });
 
+  it("changes nothing when one of the chosen tests is not in this project", async () => {
+    arrange("playwright", [{ id: TEST_A, type: "browser" }]);
+    const result = await updateJob({ ...input, tests: [{ id: TEST_A }, { id: TEST_B }] }, context);
+    expect(result).toEqual(expect.objectContaining({ success: false }));
+    expect(mockTransaction).not.toHaveBeenCalled();
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(scheduleJob).not.toHaveBeenCalled();
+  });
+
   it("reports a warning, and no next run, when the schedule could not be registered", async () => {
     arrange("playwright", [{ id: TEST_A, type: "browser" }]);
     jest.mocked(scheduleJob).mockRejectedValueOnce(new Error("redis down"));

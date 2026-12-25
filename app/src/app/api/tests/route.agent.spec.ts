@@ -104,6 +104,14 @@ it("refuses an oversize body with 413 before writing", async () => {
   expect(values).not.toHaveBeenCalled();
 });
 
+it.each([[123], [{ code: "x" }], [["x"]], [true]])("refuses the script %j with 400 instead of storing an empty one", async (script) => {
+  requireAuthContext.mockResolvedValue(ctx("project_editor"));
+  const res = await post({ title: "T", type: "browser", script });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ error: "Script must be a string" });
+  expect(values).not.toHaveBeenCalled();
+});
+
 it("POST /api/tests stores the script encoded and returns it as text, like GET /api/tests/{id}", async () => {
   requireAuthContext.mockResolvedValue(ctx("project_editor"));
   const script = "import { test } from '@playwright/test';\ntest('x', async () => {});\n";

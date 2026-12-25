@@ -173,7 +173,10 @@ export class VariableResolverService {
       // Queue payloads intentionally contain no decrypted secrets. Continuing
       // with empty values would execute a tenant test with different semantics
       // and could target the wrong system, so resolution uncertainty is fatal.
-      throw new Error('Failed to securely resolve project variables');
+      // The cause tells a failed read, which is our fault, from a variable that needs fixing.
+      throw new Error('Failed to securely resolve project variables', {
+        cause: error,
+      });
     }
     if (errors.length > 0) {
       // Keys only, never values, so this message is safe to surface to the user.

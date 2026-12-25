@@ -78,7 +78,10 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     // Parse FormData
-    const formData = await request.formData();
+    const formData = await request.formData().catch(() => null);
+    if (!formData) {
+      return NextResponse.json({ success: false, message: "Send the file as multipart/form-data" }, { status: 400 });
+    }
     const file = formData.get("file") as File | null;
     const uploadType = formData.get("type") as UploadType | null;
 

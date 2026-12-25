@@ -571,13 +571,13 @@ export function PerformanceTestReport({
       <Tabs
         value={activeTab}
         onValueChange={(value) => setActiveTab(value as "logs" | "report")}
-        className="h-full w-full"
+        className="flex h-full w-full flex-col gap-0"
       >
-        {/* Tab Headers - Absolute Positioned with proper shadcn styling */}
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-10">
+        {/* A row of its own, so the tabs and the report's full screen button never cover the report. */}
+        <div className="flex shrink-0 justify-center border-b p-2">
           <TabsList
             className={`h-10 ${reportUrl ? "w-60" : "w-32"} grid ${reportUrl ? "grid-cols-2" : "grid-cols-1"
-              } shadow-lg`}
+              }`}
           >
             <TabsTrigger
               value="logs"
@@ -619,7 +619,7 @@ export function PerformanceTestReport({
         )}
 
         {/* Logs Tab */}
-        <TabsContent value="logs" className="h-full w-full m-0 p-0">
+        <TabsContent value="logs" className="min-h-0 w-full flex-1 m-0 p-0">
           <div className="h-full w-full flex flex-col">
             {/* Stream Error Alert */}
 	            {streamError && (
@@ -692,7 +692,7 @@ export function PerformanceTestReport({
 
         {/* Report Tab */}
         {reportUrl && (
-          <TabsContent value="report" className="h-full w-full m-0 p-0">
+          <TabsContent value="report" className="min-h-0 w-full flex-1 m-0 p-0">
             <ReportViewer
               reportUrl={reportUrl}
               containerClassName="h-full w-full"

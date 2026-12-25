@@ -124,7 +124,8 @@ export async function getRun(
 
     // Get test count for this job (if associated with a job)
     let testCount = 0;
-    const executed = executedTestCount((metadata as { testStatuses?: unknown } | null)?.testStatuses);
+    const recorded = metadata as { testStatuses?: unknown; testsNotRun?: unknown } | null;
+    const executed = executedTestCount(recorded?.testStatuses, recorded?.testsNotRun);
     if (executed !== null) {
       testCount = executed; // what this run executed, not the job's current links
     } else if (run.jobId) {

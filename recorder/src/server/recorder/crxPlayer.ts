@@ -18,6 +18,7 @@ import EventEmitter from 'events';
 import type { BrowserContext } from 'playwright-core/lib/server/browserContext';
 import { Page } from 'playwright-core/lib/server/page';
 import { createGuid, isUnderTest, ManualPromise, monotonicTime, serializeExpectedTextValues } from 'playwright-core/lib/utils';
+import type { Dialog } from 'playwright-core/lib/server/dialog';
 import type { Frame } from 'playwright-core/lib/server/frames';
 import type { CallMetadata } from '@protocol/callMetadata';
 import { serializeError } from 'playwright-core/lib/server/errors';
@@ -50,6 +51,7 @@ export default class CrxPlayer extends EventEmitter {
   private _stopping?: ManualPromise;
   private _pageAliases = new Map<Page, string>();
   private _pause?: Promise<void>;
+  private _removeDialogHandler?: () => void;
 
   constructor(crx: Crx) {
     super();
@@ -124,6 +126,7 @@ export default class CrxPlayer extends EventEmitter {
       throw e;
     } finally {
       this._currAction = undefined;
+      this._removeDialogHandler?.();
       this.pause().catch(() => {});
       if (instrumentationListener)
         context.instrumentation.removeListener(instrumentationListener);
@@ -154,6 +157,24 @@ export default class CrxPlayer extends EventEmitter {
       this._pause = undefined;
       this.emit('stop');
     }
+  }
+
+  // What `page.once('dialog', dialog => dialog.accept())` does in the test. Playwright answers Cancel without it.
+  private _acceptNextDialog(page: Page, promptText?: string) {
+    this._removeDialogHandler?.();
+    const { dialogManager } = page.browserContext;
+    const handler = (dialog: Dialog) => {
+      if (dialog.page() !== page)
+        return false;
+      dialog.accept(promptText).catch(() => {});
+      this._removeDialogHandler?.();
+      return true;
+    };
+    dialogManager.addDialogHandler(handler);
+    this._removeDialogHandler = () => {
+      dialogManager.removeDialogHandler(handler);
+      this._removeDialogHandler = undefined;
+    };
   }
 
   // "borrowed" from ContextRecorder
@@ -228,8 +249,15 @@ export default class CrxPlayer extends EventEmitter {
     const pageAlias = actionInContext.frame.pageAlias;
     const page = [...pageAliases.entries()].find(([, alias]) => pageAlias === alias)?.[0];
     if (!page)
-      throw new Error('Internal error: page not found');
+      return await innerPerformAction(null, actionInContext, () => Promise.reject(new Error(`Resume cannot replay steps in a tab opened by the page (${pageAlias})`)));
     const mainFrame = page.mainFrame();
+
+    // With several handlers the first one answers, as in the test.
+    const answer = action.signals.find(signal => signal.name === 'dialog')?.accept;
+    if (answer?.unsupported)
+      return await innerPerformAction(mainFrame, actionInContext, () => Promise.reject(new Error('Resume cannot run this dialog handler. Use a plain dialog.accept() or dialog.dismiss().')));
+    if (answer)
+      this._acceptNextDialog(page, answer.promptText);
 
     if (action.name === 'navigate')
       return await innerPerformAction(mainFrame, actionInContext, callMetadata => mainFrame.goto(callMetadata, action.url, { timeout: kActionTimeout }));

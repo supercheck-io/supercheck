@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { getRedisConnection } from "@/lib/queue";
+import { withRedisDeadline } from "@/lib/security/redis-deadline";
 
 export const HEARTBEAT_TOKEN_LIMIT_PER_MINUTE = 10;
 // High on purpose: many jobs often share one NAT address, and a dropped ping is a false "missed" alert.
@@ -28,7 +29,7 @@ export async function checkHeartbeatRateLimit(tokenHash: string, clientIp: strin
     const now = Date.now();
     const member = randomUUID();
     const tokenKey = `supercheck:heartbeat:rl:token:${tokenHash}`;
-    const result = await redis.eval(
+    const result = await withRedisDeadline(redis, () => redis.eval(
       `
       local limits = {tonumber(ARGV[3]), tonumber(ARGV[4])}
       for i, key in ipairs(KEYS) do
@@ -51,13 +52,13 @@ export async function checkHeartbeatRateLimit(tokenHash: string, clientIp: strin
       member,
       HEARTBEAT_TOKEN_LIMIT_PER_MINUTE,
       HEARTBEAT_IP_LIMIT_PER_MINUTE,
-    );
+    ));
     const [allowed, oldest] = (result as [number, number | string]) ?? [1, 0];
     if (Number(allowed) === 1) {
       return {
         allowed: true,
         release: async () => {
-          await Promise.all([redis.zrem(tokenKey, member), redis.zrem(ipKey, member)]).catch(() => undefined);
+          await withRedisDeadline(redis, () => Promise.all([redis.zrem(tokenKey, member), redis.zrem(ipKey, member)])).catch(() => undefined);
         },
       };
     }

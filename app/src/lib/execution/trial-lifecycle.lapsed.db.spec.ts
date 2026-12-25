@@ -208,7 +208,7 @@ it("sends the welcome, day-3 tip and 3-days-left reminders only inside their win
     { id: await trial(30, 30.5), welcome: false, day3Tip: false, ending: false }, // already over
     { id: await trial(14, 12), welcome: false, day3Tip: false, ending: true }, // a shorter legacy trial
   ];
-  await sendTrialReminders({ deliver: jest.fn(async () => true), now: NOW });
+  await sendTrialReminders({ deliver: jest.fn(async () => ({ done: true })), now: NOW });
   for (const { id, ...expected } of cases) {
     const [row] = await mockDatabase.select().from(schema.executionEntitlements).where(eq(schema.executionEntitlements.organizationId, id));
     expect({ id, welcome: row.welcomeNotifiedAt !== null, day3Tip: row.day3TipNotifiedAt !== null, ending: row.endingNotifiedAt !== null }).toEqual({ id, ...expected });

@@ -87,6 +87,36 @@ describe('a config the API would refuse', () => {
     expect(JSON.stringify([errors, outputs])).not.toContain('B0/secret')
   })
 
+  const alerts = (alertConfig: Record<string, unknown>) => ({ alertConfig: { enabled: true, ...alertConfig } })
+  const PORT = { type: 'port_check', target: 'example.com', config: { port: 443 } }
+  const located = (threshold: number) => ({ config: { locationConfig: { enabled: true, threshold } } })
+  it.each<[string, Record<string, unknown>, Record<string, unknown>, string]>([
+    ['an old port check without a protocol', PORT, { ...PORT, description: 'new' }, 'config.protocol must be tcp or udp'],
+    ['an old interval that is sent again', { frequencyMinutes: 5000 }, { frequencyMinutes: 5000, description: 'new' }, 'frequencyMinutes must be'],
+    ['one wrong interval for another', { type: 'synthetic_test', target: '', frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', frequencyMinutes: 2 }, 'no more often than every 5 minutes'],
+    ['one wrong threshold for another', located(0), located(200), 'threshold must be an integer from 1 to 100'],
+    ['failure alerts off without a channel', alerts({}), alerts({ alertOnFailure: false }), 'alertConfig needs a notification provider'],
+    ['a check that becomes a heartbeat', {}, { type: 'heartbeat', target: undefined }, 'type cannot change from http_request to heartbeat'],
+    ['a heartbeat that becomes a check', { type: 'heartbeat', target: '' }, {}, 'type cannot change from heartbeat to http_request'],
+  ])('refuses an update of a monitor: %s', async (_name, stored, change, message) => {
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: monitor(stored).definition }]
+    local = [{ id: R1, ...monitor(change) }]
+    await expect(deploy('--force')).rejects.toMatchObject({ exitCode: 3, details: { problems: [expect.stringContaining(message)] } })
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('refuses a new monitor with failure alerts off and no channel', async () => {
+    local = [monitor(alerts({ alertOnFailure: false }))]
+    await expect(deploy('--force')).rejects.toMatchObject({ details: { problems: [expect.stringContaining('alertConfig needs a notification provider')] } })
+  })
+
+  it('refuses a new jobType, which the server would ignore', async () => {
+    remote = [{ id: R1, type: 'job', name: 'J', raw: { name: 'J', jobType: 'k6', tests: [R1] } }, { id: R1, type: 'test', name: 'T', raw: { testType: 'k6' } }]
+    local = [{ id: R1, ...job({ jobType: 'playwright', tests: [R1] }) }]
+    await expect(deploy('--force')).rejects.toMatchObject({ details: { problems: ['job/J: jobType cannot change from k6 to playwright. Create a new job instead'] } })
+    expect(write).not.toHaveBeenCalled()
+  })
+
   it('lists every problem at once', async () => {
     local = [monitor({ frequencyMinutes: 5000 }), job({ cronSchedule: '@daily' }), test]
     await expect(deploy('--force')).rejects.toMatchObject({ details: { problems: [expect.stringContaining('monitor/M'), expect.stringContaining('job/J')] } })
@@ -202,6 +232,18 @@ describe('a config the API accepts', () => {
     local = [{ id: R1, ...monitor({ ...stored, description: 'new' }) }]
     await diff()
     expect(JSON.parse(outputs[0])).toMatchObject({ changes: [{ action: 'update' }] })
+  })
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['an unchanged synthetic interval', { type: 'synthetic_test', target: '', frequencyMinutes: 1 }, { type: 'synthetic_test', target: '', frequencyMinutes: 1 }],
+    ['an unchanged location threshold', { config: { locationConfig: { enabled: true, threshold: 0 } } }, { config: { locationConfig: { enabled: true, threshold: 0 } } }],
+    ['fields the update leaves out', { frequencyMinutes: 5000, config: { method: 'TRACE' }, alertConfig: { failureThreshold: 500 } }, {}],
+    ['failure alerts that deploy switches on again', { alertConfig: { enabled: true, alertOnFailure: false, notificationProviders: [] } }, { alertConfig: { enabled: true } }],
+  ])('keeps an old value that the server accepts: %s', async (_name, stored, change) => {
+    remote = [{ id: R1, type: 'monitor', name: 'M', raw: monitor(stored).definition }]
+    local = [{ id: R1, ...monitor({ ...change, description: 'new' }) }]
+    await deploy('--force')
+    expect(write).toHaveBeenCalledTimes(1)
   })
 
   it('never checks unchanged resources, except for links that --delete would break', async () => {

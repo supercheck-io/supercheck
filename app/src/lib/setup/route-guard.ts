@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAuth, resolveProjectPermissionContext, checkPermissionWithContext, type ProjectPermissionContext } from "@/lib/rbac/middleware";
+import { isAuthError } from "@/lib/auth-context";
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 import { isUuid } from "@/lib/uuid";
 import { readJsonBody as readCappedJsonBody } from "@/lib/http/read-capped-json";
@@ -17,7 +18,9 @@ export function rejectBearer(request: NextRequest): NextResponse | null {
 export async function sessionUserId(): Promise<string | NextResponse> {
   try {
     return (await requireAuth()).userId;
-  } catch {
+  } catch (error) {
+    // A failed session lookup is a server error: "sign in" would be wrong advice.
+    if (!isAuthError(error)) throw error;
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
 }

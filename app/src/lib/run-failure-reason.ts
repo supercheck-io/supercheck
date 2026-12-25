@@ -64,6 +64,8 @@ const APP_FAILURE_MESSAGES = new Set([
 const APP_FAILURE_PATTERNS = [
   // Written when a job's script holds no test; carries the tests' own names (testsNotRunError, worker/src/execution/services/execution.service.ts).
   /^No test found in the script of: .+$/,
+  // REPORT_UNREADABLE_ERROR after the count of failed tests (worker/src/execution/services/execution.service.ts).
+  /^\d{1,9} failed\. The report of this run is damaged or too large, so its result could not be read\.$/,
   // Run timeout with its number only (worker/src/common/security/container-executor.service.ts).
   /^Execution timed out after \d+ms$/,
   // Worker variable resolution: keys only, never values (worker/src/common/services/variable-resolver.service.ts).
