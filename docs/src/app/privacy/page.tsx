@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="mx-auto w-full max-w-3xl px-4 py-12 sm:px-6 md:py-16">
                 <h1 className="mb-4 text-3xl font-bold tracking-tight sm:text-4xl">Privacy Policy</h1>
-                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-20">December 20, 2026</time></p>
+                <p className="text-fd-muted-foreground mb-8">Last updated: <time dateTime="2026-12-25">December 25, 2026</time></p>
 
                 <div className="leading-7">
                     <section className="mb-10">
@@ -66,6 +66,14 @@ export default function PrivacyPage() {
                             list is separate from your account.
                         </p>
 
+                        <h3 className="mb-3 mt-6 text-xl font-medium">Setup Reminders</h3>
+                        <p className="mb-4">
+                            If you start a free trial and have not set anything up, we may email you a few reminders to
+                            help you get started. Every reminder has an unsubscribe link, which also stops our setup tips.
+                            We keep a record of the reminders sent to you and of your choice to unsubscribe until your
+                            account is deleted. Emails about your account, such as when your trial is ending, still go out.
+                        </p>
+
                         <h3 className="mb-3 mt-6 text-xl font-medium">Billing Information</h3>
                         <p className="mb-4">
                             For cloud-hosted paid plans, payment information is processed by our payment provider.
@@ -83,6 +91,7 @@ export default function PrivacyPage() {
                             <li>Process AI-assisted test creation, fixes, failure analysis, and SRE investigations</li>
                             <li>Track usage for billing purposes (cloud plans)</li>
                             <li>Communicate important updates about the Service</li>
+                            <li>Help you get started during a free trial, including by email</li>
                             <li>Improve and secure the Service</li>
                         </ul>
                     </section>
@@ -116,6 +125,7 @@ export default function PrivacyPage() {
                                 investigations, such as test code, logs, error messages, and selected connector evidence.
                                 Avoid including secrets in these inputs.</li>
                             <li><strong>Payment processor:</strong> For subscription billing</li>
+                            <li><strong>Email delivery provider:</strong> Receives your email address and the content of the emails we send you, such as sign-in, alert, trial and setup emails, to deliver them</li>
                             <li><strong>Email list provider:</strong> Stores the email addresses of people who sign up for product updates and sends those updates</li>
                             <li><strong>Notification services:</strong> Email, Slack, Discord, Telegram, Microsoft Teams, and webhooks for alerts you configure</li>
                             <li><strong>Support tools:</strong> Account details and support conversations when support chat is enabled</li>

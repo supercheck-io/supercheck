@@ -114,12 +114,14 @@ reminders are on, the tip carries the same link and is held for a day after a se
 
 **Before turning them on**
 
-1. Wording approved.
-2. A postal address in the setup email footer (none is set yet).
-3. The email provider has confirmed that setup reminders are allowed on the transactional account.
-4. SPF, DKIM and DMARC pass for app email.
-5. One line about these emails near the signup button and in the privacy policy.
-6. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
+1. A postal address in the setup email footer (none is set yet).
+2. The email provider has confirmed that setup reminders are allowed on the transactional account.
+3. SPF, DKIM and DMARC pass for app email.
+4. A decision for the UK and EU: whether a notice at signup is enough there, or new accounts need a way to opt out
+   at signup.
+5. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
+6. The app release with the notice on the sign-in page (`login-form.tsx`) and the privacy policy that describes these
+   emails are live. Set the start date after both, so that everyone who gets a reminder has seen the notice.
 
 To stop at any time, unset `LIFECYCLE_NUDGES_START_AT`.
 

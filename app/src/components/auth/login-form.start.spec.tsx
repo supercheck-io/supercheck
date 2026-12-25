@@ -29,6 +29,17 @@ describe("LoginForm on Cloud", () => {
     expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "https://supercheck.io/privacy");
   });
 
+  it.each([true, false])("tells new accounts about setup reminders (startTrial: %s)", (startTrial) => {
+    render(<LoginForm {...base} startTrial={startTrial} />);
+    expect(screen.getByText(/we may email you setup reminders\. You can unsubscribe at any time\./)).toBeInTheDocument();
+  });
+
+  it("leaves the reminder line out for an invitation, which starts no trial", () => {
+    render(<LoginForm {...base} inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toBeInTheDocument();
+    expect(screen.queryByText(/setup reminders/)).not.toBeInTheDocument();
+  });
+
   it("lets an invitation win over Start free", () => {
     render(<LoginForm {...base} startTrial inviteToken="tok" inviteData={{ organizationName: "Acme", role: "project_viewer" }} />);
     expect(screen.getByText("Welcome to Acme")).toBeInTheDocument();
