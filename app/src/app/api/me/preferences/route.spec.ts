@@ -4,7 +4,7 @@ import { NextRequest } from "next/server";
 jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({
   requireAuth: jest.fn(),
-  isImpersonatedSession: jest.fn(),
+  getImpersonationState: jest.fn(),
   resolveProjectPermissionContext: jest.fn(),
   checkPermissionWithContext: jest.fn(),
 }));
@@ -13,7 +13,7 @@ jest.mock("@/lib/setup/setup-state", () => ({ getUserPreferences: jest.fn(), set
 jest.mock("@/lib/setup/setup-email-choice", () => ({ saveSetupEmailChoice: jest.fn() }));
 
 import { GET, PUT } from "./route";
-import { isImpersonatedSession, requireAuth } from "@/lib/rbac/middleware";
+import { getImpersonationState, requireAuth } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { getUserPreferences, setUserPersona } from "@/lib/setup/setup-state";
@@ -24,7 +24,7 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   jest.clearAllMocks();
   (requireAuth as jest.Mock).mockResolvedValue({ userId: "u1" });
-  (isImpersonatedSession as jest.Mock).mockResolvedValue(false);
+  (getImpersonationState as jest.Mock).mockResolvedValue("none");
   (saveSetupEmailChoice as jest.Mock).mockResolvedValue(undefined);
   (checkSetupReadRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
@@ -77,12 +77,15 @@ describe("PUT /api/me/preferences", () => {
     expect(saveSetupEmailChoice).toHaveBeenCalledTimes(2);
   });
   it("does not let an impersonating admin answer for the person", async () => {
-    (isImpersonatedSession as jest.Mock).mockResolvedValue(true);
+    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
     expect((await PUT(req("PUT", { persona: "qa", setupEmails: true }))).status).toBe(200);
     expect(saveSetupEmailChoice).not.toHaveBeenCalled();
     expect(setUserPersona).toHaveBeenCalledWith("u1", "qa");
   });
-  it("keeps the question open when the answer cannot be saved", async () => {
+  it("keeps the question open when the answer cannot be saved or attributed", async () => {
+    (getImpersonationState as jest.Mock).mockResolvedValueOnce("unknown");
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: false }))).status).toBe(503);
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
     jest.spyOn(console, "error").mockImplementation(() => {});
     (saveSetupEmailChoice as jest.Mock).mockRejectedValueOnce(new Error("db"));
     expect((await PUT(req("PUT", { persona: "qa", setupEmails: false }))).status).toBe(500);

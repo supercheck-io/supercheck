@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { USER_PERSONAS } from "@/db/schema/project-setup";
-import { isImpersonatedSession } from "@/lib/rbac/middleware";
+import { getImpersonationState } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/sre-rate-limiter";
 import { rateLimitResponse, readJsonBody, rejectBearer, sessionUserId } from "@/lib/setup/route-guard";
 import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
@@ -45,9 +45,15 @@ export async function PUT(request: NextRequest) {
     const parsed = bodySchema.safeParse(raw.body);
     if (!parsed.success) return NextResponse.json({ error: "Invalid preferences" }, { status: 400 });
     const { persona, setupEmails } = parsed.data;
-    // First, because saving the persona marks the question as answered and it is not shown again. Only the person
-    // can agree to emails, not an admin who is impersonating them.
-    if (setupEmails !== undefined && !(await isImpersonatedSession())) await saveSetupEmailChoice(userId, setupEmails);
+    // First, because saving the persona marks the question as answered and it is not shown again.
+    if (setupEmails !== undefined) {
+      const impersonation = await getImpersonationState();
+      if (impersonation === "unknown") {
+        return NextResponse.json({ error: "Could not verify your session. Please try again." }, { status: 503 });
+      }
+      // Only the person can answer this, not an admin who is impersonating them.
+      if (impersonation === "none") await saveSetupEmailChoice(userId, setupEmails);
+    }
     return NextResponse.json(await setUserPersona(userId, persona));
   } catch (error) {
     console.error("Error saving user preferences:", error);

@@ -331,6 +331,10 @@ it("holds the day-3 tip for a day after a nudge, and drops it for someone who sa
   const nudged = await trial(3.5 * DAY);
   await run();
   await monitor(nudged);
+  // A second owner who said no is left out; the first one still gets it.
+  const [partner] = await mockDatabase.insert(schema.user).values({ name: "Partner", email: `${randomUUID()}@acme.io`, emailVerified: true }).returning();
+  await saveSetupEmailChoice(partner.id, false);
+  await mockDatabase.insert(schema.member).values({ organizationId: nudged.orgId, userId: partner.id, role: "org_owner", createdAt: new Date() });
   await monitor(await trial(3.5 * DAY, { choice: null }));
   const optedOut = await trial(3.5 * DAY, { choice: false });
   await monitor(optedOut);
@@ -340,7 +344,7 @@ it("holds the day-3 tip for a day after a nudge, and drops it for someone who sa
   await mockDatabase.insert(schema.member).values({ organizationId: optedOut.orgId, userId: admin.id, role: "org_admin", createdAt: new Date() });
   expect(await tips()).toEqual([]);
   expect(await tips(new Date(NOW.getTime() + 25 * HOUR))).toMatchObject([
-    { organizationId: nudged.orgId, optOutUserIds: { [nudged.email]: nudged.userId } },
+    { organizationId: nudged.orgId, recipients: [nudged.email], optOutUserIds: { [nudged.email]: nudged.userId } },
   ]);
 });
 
