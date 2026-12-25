@@ -304,6 +304,10 @@ const CANCELLATION_LOOKUP_TIMEOUT_MS = 5_000;
 const KUBERNETES_REQUEST_TIMEOUT_MS = 30_000;
 /** Longest unbroken failure to read a pod before the run is given up (an API restart or failover is shorter). */
 const POD_READ_OUTAGE_MS = 120_000;
+/** Kubernetes counts a Job's deadline from a start time in whole seconds, so it can be a little ahead of our count. */
+const JOB_DEADLINE_MARGIN_MS = 2_000;
+/** Kubernetes shows that a machine shut down only after its containers have ended. */
+const POD_STATE_DELAY_MS = 5_000;
 
 /** Kubernetes stopped the pod because its machine was short of memory or disk. */
 const isEvicted = (pod: k8s.V1Pod): boolean => pod.status?.reason === 'Evicted';
@@ -1223,7 +1227,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       });
 
       jobEndsAt =
-        Date.now() + (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000;
+        Date.now() +
+        (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 -
+        JOB_DEADLINE_MARGIN_MS;
       const createdJob = await this.batchApi!.createNamespacedJob({
         namespace: this.executionNamespace,
         body: job,
@@ -1500,8 +1506,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             (await this.isPodLost(podName, jobEndsAt))));
       // Any failure after shutdown deleted this run's Job is the restart, not a fault of the run.
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
+      // A cancel deletes the pod too, so one that came in during that read must not look like an outage.
       const free =
-        killedByOutage || clusterOutage || (deletedByShutdown && !killed);
+        killedByOutage || (!killed && (clusterOutage || deletedByShutdown));
       const message = error instanceof Error ? error.message : String(error);
       // Cancelled (before the pod existed, or a post-run step failed after the cancel deleted the Job): a cancellation, never a failure or re-queue.
       if (killed && !deletedByShutdown) {
@@ -3387,8 +3394,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Whether Kubernetes does not answer, lost the pod's machine or took the pod away before its Job ended. The run's
-   * own code can cause none of these: it can only hold up our commands until the Job ends, or get itself evicted.
+   * Whether Kubernetes does not answer, lost the pod's machine or took the pod away before its Job ended. Unlike a
+   * broken command, an eviction or the end of the Job, the run's own code does not cause these from inside its pod.
    */
   private async isPodLost(
     podName: string,
@@ -3401,7 +3408,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           namespace: this.executionNamespace,
         }),
       );
-    try {
+    const isLost = async () => {
       const pod = await read().catch((error: unknown) => {
         // One slow answer is no outage.
         if (getErrorMessage(error) === REQUEST_TIMED_OUT) return read();
@@ -3412,6 +3419,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         (lostItsMachine(pod) ||
           (!!pod.metadata?.deletionTimestamp && Date.now() < jobEndsAt))
       );
+    };
+    try {
+      if (await isLost()) return true;
+      await this.sleep(POD_STATE_DELAY_MS);
+      return await isLost();
     } catch (error) {
       return (
         (error as { code?: unknown })?.code !== 404 || Date.now() < jobEndsAt
