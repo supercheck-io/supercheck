@@ -678,7 +678,7 @@ describe('lease renewal', () => {
       const abortRun = jest.fn();
       const service = new ExecutionAdmissionService(
         { update: jest.fn() } as never,
-        { abortRun } as never,
+        { abortRun, clearAbort: jest.fn() } as never,
       );
       jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
@@ -704,11 +704,34 @@ describe('lease renewal', () => {
       await execution;
     });
 
+    it('leaves the next attempt alone when a renewal answers after its own run ended', async () => {
+      const executor = { abortRun: jest.fn(), clearAbort: jest.fn() };
+      const service = new ExecutionAdmissionService(
+        { update: jest.fn() } as never,
+        executor as never,
+      );
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      let answer!: (held: boolean) => void;
+      jest
+        .spyOn(service, 'renew')
+        .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await service.run('org', 'run', 'playwright', 60_000, async () => {
+        await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS);
+        return { billableMs: 1 };
+      });
+      answer(false);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(executor.abortRun).not.toHaveBeenCalled();
+      // Nor does a stop that came too late for this run.
+      expect(executor.clearAbort).toHaveBeenCalledWith('run');
+    });
+
     it('cancels the run when the database cannot be reached for a whole lease', async () => {
       const abortRun = jest.fn();
       const service = new ExecutionAdmissionService(
         { update: jest.fn() } as never,
-        { abortRun } as never,
+        { abortRun, clearAbort: jest.fn() } as never,
       );
       jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);

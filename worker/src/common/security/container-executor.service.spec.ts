@@ -3460,6 +3460,51 @@ describe('ContainerExecutorService', () => {
         },
       );
 
+      it.each([
+        ['answers', true, [[true], [false]]],
+        ['does not answer', undefined, [[true]]],
+      ])(
+        'stops a run at once, and bills it if the user had cancelled it as well: Redis %s',
+        async (_name, cancelled, calls) => {
+          jest.useFakeTimers();
+          const { executor, cancellation } = build();
+          if (cancelled === undefined)
+            cancellation.isCancelled.mockReturnValue(new Promise(() => {}));
+          else cancellation.isCancelled.mockResolvedValue(cancelled);
+          const onCancelled = jest.fn();
+          executor.abortRun('run-1', true);
+          const timer = (executor as any).startKubernetesCancellationPoller(
+            'run-1',
+            'job-1',
+            onCancelled,
+          );
+          await jest.advanceTimersByTimeAsync(1_000);
+          expect((executor as any).deleteExecutionJob).toHaveBeenCalledTimes(1);
+          await jest.advanceTimersByTimeAsync(10_000);
+          clearInterval(timer);
+          expect(onCancelled.mock.calls).toEqual(calls);
+        },
+      );
+
+      it.each([
+        ['our outage', true, false],
+        ['the limit of a load test', false, true],
+      ])('keeps the first reason of two: %s', (_name, first, second) => {
+        const { executor } = build();
+        executor.abortRun('run-1', first);
+        executor.abortRun('run-1', second);
+        expect((executor as any).consumeAbort('run-1')).toMatchObject({
+          ourOutage: first,
+        });
+      });
+
+      it('is dropped when its attempt has ended', () => {
+        const { executor } = build();
+        executor.abortRun('run-1', true);
+        executor.clearAbort('run-1');
+        expect((executor as any).consumeAbort('run-1')).toBeUndefined();
+      });
+
       it('is consumed once, so a later attempt of the same run is not stopped by it', async () => {
         jest.useFakeTimers();
         const { executor } = build();

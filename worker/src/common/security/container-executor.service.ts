@@ -3251,12 +3251,20 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     { at: number; ourOutage: boolean }
   >();
 
-  /** `ourOutage`: our own system is the reason, so the run is free. */
+  /** `ourOutage`: our own system is the reason, so the run is free. The first of two reasons counts. */
   abortRun(runId: string, ourOutage = false): void {
     const now = Date.now();
     for (const [id, { at }] of this.abortedRuns)
       if (now - at > 30_000) this.abortedRuns.delete(id);
-    this.abortedRuns.set(runId, { at: now, ourOutage });
+    this.abortedRuns.set(runId, {
+      at: now,
+      ourOutage: this.abortedRuns.get(runId)?.ourOutage ?? ourOutage,
+    });
+  }
+
+  /** The attempt has ended, so a stop that came too late must not hit the next one. */
+  clearAbort(runId: string): void {
+    this.abortedRuns.delete(runId);
   }
 
   private consumeAbort(runId: string): { ourOutage: boolean } | undefined {
@@ -3288,6 +3296,11 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
             );
             onCancelled(abort?.ourOutage === true);
+            // If the user had cancelled it as well, it is billed like any cancelled run. The stop does not wait for that.
+            if (abort?.ourOutage)
+              void this.cancellationRequested(runId).then(
+                (byUser) => byUser && onCancelled(false),
+              );
           }
           deleting = true;
           // The cluster can be away for a moment: keep trying, or the cancelled run goes on.

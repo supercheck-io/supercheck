@@ -479,8 +479,9 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
    * lease because the database is unreachable), another run may be admitted for this organization
    * while this container still runs. So this process stops its own container. It does not use the
    * shared cancellation key: that is per run id and would also cancel the replacement attempt.
+   * Returns a function that ends the renewal.
    */
-  private startRenewal(reservation: ExecutionReservation): NodeJS.Timeout {
+  private startRenewal(reservation: ExecutionReservation): () => void {
     let lastRenewedAt = Date.now();
     let fenced = false;
     const fence = (reason: string) => {
@@ -512,7 +513,11 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         });
     }, RESERVATION_RENEW_INTERVAL_MS);
     timer.unref();
-    return timer;
+    return () => {
+      clearInterval(timer);
+      // A renewal can still answer now. The same run may have a new attempt by then, which must not be stopped.
+      fenced = true;
+    };
   }
 
   async run<T extends { billableMs?: number }>(
@@ -529,7 +534,9 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
       timeoutMs,
     );
     let usedMs = 0;
-    const renewal = reservation ? this.startRenewal(reservation) : undefined;
+    const stopRenewal = reservation
+      ? this.startRenewal(reservation)
+      : undefined;
     if (reservation) this.held.set(reservation.runId, reservation);
     try {
       const result = await callback(reservation);
@@ -539,9 +546,10 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
       usedMs = getBillableMs(error);
       throw error;
     } finally {
-      if (renewal) clearInterval(renewal);
+      stopRenewal?.();
       if (reservation) {
         this.held.delete(reservation.runId);
+        this.executor?.clearAbort(reservation.runId);
         // The result is already produced (or the original error is in flight); a
         // bookkeeping failure must not replace it. The lease reclaims the slot.
         await this.finish(reservation, usedMs).catch((error: unknown) =>

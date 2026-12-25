@@ -1809,10 +1809,22 @@ describe('PlaywrightExecutionProcessor', () => {
       });
 
       it('keeps the run time of a test that our own restart cut off, although it is free', async () => {
-        const now = Date.now();
-        const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+        // A clock that stands still, also for `new Date()`. Timers stay real.
+        jest.useFakeTimers({
+          now: 1_800_000_000_000,
+          doNotFake: [
+            'nextTick',
+            'queueMicrotask',
+            'setImmediate',
+            'clearImmediate',
+            'setInterval',
+            'clearInterval',
+            'setTimeout',
+            'clearTimeout',
+          ],
+        });
         mockExecutionService.runSingleTest.mockImplementation(() => {
-          clock.mockReturnValue(now + 42_500);
+          jest.setSystemTime(1_800_000_042_500);
           return Promise.reject(
             new UnrecoverableError('Interrupted by worker restart'),
           );
@@ -1822,7 +1834,7 @@ describe('PlaywrightExecutionProcessor', () => {
             processor.process(createMockJob(mockTestTask)),
           ).rejects.toThrow('Interrupted by worker restart');
         } finally {
-          clock.mockRestore();
+          jest.useRealTimers();
         }
         expect(mockDbService.updateRunStatus).toHaveBeenCalledWith(
           runId,
