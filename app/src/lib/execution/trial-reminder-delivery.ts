@@ -70,7 +70,10 @@ async function deliverWithUnsubscribe(delivery: TrialReminderDelivery, userIds: 
     if (result.serverFailed) break;
   }
   // As above: handled when someone got it or may have, or when nothing failed.
-  return results.some((result) => (result.success ? !result.skipped : !result.notDelivered)) || results.every((result) => result.success);
+  return {
+    done: results.some((result) => (result.success ? !result.skipped : !result.notDelivered)) || results.every((result) => result.success),
+    serverFailed: results.some((result) => result.serverFailed === true),
+  };
 }
 
 function renderReminder(delivery: TrialReminderDelivery, unsubscribeUrl?: string) {

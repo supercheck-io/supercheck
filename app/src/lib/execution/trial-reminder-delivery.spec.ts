@@ -136,7 +136,7 @@ describe("deliverTrialReminder", () => {
     mockSendOne.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true });
     const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
     const recipients = ["a@example.com", "b@example.com"];
-    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds: { [recipients[0]]: userId, [recipients[1]]: userId } })).resolves.toBe(false);
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds: { [recipients[0]]: userId, [recipients[1]]: userId } })).resolves.toEqual({ done: false, serverFailed: true });
     expect(mockSendOne).toHaveBeenCalledTimes(1);
     delete process.env.SECRET_ENCRYPTION_KEY;
   });
@@ -151,7 +151,7 @@ describe("deliverTrialReminder", () => {
       const optOutUserIds = Object.fromEntries(recipients.map((to, i) => [to, `01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f0${i}`]));
       mockSendOne.mockResolvedValueOnce(first).mockResolvedValueOnce({ success: false, notDelivered: true, serverFailed: true });
 
-      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds })).resolves.toBe(true);
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds })).resolves.toEqual({ done: true, serverFailed: true });
       expect(mockSendOne.mock.calls.map(([message]) => message.to)).toEqual(recipients.slice(0, 2));
     } finally {
       delete process.env.SECRET_ENCRYPTION_KEY;
@@ -162,7 +162,7 @@ describe("deliverTrialReminder", () => {
     process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
     mockSendOne.mockResolvedValue({ success: true });
     const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
-    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(true);
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toEqual({ done: true, serverFailed: false });
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockRender.mock.lastCall[0].unsubscribeUrl).toContain(`/email/unsubscribe/${userId}.`);
     expect(mockSendOne.mock.lastCall[0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${userId}.`);
@@ -177,7 +177,7 @@ describe("deliverTrialReminder", () => {
     });
     for (const notDelivered of [true, false]) {
       mockSendOne.mockResolvedValue({ success: false, notDelivered });
-      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(!notDelivered);
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toMatchObject({ done: !notDelivered });
     }
     delete process.env.SECRET_ENCRYPTION_KEY;
   });

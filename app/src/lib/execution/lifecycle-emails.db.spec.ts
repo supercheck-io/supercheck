@@ -336,7 +336,7 @@ it.each([
 
 async function tips(now = NOW) {
   const sent: TrialReminderDelivery[] = [];
-  await sendTrialReminders({ now, deliver: async (delivery) => { sent.push(delivery); return true; } });
+  await sendTrialReminders({ now, deliver: async (delivery) => { sent.push(delivery); return { done: true }; } });
   return sent.filter((delivery) => delivery.kind === "day3Tip");
 }
 
