@@ -31,9 +31,9 @@ beforeEach(() => {
 });
 
 it("asks for the right permission and passes the caller, ids and body on", async () => {
-  expect((await GET(request("GET"))).status).toBe(200);
+  expect((await GET(request("GET"), params({}))).status).toBe(200);
   expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "view" }]);
-  expect((await POST(request("POST", { name: "x" }))).status).toBe(201);
+  expect((await POST(request("POST", { name: "x" }), params({}))).status).toBe(201);
   expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "configure" }]);
   expect(manage.createSchedule).toHaveBeenCalledWith(context, { name: "x" });
   await PATCH(request("PATCH", { name: "y" }), params({ id: ID }));
@@ -41,16 +41,16 @@ it("asks for the right permission and passes the caller, ids and body on", async
   await uncover(request("DELETE"), params({ id: ID, coverId: ID }));
   expect(mockAuth).toHaveBeenLastCalledWith([{ resource: "sre_incident", action: "update" }]);
   expect((await test(request("POST"), params({ id: ID }))).status).toBe(202);
-  await log(request("GET", undefined, "http://localhost/x?limit=10"));
+  await log(request("GET", undefined, "http://localhost/x?limit=10"), params({}));
   expect(manage.pageLog).toHaveBeenCalledWith(context, 10);
 });
 
 it("stops at a missing sign-in, another site, a bad id and a bad body", async () => {
-  expect((await POST(request("POST", {}, undefined, { origin: "https://evil.example" }))).status).toBe(403);
+  expect((await POST(request("POST", {}, undefined, { origin: "https://evil.example" }), params({}))).status).toBe(403);
   expect((await PATCH(request("PATCH", {}), params({ id: "nope" }))).status).toBe(400);
-  expect((await POST(new NextRequest("http://localhost/x", { method: "POST", body: "{" }))).status).toBe(400);
+  expect((await POST(new NextRequest("http://localhost/x", { method: "POST", body: "{" }), params({}))).status).toBe(400);
   mockAuth.mockResolvedValue({ success: false, response: NextResponse.json({}, { status: 401 }) });
-  expect((await GET(request("GET"))).status).toBe(401);
+  expect((await GET(request("GET"), params({}))).status).toBe(401);
   for (const call of [manage.createSchedule, manage.updateSchedule, manage.listSchedules]) expect(call).not.toHaveBeenCalled();
 });
 
