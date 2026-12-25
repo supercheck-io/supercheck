@@ -773,7 +773,7 @@ export async function lockLiveSource(tx: Executor, source: SourceRef): Promise<b
 }
 
 /** In a query on incidents: an alert opened it, also when a person made the incident from that alert. */
-const openedByAlert = () =>
+export const openedByAlert = () =>
   sql`exists (select 1 from ${sreIncidentAlerts} opener where opener.incident_id = ${sreIncidents.id} and opener.role = 'trigger')`;
 
 /** In a query that left-joins the alert's monitor and job: false once that check is paused, disabled or deleted. */

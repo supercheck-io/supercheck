@@ -3,7 +3,7 @@ import { and, eq, gte, isNotNull, isNull, ne, not, or, sql, type SQL } from "dri
 
 import { alertHistory, jobs, monitorResults, monitors, runs, sreAlertEvents, sreIncidentAlerts, sreIncidents, sreInvestigationRuns } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
-import { incidentHasFailingCheck, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
+import { incidentHasFailingCheck, openedByAlert, recoverableTrigger, recoveryInCurrentOpenPeriod } from "@/lib/sre/incident-lifecycle";
 import { isMultiLocationMonitor, notSuperseded, sourceRecoveredSince } from "@/lib/sre/source-recovery";
 import { isSreBackgroundAlertTriageEnabled } from "@/sre/lib/feature-gates";
 import {
@@ -94,7 +94,7 @@ export async function sweepSreIncidents(now = new Date()) {
   });
 }
 
-// Necessary conditions (the exact recovery check is sourceRecoveredSince): open, automatically created (never by a person),
+// Necessary conditions (the exact recovery check is sourceRecoveredSince): open, opened by or from an alert (never declared by a person),
 // unacknowledged (an acknowledged incident stays open for its owner, so the worker signal alone leaves its note), source in the same org/project. The source opened the incident
 // with autoResolve not off, or joined it (the switch of the check that opened it then decides, when the recovery is applied).
 // A source whose own alert already ended is retried only once no other grouped check still fails, for example because the
@@ -103,7 +103,7 @@ export async function sweepSreIncidents(now = new Date()) {
 const openAutomaticIncident = (alertConfig: typeof monitors.alertConfig | typeof jobs.alertConfig, sourceType: SourceType, now: Date, recoveredAt: SQL) =>
   and(
     ne(sreIncidents.status, "resolved"),
-    isNull(sreIncidents.createdByUserId),
+    or(openedByAlert(), isNull(sreIncidents.createdByUserId)),
     isNull(sreIncidents.acknowledgedAt),
     gte(sreIncidents.lastAlertAt, new Date(now.getTime() - RECOVERY_MAX_AGE_MS)),
     recoveryInCurrentOpenPeriod(recoveredAt),
