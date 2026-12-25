@@ -145,7 +145,7 @@ describe("Bull Board replica state", () => {
     );
     expect(labels["sre-alert-triage"]).toBe("Incident Events");
     expect(labels["status-page-jobs"]).toBe("Status Page Jobs");
-    expect(labels["sre-incident-renotify"]).toBe("Incident Re-notify");
+    expect(labels["sre-incident-renotify"]).toBe("Incident Sweep");
     expect(Object.keys(labels)).not.toContain("email-template");
   });
 
@@ -167,7 +167,7 @@ describe("Bull Board replica state", () => {
     const coupled = options.filter((opts) => /^(Playwright|k6|Monitor) Execution/.test(opts.displayName));
     expect(coupled.length).toBeGreaterThan(0);
     for (const opts of coupled) expect(opts.readOnlyMode).toBe(true);
-    expect(options.find((opts) => opts.displayName === "Incident Re-notify")?.readOnlyMode).toBeUndefined();
+    expect(options.find((opts) => opts.displayName === "Incident Sweep")?.readOnlyMode).toBeUndefined();
   });
 
   it("still lists the status page and re-notify queues when the board is built before their schedulers start", async () => {
