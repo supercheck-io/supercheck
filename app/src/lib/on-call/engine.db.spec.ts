@@ -16,7 +16,8 @@ jest.mock("./page-send", () => ({ sendDelivery: (...a: unknown[]) => mockSend(..
 const mockNotify = jest.fn().mockResolvedValue(true);
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => mockNotify(...a) }));
 
-import { onCallTick, passRun, escalateRun } from "./engine";
+import { onCallTick, passRun, escalateRun, stopOnCallTimer } from "./engine";
+import { onCallIsBehind } from "./health";
 import { reportProblem } from "@/lib/sentry-lazy";
 import { renotifyUnacknowledgedIncidents } from "@/lib/sre/incident-renotify";
 
@@ -421,6 +422,21 @@ describe("sending", () => {
     expect(row!.later).toBe(true);
   });
 
+  it("a late first page does not make the person it was passed to wait longer", async () => {
+    await policy([user(people.you, 30), user(people.sam)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    await passRun({ organizationId: org, projectId: project, userId: people.you }, id, people.priya);
+    await onCallTick();
+    await client`UPDATE on_call_runs SET next_step_at = now() + interval '1 minute'`;
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+    await onCallTick();
+    expect(await log(id)).toEqual(["page:0:you:sent", "page:0:priya:sent"]);
+    const [row] = await client`SELECT next_step_at < now() + interval '2 minutes' AS soon FROM on_call_runs`;
+    expect(row!.soon).toBe(true);
+  });
+
   it("keeps Escalate now when the first page is still going out", async () => {
     await policy([user(people.you), user(people.sam)]);
     const id = await incident();
@@ -510,6 +526,40 @@ describe("sending", () => {
       await single.end({ timeout: 5 });
       await client`UPDATE member SET role = 'project_editor' WHERE user_id = ${people.priya} AND organization_id = ${org}`;
     }
+  });
+});
+
+describe("switching off and stopping", () => {
+  it("does not send an old message to the admins after the beta was off for a moment", async () => {
+    await policy([user(people.outsider)]);
+    const id = await incident();
+    mockSend.mockRejectedValueOnce(new Error("down"));
+    await onCallTick();
+    expect(await run(id)).toMatchObject({ status: "exhausted" });
+    await client`UPDATE organization SET on_call_enabled_at = now() WHERE id = ${org}`;
+    await client`UPDATE on_call_deliveries SET retry_at = now() - interval '1 second' WHERE status = 'pending'`;
+    await onCallTick();
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("health", () => {
+  it("is behind when an incident, a page or a schedule waited too long, and fine otherwise", async () => {
+    expect(await onCallIsBehind()).toBe(false);
+    await policy([user(people.you)]);
+    const id = await incident({ opened: "10 minutes" });
+    expect(await onCallIsBehind()).toBe(true);
+    await onCallTick();
+    expect(await onCallIsBehind()).toBe(false);
+    await client`UPDATE on_call_runs SET next_step_at = now() - interval '10 minutes'`;
+    expect(await onCallIsBehind()).toBe(true);
+    await client`UPDATE sre_incidents SET acknowledged_at = now() WHERE id = ${id}`;
+    await onCallTick();
+    expect(await onCallIsBehind()).toBe(false);
+    await client`INSERT INTO on_call_schedules (id, organization_id, project_id, name, timezone, rotation, handoff_time, anchor_date, next_check_at) VALUES (${randomUUID()}, ${org}, ${project}, 's', 'UTC', 'daily', '09:00', '2026-01-01', now() - interval '10 minutes')`;
+    expect(await onCallIsBehind()).toBe(true);
+    await client`UPDATE organization SET on_call_enabled_at = NULL WHERE id = ${org}`;
+    expect(await onCallIsBehind()).toBe(false);
   });
 });
 
@@ -702,6 +752,14 @@ describe("shift notices", () => {
     expect(told()).toEqual(["shift:priya"]);
   });
 
+  it("looks again when the first cover starts while nobody is on call", async () => {
+    const id = await schedule([]);
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) VALUES (${randomUUID()}, ${id}, ${people.sam}, now() + interval '10 minutes', now() + interval '30 minutes')`;
+    await onCallTick();
+    const [row] = await client`SELECT next_check_at < now() + interval '11 minutes' AS soon FROM on_call_schedules`;
+    expect(row!.soon).toBe(true);
+  });
+
   it("does not mail someone again and again when cover is added and removed", async () => {
     const id = await schedule([people.sam]);
     await onCallTick();
@@ -714,4 +772,14 @@ describe("shift notices", () => {
     }
     expect(told()).toEqual(["shift:priya", "shift:sam"]);
   });
+});
+
+// Last: nothing in this file runs again once the app is stopping.
+it("does not hang when the app stops while a tick is still working", async () => {
+  await policy([user(people.you)]);
+  await incident();
+  const tick = onCallTick();
+  await stopOnCallTimer();
+  await tick;
+  expect(mockSend).not.toHaveBeenCalled();
 });

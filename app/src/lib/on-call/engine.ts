@@ -19,7 +19,7 @@ import { loadRotation } from "./load-rotation";
 import { sendDelivery } from "./page-send";
 import { pageablePerson } from "./people";
 import { onCallAt, shiftsBetween } from "./rotation";
-import { runStillNeeded, stillNeeded } from "./still-needed";
+import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stillNeeded } from "./still-needed";
 
 const logger = createLogger({ module: "on-call" }) as { error: (data: unknown, msg?: string) => void };
 
@@ -36,29 +36,15 @@ const MAX_ATTEMPTS = 5;
 const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 300);
 /** Messages one app sends at the same time. No more than the mail pool has connections: one waiting there would time out here and still go out later. */
 const SENDERS = 5;
-/** Runs one tick opens and steps it takes, so a flood of incidents does not hold back the messages already waiting. */
+/** Runs one tick opens, steps it takes and schedules it looks at, so a flood of incidents does not hold back the messages already waiting. */
 const MAX_PER_TICK = 200;
-/** An incident older than this is not news, for example after a long outage of ours. Same as the reminders. */
-const MAX_AGE_DAYS = 2;
-
-const openedAt = sql.raw("coalesce(i.reopened_at, i.created_at)");
 
 /** Opens a run for every incident that should page and has none in this open period. */
 async function openRuns() {
   await db.execute(sql`
     INSERT INTO on_call_runs (id, organization_id, project_id, incident_id, opened_at, policy_id, steps, repeat_count)
     SELECT uuidv7(), i.organization_id, i.project_id, i.id, ${openedAt}, ep.id, ep.steps, ep.repeat_count
-    FROM sre_incidents i
-    JOIN organization o ON o.id = i.organization_id
-    LEFT JOIN notification_policies np ON np.project_id = i.project_id
-    LEFT JOIN sre_services s ON s.id = i.primary_service_id AND s.project_id = i.project_id
-    JOIN escalation_policies ep ON ep.id = coalesce(s.escalation_policy_id, np.escalation_policy_id) AND ep.project_id = i.project_id
-    WHERE i.status <> 'resolved' AND i.acknowledged_at IS NULL AND i.renotify_stopped_at IS NULL
-      AND o.on_call_enabled_at <= ${openedAt} AND o.deletion_requested_at IS NULL
-      AND CASE WHEN s.escalation_policy_id IS NOT NULL THEN s.escalation_policy_since ELSE np.escalation_policy_since END <= ${openedAt}
-      AND i.severity = ANY(coalesce(np.page_severities, '{sev1,sev2}'))
-      AND ${openedAt} > now() - make_interval(days => ${MAX_AGE_DAYS})
-      AND NOT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i.id AND r.opened_at = ${openedAt})
+    ${incidentsToPage}
     ORDER BY ${openedAt} LIMIT ${MAX_PER_TICK}
     ON CONFLICT (incident_id, opened_at) DO NOTHING`);
 }
@@ -179,6 +165,7 @@ async function announceShift(): Promise<boolean> {
       .from(onCallSchedules)
       .innerJoin(organization, eq(organization.id, onCallSchedules.organizationId))
       .where(and(sql`${onCallSchedules.nextCheckAt} <= now()`, sql`${organization.onCallEnabledAt} IS NOT NULL`, sql`${organization.deletionRequestedAt} IS NULL`))
+      .orderBy(onCallSchedules.nextCheckAt)
       .limit(1)
       .for("update", { of: onCallSchedules, skipLocked: true });
     if (!schedule) return false;
@@ -195,7 +182,7 @@ async function announceShift(): Promise<boolean> {
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
     if (next) await tell("upcoming", next.userId, next.endsAt, 24);
     // At least hourly, so a member who was deleted meanwhile does not leave the wrong person announced.
-    const nextCheckAt = new Date(Math.min(shift?.endsAt.getTime() ?? Infinity, now.getTime() + 3_600_000));
+    const nextCheckAt = new Date(Math.min((shift?.endsAt ?? next?.startsAt)?.getTime() ?? Infinity, now.getTime() + 3_600_000));
     await tx.update(onCallSchedules).set({ announcedUserId: shift?.userId ?? null, nextCheckAt }).where(eq(onCallSchedules.id, schedule.id));
     return true;
   });
@@ -209,13 +196,13 @@ async function cancelStale() {
       AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
-async function claimDelivery(): Promise<Delivery | undefined> {
+async function claimDelivery(busy: string[]): Promise<Delivery | undefined> {
   const due = db.$with("due").as(
     db.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
       // Checked here too: someone may have acknowledged since the stale ones were dropped.
       .where(and(eq(onCallDeliveries.status, "pending"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
-      // The organization with the fewest messages on their way goes first, so many incidents in one do not delay another.
-      .orderBy(sql`(SELECT count(*) FROM on_call_deliveries f WHERE f.organization_id = "on_call_deliveries"."organization_id" AND f.status = 'pending' AND f.retry_at > now())`, onCallDeliveries.retryAt)
+      // An organization this app is sending for already waits its turn, so many incidents in one do not delay another.
+      .orderBy(sql`${onCallDeliveries.organizationId} = ANY(${`{${busy.join(",")}}`}::uuid[])`, onCallDeliveries.retryAt)
       .limit(1).for("update", { skipLocked: true }),
   );
   const [claimed] = await db.with(due).update(onCallDeliveries)
@@ -227,18 +214,20 @@ async function claimDelivery(): Promise<Delivery | undefined> {
 
 /** Messages this app is sending now, over all ticks: a tick stuck on slow sends must not let the next one double them. */
 let sending = 0;
+const sendingFor: string[] = [];
 
 /** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. */
 async function sendDue(guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
   const senders: Promise<void>[] = [];
-  while (sending < SENDERS) {
+  while (!stopping && sending < SENDERS) {
     sending += 1;
     senders.push((async () => {
       try {
         for (let delivery: Delivery | undefined; !stopping; ) {
-          await guarded(async () => { delivery = undefined; delivery = await claimDelivery(); });
+          await guarded(async () => { delivery = undefined; delivery = await claimDelivery(sendingFor); });
           if (!delivery) return;
-          await deliver(delivery);
+          sendingFor.push(delivery.organizationId);
+          await deliver(delivery).finally(() => sendingFor.splice(sendingFor.indexOf(delivery!.organizationId), 1));
         }
       } finally {
         sending -= 1;
@@ -272,11 +261,13 @@ async function deliver(delivery: Delivery): Promise<void> {
     const [run] = delivery.runId ? await tx.select().from(onCallRuns).where(eq(onCallRuns.id, delivery.runId)).for("update") : [];
     if (outcome === "sent") {
       const saved = await tx.update(onCallDeliveries).set({ status: "sent", sentAt: sql`now()` }).where(mine).returning({ id: onCallDeliveries.id });
-      // The wait is for an answer to this message, so it counts from now. Not when someone chose "Escalate now" meanwhile.
+      // The wait is for an answer to this message, so it counts from now. Not when someone chose "Escalate now" meanwhile
+      // (clock_timestamp: this transaction may have begun before theirs), or when someone else got the page of this step.
       if (saved.length && run && delivery.kind === "page" && delivery.position !== null) {
         const wait = run.steps[delivery.position % run.steps.length]!.waitMinutes;
         await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` })
-          .where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, delivery.position + 1), sql`${onCallRuns.nextStepAt} > now()`));
+          .where(and(eq(onCallRuns.id, run.id), eq(onCallRuns.status, "paging"), eq(onCallRuns.position, delivery.position + 1), sql`${onCallRuns.nextStepAt} > clock_timestamp()`,
+            sql`NOT EXISTS (SELECT 1 FROM on_call_deliveries d WHERE d.run_id = ${run.id}::uuid AND d.position = ${delivery.position} AND d.status = 'sent' AND d.id <> ${delivery.id}::uuid)`));
       }
       return;
     }
@@ -316,7 +307,7 @@ export async function onCallTick(): Promise<void> {
     if (taken.length === before) break;
     failures += 1;
   }
-  while (!stopping && (await guarded(announceShift)));
+  for (let n = 0; !stopping && n < MAX_PER_TICK && (await guarded(announceShift)); n += 1);
   await guarded(cancelStale);
   await sendDue(guarded);
   if (errors.length) throw errors[0];

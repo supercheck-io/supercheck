@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/utils/db';
 import { sql } from 'drizzle-orm';
+import { onCallIsBehind } from '@/lib/on-call/health';
 import { S3Client, HeadBucketCommand } from '@aws-sdk/client-s3';
 
 type S3Check = { status: 'ok' | 'error'; latencyMs?: number; error?: string };
@@ -11,6 +12,14 @@ const REDIS_PROBE_TIMEOUT_MS = 5000;
 // in-flight probe and reuse the result briefly instead of hitting storage per request.
 const S3_CHECK_TTL_MS = 8000;
 let s3CheckCache: { key: string; at: number; result: S3Check } | null = null;
+// Public like the rest, so one query serves everyone for a while.
+let onCallCache: { at: number; behind: Promise<boolean> } | null = null;
+
+function onCallCheck(): Promise<boolean> {
+  if (!onCallCache || Date.now() - onCallCache.at > 15_000) onCallCache = { at: Date.now(), behind: onCallIsBehind() };
+  return onCallCache.behind;
+}
+
 let s3CheckInflight: { key: string; promise: Promise<S3Check> } | null = null;
 
 function getS3Check(): Promise<S3Check> {
@@ -152,16 +161,9 @@ export async function GET() {
     }
   }
 
-  // Work the on-call timer should have done minutes ago: it runs every 15 seconds, and looks at each schedule at least hourly.
   if (checks.database.status === 'ok') {
     try {
-      const late = await db.execute(sql`
-        SELECT 1 FROM on_call_runs WHERE status = 'paging' AND next_step_at < now() - interval '5 minutes'
-        UNION ALL SELECT 1 FROM on_call_deliveries WHERE status = 'pending' AND retry_at < now() - interval '5 minutes'
-        UNION ALL SELECT 1 FROM on_call_schedules s JOIN organization o ON o.id = s.organization_id
-          WHERE s.next_check_at < now() - interval '5 minutes' AND o.on_call_enabled_at < now() - interval '5 minutes' AND o.deletion_requested_at IS NULL
-        LIMIT 1`);
-      checks.onCall = late.length ? { status: 'error', error: 'On-call paging is behind' } : { status: 'ok' };
+      checks.onCall = (await onCallCheck()) ? { status: 'error', error: 'On-call paging is behind' } : { status: 'ok' };
     } catch (error) {
       console.error('Health check: on-call check failed', error);
       checks.onCall = { status: 'error', error: 'On-call check failed' };

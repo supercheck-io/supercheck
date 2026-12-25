@@ -15,7 +15,7 @@ import { db } from "@/utils/db";
 import type { Delivery } from "./engine";
 import { loadRotation } from "./load-rotation";
 import { pageablePerson } from "./people";
-import { onCallAt, shiftsBetween } from "./rotation";
+import { onCallAt, shiftsBetween, type Rotation, type Shift } from "./rotation";
 import { runStillNeeded } from "./still-needed";
 
 /** Its own mail connections, so a burst of other mail never makes a page wait. */
@@ -101,6 +101,17 @@ async function email(to: string, message: RenderedEmail): Promise<SendOutcome> {
   return result.skipped ? "failed" : "sent";
 }
 
+/** When this person is off again. Their next shift can follow at once, for example when they also take the turn of someone who left. Null when no end is in sight. */
+function offAt(rotation: Rotation, shift: Shift): Date | null {
+  const horizon = shift.endsAt.getTime() + 30 * 86_400_000;
+  let end = shift.endsAt;
+  for (const next of shiftsBetween(rotation, end, new Date(horizon))) {
+    if (next.userId !== shift.userId || next.startsAt > end) break;
+    end = next.endsAt;
+  }
+  return end.getTime() < horizon ? end : null;
+}
+
 /** Null when the shift is not theirs any more, for example after cover was added while the mail server was down. */
 async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail | null> {
   const url = `${emailAppUrl()}/on-call`;
@@ -116,12 +127,13 @@ async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail
   const at = (date: Date) => new Intl.DateTimeFormat("en-GB", { timeZone: rotation.timezone, weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }).format(date);
   const name = safeText(schedule.name, 100);
   const forSchedule = name ? ` for ${name}` : "";
+  const until = (shift: Shift) => { const end = offAt(rotation, shift); return end ? ` until ${at(end)}` : ""; };
   const current = onCallAt(rotation, now);
   if (delivery.kind === "upcoming") {
     const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || current?.userId === userId) return null;
-    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)} until ${at(shift.endsAt)}. If you cannot be, ask someone to cover for you.`, url });
+    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url });
   }
   if (current?.userId !== userId) return null;
-  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule} until ${at(current.endsAt)}. Supercheck pages you when an incident needs someone.`, url });
+  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url });
 }

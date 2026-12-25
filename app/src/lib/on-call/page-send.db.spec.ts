@@ -147,6 +147,13 @@ describe("shift notices", () => {
     expect(await send({ kind: "upcoming", userId: owner, scheduleId: schedule })).toBe("cancelled");
   });
 
+  it("counts shifts of the same person that follow at once as one", async () => {
+    await cover(owner, "-1 hour", "30 hours");
+    await client`INSERT INTO on_call_overrides (id, schedule_id, user_id, starts_at, ends_at) SELECT ${randomUUID()}, schedule_id, user_id, ends_at, ends_at + interval '48 hours' FROM on_call_overrides`;
+    expect(await send({ kind: "shift", userId: owner, scheduleId: schedule })).toBe("sent");
+    expect(mockSend.mock.calls[0]![0].text.replace(/,/g, "")).toContain(`until ${inBerlin(78).replace(/,/g, "")}`);
+  });
+
   it("marks a test as a test", async () => {
     await send({ kind: "test", userId: owner });
     expect(mockSend.mock.calls[0]![0]).toMatchObject({ subject: "Test page", text: expect.stringContaining("This is a test") });
