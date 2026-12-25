@@ -24,6 +24,7 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { useShellBootstrap } from "@/components/shell-bootstrap";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { useSession } from "@/utils/auth-client";
 import { NAV } from "@/lib/nav-areas";
@@ -44,6 +45,7 @@ const data = {
   ],
   Respond: [
     { title: NAV.incidents.title, url: "/incidents", icon: NAV.incidents.icon },
+    { title: NAV.onCall.title, url: "/on-call", icon: NAV.onCall.icon },
     { title: NAV.copilot.title, url: "/copilot", icon: NAV.copilot.icon, tone: NAV.copilot.tone },
   ],
   Communicate: [
@@ -202,7 +204,8 @@ function AppSidebarView({ prefs, createCapabilities, ...props }: AppSidebarProps
     "/runs",
     { value: activeRuns, kind: "active", label: `${plural(activeRuns, "job run", "job runs")} running or queued` },
   );
-  const respondItems = counted(data.Respond, "/incidents", {
+  const onCall = useShellBootstrap()?.onCall;
+  const respondItems = counted(data.Respond.filter((item) => onCall || item.url !== "/on-call"), "/incidents", {
     value: openIncidents, kind: "alert", label: `${plural(openIncidents, "open incident", "open incidents")}`,
   });
   return (

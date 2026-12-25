@@ -1,0 +1,92 @@
+"use client";
+
+import { useState } from "react";
+import type { ColumnDef } from "@tanstack/react-table";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CalendarClock, Plus } from "lucide-react";
+
+import { DashboardEmptyState } from "@/components/dashboard/dashboard-empty-state";
+import { personName, shiftTime } from "@/components/on-call/format";
+import type { PanelProps } from "@/components/on-call/on-call-tabs";
+import { PanelState } from "@/components/on-call/panel-state";
+import { ScheduleForm } from "@/components/on-call/schedule-form";
+import { DataTable } from "@/components/sre/data-table/data-table";
+import { Button } from "@/components/ui/button";
+import { TableBadge } from "@/components/ui/table-badge";
+import { UserCell } from "@/components/ui/user-cell";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useSchedules, type Schedule, type Shift } from "@/hooks/use-on-call";
+import { useSession } from "@/utils/auth-client";
+
+/** Who has a shift: "You" for the viewer, and whether they cover for someone. */
+export function ShiftPerson({ shift, currentUserId }: { shift: Shift; currentUserId: string | undefined }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <UserCell name={personName(shift.person, currentUserId)} userId={shift.person.id} />
+      {shift.cover && <TableBadge tone="info" compact>Cover</TableBadge>}
+    </span>
+  );
+}
+
+const PHONE_COLUMNS = { next: false };
+const ALL_COLUMNS = {};
+
+const columns: ColumnDef<Schedule>[] = [
+  {
+    accessorKey: "name",
+    header: "Schedule",
+    meta: { fill: true },
+    cell: ({ row }) => <Link href={`/on-call/schedules/${row.original.id}`} className="block truncate rounded-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={row.original.name}>{row.original.name}</Link>,
+  },
+  {
+    id: "now",
+    header: "On call now",
+    cell: ({ row, table }) => row.original.onCallNow
+      ? <ShiftPerson shift={row.original.onCallNow} currentUserId={(table.options.meta as { currentUserId?: string }).currentUserId} />
+      : <TableBadge tone="warning">Nobody</TableBadge>,
+  },
+  { id: "until", header: "Until", cell: ({ row }) => <span className="whitespace-nowrap tabular-nums">{row.original.onCallNow ? shiftTime(row.original.onCallNow.endsAt) : "-"}</span> },
+  {
+    id: "next",
+    header: "Next",
+    cell: ({ row, table }) => row.original.next ? <ShiftPerson shift={row.original.next} currentUserId={(table.options.meta as { currentUserId?: string }).currentUserId} /> : <span className="text-muted-foreground">-</span>,
+  },
+];
+
+export function SchedulesPanel({ canConfigure, header }: PanelProps) {
+  const router = useRouter();
+  const schedules = useSchedules();
+  const isMobile = useIsMobile();
+  const currentUserId = useSession().data?.user?.id;
+  const [creating, setCreating] = useState(false);
+  const create = canConfigure ? <Button type="button" onClick={() => setCreating(true)}><Plus className="mr-2 h-4 w-4" />New schedule</Button> : undefined;
+
+  return (
+    <div className="space-y-4">
+      {header(schedules.data?.schedules.length ? create : undefined)}
+      <PanelState query={schedules} what="Schedules">
+        {({ schedules: list }) => list.length === 0 ? (
+          <DashboardEmptyState
+            className="min-h-[420px]"
+            title="No on-call schedule yet"
+            description="A schedule says who is on call and when the next person takes over. Create one, then use it in an escalation policy."
+            icon={<CalendarClock className="h-10 w-10" />}
+            action={create}
+          />
+        ) : (
+          <DataTable
+            columns={columns}
+            data={list}
+            entityLabel="schedules"
+            onRowClick={(row) => router.push(`/on-call/schedules/${row.original.id}`)}
+            initialColumnVisibility={isMobile ? PHONE_COLUMNS : ALL_COLUMNS}
+            minWidthClassName={isMobile ? "min-w-0" : "min-w-[640px]"}
+            meta={{ currentUserId }}
+          />
+        )}
+      </PanelState>
+      {creating && <ScheduleForm onClose={() => setCreating(false)} onSaved={(id) => router.push(`/on-call/schedules/${id}`)} />}
+    </div>
+  );
+}

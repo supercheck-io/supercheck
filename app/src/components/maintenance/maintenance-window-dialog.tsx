@@ -6,6 +6,7 @@ import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { getSreServices } from "@/actions/sre-services";
+import { localTimeZone, TimeZonePicker } from "@/components/shared/time-zone-picker";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -22,7 +23,7 @@ import { useStatusPageDetail, useStatusPages } from "@/hooks/use-status-pages";
 import { checkRolePermissionsClient } from "@/lib/rbac/permissions-client";
 import { MONITORS_QUERY_KEY } from "@/hooks/use-monitors";
 import { MAINTENANCE_QUERY_KEY, type MaintenanceWindowItem } from "@/hooks/use-maintenance-windows";
-import { dstNote, formatDuration, formatWindowRange, previewWindow, timeZoneOptions } from "./format";
+import { dstNote, formatDuration, formatWindowRange, previewWindow } from "./format";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 type Scope = "project" | "services" | "monitors";
@@ -31,13 +32,6 @@ type Recurrence = "once" | "daily" | "weekly" | "monthly";
 export type MaintenanceDefaults = { monitorId?: string; serviceId?: string };
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const localZone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-};
 /** The next whole hour in the browser's clock, as the default start. */
 function nextHour() {
   const d = new Date(Date.now() + 60 * 60_000);
@@ -82,8 +76,7 @@ export function MaintenanceWindowDialog({
   const [startsOn, setStartsOn] = useState(editing?.startsOn ?? start.date);
   const [localStartTime, setLocalStartTime] = useState(editing?.localStartTime.slice(0, 5) ?? start.time);
   const [durationMinutes, setDurationMinutes] = useState(String(editing?.durationMinutes ?? 60));
-  const [timezone, setTimezone] = useState(() => editing?.timezone ?? localZone());
-  const [zonePickerOpen, setZonePickerOpen] = useState(false);
+  const [timezone, setTimezone] = useState(() => editing?.timezone ?? localTimeZone());
   const [recurrence, setRecurrence] = useState<Recurrence>(editing?.recurrence ?? "once");
   const [weekdays, setWeekdays] = useState<number[]>(editing?.weekdays ?? []);
   const [monthDay, setMonthDay] = useState(String(editing?.monthDay ?? 1));
@@ -105,7 +98,6 @@ export function MaintenanceWindowDialog({
   const monitorItems = monitors.data ?? [];
   const serviceItems = (services.data?.services ?? []).filter((s) => s.status === "active" || serviceIds.includes(s.id));
   const selectedCount = scope === "monitors" ? monitorIds.length : serviceIds.length;
-  const zones = timeZoneOptions(timezone);
   const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
   const targetsChanged = !editing || scope !== editing.scope
     || !sameIds(monitorIds, targetIds(editing, "monitor")) || !sameIds(serviceIds, targetIds(editing, "service"));
@@ -298,30 +290,7 @@ export function MaintenanceWindowDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="mw-timezone">Time zone</Label>
-            <Popover open={zonePickerOpen} onOpenChange={setZonePickerOpen}>
-              <PopoverTrigger asChild>
-                <Button id="mw-timezone" type="button" variant="outline" role="combobox" aria-expanded={zonePickerOpen} disabled={scheduleLocked} className="w-full justify-between font-normal" aria-describedby={fieldErrors.timezone ? "mw-timezone-error" : undefined}>
-                  <span className="truncate">{timezone}</span>
-                  <ChevronsUpDown className="h-4 w-4 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                <Command>
-                  <CommandInput placeholder="Search time zones" />
-                  <CommandList>
-                    <CommandEmpty>No time zone found</CommandEmpty>
-                    <CommandGroup>
-                      {zones.map((zone) => (
-                        <CommandItem key={zone} value={zone} onSelect={() => { setTimezone(zone); setZonePickerOpen(false); }}>
-                          <Check className={`mr-2 h-4 w-4 ${zone === timezone ? "opacity-100" : "opacity-0"}`} aria-hidden />
-                          {zone}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
+            <TimeZonePicker id="mw-timezone" value={timezone} onChange={setTimezone} disabled={scheduleLocked} aria-describedby={fieldErrors.timezone ? "mw-timezone-error" : undefined} />
             {fieldError("timezone")}
           </div>
           {preview && (

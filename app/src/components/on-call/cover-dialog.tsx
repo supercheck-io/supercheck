@@ -1,0 +1,77 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2 } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useOnCallPeople, useOnCallSave, type Schedule } from "@/hooks/use-on-call";
+import { zonedTimeToUtc } from "@/lib/maintenance/occurrence";
+import { useSession } from "@/utils/auth-client";
+
+/** "2026-01-05T09:00", the value of a datetime-local input, for an instant in `timeZone`. */
+export const localInputValue = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(at).replace(" ", "T");
+
+const instant = (value: string, timeZone: string) => {
+  const [date, time] = value.split("T");
+  return date && time ? zonedTimeToUtc(date, time.slice(0, 5), timeZone) : null;
+};
+
+/** Someone else takes over for a while. Times are entered in the schedule's zone, whatever the browser's is. */
+export function CoverDialog({ schedule, onClose }: { schedule: Schedule; onClose: () => void }) {
+  const people = useOnCallPeople();
+  const currentUserId = useSession().data?.user?.id;
+  const { save, pending } = useOnCallSave();
+  const [now] = useState(() => new Date());
+  const [userId, setUserId] = useState("");
+  const [from, setFrom] = useState(() => localInputValue(now, schedule.timezone));
+  const [until, setUntil] = useState(() => localInputValue(schedule.onCallNow ? new Date(schedule.onCallNow.endsAt) : new Date(now.getTime() + 86_400_000), schedule.timezone));
+  const startsAt = instant(from, schedule.timezone);
+  const endsAt = instant(until, schedule.timezone);
+  const blocker = !userId ? "Pick who covers." : !startsAt || !endsAt ? "Fill in both times." : endsAt <= startsAt ? "The end must be after the start." : endsAt <= now ? "The end must be in the future." : null;
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (blocker || pending) return;
+    if (await save("POST", `/api/on-call/schedules/${schedule.id}/covers`, { userId, startsAt: startsAt!.toISOString(), endsAt: endsAt!.toISOString() }, { success: "Cover added" })) onClose();
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Add cover</DialogTitle>
+          <DialogDescription>This person is on call for {schedule.name} instead of the rotation. Times are in {schedule.timezone}.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="cover-person">Who covers</Label>
+            <Select value={userId} onValueChange={setUserId}>
+              <SelectTrigger id="cover-person" className="w-full"><SelectValue placeholder={people.error ? "People could not be loaded" : "Pick a person"} /></SelectTrigger>
+              <SelectContent>{(people.data?.people ?? []).map((person) => <SelectItem key={person.id} value={person.id}>{person.id === currentUserId ? `${person.name} (you)` : person.name}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="cover-from">From</Label>
+              <Input id="cover-from" type="datetime-local" value={from} onChange={(event) => setFrom(event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cover-until">Until</Label>
+              <Input id="cover-until" type="datetime-local" value={until} onChange={(event) => setUntil(event.target.value)} />
+            </div>
+          </div>
+          <DialogFooter className="items-center">
+            {blocker && <p id="cover-blocker" className="text-xs text-muted-foreground sm:mr-auto">{blocker}</p>}
+            <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Cancel</Button>
+            <Button type="submit" disabled={pending || Boolean(blocker)} aria-describedby={blocker ? "cover-blocker" : undefined}>{pending && <Loader2 className="h-4 w-4 animate-spin" />}Add cover</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
