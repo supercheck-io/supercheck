@@ -14,6 +14,10 @@ Notable changes to the Supercheck Recorder browser extension for Chrome and Edge
 
 - **Edits while recording.** Code you change in the side panel is kept when the next action is recorded, including comments and your own assertions.
 - **Replay.** Resume and step work in every recording, not only in the first one after the browser starts.
+- **Repeated clicks.** Clicking the same element again is recorded every time, also with the right button. Only the first click used to be recorded.
+- **File uploads.** A file chosen through a button that opens a hidden file input is recorded on the input, so the recorded test runs.
+- **Clear.** After **Clear**, the script starts with the open pages again, also when several tabs are open or recording is stopped.
+- **New tabs and dialogs.** You can edit a recording that opens a new tab or answers a dialog. The editor used to report an error. **Resume** now says why it stops at a step in a new tab.
 - **Starting again.** Starting a recording works the first time when the previous recorder is still open, for example after you closed the recorded tab or canceled debugging. A recording started from Supercheck stays linked to it.
 - **Pick locator.** Picking a locator while recording no longer stops the recording, also when you use the keyboard shortcut. Pages that open while you pick are recorded.
 - **Toolbar.** Every button is visible at the default side panel width. Step over, Clear, color mode and help were cut off.
