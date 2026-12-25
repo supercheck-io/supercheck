@@ -341,3 +341,9 @@ it("renders *italic* text, and leaves wildcards and multiplication alone", () =>
   expect([...container.querySelectorAll("em")].map((em) => em.textContent)).toEqual(["nearly"]);
   expect(container).toHaveTextContent("Search status:* or name:* and 2 * 3 * 4, files *.ts and *.js.");
 });
+
+it("keeps the asterisks of a cron expression that fills a table cell", () => {
+  render(<SreMessageContent content={"| Job | Schedule |\n| --- | --- |\n| Sync | */5 * * * * |\n| Ping | * * * * * |"} />);
+  expect(screen.getByText("*/5 * * * *")).toBeInTheDocument();
+  expect(screen.getByText("* * * * *")).toBeInTheDocument();
+});

@@ -174,6 +174,8 @@ describe("EmailService", () => {
     ["self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca", { code: "ESOCKET" }, undefined],
     ["Hostname/IP does not match certificate's altnames: Host: smtp.test. is not in the cert's altnames", { code: "ESOCKET" }, undefined],
     ["C0A1:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A000410:SSL routines:ssl3_read_bytes:sslv3 alert handshake failure", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A000119:SSL routines:tls_get_more_records:decryption failed or bad record mac", { code: "ESOCKET" }, true],
     ["Client network socket disconnected before secure TLS connection was established", { code: "ESOCKET" }, undefined],
   ])("says whether a failed send may have gone out (%s)", async (message, fields, maybeDelivered) => {
     mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error(message), fields)) });

@@ -35,7 +35,7 @@ jest.mock("@/components/alerts/alert-settings", () => ({ AlertSettings: () => nu
 jest.mock("@/components/shared/test-selector", () => () => null);
 jest.mock("./cron-scheduler", () => () => null);
 jest.mock("./next-run-display", () => () => null);
-jest.mock("./cicd-settings", () => ({ CicdSettings: () => null }));
+jest.mock("./cicd-settings", () => ({ CicdSettings: ({ onChange }: { onChange: () => void }) => <button onClick={onChange}>Create key</button> }));
 jest.mock("./url-trigger-tooltip", () => ({ UrlTriggerTooltip: () => null }));
 
 const mockUpdateJob = updateJob as jest.Mock;
@@ -115,6 +115,17 @@ describe("EditJob with unsaved changes", () => {
     render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
     return screen.findByPlaceholderText("Enter job name");
   };
+
+  it("does not ask after only an API key change, which is already saved", async () => {
+    render(<><a href="/elsewhere">Elsewhere</a><EditJob jobId="j1" initialJobData={job} /></>);
+    await screen.findByPlaceholderText("Enter job name");
+    fireEvent.click(screen.getByRole("button", { name: "Next: Alert Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next: CI/CD Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create key" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Update Job" })).toBeEnabled());
+    fireEvent.click(screen.getByText("Elsewhere"));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
 
   it("asks before a link leaves the page, on every step", async () => {
     fireEvent.change(await openForm(), { target: { value: "Nightly updated" } });

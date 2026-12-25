@@ -256,6 +256,14 @@ describe("recovery reconcile", () => {
     expect((await statusOf(id))[id]).toBe("resolved");
   });
 
+  it("leaves an incident a person opened from an alert that had already recovered", async () => {
+    const t = await tenant();
+    await setMonitor(t, "up", 10);
+    const id = await incident(t, { manual: true, alertMinutesAgo: 30, createdMinutesAgo: 1 });
+    expect(await reconcileRecoveries()).toBe(0);
+    expect((await statusOf(id))[id]).toBe("triggered");
+  });
+
   it("never touches declared, acknowledged or source-less incidents", async () => {
     const t = await tenant();
     await setMonitor(t, "up", 10);
