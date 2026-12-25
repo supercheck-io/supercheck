@@ -24,9 +24,10 @@ it.each<[string, () => PromiseLike<unknown>]>([
   expect(inspect(error, { depth: 10, showHidden: true })).not.toContain("_secret");
 });
 
-it("keeps the value that PostgreSQL names for a duplicate out of the error, and its code and constraint in", async () => {
+it("keeps the values that PostgreSQL names itself out of the error, and its code and constraint in", async () => {
   const duplicate = Object.assign(new Error("duplicate key value violates unique constraint"), {
     code: "23505", constraint_name: "user_email_unique", detail: "Key (email)=(mail_secret) already exists.",
+    where: 'JSON data, line 1: {"password":"json_secret',
   });
   const { queryWithCache } = PgPreparedQuery.prototype as unknown as {
     queryWithCache: (sql: string, values: unknown[], run: () => Promise<unknown>) => Promise<unknown>;

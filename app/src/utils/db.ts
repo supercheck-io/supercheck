@@ -43,10 +43,12 @@ export const postgresClient = client;
 }).queryWithCache = async (sql, _values, run) => {
   try {
     return await run();
-  } catch (error) {
-    // PostgreSQL's own copy of the values: "Key (email)=(...) already exists."
-    delete (error as { detail?: string }).detail;
-    throw new DrizzleQueryError(sql, [], error as Error);
+  } catch (e) {
+    const error = e as Error & { detail?: string; where?: string };
+    // PostgreSQL's own copies of the values: "Key (email)=(...) already exists.", and an excerpt of unreadable JSON.
+    delete error.detail;
+    delete error.where;
+    throw new DrizzleQueryError(sql, [], error);
   }
 };
 
