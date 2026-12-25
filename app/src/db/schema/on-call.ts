@@ -25,7 +25,7 @@ export type OnCallRotation = "daily" | "weekly";
 export type EscalationStep = { targetType: "schedule" | "user" | "channel"; targetId: string; waitMinutes: number };
 export type OnCallRunStatus = "paging" | "acknowledged" | "resolved" | "exhausted" | "stopped";
 export type OnCallDeliveryKind = "page" | "fallback" | "shift" | "upcoming" | "test";
-/** `push` has no sender yet: it needs the mobile app's device tables. */
+/** `push` goes to every phone the person is signed in on, next to the email. */
 export type OnCallDeliveryMethod = "email" | "push" | "chat";
 export type OnCallDeliveryStatus = "pending" | "sent" | "failed" | "cancelled" | "nobody";
 
@@ -165,10 +165,13 @@ export const onCallDeliveries = pgTable(
     /** End of the shift, for a shift notice. */
     shiftEndsAt: timestamp("shift_ends_at", { withTimezone: true }),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    /** When a page on a phone rings again, as long as its step lasts. Null once the phone was told that nobody is needed any more. */
+    ringAt: timestamp("ring_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => ({
     dueIdx: index("on_call_deliveries_due_idx").on(table.retryAt).where(sql`status = 'pending'`),
+    ringIdx: index("on_call_deliveries_ring_idx").on(table.ringAt).where(sql`ring_at IS NOT NULL`),
     runIdIdx: index("on_call_deliveries_run_id_idx").on(table.runId),
     projectCreatedAtIdx: index("on_call_deliveries_project_created_at_idx").on(table.projectId, table.createdAt),
     organizationIdIdx: index("on_call_deliveries_organization_id_idx").on(table.organizationId),

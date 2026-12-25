@@ -52,7 +52,7 @@ export function ScheduleForm({ schedule, onClose, onSaved }: { schedule?: Schedu
       <FormSheetContent>
         <FormSheetHeader>
           <FormSheetTitle>{schedule ? "Edit schedule" : "New schedule"}</FormSheetTitle>
-          <FormSheetDescription>People take turns in this order. The next one gets an email when their shift starts.</FormSheetDescription>
+          <FormSheetDescription>People take turns in this order. The next one is told when their shift starts.</FormSheetDescription>
         </FormSheetHeader>
         <FormSheetForm onSubmit={submit}>
           <FormSheetBody className="space-y-4">

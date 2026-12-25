@@ -50,6 +50,7 @@ CREATE TABLE "mobile_devices" (
 	CONSTRAINT "mobile_devices_quiet_check" CHECK (quiet_start BETWEEN 0 AND 1439 AND quiet_end BETWEEN 0 AND 1439)
 );
 --> statement-breakpoint
+ALTER TABLE "on_call_deliveries" ADD COLUMN "ring_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "mobile_alerts" ADD CONSTRAINT "mobile_alerts_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mobile_alerts" ADD CONSTRAINT "mobile_alerts_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mobile_deliveries" ADD CONSTRAINT "mobile_deliveries_alert_id_mobile_alerts_id_fk" FOREIGN KEY ("alert_id") REFERENCES "public"."mobile_alerts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -65,4 +66,5 @@ CREATE INDEX "mobile_deliveries_device_idx" ON "mobile_deliveries" USING btree (
 CREATE INDEX "mobile_deliveries_receipts_idx" ON "mobile_deliveries" USING btree ("sent_at") WHERE ticket_id IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "mobile_devices_user_id_idx" ON "mobile_devices" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "mobile_devices_session_id_uidx" ON "mobile_devices" USING btree ("session_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "mobile_devices_push_token_uidx" ON "mobile_devices" USING btree ("push_token");
+CREATE UNIQUE INDEX "mobile_devices_push_token_uidx" ON "mobile_devices" USING btree ("push_token");--> statement-breakpoint
+CREATE INDEX "on_call_deliveries_ring_idx" ON "on_call_deliveries" USING btree ("ring_at") WHERE ring_at IS NOT NULL;

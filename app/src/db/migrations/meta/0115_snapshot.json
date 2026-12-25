@@ -1,5 +1,5 @@
 {
-  "id": "336dc6df-ebfa-4cfd-93e5-381512815eba",
+  "id": "8ba16a7d-8f73-47e0-aa2b-71f432f147df",
   "prevId": "0ca550b2-2f27-43a0-908a-e5ab79c51a94",
   "version": "7",
   "dialect": "postgresql",
@@ -13756,6 +13756,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ring_at": {
+          "name": "ring_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -13777,6 +13783,22 @@
           ],
           "isUnique": false,
           "where": "status = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "on_call_deliveries_ring_idx": {
+          "name": "on_call_deliveries_ring_idx",
+          "columns": [
+            {
+              "expression": "ring_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "ring_at IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

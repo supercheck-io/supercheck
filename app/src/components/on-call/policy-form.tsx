@@ -125,7 +125,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
                     <SelectTrigger aria-label="Repeat all steps" className="h-8 w-52"><SelectValue /></SelectTrigger>
                     <SelectContent>{REPEATS.map((label, count) => <SelectItem key={label} value={String(count)}>{label}</SelectItem>)}</SelectContent>
                   </Select>
-                  <span>then email the project admins.</span>
+                  <span>then page the project admins.</span>
                 </li>
               </ol>
               <Button type="button" variant="outline" size="sm" disabled={steps.length >= MAX_STEPS} onClick={() => { const key = nextKey.current++; setSteps((list) => [...list, { key, target: "", wait: "5" }]); }}><Plus className="h-4 w-4" />Step</Button>
@@ -154,7 +154,7 @@ export function PolicyForm({ policy, policies, onClose }: { policy?: Policy; pol
 
             {policy && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Emails everyone this policy would page right now, marked as a test."}</p>
+                <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">{changed ? "Save your changes to test them." : "Pages everyone this policy would page right now, marked as a test. Phones ring like a real page."}</p>
                 <Button type="button" variant="outline" size="sm" disabled={pending || changed} onClick={() => void test()}><Send className="h-4 w-4" />Send test page</Button>
               </div>
             )}

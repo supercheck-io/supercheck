@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
+import { BellOff, ChevronLeft, Pencil, Trash2, TriangleAlert, UserPlus, X } from "lucide-react";
 
 import { ConfirmDelete } from "@/components/on-call/confirm-delete";
 import { CoverDialog } from "@/components/on-call/cover-dialog";
@@ -60,6 +60,12 @@ export function ScheduleDetail({ id, canConfigure, canCover }: { id: string; can
               <Alert variant="warning" className="mt-3">
                 <TriangleAlert className="h-4 w-4" />
                 <AlertDescription>{schedule.unavailable.map((member) => personName(member, currentUserId)).join(", ")} can no longer work on this project&apos;s incidents. Someone else is paged in their turn. {canConfigure ? "Edit the schedule to replace them." : "Ask a project admin to change the schedule."}</AlertDescription>
+              </Alert>
+            )}
+            {schedule.noPhone.length > 0 && (
+              <Alert variant="warning" className="mt-3">
+                <BellOff className="h-4 w-4" />
+                <AlertDescription>No phone can wake {schedule.noPhone.map((member) => personName(member, currentUserId)?.replace(/^You$/, "you")).join(", ")} at night. Pages still go by email. To change that, open Settings in the Supercheck app on that phone.</AlertDescription>
               </Alert>
             )}
             {schedule.members.length > 0 && (

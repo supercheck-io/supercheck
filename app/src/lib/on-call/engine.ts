@@ -6,7 +6,7 @@
  */
 import { and, eq, gt, ne, sql, type SQL } from "drizzle-orm";
 
-import { onCallDeliveries, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
+import { onCallDeliveries, onCallOverrides, onCallRuns, onCallSchedules, organization, projects, sreIncidentTimelineEvents, type EscalationStep } from "@/db/schema";
 import { createLogger } from "@/lib/logger/index";
 import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { reportProblem } from "@/lib/sentry-lazy";
@@ -16,8 +16,8 @@ import { isUuid } from "@/lib/uuid";
 import { db } from "@/utils/db";
 
 import { loadRotation } from "./load-rotation";
-import { sendDelivery } from "./page-send";
-import { pageablePerson } from "./people";
+import { ringAgain, sendDelivery, sendHandled } from "./page-send";
+import { messagesTo, pageablePerson } from "./people";
 import { onCallAt, shiftsBetween } from "./rotation";
 import { incidentsToPage, MAX_AGE_DAYS, openedAt, runStillNeeded, stillNeeded } from "./still-needed";
 
@@ -35,7 +35,10 @@ const LEASE_SECONDS = 120;
 const MAX_ATTEMPTS = 5;
 const retrySeconds = (attempts: number) => Math.min(15 * 2 ** (attempts - 1), 300);
 /** Messages one app sends at the same time. No more than the mail pool has connections: one waiting there would time out here and still go out later. */
-const SENDERS = 5;
+const SENDERS = { mail: 5, phone: 10 };
+type Lane = keyof typeof SENDERS;
+/** A phone rings about once a minute: the timer looks every 15 seconds. */
+const ringAgainAt = sql`now() + interval '50 seconds'`;
 /** Runs one tick opens, steps it takes and schedules it looks at, so a flood of incidents does not hold back the messages already waiting. */
 const MAX_PER_TICK = 200;
 
@@ -133,10 +136,11 @@ async function takeStep(skip: string[]): Promise<boolean> {
       const reachable = target.reachable && Boolean(userId ?? channelId);
       // Someone passed the held page to this same person already.
       if (!(reachable && userId && (await alreadyPaged(tx, due.id, position, userId)))) {
-        await tx.insert(onCallDeliveries).values({
-          ...ids, kind: "page", position, userId, channelId, scheduleId: target.scheduleId,
-          method: step.targetType === "channel" ? "chat" : "email", status: reachable ? "pending" : "nobody",
-        });
+        const message = { ...ids, kind: "page" as const, position, scheduleId: target.scheduleId };
+        await tx.insert(onCallDeliveries).values(
+          reachable && userId ? await messagesTo([userId], message, tx)
+            : [{ ...message, userId, channelId, method: step.targetType === "channel" ? "chat" : "email", status: reachable ? "pending" : "nobody" }],
+        );
         await note(tx, due.incidentId, { state: reachable ? "paged" : "nobody", step: (position % due.steps.length) + 1, ...(userId ? { assigneeUserId: userId } : {}), ...(channelId ? { channels: [{ providerId: channelId }] } : {}) });
       }
       if (!reachable) continue;
@@ -148,7 +152,7 @@ async function takeStep(skip: string[]): Promise<boolean> {
     const admins = await listProjectAdmins(due.organizationId, due.projectId, tx);
     await tx.insert(onCallDeliveries).values(
       admins.length
-        ? admins.map(({ id: userId }) => ({ ...ids, kind: "fallback" as const, position: last, userId, method: "email" as const }))
+        ? await messagesTo(admins.map(({ id }) => id), { ...ids, kind: "fallback", position: last }, tx)
         : [{ ...ids, kind: "fallback" as const, position: last, method: "email" as const, status: "nobody" as const }],
     );
     await note(tx, due.incidentId, { state: "exhausted", emailed: admins.length });
@@ -173,13 +177,17 @@ async function announceShift(): Promise<boolean> {
     const now = new Date();
     const rotation = await loadRotation(schedule, schedule.id, now, tx);
     const shift = rotation && onCallAt(rotation, now);
+    // Someone else just handed them this shift: they must hear it, whatever they were told before.
+    const [handedOver] = shift?.coverId
+      ? await tx.select({ at: onCallOverrides.createdAt }).from(onCallOverrides).where(and(eq(onCallOverrides.id, shift.coverId), sql`${onCallOverrides.createdByUserId} IS DISTINCT FROM ${shift.userId}::uuid`)).limit(1)
+      : [];
     // Not again soon after the last one: cover added and removed over and over must not flood anyone.
-    const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number) => {
+    const tell = async (kind: "shift" | "upcoming", userId: string, shiftEndsAt: Date, quietHours: number, since?: Date) => {
       const [recent] = await tx.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
-        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`)).limit(1);
-      if (!recent) await tx.insert(onCallDeliveries).values({ organizationId: schedule.organizationId, projectId: schedule.projectId, kind, method: "email", scheduleId: schedule.id, userId, shiftEndsAt });
+        .where(and(eq(onCallDeliveries.scheduleId, schedule.id), eq(onCallDeliveries.userId, userId), eq(onCallDeliveries.kind, kind), sql`${onCallDeliveries.status} IN ('pending', 'sent')`, sql`${onCallDeliveries.createdAt} > now() - make_interval(hours => ${quietHours})`, since && gt(onCallDeliveries.createdAt, since))).limit(1);
+      if (!recent) await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: schedule.organizationId, projectId: schedule.projectId, kind, scheduleId: schedule.id, shiftEndsAt }, tx));
     };
-    if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1);
+    if (shift && shift.userId !== schedule.announced) await tell("shift", shift.userId, shift.endsAt, 1, handedOver?.at);
     const next = rotation && shiftsBetween(rotation, shift?.endsAt ?? now, new Date(now.getTime() + DAY_MS)).find((s) => s.userId !== shift?.userId);
     if (next) await tell("upcoming", next.userId, next.endsAt, 24);
     // At least hourly, so a member who was deleted meanwhile does not leave the wrong person announced.
@@ -197,11 +205,12 @@ async function cancelStale() {
       AND (org.on_call_enabled_at IS NULL OR org.deletion_requested_at IS NOT NULL OR EXISTS (SELECT 1 FROM projects p WHERE p.id = d.project_id AND p.status = 'deleted') OR (d.run_id IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)}))`);
 }
 
-async function claimDelivery(): Promise<Delivery | undefined> {
+async function claimDelivery(lane: Lane): Promise<Delivery | undefined> {
+  const served = servedBy[lane];
   const due = db.$with("due").as(
     db.select({ id: onCallDeliveries.id }).from(onCallDeliveries)
       // Checked here too: someone may have acknowledged since the stale ones were dropped.
-      .where(and(eq(onCallDeliveries.status, "pending"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
+      .where(and(eq(onCallDeliveries.status, "pending"), lane === "phone" ? eq(onCallDeliveries.method, "push") : ne(onCallDeliveries.method, "push"), sql`${onCallDeliveries.retryAt} <= now()`, sql`(${onCallDeliveries.runId} IS NULL OR ${runStillNeeded(sql`${onCallDeliveries.runId}`)})`))
       // Organizations take turns, so many incidents in one do not delay another: the one served longest ago goes first.
       .orderBy(sql`array_position(${`{${served.join(",")}}`}::uuid[], ${onCallDeliveries.organizationId}) NULLS FIRST`, onCallDeliveries.retryAt)
       .limit(1).for("update", { skipLocked: true }),
@@ -210,29 +219,66 @@ async function claimDelivery(): Promise<Delivery | undefined> {
     .set({ attempts: sql`${onCallDeliveries.attempts} + 1`, retryAt: sql`now() + make_interval(secs => ${LEASE_SECONDS})` })
     .where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`)
     .returning();
-  if (claimed) served = [...served.filter((id) => id !== claimed.organizationId), claimed.organizationId];
+  if (claimed) servedBy[lane] = [...served.filter((id) => id !== claimed.organizationId), claimed.organizationId];
   return claimed;
 }
 
-/** Messages this app is sending now, over all ticks: a tick stuck on slow sends must not let the next one double them. */
-let sending = 0;
-/** Organizations this app sent for, the latest last. */
-let served: string[] = [];
+/** Claims a phone that rings again: its step still lasts and nobody has acknowledged. Claimed for the next minute too, so a ring that fails is simply followed by the next one. */
+async function claimRing(): Promise<Delivery | undefined> {
+  const due = db.$with("due").as(
+    db.select({ id: onCallDeliveries.id }).from(onCallDeliveries).innerJoin(onCallRuns, eq(onCallRuns.id, onCallDeliveries.runId))
+      .where(and(sql`${onCallDeliveries.ringAt} <= now()`, eq(onCallRuns.status, "paging"), sql`${onCallRuns.position} = ${onCallDeliveries.position} + 1`, sql`${onCallRuns.nextStepAt} > now()`, runStillNeeded(sql`${onCallDeliveries.runId}`)))
+      .orderBy(onCallDeliveries.ringAt).limit(1).for("update", { of: onCallDeliveries, skipLocked: true }),
+  );
+  const [claimed] = await db.with(due).update(onCallDeliveries).set({ ringAt: ringAgainAt }).where(sql`${onCallDeliveries.id} IN (SELECT id FROM ${due})`).returning();
+  return claimed;
+}
 
-/** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. */
-async function sendDue(guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
+/** Claims a person whose phones still show a page nobody has to answer any more, over all steps they were paged in. Told once: missing it leaves an old alert, never a sound. */
+async function claimHandled() {
+  const rows = await db.execute<{ organization_id: string; project_id: string; run_id: string; user_id: string | null }>(sql`
+    WITH due AS (
+      SELECT d.id, d.run_id, d.user_id FROM on_call_deliveries d
+      WHERE d.ring_at IS NOT NULL AND NOT ${runStillNeeded(sql`d.run_id`)} LIMIT 1 FOR UPDATE SKIP LOCKED)
+    UPDATE on_call_deliveries d SET ring_at = NULL FROM due
+    WHERE d.id = due.id OR (d.run_id = due.run_id AND d.user_id = due.user_id AND d.ring_at IS NOT NULL)
+    RETURNING d.organization_id, d.project_id, d.run_id, d.user_id`);
+  const [row] = rows;
+  return row && { organizationId: row.organization_id, projectId: row.project_id, runId: row.run_id, userId: row.user_id };
+}
+
+const logged = (work: Promise<void>, deliveryId?: string) => work.catch((error) => logger.error({ err: error, deliveryId }, "On-call phone alert failed"));
+
+/** The next thing to send, new pages first. */
+async function nextWork(lane: Lane): Promise<(() => Promise<unknown>) | undefined> {
+  const delivery = await claimDelivery(lane);
+  if (delivery) return () => deliver(delivery);
+  if (lane === "mail") return undefined;
+  const page = await claimRing();
+  if (page) return () => logged(ringAgain(page), page.id);
+  const handled = await claimHandled();
+  return handled && (() => logged(sendHandled(handled)));
+}
+
+/** Messages this app is sending now, over all ticks: a tick stuck on slow sends must not let the next one double them. */
+const sending = { mail: 0, phone: 0 };
+/** Organizations this app sent for, the latest last. */
+const servedBy: Record<Lane, string[]> = { mail: [], phone: [] };
+
+/** Sends everything that is due. Each sender takes the next message when it is done, so a slow one holds up only itself. Phones have their own senders: a mail server that hangs must not keep one from ringing. */
+async function sendDue(lane: Lane, guarded: (work: () => Promise<unknown>) => Promise<unknown>) {
   const senders: Promise<void>[] = [];
-  while (!stopping && sending < SENDERS) {
-    sending += 1;
+  while (!stopping && sending[lane] < SENDERS[lane]) {
+    sending[lane] += 1;
     senders.push((async () => {
       try {
-        for (let delivery: Delivery | undefined; !stopping; ) {
-          await guarded(async () => { delivery = undefined; delivery = await claimDelivery(); });
-          if (!delivery) return;
-          await deliver(delivery);
+        for (let work: (() => Promise<unknown>) | undefined; !stopping; ) {
+          await guarded(async () => { work = undefined; work = await nextWork(lane); });
+          if (!work) return;
+          await work();
         }
       } finally {
-        sending -= 1;
+        sending[lane] -= 1;
       }
     })());
   }
@@ -262,7 +308,11 @@ async function deliver(delivery: Delivery): Promise<void> {
     // The run first, as its own statement: when two messages of one step fail together, the second sees the first as failed.
     const [run] = delivery.runId ? await tx.select().from(onCallRuns).where(eq(onCallRuns.id, delivery.runId)).for("update") : [];
     if (outcome === "sent") {
-      const saved = await tx.update(onCallDeliveries).set({ status: "sent", sentAt: sql`now()` }).where(mine).returning({ id: onCallDeliveries.id });
+      const saved = await tx.update(onCallDeliveries).set({
+        status: "sent", sentAt: sql`now()`,
+        // The admins' phones ring once. Theirs too are told later who has it.
+        ...(delivery.method === "push" && run ? { ringAt: delivery.kind === "page" ? ringAgainAt : sql`'infinity'::timestamptz` } : {}),
+      }).where(mine).returning({ id: onCallDeliveries.id });
       // The wait is for an answer to this message, so it counts from now. Not when someone chose "Escalate now" meanwhile
       // (clock_timestamp: this transaction may have begun before theirs), or when someone else got the page of this step.
       if (saved.length && run && delivery.kind === "page" && delivery.position !== null) {
@@ -277,8 +327,8 @@ async function deliver(delivery: Delivery): Promise<void> {
       .set(retry ? { retryAt: sql`now() + make_interval(secs => ${retrySeconds(delivery.attempts)})` } : { status: "failed" })
       .where(mine).returning({ id: onCallDeliveries.id });
     if (!saved.length || !run || delivery.position === null) return;
-    // The timeline said this person was paged. Once per message, also for one that is still tried.
-    if (retry ? delivery.attempts === MAX_ATTEMPTS : delivery.attempts <= MAX_ATTEMPTS || delivery.kind === "page") {
+    // The timeline said this person was paged. Once per message, also for one that is still tried. A phone comes on top of the email, which has its own note.
+    if (delivery.method !== "push" && (retry ? delivery.attempts === MAX_ATTEMPTS : delivery.attempts <= MAX_ATTEMPTS || delivery.kind === "page")) {
       await note(tx, run.incidentId, {
         state: "failed", retrying: retry, ...(delivery.userId ? { assigneeUserId: delivery.userId } : {}), ...(delivery.channelId ? { channels: [{ providerId: delivery.channelId }] } : {}),
       });
@@ -294,8 +344,8 @@ async function deliver(delivery: Delivery): Promise<void> {
 
 let stopping = false;
 
-/** One pass: open, end and advance runs, announce shifts, then send. */
-export async function onCallTick(): Promise<void> {
+/** One pass: open, end and advance runs, announce shifts, then send. `beforeSending`: from here on another pass may start. */
+export async function onCallTick(beforeSending?: () => void): Promise<void> {
   const [enabled] = await db.execute(sql`SELECT 1 FROM organization WHERE on_call_enabled_at IS NOT NULL LIMIT 1`);
   const errors: unknown[] = [];
   const guarded = async (work: () => Promise<unknown>) => { try { return await work(); } catch (error) { errors.push(error); return false; } };
@@ -311,7 +361,8 @@ export async function onCallTick(): Promise<void> {
   }
   for (let n = 0; !stopping && n < MAX_PER_TICK && (await guarded(announceShift)); n += 1);
   await guarded(cancelStale);
-  await sendDue(guarded);
+  beforeSending?.();
+  await Promise.all([sendDue("mail", guarded), sendDue("phone", guarded)]);
   if (errors.length) throw errors[0];
 }
 
@@ -342,7 +393,9 @@ export async function passRun(scope: OnCallScope, incidentId: string, userId: st
     if (!run || !(await pageablePerson(scope.organizationId, scope.projectId, userId, tx))) return false;
     const position = Math.max(run.position - 1, 0);
     if (await alreadyPaged(tx, run.id, position, userId)) return true;
-    await tx.insert(onCallDeliveries).values({ organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position, userId, method: "email" });
+    await tx.insert(onCallDeliveries).values(await messagesTo([userId], { organizationId: run.organizationId, projectId: run.projectId, runId: run.id, kind: "page", position }, tx));
+    // Whoever passed it on is done: their phone stops ringing, and is told later who has it.
+    await tx.update(onCallDeliveries).set({ ringAt: sql`'infinity'::timestamptz` }).where(and(eq(onCallDeliveries.runId, run.id), eq(onCallDeliveries.userId, scope.userId), sql`${onCallDeliveries.ringAt} IS NOT NULL`));
     const wait = run.steps[position % run.steps.length]!.waitMinutes;
     // Before the first step (held for maintenance) that step stays due, so the policy's own person is still paged.
     if (run.position > 0) await tx.update(onCallRuns).set({ nextStepAt: sql`now() + make_interval(mins => ${wait})` }).where(eq(onCallRuns.id, run.id));
@@ -360,18 +413,19 @@ export function startOnCallTimer() {
   if (timer) return;
   stopping = false;
   timer = setInterval(() => {
-    // A tick stuck on one send must not stop paging in this app for good.
+    // Slow sends hold up no pass; one stuck before them must not stop paging in this app for good.
     if (current && Date.now() - current.startedAt < LEASE_SECONDS * 1000) return;
     const tick = { startedAt: Date.now() };
     current = tick;
-    const done = onCallTick()
+    const release = () => { if (current === tick) current = undefined; };
+    const done = onCallTick(release)
       .catch((error) => {
         logger.error({ err: error }, "On-call tick failed");
         reportProblem("On-call paging failed", ["on-call-tick-failed"], {});
       })
       .finally(() => {
         unfinished.delete(done);
-        if (current === tick) current = undefined;
+        release();
       });
     unfinished.add(done);
   }, TICK_MS);

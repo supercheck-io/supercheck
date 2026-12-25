@@ -3,6 +3,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 
 import { member, mobileAlerts, mobileDeliveries, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
+import { incidentsToPage } from "@/lib/on-call/still-needed";
 import { alertLine, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
 import { getPushReceipts, MESSAGES_PER_REQUEST, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
@@ -149,7 +150,7 @@ export async function deliverAlert(alert: AlertContent, dedupeKey: string, recip
 }
 
 /** Drops push tokens that no longer reach a phone, unless the phone has registered a new one since. */
-async function forgetTokens(phones: SentTicket[]) {
+export async function forgetTokens(phones: SentTicket[]) {
   if (!phones.length) return;
   const rows = await db
     .select({ id: mobileDevices.id, pushToken: mobileDevices.pushToken })
@@ -192,6 +193,21 @@ const EVENT_BODY: Record<string, string> = {
 };
 /** Shown in the Alerts list only: good news and progress never ring. */
 const LISTED_ONLY = new Set(["acknowledged", "resolved", "recovered", "ai_finding"]);
+
+/**
+ * On-call pages someone for this incident, or will within seconds: everyone else gets a normal alert. `people` were
+ * paged on their phone in this open period; another alert for the same incident would cut their alarm off.
+ */
+async function onCallPaging(incidentId: string): Promise<{ active: boolean; people: Set<string> }> {
+  const [row] = await db.execute<{ active: boolean; people: string[] | null }>(sql`
+    SELECT EXISTS (SELECT 1 FROM on_call_runs r WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND r.status = 'paging' AND r.next_step_at > now() - interval '5 minutes')
+        OR EXISTS (SELECT 1 ${incidentsToPage} AND i.id = i0.id) AS active,
+      (SELECT array_agg(DISTINCT d.user_id::text) FROM on_call_runs r JOIN on_call_deliveries d ON d.run_id = r.id
+        WHERE r.incident_id = i0.id AND r.opened_at = coalesce(i0.reopened_at, i0.created_at) AND d.method = 'push' AND d.status IN ('pending', 'sent')) AS people
+    FROM sre_incidents i0 WHERE i0.id = ${incidentId}::uuid`);
+  return { active: Boolean(row?.active), people: new Set(row?.people ?? []) };
+}
+
 /** Sends one incident event to the people it concerns, by the incident's state now, not when it was queued. */
 export async function deliverIncidentPush(push: IncidentPush, now = new Date(), prepareOnly = false, retryUserId?: string): Promise<SentTicket[]> {
   if (!(push.event in EVENT_BODY)) return [];
@@ -258,18 +274,23 @@ export async function deliverIncidentPush(push: IncidentPush, now = new Date(), 
   if (!recipients.length) return [];
 
   const ring = !LISTED_ONLY.has(push.event) && active(incident) && !(await isIncidentPagingSuppressed(push.incidentId, now));
+  const onCall = ring ? await onCallPaging(push.incidentId) : { active: false, people: new Set<string>() };
+  const alert: AlertContent = {
+    kind: "incident",
+    event: push.event,
+    projectId: push.projectId,
+    targetId: push.incidentId,
+    title: incident.title,
+    body: `${EVENT_BODY[push.event]} in ${incident.projectName}. Severity ${incident.severity.slice(3)}, #${incident.number}`,
+    severity: incident.severity,
+    // Not for something meant for this one person, such as an incident assigned to them.
+    calm: onCall.active && !only,
+  };
+  await deliverAlert(alert, dedupeKey, recipients.filter((row) => onCall.people.has(row.userId)), false, now);
   return deliverAlert(
-    {
-      kind: "incident",
-      event: push.event,
-      projectId: push.projectId,
-      targetId: push.incidentId,
-      title: incident.title,
-      body: `${EVENT_BODY[push.event]} in ${incident.projectName}. Severity ${incident.severity.slice(3)}, #${incident.number}`,
-      severity: incident.severity,
-    },
+    alert,
     dedupeKey,
-    recipients,
+    recipients.filter((row) => !onCall.people.has(row.userId)),
     ring,
     now,
     prepareOnly,

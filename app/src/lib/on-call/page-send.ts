@@ -1,11 +1,14 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 
 import { emailAppUrl } from "@/emails/base-layout";
 import { incidentUpdateFields, incidentUpdateHeadline, INCIDENT_EVENT_MESSAGE } from "@/emails/incident-update";
-import { onCallRuns, onCallSchedules, sreIncidents, sreServices, user } from "@/db/schema";
+import { onCallOverrides, onCallRuns, onCallSchedules, projects, sreIncidents, sreServices, user } from "@/db/schema";
 import { renderIncidentUpdateEmail, renderOnCallNoticeEmail, type RenderedEmail } from "@/lib/email-renderer";
 import { EmailService } from "@/lib/email-service";
+import { isIncidentFullyInMaintenance } from "@/lib/maintenance/predicate";
 import { safeText } from "@/lib/mcp/redact";
+import { buildHandledMessage, buildOnCallNotice, buildPushMessage, type AlertContent } from "@/lib/mobile/push-copy";
+import { listPage, phonesOf, sendToPhones, type Phone } from "@/lib/mobile/push-page";
 import { decryptNotificationProviderConfig } from "@/lib/notification-providers/crypto";
 import { buildIncidentUrl, sendToProvider } from "@/lib/sre/incident-notifier";
 import { getDisplayStatus } from "@/lib/sre/incident-status-display";
@@ -22,6 +25,10 @@ import { runStillNeeded } from "./still-needed";
 const mail = new EmailService();
 /** Below the engine's claim, so nobody else takes a message that is still going out. */
 const SEND_TIMEOUT_MS = 90_000;
+/** A page a phone could not get in this time is dropped: the next ring is on its way, and an old one must not wake anyone. */
+const RING_TTL_SECONDS = 60;
+/** Cover arranged this short before the notice is news to the person who got it. */
+const HANDED_OVER_MS = 10 * 60_000;
 
 /** "failed" when it never can go out (no such person, address or channel), "cancelled" when nobody needs it any more. Throws when a retry may help. */
 export type SendOutcome = "sent" | "failed" | "cancelled";
@@ -45,22 +52,29 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
   if (!runId) {
     if (!person) return "failed";
     const message = await notice(delivery, person.id);
-    return message ? email(person.email, message) : "cancelled";
+    if (!message) return "cancelled";
+    const { sound, phoneText, ...content } = message;
+    if (delivery.method !== "push") return email(person.email, await renderOnCallNoticeEmail(content));
+    const now = new Date();
+    const about = { id: delivery.scheduleId ?? "test", projectId, title: content.title, body: phoneText ?? content.message, sound };
+    return (await sendToPhones(await phonesOf(delivery, person.id), (phone) => buildOnCallNotice(phone, about, now))) ? "sent" : "failed";
   }
 
   const [incident] = await db
     .select({
       id: sreIncidents.id, number: sreIncidents.incidentNumber, title: sreIncidents.title, severity: sreIncidents.severity, status: sreIncidents.status,
-      acknowledgedAt: sreIncidents.acknowledgedAt, createdAt: sreIncidents.createdAt, reopenedAt: sreIncidents.reopenedAt, serviceName: sreServices.name, assigneeName: user.name,
+      acknowledgedAt: sreIncidents.acknowledgedAt, createdAt: sreIncidents.createdAt, reopenedAt: sreIncidents.reopenedAt, serviceName: sreServices.name, assigneeName: user.name, projectName: projects.name,
     })
     .from(onCallRuns)
     .innerJoin(sreIncidents, eq(sreIncidents.id, onCallRuns.incidentId))
+    .innerJoin(projects, eq(projects.id, sreIncidents.projectId))
     .leftJoin(sreServices, eq(sreServices.id, sreIncidents.primaryServiceId))
     .leftJoin(user, eq(user.id, sreIncidents.assigneeUserId))
     .where(and(eq(onCallRuns.id, runId), eq(sreIncidents.organizationId, organizationId), eq(sreIncidents.projectId, projectId), runStillNeeded(sql`${runId}::uuid`)))
     .limit(1);
   // Acknowledged, resolved or reopened since this message was claimed.
   if (!incident) return "cancelled";
+  if (person && delivery.method === "push") return pagePhones(delivery, await phonesOf(delivery, person.id), incident);
 
   const event = delivery.kind === "fallback" ? ("escalated" as const) : ("paged" as const);
   // User text sent to email and chat: credentials are masked and the length is bounded.
@@ -95,6 +109,45 @@ async function send(delivery: Delivery): Promise<SendOutcome> {
   return sent ? "sent" : "failed";
 }
 
+async function pagePhones(delivery: Delivery, phones: Phone[], incident: { id: string; number: number; title: string; severity: string; projectName: string }): Promise<SendOutcome> {
+  if (!phones.length) return "failed";
+  const admins = delivery.kind === "fallback";
+  const alert: AlertContent = {
+    kind: "incident", event: "paged", projectId: delivery.projectId, targetId: incident.id, title: incident.title,
+    body: `${admins ? "Nobody has acknowledged this" : "Needs you now"} in ${incident.projectName}. Severity ${incident.severity.slice(3)}, #${incident.number}`,
+    severity: incident.severity,
+  };
+  const listed = await listPage(delivery.userId!, `on-call:${delivery.id}`, alert);
+  const now = new Date();
+  // The admins' phones ring once, so theirs may arrive later.
+  const sent = await sendToPhones(phones, (phone) => ({ ...buildPushMessage(phone, alert, now), ...(admins ? {} : { ttl: RING_TTL_SECONDS }) }), listed);
+  return sent ? "sent" : "failed";
+}
+
+/** The same page once more. Maintenance that began meanwhile keeps the phone quiet. */
+export async function ringAgain(delivery: Delivery): Promise<void> {
+  const [run] = await db.select({ incidentId: onCallRuns.incidentId }).from(onCallRuns).where(eq(onCallRuns.id, delivery.runId!)).limit(1);
+  if (run && !(await isIncidentFullyInMaintenance(run.incidentId, new Date()))) await sendDelivery(delivery);
+}
+
+/** Tells the phones of someone who was paged who has the incident now, without a sound. */
+export async function sendHandled(page: Pick<Delivery, "organizationId" | "projectId" | "runId" | "userId">): Promise<void> {
+  const [incident] = await db
+    .select({ id: sreIncidents.id, projectId: sreIncidents.projectId, title: sreIncidents.title, status: sreIncidents.status, acknowledgedAt: sreIncidents.acknowledgedAt, byId: sreIncidents.acknowledgedByUserId, by: user.name })
+    .from(onCallRuns)
+    // Opened again since: that has its own alert, which this one would replace.
+    .innerJoin(sreIncidents, and(eq(sreIncidents.id, onCallRuns.incidentId), sql`coalesce(${sreIncidents.reopenedAt}, ${sreIncidents.createdAt}) = ${onCallRuns.openedAt}`))
+    .leftJoin(user, eq(user.id, sreIncidents.acknowledgedByUserId))
+    .where(eq(onCallRuns.id, page.runId!))
+    .limit(1);
+  if (!incident || !page.userId) return;
+  const outcome = incident.status === "resolved" ? { text: "Resolved", hidden: "It is resolved" }
+    : !incident.acknowledgedAt ? { text: "You are no longer needed for this", hidden: "You are no longer needed" }
+    : incident.byId === page.userId ? { text: "You have it", hidden: "You have it" }
+    : { text: `${incident.by ?? "Someone"} has it`, hidden: "Someone has it" };
+  await sendToPhones(await phonesOf(page, page.userId), (phone) => buildHandledMessage(phone, incident, outcome));
+}
+
 async function email(to: string, message: RenderedEmail): Promise<SendOutcome> {
   const result = await mail.sendEmail({ to, ...message });
   if (!result.success) throw new Error(result.error ?? "email failed");
@@ -112,11 +165,13 @@ function offAt(rotation: Rotation, shift: Shift): Date | null {
   return end.getTime() < horizon ? end : null;
 }
 
+type Notice = { title: string; message: string; url: string; sound: "page" | "loud" | "normal"; phoneText?: string };
+
 /** Null when the shift is not theirs any more, for example after cover was added while the mail server was down. */
-async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail | null> {
+async function notice(delivery: Delivery, userId: string): Promise<Notice | null> {
   const url = `${emailAppUrl()}/on-call`;
   if (delivery.kind === "test") {
-    return renderOnCallNoticeEmail({ title: "Test page", message: "This is a test. Supercheck will page you at this address when an incident needs you. There is nothing to do.", url });
+    return { title: "Test page", message: "This is a test. Supercheck will page you at this address when an incident needs you. There is nothing to do.", phoneText: "This is a test. This phone sounds like this when an incident needs you.", url, sound: "page" };
   }
   const now = new Date();
   const [schedule] = delivery.scheduleId
@@ -132,8 +187,12 @@ async function notice(delivery: Delivery, userId: string): Promise<RenderedEmail
   if (delivery.kind === "upcoming") {
     const shift = shiftsBetween(rotation, current?.endsAt ?? now, new Date(now.getTime() + 86_400_000)).find((s) => s.userId === userId);
     if (!shift || current?.userId === userId) return null;
-    return renderOnCallNoticeEmail({ title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url });
+    return { title: "You are on call soon", message: `You are on call${forSchedule} from ${at(shift.startsAt)}${until(shift)}. If you cannot be, ask someone to cover for you.`, url, sound: "normal" };
   }
   if (current?.userId !== userId) return null;
-  return renderOnCallNoticeEmail({ title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url });
+  const [handedOver] = current.coverId
+    ? await db.select({ id: onCallOverrides.id }).from(onCallOverrides)
+        .where(and(eq(onCallOverrides.id, current.coverId), sql`${onCallOverrides.createdByUserId} IS DISTINCT FROM ${userId}::uuid`, gt(onCallOverrides.createdAt, new Date(delivery.createdAt.getTime() - HANDED_OVER_MS)))).limit(1)
+    : [];
+  return { title: "You are on call now", message: `You are on call${forSchedule}${until(current)}. Supercheck pages you when an incident needs someone.`, url, sound: handedOver ? "loud" : "normal" };
 }

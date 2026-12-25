@@ -14,6 +14,8 @@ export type AlertContent = {
   title: string;
   body: string;
   severity: string | null;
+  /** On-call wakes the one person it is about, so this one stays a normal alert for everyone else, whatever the severity. */
+  calm?: boolean;
 };
 
 export type AlertDevice = Pick<
@@ -60,11 +62,13 @@ const HIDDEN: Record<MobileAlertKind, string> = {
 
 /** The notification for one phone, following its own settings. */
 export function buildPushMessage(device: AlertDevice & { pushToken: string }, alert: AlertContent, now: Date): PushMessage {
-  const urgent = isUrgent(alert.severity);
+  // Someone on call agreed to be woken: no setting of the phone holds their page back.
+  const onCall = alert.event === "paged";
+  const urgent = onCall || (isUrgent(alert.severity) && !alert.calm);
   const quiet = !urgent && inQuietHours(device, now);
-  const breaksThrough = urgent && device.breakThrough;
+  const breaksThrough = urgent && (onCall || device.breakThrough);
   // The long alarm is for the one person asked to take it. Everyone else hears an urgent alert.
-  const page = breaksThrough && alert.event === "escalated";
+  const page = onCall || (breaksThrough && alert.event === "escalated");
   const id = `${alert.kind}-${alert.targetId}`;
   return {
     to: device.pushToken,
@@ -81,4 +85,33 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     tag: id,
     threadId: alert.projectId,
   };
+}
+
+/** Replaces the page on a phone, without a sound: someone else has the incident, or it is over. */
+export function buildHandledMessage(device: AlertDevice & { pushToken: string }, incident: { id: string; projectId: string; title: string }, outcome: { text: string; hidden: string }): PushMessage {
+  const id = `incident-${incident.id}`;
+  return {
+    to: device.pushToken,
+    title: device.hideDetails ? "Incident update" : alertLine(incident.title, TITLE_MAX),
+    body: device.hideDetails ? outcome.hidden : alertLine(outcome.text, BODY_MAX),
+    data: { kind: "incident", targetId: incident.id, projectId: incident.projectId },
+    ttl: 3600,
+    priority: "high",
+    interruptionLevel: "passive",
+    channelId: "quiet",
+    collapseId: id,
+    tag: id,
+    threadId: incident.projectId,
+  };
+}
+
+/** About a shift, or a test page: opens On-call in the app, with nothing to acknowledge. `page` sounds like a real one, `loud` gets through silent mode. */
+export function buildOnCallNotice(device: AlertDevice & { pushToken: string }, notice: { id: string; projectId: string; title: string; body: string; sound: "page" | "loud" | "normal" }, now: Date): PushMessage {
+  const message = buildPushMessage(
+    { ...device, hideDetails: false, breakThrough: true },
+    { kind: "incident", event: notice.sound === "page" ? "paged" : "shift", projectId: notice.projectId, targetId: "", title: notice.title, body: notice.body, severity: notice.sound === "loud" ? "sev1" : null },
+    now,
+  );
+  const id = `on-call-${notice.id}`;
+  return { ...message, categoryId: undefined, data: { kind: "on_call" }, collapseId: id, tag: id, threadId: "on-call" };
 }
