@@ -2104,7 +2104,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         outage?.over();
         return result;
       } catch (error) {
-        if (run && (await this.provesOutage(error, run.podName)))
+        if (run && (await this.provesOutage(error, run.podName, run.evidence)))
           outage?.failed(calledAt);
         else outage?.over();
         if (
@@ -2128,12 +2128,15 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   private async provesOutage(
     error: unknown,
     podName: string,
+    evidence: ContainerStartEvidence,
   ): Promise<boolean> {
     if (!isTransientClusterError(error)) return false;
-    return this.coreApi!.readNamespacedPod({
+    const proven = await this.coreApi!.readNamespacedPod({
       name: podName,
       namespace: this.executionNamespace,
     }).then(() => false, isTransientClusterError);
+    if (proven) evidence.apiFailedAtMs = Date.now();
+    return proven;
   }
 
   private buildKubernetesEnv(
@@ -2945,7 +2948,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
             return true;
           },
           async (error) => {
-            if (await this.provesOutage(error, podName))
+            if (await this.provesOutage(error, podName, startEvidence))
               signalOutage.failed(signalledAt);
             else signalOutage.over();
             this.logger.debug(

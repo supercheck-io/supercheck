@@ -4312,6 +4312,8 @@ describe('ContainerExecutorService', () => {
       await jest.advanceTimersByTimeAsync(130_000);
       await failure;
       expect(computeBillableMs(evidence, 300_000)).toBe(60_000);
+      // Without this the run is billed when the API is back by the time the run is given up.
+      expect(evidence).toMatchObject({ apiFailedAtMs: expect.any(Number) });
     });
 
     it('bills again once the pod can be read, while the exit signal still fails', async () => {
