@@ -71,7 +71,8 @@ export default function HomeScreen() {
   const problem = phone && device && (current.length ? pageProblem(phone, device) : alertHealth(phone, device).reached ? null : { title: "This phone does not get alerts", text: "" });
   const data = home.data;
   const waiting = onCall?.waiting.filter((incident) => incident.id !== data?.incidents?.open[0]?.id) ?? [];
-  const now = data && verdict(data, me.data?.user.id, waiting.length ? project?.name : undefined);
+  const here = data && verdict(data, me.data?.user.id, waiting.length || unknown ? project?.name : undefined);
+  const now = here && unknown && here.tone === "success" ? { ...here, text: "No open incidents in this project." } : here;
   const header = (
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Project ${project?.name ?? ""}. Switch project`} onPress={() => setPicking(true)} style={styles.project}>

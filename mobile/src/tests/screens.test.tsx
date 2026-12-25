@@ -441,6 +441,8 @@ describe("On-call on the phone", () => {
     });
     await show(<HomeScreen />);
     expect(await screen.findByText("On-call could not be loaded")).toBeTruthy();
+    expect(screen.queryByText("All clear")).toBeNull();
+    expect(screen.getByText("No open incidents in this project.")).toBeTruthy();
   });
 
   it("shows a waiting incident from another project without saying all clear", async () => {
