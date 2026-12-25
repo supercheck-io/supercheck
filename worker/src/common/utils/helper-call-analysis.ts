@@ -407,7 +407,8 @@ function hasLikelyLocalBinding(script: string, helperName: string): boolean {
   const patterns = [
     new RegExp(String.raw`\bimport\s+${escapedName}\b`),
     new RegExp(
-      String.raw`\bimport\s+\{[^}]*\b${escapedName}\b[^}]*\}\s+from\b`,
+      // The end is checked first, and only once per import, so a script that never closes one stays fast.
+      String.raw`\bimport\s+\{(?=[^{}]*\}\s+from\b)[^{}]*\b${escapedName}\b`,
     ),
   ];
 

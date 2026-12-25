@@ -57,7 +57,16 @@ describe('k6 durable completion', () => {
         billableMs: 61000,
         billingVirtualUsers: 10,
         thresholdsPassed: true,
-        summary: { metrics: { vus_max: { max: 10 } } },
+        // A script can add any number to a built-in metric. The columns hold whole numbers up to 2^31 - 1.
+        summary: {
+          metrics: {
+            vus_max: { max: 10.4 },
+            http_reqs: { count: 5_000_000_001, rate: Infinity },
+            http_req_failed: { passes: -1 },
+            http_req_duration: { avg: 1.6, 'p(95)': 3e9, 'p(99)': 2 },
+          },
+          runId: 'x',
+        },
       };
       const transactionWhere = jest.fn().mockResolvedValue(undefined);
       const transactionSet = jest
@@ -178,9 +187,22 @@ describe('k6 durable completion', () => {
         expect(forKeyShare).toHaveBeenCalledWith('key share');
         // A test deleted mid-run must not fail the result: the link is dropped.
         expect(values).toHaveBeenCalledWith(
-          expect.objectContaining({ testId: testExists ? 'test-id' : null }),
+          expect.objectContaining({
+            testId: testExists ? 'test-id' : null,
+            totalRequests: 2_147_483_647,
+            failedRequests: 0,
+            requestRate: 2_147_483_647,
+            avgResponseTimeMs: 2,
+            p95ResponseTimeMs: 2_147_483_647,
+            p99ResponseTimeMs: 2,
+            vusMax: 10,
+          }),
         );
       }
+      // Postgres cannot tell the type of a bare parameter in to_jsonb, so a run id in the file broke the save.
+      expect(transactionSet).not.toHaveBeenCalledWith(
+        expect.objectContaining({ metadata: expect.anything() as unknown }),
+      );
       expect(transactionSet).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'passed', durationMs: 61000 }),
       );
@@ -561,13 +583,18 @@ describe('k6 container-start metering', () => {
       error: null,
     });
     const { processor, usage } = build(runK6Test);
-    usage.completeRunWithUsage.mockRejectedValueOnce(new Error('db down'));
+    // A database error repeats the query's values, so here the whole summary.
+    usage.completeRunWithUsage.mockRejectedValueOnce(
+      new Error(`db down, params: ${'x'.repeat(1_000_000)}`),
+    );
     const queued = Object.assign(job(), { opts: { attempts: 3 } });
 
     const failure = processor.process(queued);
 
     await expect(failure).rejects.toBeInstanceOf(UnrecoverableError);
-    await expect(failure).rejects.toThrow(/could not be saved.*db down/);
+    await expect(failure).rejects.toThrow(
+      /^k6 finished but its result could not be saved: db down, params: x{900,1000}$/,
+    );
     expect(runK6Test).toHaveBeenCalledTimes(1);
     // The unsaved result is not metered: only the failed save attempt reached the usage tracker.
     expect(usage.completeRunWithUsage).toHaveBeenCalledTimes(1);

@@ -26,7 +26,7 @@ jest.mock("@/lib/rbac/middleware", () => ({
   isImpersonatedSession: async () => false,
 }));
 jest.mock("@/lib/audit-logger", () => ({ logAuditEvent: jest.fn(async () => undefined) }));
-jest.mock("@/lib/monitor-aggregation-service", () => ({ monitorAggregationService: {} }));
+jest.mock("@/lib/monitor-aggregation-service", () => ({ monitorAggregationService: { getCheckCountsForMonitors: async () => new Map(), getRawCycleCountsForDays: async () => [] } }));
 jest.mock("@/lib/rbac/super-admin", () => ({ isSuperAdmin: async () => false }));
 jest.mock("@/lib/queue", () => ({ assertExecutionQueueReady: async () => undefined, getCapacityQueues: async () => ({}) }));
 jest.mock("@/lib/capacity-manager", () => ({ getCapacityManager: () => ({}) }));
@@ -48,6 +48,7 @@ import { GET as k6Run } from "@/app/api/k6/runs/[runId]/route";
 import { GET as runDetail } from "@/app/api/runs/[runId]/route";
 import { GET as runsList } from "@/app/api/runs/route";
 import { GET as jobStatusRun } from "@/app/api/job-status/events/[runId]/route";
+import { getDashboardPayload } from "@/lib/dashboard/get-dashboard-payload";
 import { resolveAccessContext } from "@/lib/test-results-access";
 import { resolveRunArtifact } from "@/lib/ai/run-artifact";
 
@@ -78,7 +79,7 @@ beforeAll(async () => {
     const [job] = await mockDatabase.insert(schema.jobs).values({ organizationId: org.id, projectId, name: `J ${randomUUID()}` }).returning();
     const [monitor] = await mockDatabase.insert(schema.monitors).values({ organizationId: org.id, projectId, name: "M", type: "website", target: "https://example.test" }).returning();
     const [run] = await mockDatabase.insert(schema.runs).values({ jobId: job.id, projectId, status: "passed" }).returning();
-    const [k6] = await mockDatabase.insert(schema.k6PerformanceRuns).values({ jobId: job.id, runId: run.id, organizationId: org.id, projectId, status: "passed" }).returning();
+    const [k6] = await mockDatabase.insert(schema.k6PerformanceRuns).values({ jobId: job.id, runId: run.id, organizationId: org.id, projectId, status: "passed", vusMax: 600, durationMs: 3_600_000, startedAt: new Date(), completedAt: new Date() }).returning();
     return { jobId: job.id, monitorId: monitor.id, runId: run.id, k6RunId: k6.id };
   };
   [{ id: jobless }] = await mockDatabase.insert(schema.runs).values({ projectId, status: "passed" }).returning();
@@ -104,6 +105,11 @@ describe("targets flagged deleting", () => {
     expect([org.data.jobs, org.data.monitors, org.data.runs]).toEqual([1, 1, 1]);
     const project = await (await projectGet(req(`/api/projects/${projectId}`), params(projectId))).json();
     expect([project.project.stats.jobCount, project.project.stats.monitorCount]).toEqual([1, 1]);
+  });
+
+  it("are not counted on the dashboard, which also adds up an hour with 600 virtual users", async () => {
+    const { k6 } = (await getDashboardPayload(ctx as never)) as { k6: Record<string, unknown> };
+    expect(k6).toMatchObject({ totalRuns: 1, totalVuMinutes: 36_000 });
   });
 
   it("read as not found on per-id monitor routes", async () => {

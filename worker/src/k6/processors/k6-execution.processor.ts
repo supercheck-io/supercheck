@@ -78,6 +78,10 @@ export function getFailedHttpRequestCount(
   );
 }
 
+/** A script can add any number to a built-in metric; one that its integer column refuses would lose the whole result. */
+const forIntegerColumn = (value: number) =>
+  Math.min(Math.max(Math.round(value) || 0, 0), 2_147_483_647);
+
 /** Result text of a k6 run whose job was deleted while it ran (not a user cancellation). */
 export const K6_JOB_DELETED_RESULT =
   'The job was deleted while this run was in progress.';
@@ -375,12 +379,12 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
       const wasInterrupted = result.interrupted === true;
 
       // Create k6_performance_runs record
-      const totalRequests = Math.round(metrics.totalRequests || 0);
-      const failedRequests = Math.round(metrics.failedRequests || 0);
-      const requestRateScaled = Math.round((metrics.requestRate || 0) * 100);
-      const avgDurationMs = Math.round(metrics.avgResponseTimeMs || 0);
-      const p95DurationMs = Math.round(metrics.p95ResponseTimeMs || 0);
-      const p99DurationMs = Math.round(metrics.p99ResponseTimeMs || 0);
+      const totalRequests = forIntegerColumn(metrics.totalRequests);
+      const failedRequests = forIntegerColumn(metrics.failedRequests);
+      const requestRateScaled = forIntegerColumn(metrics.requestRate * 100);
+      const avgDurationMs = forIntegerColumn(metrics.avgResponseTimeMs);
+      const p95DurationMs = forIntegerColumn(metrics.p95ResponseTimeMs);
+      const p99DurationMs = forIntegerColumn(metrics.p99ResponseTimeMs);
 
       // Determine k6_performance_runs status
       // - 'error': cancelled, timed out, or execution error (no summary = couldn't run at all)
@@ -477,7 +481,7 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
                   avgResponseTimeMs: avgDurationMs,
                   p95ResponseTimeMs: p95DurationMs,
                   p99ResponseTimeMs: p99DurationMs,
-                  vusMax: metrics.maxVUs, // Denormalized for fast dashboard queries
+                  vusMax: forIntegerColumn(metrics.maxVUs), // Denormalized for fast dashboard queries
                   reportS3Url: result.reportUrl,
                   summaryS3Url: result.summaryUrl ?? null,
                   consoleS3Url: result.consoleUrl ?? null,
@@ -516,15 +520,6 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
               };
 
               let metadataExpression: SQL | undefined;
-              if ((result.summary as Record<string, unknown>)?.runId) {
-                metadataExpression = sql`
-          jsonb_set(
-            coalesce(metadata, '{}'::jsonb),
-            '{k6RunId}',
-            to_jsonb(${String((result.summary as Record<string, unknown>).runId)})
-          )
-        `;
-              }
 
               if (wasCancelled) {
                 runUpdate.errorDetails = RUN_CANCELLATION_MARKER;
@@ -691,9 +686,10 @@ abstract class BaseK6ExecutionProcessor extends WorkerHost {
         containerStarted &&
         !usagePersisted &&
         !(caught instanceof UnrecoverableError);
+      // Cut, because a database error repeats the query's values: here the whole summary.
       const error: unknown = resultNotSaved
         ? new UnrecoverableError(
-            `k6 finished but its result could not be saved: ${getErrorMessage(caught)}`,
+            `k6 finished but its result could not be saved: ${getErrorMessage(caught).slice(0, 1_000)}`,
           )
         : caught;
       if (error instanceof ExecutionCapacityError) {

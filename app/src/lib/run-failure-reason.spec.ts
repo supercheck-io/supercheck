@@ -45,6 +45,8 @@ describe("publicRunFailureReason", () => {
       "The execution cluster stopped answering while the test was running",
       "No test found in the script of: Login, Checkout",
       "The tests ended without writing a report. A script that calls process.exit() can cause this.",
+      "The report of this run is damaged or too large, so its result could not be read.",
+      "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.",
     ]) {
       expect(publicRunFailureReason("error", message, false)).toBe(message);
     }
@@ -160,8 +162,10 @@ describe("worker job-alert allow-list", () => {
 
   it("lists only messages the app also keeps", () => {
     const set = /const WORKER_FAILURE_MESSAGES = new Set\(\[([\s\S]*?)\]\);/.exec(source)?.[1] ?? "";
-    const messages = [...set.matchAll(/^\s*'([^']+)',/gm)].map((m) => m[1]);
+    // A message with an apostrophe is in double quotes.
+    const messages = [...set.matchAll(/^\s*(['"])(.+?)\1,/gm)].map((m) => m[2]);
     expect(messages.length).toBeGreaterThanOrEqual(9);
+    expect(messages).toHaveLength(set.split("\n").filter((line) => line.trim() && !line.trim().startsWith("//")).length);
     for (const m of messages) expect({ m, kept: publicRunFailureReason("error", m, false) === m }).toEqual({ m, kept: true });
   });
 

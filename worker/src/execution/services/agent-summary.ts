@@ -27,6 +27,7 @@ const MAX_FAILURES = 5;
 const MAX_METADATA_BYTES = 8 * 1024;
 // A summary holds at most 20 transcript entries of 4 KiB each; a bigger file is not ours.
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_PATH_CHARS = 4 * 1024;
 
 type Redact = (text: string) => string;
 // Redact before clipping so a secret cut at the boundary cannot survive in part.
@@ -93,10 +94,11 @@ export async function readAgentSummaries(
   redact: Redact = (t) => t,
 ): Promise<AgentTestSummary[]> {
   const found: { testId: string; file: string }[] = [];
-  const visit = (node: unknown, file?: string) => {
+  const visit = (node: unknown, inherited?: string) => {
     const obj = rec(node);
-    const currentFile = typeof obj.file === 'string' ? obj.file : file;
-    const testId = currentFile && testIdFromSpecFile(currentFile);
+    // Read once per name: a script can write a very long one.
+    const testId =
+      typeof obj.file === 'string' ? testIdFromSpecFile(obj.file) : inherited;
     if (testId && Array.isArray(obj.tests))
       for (const test of obj.tests) {
         const results = rec(test).results;
@@ -110,13 +112,15 @@ export async function readAgentSummaries(
           .map(rec)
           .find(
             (a) =>
-              a.name === AGENT_SUMMARY_ATTACHMENT && typeof a.path === 'string',
+              a.name === AGENT_SUMMARY_ATTACHMENT &&
+              typeof a.path === 'string' &&
+              a.path.length <= MAX_PATH_CHARS,
           );
         if (attachment) found.push({ testId, file: attachment.path as string });
       }
     for (const key of ['suites', 'projects', 'specs'])
       if (Array.isArray(obj[key]))
-        (obj[key] as unknown[]).forEach((c) => visit(c, currentFile));
+        (obj[key] as unknown[]).forEach((c) => visit(c, testId));
   };
   visit(report);
 

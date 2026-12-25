@@ -7,11 +7,20 @@
  * raw TypeScript and left binary sourcemap bytes in compiled output.
  */
 
+// Scripts can be 1,000,000 characters, so each pattern starts at most once per run of blanks: one that retries at
+// every blank takes minutes on a long run and holds up everything else in the process.
+const SOURCE_MAP_LINE =
+  /^(?<!^[^\S\n\r\u2028\u2029]*[\n\r\u2028\u2029])\s*\/\/[#@]\s*sourceMappingURL=.*$/gm;
+const SOURCE_MAP_COMMENT = /\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g;
+
 export function sanitizeTestScript(script: string): string {
   let text = script.split('\0').join('');
 
-  text = text.replace(/^\s*\/\/[#@]\s*sourceMappingURL=.*$/gm, '');
-  text = text.replace(/\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g, '');
+  text = text.replace(SOURCE_MAP_LINE, '');
+  const lastCommentEnd = text.lastIndexOf('*/') + 2;
+  text =
+    text.slice(0, lastCommentEnd).replace(SOURCE_MAP_COMMENT, '') +
+    text.slice(lastCommentEnd);
 
   const binaryIndex = findBinaryControlCharacter(text);
   if (binaryIndex >= 0) {
@@ -19,7 +28,7 @@ export function sanitizeTestScript(script: string): string {
   }
 
   return (
-    text.replace(/[ \t]+$/gm, '').replace(/\s+$/g, '') +
+    text.replace(/(?<![ \t])[ \t]+$/gm, '').trimEnd() +
     (text.length > 0 ? '\n' : '')
   );
 }

@@ -227,7 +227,7 @@ export async function getDashboardPayload(context: AuthContext): Promise<Record<
       dbInstance.select({
         totalRuns: count(),
         totalDurationMs: sum(k6PerformanceRuns.durationMs),
-        totalVuMinutes: sql<number>`SUM(COALESCE(${k6PerformanceRuns.vusMax}, 1) * COALESCE(${k6PerformanceRuns.durationMs}, 0) / 60000.0)`.mapWith(Number),
+        totalVuMinutes: sql<number>`SUM(COALESCE(${k6PerformanceRuns.vusMax}, 1)::bigint * COALESCE(${k6PerformanceRuns.durationMs}, 0) / 60000.0)`.mapWith(Number),
         totalRequests: sum(k6PerformanceRuns.totalRequests),
         avgResponseTimeMs: sql<number>`AVG(${k6PerformanceRuns.avgResponseTimeMs})`.mapWith(Number)
       }).from(k6PerformanceRuns)

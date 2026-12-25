@@ -12,9 +12,9 @@ import {
 } from "@/lib/ai/ai-classifier";
 import { K6LogParser, K6FixDecisionEngine } from "@/lib/k6-classifier";
 import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
-import { HTMLReportParser } from "@/lib/html-report-parser";
-import { ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { createS3Client } from "@/lib/s3-client";
+import { getS3FileContent } from "@/lib/s3-proxy";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
 import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -22,8 +22,12 @@ import { resolveRunArtifact } from "@/lib/ai/run-artifact";
 import { requireSessionSameOrigin } from "@/lib/security/same-origin";
 import { readJsonBody } from "@/lib/http/read-capped-json";
 
-// Minimum stack trace length to consider as useful for error analysis
-const MINIMUM_USEFUL_STACKTRACE_LENGTH = 50;
+// A test script decides how many failures results.json holds and how long they are; the prompt keeps 8,000 characters.
+const MAX_REPORTED_ERRORS = 50;
+const MAX_ERROR_TEXT_LENGTH = 8_000;
+const MAX_TEST_NAME_LENGTH = 500;
+// The prompt keeps the last 50,000 characters of the k6 log.
+const K6_LOG_TAIL_RANGE = "bytes=-500000";
 
 const s3Client = createS3Client();
 
@@ -138,7 +142,6 @@ export async function POST(request: NextRequest) {
           severity: "low" | "medium" | "high" | "critical";
         };
       }>;
-      let contextSource: "markdown" | "html" = "markdown";
 
       if (markdownReportUrl) {
         errorContext =
@@ -148,11 +151,9 @@ export async function POST(request: NextRequest) {
         errorClassifications =
           PlaywrightMarkdownParser.parseMarkdownForErrors(errorContext);
       } else {
-        // Try multiple sources for error information
-        const htmlContent = await getHTMLReportContent(artifactId);
-        const resultsJSON = await getPlaywrightResultsJSON(artifactId);
+        const results = await getPlaywrightResultsJSON(artifactId);
 
-        if (!htmlContent && !resultsJSON.found) {
+        if (!results.found && !(await hasHTMLReport(artifactId))) {
           return NextResponse.json(
             {
               success: false,
@@ -165,67 +166,23 @@ export async function POST(request: NextRequest) {
           );
         }
 
-        // Parse HTML if available
-        let parsedHtmlReport = null;
-        if (htmlContent) {
-          parsedHtmlReport = await HTMLReportParser.parseHTMLReport(htmlContent);
-        }
-
-        // Combine error sources for better coverage (especially for browser tests)
-        const htmlErrors = parsedHtmlReport?.errors || [];
-        const jsonErrors = resultsJSON.errors;
-
-        // Use results.json errors as primary source if they have more specific information
-        // This is crucial for browser tests where HTML might only have JavaScript-rendered content
-        if (jsonErrors.length > 0 && (htmlErrors.length === 0 || 
-            jsonErrors.some(e => e.stackTrace && e.stackTrace.length > MINIMUM_USEFUL_STACKTRACE_LENGTH))) {
-          // Prefer results.json as it has structured error data
-          errorContext = convertResultsJSONToMarkdown(jsonErrors);
-          if (parsedHtmlReport) {
-            // Append HTML context for additional information
-            const htmlContext = HTMLReportParser.convertErrorsToMarkdownFormat(parsedHtmlReport);
-            errorContext += "\n\n## Additional Context from HTML Report\n\n" + htmlContext;
-          }
-          contextSource = "html"; // Still mark as html for confidence calculation
-
-          errorClassifications = jsonErrors.map((error) => ({
-            message: error.message,
-            location: "from results.json",
-            stackTrace: error.stackTrace,
-            classification: {
-              category: categorizeHTMLError(error.message),
-              confidence: 0.85, // Higher confidence for structured JSON data
-              aiFixable: true,
-              keywords: [error.testName],
-              patterns: [],
-              severity: "medium" as const,
-            },
-          }));
-        } else if (parsedHtmlReport) {
-          // Fallback to HTML parsing
-          errorContext = HTMLReportParser.convertErrorsToMarkdownFormat(parsedHtmlReport);
-          contextSource = "html";
-
-          errorClassifications = parsedHtmlReport.errors.map((error) => ({
-            message: error.message,
-            location: error.lineNumber
-              ? `line ${error.lineNumber}`
-              : "unknown location",
-            stackTrace: error.stackTrace,
-            classification: {
-              category: categorizeHTMLError(error.message),
-              confidence: 0.8,
-              aiFixable: true,
-              keywords: [error.testName],
-              patterns: [],
-              severity: "medium" as const,
-            },
-          }));
-        } else {
-          // Last resort: we have results.json but no detailed errors
-          errorContext = "Test failed but no detailed error information could be extracted.";
-          errorClassifications = [];
-        }
+        errorContext =
+          results.errors.length > 0
+            ? convertResultsJSONToMarkdown(results.errors)
+            : "Test failed but no detailed error information could be extracted.";
+        errorClassifications = results.errors.map((error) => ({
+          message: error.message,
+          location: "from results.json",
+          stackTrace: error.stackTrace,
+          classification: {
+            category: categorizeError(error.message),
+            confidence: 0.85, // Higher confidence for structured JSON data
+            aiFixable: true,
+            keywords: [error.testName],
+            patterns: [],
+            severity: "medium" as const,
+          },
+        }));
       }
 
       // ALWAYS attempt fix - no threshold checks
@@ -233,12 +190,9 @@ export async function POST(request: NextRequest) {
       const fixDecision =
         AIFixDecisionEngine.shouldAttemptMarkdownFix(errorClassifications);
 
-      if (contextSource === "html") {
-        const errorQuality = calculateHTMLErrorConfidence(errorClassifications);
-        confidence = Math.max(fixDecision.confidence, errorQuality);
-      } else {
-        confidence = fixDecision.confidence;
-      }
+      confidence = markdownReportUrl
+        ? fixDecision.confidence
+        : Math.max(fixDecision.confidence, calculateErrorConfidence(errorClassifications));
 
       // Build appropriate prompt based on available error context - always attempt to fix
       if (errorClassifications.length === 0 && failedScript) {
@@ -410,7 +364,7 @@ async function getK6TestResults(runId: string): Promise<{
     const summaryPath = `${artifactId}/report/summary.json`;
 
     const [consoleLog, summaryJSON] = await Promise.all([
-      getS3FileContent(testBucketName, consolePath),
+      getS3FileContent(testBucketName, consolePath, K6_LOG_TAIL_RANGE),
       getS3FileContent(testBucketName, summaryPath),
     ]);
 
@@ -418,64 +372,6 @@ async function getK6TestResults(runId: string): Promise<{
   } catch (error) {
     console.error("Error getting K6 test results:", error);
     return { consoleLog: null, summaryJSON: null };
-  }
-}
-
-// Helper function to get S3 file content
-async function getS3FileContent(
-  bucket: string,
-  key: string
-): Promise<string | null> {
-  try {
-    const command = new GetObjectCommand({
-      Bucket: bucket,
-      Key: key,
-    });
-
-    const response = await s3Client.send(command);
-
-    if (!response.Body) {
-      return null;
-    }
-
-    const awsStream = response.Body as {
-      transformToByteArray?: () => Promise<Uint8Array>;
-    };
-
-    if (awsStream.transformToByteArray) {
-      const bytes = await awsStream.transformToByteArray();
-      return new TextDecoder().decode(bytes);
-    }
-
-    const stream = response.Body as ReadableStream;
-    if (stream && typeof stream.getReader === "function") {
-      const reader = stream.getReader();
-      const chunks: Uint8Array[] = [];
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) chunks.push(value);
-      }
-
-      const totalLength = chunks.reduce(
-        (sum, chunk) => sum + chunk.byteLength,
-        0
-      );
-      const result = new Uint8Array(totalLength);
-      let offset = 0;
-      for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-
-      return new TextDecoder().decode(result);
-    }
-
-    return null;
-  } catch (error) {
-    console.error(`Error fetching S3 file ${key}:`, error);
-    return null;
   }
 }
 
@@ -518,18 +414,12 @@ async function getMarkdownReportUrl(testId: string): Promise<string | null> {
   }
 }
 
-// Helper function to get HTML report content
-async function getHTMLReportContent(testId: string): Promise<string | null> {
-  try {
-    const testBucketName =
-      process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts";
-    const htmlPath = `${testId}/report/index.html`;
-
-    return await getS3FileContent(testBucketName, htmlPath);
-  } catch (error) {
-    console.error("Error fetching HTML report:", error);
-    return null;
-  }
+// The HTML report shows its content with JavaScript, so only its presence tells us something: the run did finish.
+async function hasHTMLReport(testId: string): Promise<boolean> {
+  const testBucketName =
+    process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts";
+  const firstByte = await getS3FileContent(testBucketName, `${testId}/report/index.html`, "bytes=0-0");
+  return firstByte !== null;
 }
 
 // Helper function to get and parse Playwright results.json for error extraction
@@ -556,10 +446,22 @@ async function getPlaywrightResultsJSON(testId: string): Promise<{
     }
 
     const errors: Array<{ message: string; stackTrace?: string; testName: string }> = [];
+    // A script can write this file itself, so a value counts only when it is a text. Playwright puts its colour codes in.
+    const plain = (text: unknown) =>
+      typeof text === "string" ? text.slice(0, MAX_ERROR_TEXT_LENGTH).replace(/\u001b\[[0-9;]*m/g, "") : "";
+    const addError = (error: unknown, testName: string) => {
+      if (!error || typeof error !== "object" || errors.length >= MAX_REPORTED_ERRORS) return;
+      const { message, stack } = error as Record<string, unknown>;
+      errors.push({
+        message: plain(message) || "Test failed",
+        stackTrace: plain(stack) || undefined,
+        testName: testName || "Unknown test",
+      });
+    };
 
     // Recursively extract errors from Playwright results.json structure
     const extractErrors = (node: unknown, parentTitle: string = "") => {
-      if (!node || typeof node !== "object") return;
+      if (!node || typeof node !== "object" || errors.length >= MAX_REPORTED_ERRORS) return;
 
       const obj = node as Record<string, unknown>;
 
@@ -570,36 +472,17 @@ async function getPlaywrightResultsJSON(testId: string): Promise<{
             const r = result as Record<string, unknown>;
             // Check for failed status
             if (r.status === "failed" || r.status === "timedOut") {
-              // Extract error from attachments or error field
-              if (r.error && typeof r.error === "object") {
-                const err = r.error as Record<string, unknown>;
-                errors.push({
-                  message: String(err.message || "Test failed"),
-                  stackTrace: err.stack ? String(err.stack) : undefined,
-                  testName: parentTitle || "Unknown test",
-                });
-              }
-              // Also check for errors array
-              if (Array.isArray(r.errors)) {
-                for (const e of r.errors) {
-                  if (e && typeof e === "object") {
-                    const err = e as Record<string, unknown>;
-                    errors.push({
-                      message: String(err.message || "Test error"),
-                      stackTrace: err.stack ? String(err.stack) : undefined,
-                      testName: parentTitle || "Unknown test",
-                    });
-                  }
-                }
-              }
+              // `error` repeats the first of `errors`, so reading both would count one failure twice.
+              const failures = Array.isArray(r.errors) && r.errors.length > 0 ? r.errors : [r.error];
+              for (const failure of failures) addError(failure, parentTitle);
             }
           }
         }
       }
 
       // Build test title path
-      const title = obj.title ? String(obj.title) : "";
-      const fullTitle = parentTitle ? `${parentTitle} > ${title}` : title;
+      const title = typeof obj.title === "string" ? obj.title : "";
+      const fullTitle = (parentTitle ? `${parentTitle} > ${title}` : title).slice(0, MAX_TEST_NAME_LENGTH);
 
       // Recurse into nested structures
       if (Array.isArray(obj.suites)) {
@@ -651,8 +534,8 @@ function convertResultsJSONToMarkdown(
   return markdown;
 }
 
-// Helper function to calculate confidence based on HTML error quality
-function calculateHTMLErrorConfidence(
+// Helper function to calculate confidence based on error quality
+function calculateErrorConfidence(
   errorClassifications: Array<{
     message: string;
     location: string;
@@ -688,8 +571,8 @@ function calculateHTMLErrorConfidence(
   return Math.min(confidenceScore, 0.85);
 }
 
-// Helper function to categorize HTML errors
-function categorizeHTMLError(errorMessage: string): FailureCategory {
+// Helper function to categorize errors
+function categorizeError(errorMessage: string): FailureCategory {
   const message = errorMessage.toLowerCase();
 
   if (message.includes("timeout") || message.includes("exceeded")) {

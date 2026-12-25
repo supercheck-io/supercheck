@@ -17,8 +17,13 @@ import * as path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import type { ConfigService } from '@nestjs/config';
 import { Logger } from '@nestjs/common';
+import { MAX_RUN_JSON_VALUES } from '../../common/utils/run-json';
 import { redactConsoleText } from '../../common/utils/secret-stream';
-import { ExecutionService } from './execution.service';
+import {
+  ExecutionService,
+  NO_REPORT_ERROR,
+  REPORT_UNREADABLE_ERROR,
+} from './execution.service';
 
 function createService(env: Record<string, string> = {}) {
   const configService = {
@@ -144,6 +149,25 @@ describe('ExecutionService report evaluation', () => {
     });
   });
 
+  it('stays fast when a script writes nested lists as the test name', async () => {
+    let nested: unknown = 'a'.repeat(3_000_000);
+    for (let i = 0; i < 2_000; i++) nested = ['b', nested];
+    const report = Promise.resolve({
+      suites: [
+        {
+          specs: [
+            { tests: [{ titlePath: nested, results: [{ status: 'failed' }] }] },
+          ],
+        },
+      ],
+    });
+    const start = performance.now();
+    await expect(
+      service['evaluatePlaywrightReport'](directory, report as never),
+    ).resolves.toEqual({ hasFailures: true, foundReport: true });
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('falls back to the summary counters when no test tree is present', async () => {
     writeResults(directory, { summary: { failed: 2, passed: 10 } });
 
@@ -180,6 +204,7 @@ describe('ExecutionService report evaluation', () => {
     await expect(evaluate()).resolves.toEqual({
       hasFailures: true,
       foundReport: false,
+      reportError: NO_REPORT_ERROR,
     });
   });
 
@@ -192,6 +217,7 @@ describe('ExecutionService report evaluation', () => {
     await expect(evaluate()).resolves.toEqual({
       hasFailures: true,
       foundReport: false,
+      reportError: REPORT_UNREADABLE_ERROR,
     });
   });
 
@@ -564,6 +590,27 @@ describe('ExecutionService per-test statuses for job runs', () => {
 
   const read = () => service['readJobTestStatuses'](directory, [A, B]);
 
+  it('stays fast when a script writes a very long file name', async () => {
+    const report = {
+      suites: [
+        {
+          file: `${'a/'.repeat(500_000)}001-${A}.spec.ts`,
+          specs: Array.from({ length: 200 }, () => ({
+            tests: [test('a', ['passed'])],
+          })),
+        },
+      ],
+    };
+    const start = performance.now();
+    const found = await service['readJobTestStatuses'](
+      directory,
+      [A, B],
+      Promise.resolve(report as never),
+    );
+    expect(Object.keys(found)).toEqual([A]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('maps each spec file back to its test, so only the failing test is failed', async () => {
     writeResults(directory, {
       suites: [
@@ -621,6 +668,20 @@ describe('ExecutionService per-test statuses for job runs', () => {
     });
     await expect(read()).resolves.toEqual({ [A]: 'passed' });
   });
+
+  it('refuses a results.json that a script filled with entries, instead of loading gigabytes', async () => {
+    writeFileSync(
+      path.join(directory, 'results.json'),
+      `{"status":"passed","pad":[${'{},'.repeat(MAX_RUN_JSON_VALUES)}0]}`,
+    );
+    await expect(
+      service['evaluatePlaywrightReport'](directory),
+    ).resolves.toEqual({
+      hasFailures: true,
+      foundReport: false,
+      reportError: REPORT_UNREADABLE_ERROR,
+    });
+  });
 });
 
 describe('ExecutionService per-test retries for job runs', () => {
@@ -640,6 +701,27 @@ describe('ExecutionService per-test retries for job runs', () => {
   });
 
   const read = () => service['readJobTestRetries'](directory, [A, B]);
+
+  it('stays fast when a script writes a very long file name', async () => {
+    const report = {
+      suites: [
+        {
+          file: `${'a/'.repeat(500_000)}001-${A}.spec.ts`,
+          specs: Array.from({ length: 200 }, () => ({
+            tests: [test('a', ['passed'])],
+          })),
+        },
+      ],
+    };
+    const start = performance.now();
+    const found = await service['readJobTestRetries'](
+      directory,
+      [A, B],
+      Promise.resolve(report as never),
+    );
+    expect(Object.keys(found)).toEqual([A]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 
   it('flags a test that passed after a retry and counts retries per test', async () => {
     writeResults(directory, {

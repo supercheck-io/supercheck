@@ -76,7 +76,7 @@ export type ParsedInvestigationOutput =
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
   const candidates = [trimmed];
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
+  const fenced = /```(?:json)?([\s\S]*?)```/i.exec(trimmed);
   if (fenced) candidates.push(fenced[1].trim());
   const first = trimmed.indexOf("{");
   const last = trimmed.lastIndexOf("}");
@@ -139,15 +139,20 @@ export function parseInvestigationOutput(
   };
 }
 
-const EVIDENCE_ID_LIST = /\s*[[(](?:\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*[;,]?)+\s*[\])]/gi;
+const EVIDENCE_ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+// One way only to read the blanks between two ids: with two, a list that is never closed takes twice as long per id.
+const EVIDENCE_ID_LIST = new RegExp(
+  String.raw`(?<!\s)\s*[[(]\s*${EVIDENCE_ID}(?:(?:\s*[;,])?\s*${EVIDENCE_ID})*(?:\s*[;,])?\s*[\])]`,
+  "gi",
+);
 
 // Placeholder references with no real target, e.g. "(Evidence ID:(#))" and "([Log ID: <uuid>](#))".
-const ID_LABEL = String.raw`(?:evidence|log)\s+ids?\s*:?`;
+const ID_LABEL = String.raw`(?:evidence|log)\s+ids?(?:\s*:)?`;
 const EMPTY_ID_REFERENCE = new RegExp(
   [
-    String.raw`\s*\(\s*${ID_LABEL}\s*\(#\)\s*\)`,
-    String.raw`\s*\(\[\s*${ID_LABEL}\s*[0-9a-f-]{36}\s*\]\(#\)\)`,
-    String.raw`\s*\[\s*${ID_LABEL}\s*[0-9a-f-]{36}\s*\]\(#\)`,
+    String.raw`(?<!\s)\s*\(\s*${ID_LABEL}\s*\(#\)\s*\)`,
+    String.raw`(?<!\s)\s*\(\[\s*${ID_LABEL}\s*[0-9a-f-]{36}\s*\]\(#\)\)`,
+    String.raw`(?<!\s)\s*\[\s*${ID_LABEL}\s*[0-9a-f-]{36}\s*\]\(#\)`,
   ].join("|"),
   "gi",
 );

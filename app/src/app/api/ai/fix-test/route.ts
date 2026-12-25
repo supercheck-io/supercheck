@@ -11,9 +11,9 @@ import {
   FailureCategory,
 } from "@/lib/ai/ai-classifier";
 import { AIPromptBuilder } from "@/lib/ai/ai-prompts";
-import { HTMLReportParser } from "@/lib/html-report-parser";
-import { ListObjectsV2Command, GetObjectCommand } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { createS3Client } from "@/lib/s3-client";
+import { getS3FileContent } from "@/lib/s3-proxy";
 import { reserveAICredit } from "@/lib/ai/ai-credit-reservation";
 import { headers } from "next/headers";
 import { logAuditEvent } from "@/lib/audit-logger";
@@ -130,7 +130,6 @@ export async function POST(request: NextRequest) {
         severity: "low" | "medium" | "high" | "critical";
       };
     }>;
-    let contextSource: "markdown" | "html" = "markdown";
 
     if (markdownReportUrl) {
       // Step 4a: Securely fetch markdown content with validation
@@ -141,9 +140,12 @@ export async function POST(request: NextRequest) {
       errorClassifications =
         PlaywrightMarkdownParser.parseMarkdownForErrors(errorContext);
     } else {
-      // Step 4b: Fallback to HTML report parsing
-      const htmlContent = await getHTMLReportContent(artifactId);
-      if (!htmlContent) {
+      // Step 4b: The HTML report shows its content with JavaScript, so only its presence tells us something: the run did
+      // finish. The fix then starts from the script alone.
+      const testBucketName =
+        process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts";
+      const firstByte = await getS3FileContent(testBucketName, `${artifactId}/report/index.html`, "bytes=0-0");
+      if (firstByte === null) {
         return NextResponse.json(
           {
             success: false,
@@ -155,42 +157,13 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-
-      // Step 5b: Parse HTML report for error information
-      const parsedHtmlReport =
-        await HTMLReportParser.parseHTMLReport(htmlContent);
-
-      errorContext =
-        HTMLReportParser.convertErrorsToMarkdownFormat(parsedHtmlReport);
-      contextSource = "html";
-
-      // Convert HTML errors to the same format as markdown errors for consistency
-      errorClassifications = parsedHtmlReport.errors.map((error) => ({
-        message: error.message,
-        location: error.lineNumber
-          ? `line ${error.lineNumber}`
-          : "unknown location",
-        stackTrace: error.stackTrace,
-        classification: {
-          category: categorizeHTMLError(error.message),
-          confidence: 0.8,
-          aiFixable: true, // Assume HTML errors are fixable
-          keywords: [error.testName],
-          patterns: [],
-          severity: "medium" as const,
-        },
-      }));
+      errorContext = "";
+      errorClassifications = [];
     }
 
     // Step 5: Make fix decision based on error classifications
     const fixDecision =
       AIFixDecisionEngine.shouldAttemptMarkdownFix(errorClassifications);
-
-    // Improve confidence calculation for HTML parsing
-    if (contextSource === "html" && fixDecision.shouldAttemptFix) {
-      const errorQuality = calculateHTMLErrorConfidence(errorClassifications);
-      fixDecision.confidence = Math.max(fixDecision.confidence, errorQuality);
-    }
 
     // Step 6: Return early if environmental issues detected
     if (!fixDecision.shouldAttemptFix) {
@@ -331,7 +304,7 @@ export async function POST(request: NextRequest) {
           metadata: {
             testId,
             testType,
-            contextSource,
+            contextSource: "markdown",
             confidence: finalConfidence,
             model: aiResponse.model,
             tokensUsed: aiResponse.usage.totalTokens,
@@ -348,7 +321,7 @@ export async function POST(request: NextRequest) {
       fixedScript: sanitizedScript,
       explanation: sanitizedExplanation,
       confidence: finalConfidence,
-      contextSource,
+      contextSource: "markdown",
       aiMetrics: {
         model: aiResponse.model,
         duration: aiResponse.duration,
@@ -480,178 +453,6 @@ async function getMarkdownReportUrl(testId: string): Promise<string | null> {
     console.error("Error getting markdown report URL:", error);
     return null;
   }
-}
-
-// Helper function to get HTML report content for fallback parsing
-async function getHTMLReportContent(testId: string): Promise<string | null> {
-  try {
-    const testBucketName =
-      process.env.S3_TEST_BUCKET_NAME || "playwright-test-artifacts";
-    const htmlPath = `${testId}/report/index.html`;
-
-    const command = new GetObjectCommand({
-      Bucket: testBucketName,
-      Key: htmlPath,
-    });
-
-    const response = await s3Client.send(command);
-
-    if (!response.Body) {
-      return null;
-    }
-
-    // Convert stream to string
-    const chunks: Uint8Array[] = [];
-    const awsStream = response.Body as {
-      transformToByteArray?: () => Promise<Uint8Array>;
-    };
-
-    if (awsStream.transformToByteArray) {
-      const bytes = await awsStream.transformToByteArray();
-      return new TextDecoder().decode(bytes);
-    }
-
-    // Fallback for other stream types
-    const stream = response.Body as ReadableStream;
-    if (stream && typeof stream.getReader === "function") {
-      const reader = stream.getReader();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) chunks.push(value);
-      }
-
-      const totalLength = chunks.reduce(
-        (sum, chunk) => sum + chunk.byteLength,
-        0
-      );
-      const result = new Uint8Array(totalLength);
-      let offset = 0;
-      for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-
-      return new TextDecoder().decode(result);
-    }
-
-    return null;
-  } catch (error) {
-    console.error("[AI Fix Debug] Error fetching HTML report:", error);
-    return null;
-  }
-}
-
-// Helper function to calculate confidence based on HTML error quality
-function calculateHTMLErrorConfidence(
-  errorClassifications: Array<{
-    message: string;
-    location: string;
-    stackTrace?: string;
-    classification?: {
-      category: FailureCategory;
-      confidence: number;
-      aiFixable: boolean;
-      keywords: string[];
-      patterns: RegExp[];
-      severity: "low" | "medium" | "high" | "critical";
-    };
-  }>
-): number {
-  if (errorClassifications.length === 0) return 0.3;
-
-  let confidenceScore = 0.6; // Base confidence for HTML parsing
-
-  // Increase confidence based on error quality
-  for (const error of errorClassifications) {
-    // Detailed error messages increase confidence
-    if (error.message.length > 50) {
-      confidenceScore += 0.1;
-    }
-
-    // Stack traces significantly increase confidence
-    if (error.stackTrace && error.stackTrace.length > 20) {
-      confidenceScore += 0.15;
-    }
-
-    // Specific location information increases confidence
-    if (error.location && error.location !== "unknown location") {
-      confidenceScore += 0.05;
-    }
-
-    // Well-known error types increase confidence
-    if (
-      error.message.toLowerCase().includes("timeout") ||
-      error.message.toLowerCase().includes("assertion") ||
-      error.message.toLowerCase().includes("expect")
-    ) {
-      confidenceScore += 0.1;
-    }
-  }
-
-  // Cap confidence at 0.85 for HTML-based analysis
-  return Math.min(confidenceScore, 0.85);
-}
-
-// Helper function to categorize HTML errors for AI processing
-function categorizeHTMLError(errorMessage: string): FailureCategory {
-  const message = errorMessage.toLowerCase();
-
-  if (message.includes("timeout") || message.includes("exceeded")) {
-    return FailureCategory.TIMING_PROBLEMS;
-  }
-  if (
-    message.includes("network") ||
-    message.includes("connection") ||
-    message.includes("fetch")
-  ) {
-    return FailureCategory.NETWORK_ISSUES;
-  }
-  if (
-    message.includes("auth") ||
-    message.includes("login") ||
-    message.includes("credential")
-  ) {
-    return FailureCategory.AUTHENTICATION_FAILURES;
-  }
-  if (
-    message.includes("element") ||
-    message.includes("selector") ||
-    message.includes("locator")
-  ) {
-    return FailureCategory.SELECTOR_ISSUES;
-  }
-  if (
-    message.includes("expect") ||
-    message.includes("assertion") ||
-    message.includes("assert")
-  ) {
-    return FailureCategory.ASSERTION_FAILURES;
-  }
-  if (
-    message.includes("database") ||
-    message.includes("db") ||
-    message.includes("sql")
-  ) {
-    return FailureCategory.DATA_ISSUES;
-  }
-  if (
-    message.includes("server") ||
-    message.includes("api") ||
-    message.includes("service")
-  ) {
-    return FailureCategory.INFRASTRUCTURE_DOWN;
-  }
-  if (
-    message.includes("navigate") ||
-    message.includes("page") ||
-    message.includes("route")
-  ) {
-    return FailureCategory.NAVIGATION_ERRORS;
-  }
-
-  return FailureCategory.UNKNOWN;
 }
 
 // Health check endpoint
