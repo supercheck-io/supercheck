@@ -60,6 +60,7 @@ jest.mock("@/lib/execution-rate-limiter", () => ({ checkExecutionRateLimit: jest
 
 import { POST } from "./route";
 import { addJobToQueue } from "@/lib/queue";
+import { db } from "@/utils/db";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -73,6 +74,26 @@ describe("POST /api/jobs/run", () => {
     );
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Job not found" });
+  });
+
+  it.each([
+    ["belongs to another project", [{ organizationId: "org-1", projectId: "p2", jobType: "playwright", name: "J" }]],
+    ["does not exist", []],
+  ])("answers 404 and starts nothing when the job %s", async (_name, found) => {
+    jest.clearAllMocks();
+    tables.jobs = found;
+    tables.jobTests = [{ id: "saved-test" }];
+    tables.tests = [{ id: "saved-test", title: "Saved", script: "saved-script", type: "browser" }];
+    const res = await POST(
+      new NextRequest("http://localhost/api/jobs/run", {
+        method: "POST",
+        body: JSON.stringify({ jobId: JOB_ID, trigger: "manual", tests: [{ id: "saved-test" }] }),
+      }),
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Job not found" });
+    expect(db.insert).not.toHaveBeenCalled();
+    expect(addJobToQueue).not.toHaveBeenCalled();
   });
 
   it("runs the job's saved tests, not the caller-supplied ids", async () => {
