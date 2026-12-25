@@ -270,6 +270,17 @@ describe("incident alerts", () => {
     expect(await mockDatabase.select().from(schema.mobileAlerts)).toHaveLength(2);
   });
 
+  it("rings once for a page that is sent again, and again for the next one", async () => {
+    await addPhone(owner);
+    const incident = await addIncident();
+    const page = (eventId: string) => deliverIncidentPush({ ...push(incident.id, "escalated", { escalatedToUserIds: [owner] }), eventId });
+    await page("opened:1");
+    await page("opened:1");
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    await page("2026-11-14 09:00:00.123456+00:1");
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
   it("tells only the new assignee, and never the person who did it", async () => {
     await addPhone(owner);
     const phone = await addPhone(viewer);

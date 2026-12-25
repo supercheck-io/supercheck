@@ -87,6 +87,8 @@ type IncidentNotifyInput = {
   emailDetail?: string;
   /** Distinguishes repeats of one event, such as the investigation run id. */
   dedupeDiscriminator?: string;
+  /** `unacknowledged` and `escalated`: the same for every attempt to send one page, so a retry does not ring a phone again. */
+  pageId?: string;
   /** `resolved` or `reopened` by the alert flow rather than a person (channels already got the alert). */
   automatic?: boolean;
   /** `escalated`: the policy's one target, replacing the policy channel lookup. */
@@ -632,7 +634,7 @@ export async function notifyIncidentEvent(input: IncidentNotifyInput): Promise<b
       assigneeUserId: input.assigneeUserId,
       commanderUserId: input.commanderUserId,
       escalatedToUserIds: input.targets?.userIds,
-    });
+    }, input.pageId);
 
     const url = buildIncidentUrl(incident.id);
     // A new incident is explained by the alert that opened it: what failed, when, and on which service.

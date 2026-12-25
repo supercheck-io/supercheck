@@ -1008,7 +1008,8 @@ describe("reminders, escalation and paging fallback", () => {
     const escalatee = { id: "018f0000-0000-7000-8000-0000000000e1", name: "Priya", email: "priya@example.com" };
     mockAssignable = [{ id: escalatee.id }];
     selectQueue.push([incident], people, [escalatee]);
-    expect(await notifyIncidentEvent({ ...base, event: "escalated", actorUserId: null, assigneeUserId: null, targets: { userIds: [escalatee.id] } })).toBe(true);
+    expect(await notifyIncidentEvent({ ...base, event: "escalated", actorUserId: null, assigneeUserId: null, targets: { userIds: [escalatee.id] }, pageId: "opened:1" })).toBe(true);
+    expect(mockEnqueuePush).toHaveBeenLastCalledWith(expect.objectContaining({ event: "escalated", escalatedToUserIds: [escalatee.id] }), "opened:1");
     expect(sendEmailToMultiple.mock.calls.flatMap((call) => call[0].recipients)).toEqual(["priya@example.com"]);
     expect(inserted[0].eventData).toEqual({ kind: "escalation", channels: [], emailed: 1, reached: 1 });
 

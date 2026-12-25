@@ -23,11 +23,14 @@ async function openQueue() {
   return queue;
 }
 
-/** Puts an incident event in line for people's phones. Never throws: phones must not hold up email and chat. */
-export async function enqueueIncidentPush(push: Omit<IncidentPush, "eventId">): Promise<void> {
+/**
+ * Puts an incident event in line for people's phones. Never throws: phones must not hold up email and chat.
+ * `eventId`: a page that is tried again passes the same one, so a phone that already rang for it stays quiet.
+ */
+export async function enqueueIncidentPush(push: Omit<IncidentPush, "eventId">, eventId: string = randomUUID()): Promise<void> {
   if (!isMobileAppEnabled()) return;
   try {
-    const data: IncidentPush = { ...push, eventId: randomUUID() };
+    const data: IncidentPush = { ...push, eventId };
     const pushQueue = await openQueue();
     await withRedisDeadline(await getRedisConnection(), () => pushQueue.add("incident", data, {
       attempts: 6,

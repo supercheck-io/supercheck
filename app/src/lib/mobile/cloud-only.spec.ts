@@ -65,3 +65,11 @@ it("keeps it on for Supercheck Cloud", async () => {
   expect(mockWorker).toHaveBeenCalledTimes(1);
   expect(add).toHaveBeenCalledWith("incident", expect.objectContaining({ incidentId: "i" }), expect.anything());
 });
+
+it("gives an alert the id of its page, so a retried page is one alert, and a new id to everything else", async () => {
+  delete process.env.SELF_HOSTED;
+  for (const pageId of ["opened:1", "opened:1", undefined, undefined]) await enqueueIncidentPush(push, pageId);
+  const ids = add.mock.calls.map(([, data]) => data.eventId);
+  expect(ids.slice(0, 2)).toEqual(["opened:1", "opened:1"]);
+  expect(new Set(ids).size).toBe(3);
+});
