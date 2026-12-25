@@ -2807,6 +2807,12 @@ describe('ContainerExecutorService', () => {
         { interrupted: true, billableMs: 0 },
       ],
       [
+        'its machine ran out of memory or disk, which its script can cause',
+        { evicted: true },
+        () => {},
+        { interrupted: true, billableMs: 5_000 },
+      ],
+      [
         'the worker shutdown stopped it',
         { podLost: false, exitCode: 143 },
         (key) => service['shutdownDeletedRunIds'].add(key),
@@ -3384,6 +3390,28 @@ describe('ContainerExecutorService', () => {
       });
 
       it.each([
+        ['a lost reservation', true, false, true],
+        ['a load test over its limit', false, false, false],
+        ['a cancel request', undefined, true, false],
+      ])(
+        'says whether our own outage stopped the run: %s',
+        async (_name, outage, asked, expected) => {
+          jest.useFakeTimers();
+          const { executor } = build(asked);
+          const onCancelled = jest.fn();
+          if (!asked) executor.abortRun('run-1', outage);
+          const timer = (executor as any).startKubernetesCancellationPoller(
+            'run-1',
+            'job-1',
+            onCancelled,
+          );
+          await jest.advanceTimersByTimeAsync(1100);
+          clearInterval(timer);
+          expect(onCancelled).toHaveBeenCalledWith(expected);
+        },
+      );
+
+      it.each([
         ['an abort', false],
         ['a cancel request', true],
       ])(
@@ -3417,8 +3445,8 @@ describe('ContainerExecutorService', () => {
         jest.useFakeTimers();
         const { executor } = build();
         executor.abortRun('run-1');
-        expect((executor as any).consumeAbort('run-1')).toBe(true);
-        expect((executor as any).consumeAbort('run-1')).toBe(false);
+        expect((executor as any).consumeAbort('run-1')).toBeDefined();
+        expect((executor as any).consumeAbort('run-1')).toBeUndefined();
       });
 
       it('lets a stale abort expire instead of hitting a much later attempt', () => {
@@ -3427,7 +3455,7 @@ describe('ContainerExecutorService', () => {
         now.mockReturnValue(1_000);
         executor.abortRun('run-1');
         now.mockReturnValue(1_000 + 31_000);
-        expect((executor as any).consumeAbort('run-1')).toBe(false);
+        expect((executor as any).consumeAbort('run-1')).toBeUndefined();
         now.mockRestore();
       });
     });
@@ -4345,6 +4373,18 @@ describe('ContainerExecutorService', () => {
             ...podState({ running: {} }),
             metadata: { deletionTimestamp: new Date() },
           });
+        const withStatus = (type: string, status: string, reason?: string) => {
+          const pod = podState({ running: {} });
+          return {
+            ...pod,
+            status: { ...pod.status, conditions: [{ type, status }], reason },
+          };
+        };
+        // Kubernetes marks the pods of a machine that stopped reporting; their container still reads as running.
+        const machineSilent = () =>
+          Promise.resolve(withStatus('Ready', 'False'));
+        const takenAway = () =>
+          Promise.resolve(withStatus('DisruptionTarget', 'True'));
         const copyStalled = () =>
           Object.assign(new Error('artifact extraction timed out'), {
             code: 'ETIMEDOUT',
@@ -4361,7 +4401,22 @@ describe('ContainerExecutorService', () => {
             'the API was away earlier in the run',
             readable,
             new Error(CLUSTER_LOST_ERROR),
-            { startedAtMs: Date.now() - 5_000, apiFailed: true },
+            {
+              startedAtMs: Date.now() - 5_000,
+              apiFailedAtMs: Date.now() - 60_000,
+            },
+          ],
+          [
+            'its machine went silent',
+            machineSilent,
+            new Error(CLUSTER_LOST_ERROR),
+            undefined,
+          ],
+          [
+            'its machine shut down during the report copy',
+            takenAway,
+            copyStalled(),
+            undefined,
           ],
           [
             'the pod went with its machine during the report copy',
@@ -4391,6 +4446,19 @@ describe('ContainerExecutorService', () => {
             new Error('Execution pod terminated before requested artifacts'),
           ],
           ['blocked every command', readable, new Error(CLUSTER_LOST_ERROR)],
+          [
+            'filled the disk of the machine',
+            () =>
+              Promise.resolve(
+                withStatus('DisruptionTarget', 'True', 'Evicted'),
+              ),
+            copyStalled(),
+          ],
+          [
+            'used more disk than it may',
+            () => Promise.resolve(withStatus('Ready', 'False', 'Evicted')),
+            copyStalled(),
+          ],
         ])(
           'is billed when the script may have %s',
           async (_name, read, failure) => {
@@ -4400,12 +4468,37 @@ describe('ContainerExecutorService', () => {
           },
         );
 
+        it('is billed when Kubernetes only failed long before the fault', async () => {
+          const result = await after(readable, copyStalled(), {
+            startedAtMs: Date.now() - 600_000,
+            apiFailedAtMs: Date.now() - 300_000,
+          });
+          expect(result.billableMs).toBeGreaterThan(0);
+        });
+
         it.each([
-          ['gone', gone],
-          ['being deleted', deleting],
+          ['one slow answer is no outage', 1, false],
+          ['no answer twice is an outage', 2, true],
+        ])('%s', async (_name, slow, free) => {
+          let reads = 0;
+          const result = await after(
+            () =>
+              ++reads <= slow
+                ? Promise.reject(new Error('Kubernetes request timed out'))
+                : readable(),
+            copyStalled(),
+          );
+          expect(result.billableMs === 0).toBe(free);
+          expect(reads).toBe(2);
+        });
+
+        it.each<[string, () => Promise<unknown>, boolean]>([
+          ['a script held the report copy, pod gone', gone, false],
+          ['a script held the report copy, pod ending', deleting, false],
+          ['its machine went silent', machineSilent, true],
         ])(
-          'is billed when a script held the report copy until its Job ended and the pod is %s',
-          async (_name, read) => {
+          'is judged by its cause after its Job ended: %s',
+          async (_name, read, free) => {
             const now = Date.now();
             const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
             try {
@@ -4420,7 +4513,7 @@ describe('ContainerExecutorService', () => {
                 ),
               });
               expect(result.runnerFault).toBe('cluster');
-              expect(result.billableMs).toBeGreaterThan(0);
+              expect(result.billableMs === 0).toBe(free);
             } finally {
               clock.mockRestore();
             }
@@ -4466,6 +4559,44 @@ describe('ContainerExecutorService', () => {
           expect(result.billableMs).toBeGreaterThanOrEqual(5_000);
           expect(read).not.toHaveBeenCalled();
         });
+
+        it.each([
+          ['its reservation was lost', true, false, 0],
+          ['its load test went over a limit', false, false, 5_000],
+          [
+            'the user cancelled it and the worker then stopped',
+            null,
+            true,
+            5_000,
+          ],
+        ])(
+          'charges for a stopped run by who stopped it: %s',
+          async (_name, outage, shutdown, billableMs) => {
+            const now = Date.now();
+            const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+            try {
+              const result = await run(
+                {
+                  startKubernetesCancellationPoller: jest.fn(
+                    (_runId, _jobName, onCancelled) => onCancelled(!!outage),
+                  ),
+                  waitForExecutionOutcome: jest.fn(
+                    (_pod, _workspace, _timeout, seen) => {
+                      Object.assign(seen, { startedAtMs: now - 5_000 });
+                      if (shutdown)
+                        service['shutdownDeletedRunIds'].add('run-stopped');
+                      return Promise.reject(copyStalled());
+                    },
+                  ),
+                },
+                { runId: 'run-stopped' },
+              );
+              expect(result).toMatchObject({ started: true, billableMs });
+            } finally {
+              clock.mockRestore();
+            }
+          },
+        );
 
         it('does not ask once the worker shutdown has stopped the run', async () => {
           const read = jest.fn(deleting);
@@ -4550,7 +4681,7 @@ describe('ContainerExecutorService', () => {
       await failure;
       expect(computeBillableMs(evidence, 600_000)).toBeLessThan(20_000);
       expect(computeBillableMs(evidence, 600_000)).toBeGreaterThan(14_000);
-      expect(evidence).toMatchObject({ apiFailed: true });
+      expect(evidence).toMatchObject({ apiFailedAtMs: expect.any(Number) });
     });
 
     it('retries a cancellation whose delete failed during an outage, one delete at a time', async () => {

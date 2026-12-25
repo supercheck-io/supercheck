@@ -12,7 +12,7 @@ import * as schema from '../../db/schema';
 import { DB_PROVIDER_TOKEN } from '../../db/db.constants';
 import { TIMEOUTS } from '../../common/constants/timeouts.constants';
 import { isSelfHostedEnvironment } from '../../common/runtime-mode';
-import { attachBillableMs, getBillableMs } from '../../common/billable-ms';
+import { getBillableMs } from '../../common/billable-ms';
 import {
   ContainerExecutorService,
   EXECUTION_POD_WAIT_MS,
@@ -80,8 +80,6 @@ export interface ExecutionReservation {
   k6MaxVus?: number;
   /** Set for limited load tests once the workload is parsed; charged to the load-test allowance. */
   vus?: number;
-  /** The lease could not be kept, so this process stopped the run: our outage, so it is free. */
-  lost?: boolean;
   expiresAt?: Date;
 }
 
@@ -484,9 +482,10 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
    */
   private startRenewal(reservation: ExecutionReservation): NodeJS.Timeout {
     let lastRenewedAt = Date.now();
+    let fenced = false;
     const fence = (reason: string) => {
-      if (reservation.lost) return;
-      reservation.lost = true;
+      if (fenced) return;
+      fenced = true;
       this.logger.error(
         `Execution reservation ${reservation.runId} ${reason}; stopping the run so it cannot overlap a replacement`,
       );
@@ -496,7 +495,7 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
         );
         return;
       }
-      this.executor.abortRun(reservation.runId);
+      this.executor.abortRun(reservation.runId, true);
     };
     const timer = setInterval(() => {
       this.renew(reservation)
@@ -534,11 +533,9 @@ export class ExecutionAdmissionService implements OnApplicationShutdown {
     if (reservation) this.held.set(reservation.runId, reservation);
     try {
       const result = await callback(reservation);
-      if (reservation?.lost) return { ...result, billableMs: 0 };
       usedMs = result.billableMs ?? 0;
       return result;
     } catch (error) {
-      if (reservation?.lost) throw attachBillableMs(error, 0);
       usedMs = getBillableMs(error);
       throw error;
     } finally {

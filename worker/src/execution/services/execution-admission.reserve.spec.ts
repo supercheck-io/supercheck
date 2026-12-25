@@ -1,5 +1,4 @@
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { attachBillableMs, getBillableMs } from '../../common/billable-ms';
 import { EXECUTION_POD_WAIT_MS } from '../../common/security/container-executor.service';
 import { EGRESS_GUARD_MAX_WAIT_MS } from '../../common/security/egress-guard';
 import {
@@ -624,7 +623,7 @@ describe('lease renewal', () => {
 
     it('renews on an interval and stops when the run ends', async () => {
       const { service } = buildRenewal([{ runId: 'run' }]);
-      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       const renew = jest.spyOn(service, 'renew').mockResolvedValue(true);
       let finishRun!: (value: { billableMs: number }) => void;
@@ -648,7 +647,7 @@ describe('lease renewal', () => {
 
     it('keeps the run going and logs when a renewal fails or ownership was lost', async () => {
       const { service } = buildRenewal([]);
-      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
       jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       const warn = jest
         .spyOn(service['logger'], 'warn')
@@ -670,8 +669,7 @@ describe('lease renewal', () => {
       );
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 2);
       finishRun({ billableMs: 1 });
-      // Our own outage, so free.
-      await expect(execution).resolves.toMatchObject({ billableMs: 0 });
+      await expect(execution).resolves.toMatchObject({ billableMs: 1 });
       // The takeover is now logged as an error (the run is cancelled); only the failed renewal warns.
       expect(warn).toHaveBeenCalledTimes(1);
     });
@@ -682,8 +680,8 @@ describe('lease renewal', () => {
         { update: jest.fn() } as never,
         { abortRun } as never,
       );
-      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
-      const finish = jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       jest
         .spyOn(service['logger'], 'error')
         .mockImplementation(() => undefined);
@@ -701,11 +699,9 @@ describe('lease renewal', () => {
       );
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 3);
       expect(abortRun).toHaveBeenCalledTimes(1); // once, not per tick
-      expect(abortRun).toHaveBeenCalledWith('run');
+      expect(abortRun).toHaveBeenCalledWith('run', true); // our outage: free
       finishRun({ billableMs: 1 });
-      // Our own outage stopped it, so it is free.
-      await expect(execution).resolves.toEqual({ billableMs: 0 });
-      expect(finish).toHaveBeenCalledWith(expect.anything(), 0);
+      await execution;
     });
 
     it('cancels the run when the database cannot be reached for a whole lease', async () => {
@@ -714,8 +710,8 @@ describe('lease renewal', () => {
         { update: jest.fn() } as never,
         { abortRun } as never,
       );
-      jest.spyOn(service, 'reserve').mockResolvedValue({ ...reservation });
-      const finish = jest.spyOn(service, 'finish').mockResolvedValue(undefined);
+      jest.spyOn(service, 'reserve').mockResolvedValue(reservation);
+      jest.spyOn(service, 'finish').mockResolvedValue(undefined);
       jest.spyOn(service['logger'], 'warn').mockImplementation(() => undefined);
       jest
         .spyOn(service['logger'], 'error')
@@ -723,7 +719,7 @@ describe('lease renewal', () => {
       jest
         .spyOn(service, 'renew')
         .mockRejectedValue(new Error('database unavailable'));
-      let failRun!: (error: Error) => void;
+      let finishRun!: (value: { billableMs: number }) => void;
       const execution = service.run(
         'org',
         'run',
@@ -731,7 +727,7 @@ describe('lease renewal', () => {
         60_000,
         () =>
           new Promise<{ billableMs: number }>(
-            (_resolve, reject) => (failRun = reject),
+            (resolve) => (finishRun = resolve),
           ),
       );
       await jest.advanceTimersByTimeAsync(
@@ -739,13 +735,9 @@ describe('lease renewal', () => {
       );
       expect(abortRun).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(RESERVATION_RENEW_INTERVAL_MS * 2);
-      expect(abortRun).toHaveBeenCalledWith('run');
-      // A single test reports the stop as an error that carries its time.
-      failRun(attachBillableMs(new Error('cancelled'), 1));
-      const error = await execution.catch((caught: unknown) => caught);
-      expect((error as Error).message).toBe('cancelled');
-      expect(getBillableMs(error)).toBe(0);
-      expect(finish).toHaveBeenCalledWith(expect.anything(), 0);
+      expect(abortRun).toHaveBeenCalledWith('run', true); // our outage: free
+      finishRun({ billableMs: 1 });
+      await execution;
     });
 
     it('does not renew when no reservation applies', async () => {
