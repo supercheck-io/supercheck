@@ -1981,6 +1981,149 @@ describe('ContainerExecutorService', () => {
       },
     );
 
+    // Kubernetes marks the pod of a machine that shuts down a moment after its container ended.
+    const ended = (
+      exitCode: number,
+      reason: string,
+      extra: Record<string, unknown> = {},
+      metadata: Record<string, unknown> = {},
+    ) => ({
+      metadata,
+      status: {
+        ...extra,
+        containerStatuses: [
+          {
+            name: 'execution',
+            state: {
+              terminated: { exitCode, reason, startedAt: new Date() },
+            },
+          },
+        ],
+      },
+    });
+    const disrupted = {
+      conditions: [{ type: 'DisruptionTarget', status: 'True' }],
+    };
+    it('ends the run before the wait for the second read, so that wait is not billed', async () => {
+      service['coreApi'] = {
+        readNamespacedPod: jest.fn().mockResolvedValue(ended(137, 'Error')),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      const seen = { startedAtMs: null, finishedAtMs: null };
+      const finishedBeforeWait: unknown[] = [];
+      service['sleep'] = jest.fn(async () => {
+        finishedBeforeWait.push(seen.finishedAtMs);
+      });
+      service['readExecutionExitCode'] = jest.fn().mockResolvedValue(null);
+      await service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        5000,
+        seen,
+        jest.fn().mockResolvedValue(undefined),
+      );
+      expect(finishedBeforeWait.at(-1)).toEqual(expect.any(Number));
+    });
+    const gone = Object.assign(new Error('gone'), { code: 404 });
+    const away = Object.assign(new Error('away'), { code: 503 });
+    it.each([
+      [
+        'marked late',
+        ended(143, 'Error'),
+        ended(143, 'Error', disrupted),
+        true,
+        2,
+      ],
+      ['removed right after', ended(137, 'Error'), gone, true, 2],
+      [
+        'killed by its own script',
+        ended(137, 'Error'),
+        ended(137, 'Error'),
+        false,
+        2,
+      ],
+      ['whose second read fails', ended(137, 'Error'), away, false, 2],
+      [
+        'out of memory',
+        ended(137, 'OOMKilled'),
+        ended(137, 'OOMKilled'),
+        false,
+        1,
+      ],
+      [
+        'that failed by itself',
+        ended(1, 'Error'),
+        ended(1, 'Error', disrupted),
+        false,
+        1,
+      ],
+      [
+        'we deleted ourselves',
+        ended(137, 'Error', {}, { deletionTimestamp: new Date() }),
+        gone,
+        false,
+        1,
+      ],
+    ])(
+      'looks again before it blames the script of a pod %s',
+      async (_name, first, second, podLost, reads) => {
+        const readNamespacedPod = jest.fn().mockResolvedValueOnce(first);
+        if (second instanceof Error)
+          readNamespacedPod.mockRejectedValue(second);
+        else readNamespacedPod.mockResolvedValue(second);
+        service['coreApi'] = { readNamespacedPod } as unknown as NonNullable<
+          (typeof service)['coreApi']
+        >;
+        service['sleep'] = jest.fn().mockResolvedValue(undefined);
+        const outcome = await service['waitForExecutionOutcome'](
+          'pod',
+          '/tmp/run',
+          5000,
+          { startedAtMs: null, finishedAtMs: null },
+          jest.fn().mockResolvedValue(undefined),
+        );
+        expect(outcome).toMatchObject({ podLost, timedOut: false });
+        expect(readNamespacedPod).toHaveBeenCalledTimes(reads);
+      },
+    );
+
+    it.each([
+      ['a container that ended', ended(137, 'Error'), 0],
+      // Seen gone only now: past the Job deadline, the deadline may have removed it.
+      ['a pod that is gone', gone, undefined],
+    ])(
+      'dates the end of %s for the Job deadline',
+      async (_name, second, expected) => {
+        const endedAt = Date.now();
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(endedAt);
+        const readNamespacedPod = jest
+          .fn()
+          .mockResolvedValueOnce(ended(137, 'Error'));
+        if (second instanceof Error)
+          readNamespacedPod.mockRejectedValue(second);
+        else readNamespacedPod.mockResolvedValue(second);
+        service['coreApi'] = { readNamespacedPod } as unknown as NonNullable<
+          (typeof service)['coreApi']
+        >;
+        service['sleep'] = jest.fn(async () => {
+          clock.mockReturnValue(endedAt + 5_000);
+        });
+        try {
+          const outcome = await service['waitForExecutionOutcome'](
+            'pod',
+            '/tmp/run',
+            60_000,
+            { startedAtMs: null, finishedAtMs: null },
+            jest.fn(),
+          );
+          expect(outcome.endedAtMs).toBe(
+            expected === undefined ? undefined : endedAt + expected,
+          );
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
+
     it('reports a pod that no longer exists as lost and bills only the time it ran', async () => {
       service['coreApi'] = {
         readNamespacedPod: jest.fn().mockRejectedValue(

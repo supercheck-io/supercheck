@@ -8,6 +8,10 @@ import {
   ExecutionAdmissionService,
   ExecutionCapacityError,
 } from '../src/execution/services/execution-admission.service';
+import {
+  lockRecoverableRunCallbacks,
+  withRunCallback,
+} from '../src/execution/services/run-callback';
 
 const name = `execution_admission_${randomUUID().replaceAll('-', '')}`;
 let maintenance: ReturnType<typeof postgres>;
@@ -75,6 +79,16 @@ beforeAll(async () => {
     `ALTER TABLE "execution_entitlements"
       ADD COLUMN "welcome_notified_at" timestamptz, ADD COLUMN "day3_tip_notified_at" timestamptz,
       ADD COLUMN "browser_half_notified_at" timestamptz, ADD COLUMN "browser_full_notified_at" timestamptz`,
+  );
+  await client.unsafe('CREATE TABLE runs (id uuid PRIMARY KEY, status text)');
+  await client.unsafe(
+    readFileSync(
+      join(
+        __dirname,
+        '../../app/src/db/migrations/0040_run_callback_fencing.sql',
+      ),
+      'utf8',
+    ),
   );
   await client`INSERT INTO organization(id) VALUES (${org})`;
   await client`INSERT INTO plan_limits VALUES ('plus',2),('pro',3)`;
@@ -160,4 +174,30 @@ it('uses the configured standard plan cap instead of a stale limited grant', asy
   expect(
     await client`SELECT playwright_used_ms::integer AS used FROM execution_entitlements`,
   ).toEqual([{ used: 0 }]);
+});
+
+it.each([
+  ['recovery closed as stalled', 'stalled', 0],
+  ['still its own', 'live', 4000],
+  ['the customer deleted', 'deleted', 4000],
+])('settles a trial run that %s', async (_name, state, used) => {
+  const db = drizzle(client, { schema });
+  const runId = randomUUID();
+  await client`INSERT INTO runs VALUES (${runId},'running')`;
+  await withRunCallback(db, runId, () =>
+    service.run(org, runId, 'playwright', 10000, async () => {
+      if (state === 'stalled') {
+        await client`UPDATE run_callbacks SET heartbeat_at=now()-interval '3 minutes' WHERE run_id=${runId}`;
+        await db.transaction((tx) => lockRecoverableRunCallbacks(tx, [runId]));
+      }
+      if (state === 'deleted') await client`DELETE FROM runs WHERE id=${runId}`;
+      return { billableMs: 4000 };
+    }),
+  );
+  expect(
+    await client`SELECT playwright_used_ms::integer AS used FROM execution_entitlements`,
+  ).toEqual([{ used }]);
+  expect(
+    await client`SELECT finished_at IS NOT NULL AS closed FROM execution_reservations WHERE run_id=${runId}`,
+  ).toEqual([{ closed: true }]);
 });

@@ -1376,7 +1376,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !killed &&
         !deletedByShutdown &&
         hasStartEvidence(startEvidence) &&
-        Date.now() >= jobEndsAt &&
+        (outcome.endedAtMs ?? Date.now()) >= jobEndsAt &&
         (outcome.podLost ||
           ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
             outcome.message !== 'OOMKilled'));
@@ -2739,6 +2739,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     /** Lost because its machine ran short of memory or disk, which the script can cause. */
     evicted?: boolean;
     message?: string;
+    /** When the container was first seen ended. Not set for a pod that is gone: it may have gone any time until now. */
+    endedAtMs?: number;
   }> {
     const startedAt = Date.now();
     // Before the execution container starts, allow for the egress wait. Once it
@@ -2858,7 +2860,37 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         const timedOut =
           terminated.reason === 'DeadlineExceeded' ||
           terminated.message?.includes('DeadlineExceeded') === true;
+        const endedAtMs = Date.now();
+        // Kubernetes gave no end time: the wait below is not the run's.
+        startEvidence.finishedAtMs ??= endedAtMs;
+        // The mark of a machine shutdown can come after the end of the container. A pod that we delete is not marked.
+        if (
+          !artifactsCollected &&
+          (terminated.exitCode === 137 || terminated.exitCode === 143) &&
+          terminated.reason !== 'OOMKilled' &&
+          !pod.metadata?.deletionTimestamp &&
+          !hasCondition(pod, 'DisruptionTarget', 'True')
+        ) {
+          await this.sleep(POD_STATE_DELAY_MS);
+          try {
+            pod = await this.bounded(
+              this.coreApi!.readNamespacedPod({
+                name: podName,
+                namespace: this.executionNamespace,
+              }),
+            );
+          } catch (error) {
+            if ((error as { code?: unknown })?.code === 404)
+              return {
+                exitCode: terminated.exitCode,
+                timedOut: false,
+                podLost: true,
+                message: 'Pod deleted during execution',
+              };
+          }
+        }
         return {
+          endedAtMs,
           exitCode: terminated.exitCode ?? (timedOut ? 124 : 1),
           timedOut,
           // Eviction, preemption or a node shutdown killed it. A script that already finished keeps its

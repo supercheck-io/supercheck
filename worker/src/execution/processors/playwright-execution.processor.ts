@@ -344,7 +344,7 @@ export class PlaywrightExecutionProcessor
       this.logger.log(`Test ${job.id} completed: ${status}`);
 
       // Calculate execution duration and track usage
-      const endTime = new Date();
+      const endTime = new Date(result.finishedAtMs ?? Date.now());
       const durationMs =
         result.executionTimeMs ?? endTime.getTime() - startTime.getTime();
       const durationSeconds = Math.floor(durationMs / 1000);
@@ -363,6 +363,8 @@ export class PlaywrightExecutionProcessor
             durationSeconds.toString(),
             errorDetails,
             transaction,
+            undefined,
+            endTime,
           );
         await this.persistWithRetry(runId, () =>
           job.data.organizationId
@@ -650,7 +652,7 @@ export class PlaywrightExecutionProcessor
       );
 
       // Calculate execution duration
-      const endTime = new Date();
+      const endTime = new Date(result.finishedAtMs ?? Date.now());
       const durationMs = endTime.getTime() - startTime.getTime();
       const durationSeconds = Math.floor(durationMs / 1000);
       // Meter only container run time evidenced by Kubernetes.
@@ -707,6 +709,7 @@ export class PlaywrightExecutionProcessor
                     hasReport,
                   }
                 : undefined,
+              endTime,
             ),
         ),
       );
