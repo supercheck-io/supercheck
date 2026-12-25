@@ -277,7 +277,8 @@ export interface ContainerExecutionResult {
   runnerFault?: 'cluster' | 'output';
   /**
    * With `cluster`, after the container started: Kubernetes itself did not answer during the run or right after
-   * the fault. The run's own code can cause the other cluster faults, so only this one makes a check free.
+   * the fault, or it took the pod away. The run's own code can cause the other cluster faults, so only this one
+   * makes a check free.
    */
   clusterOutage?: boolean;
   error?: string;
@@ -1176,6 +1177,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // Once the Secrets exist the container may start without us observing it.
     let secretsReady = false;
     let jobCreated = false;
+    // Kubernetes itself stops the pod after this.
+    let jobEndsAt = Infinity;
     let logAbort: AbortController | null = null;
     let cancellationInterval: NodeJS.Timeout | null = null;
     let killed = false;
@@ -1202,7 +1205,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         runtimeSecretName,
       });
 
-      const jobSubmittedAt = Date.now();
+      jobEndsAt =
+        Date.now() + (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000;
       const createdJob = await this.batchApi!.createNamespacedJob({
         namespace: this.executionNamespace,
         body: job,
@@ -1343,8 +1347,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         !killed &&
         !deletedByShutdown &&
         hasStartEvidence(startEvidence) &&
-        Date.now() - jobSubmittedAt >=
-          (job.spec?.activeDeadlineSeconds ?? Infinity) * 1000 &&
+        Date.now() >= jobEndsAt &&
         (outcome.podLost ||
           ((outcome.exitCode === 137 || outcome.exitCode === 143) &&
             outcome.message !== 'OOMKilled'));
@@ -1546,7 +1549,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         hasStartEvidence(startEvidence) &&
         (startEvidence.apiFailed ||
           (options.checkForOutage === true &&
-            (await this.isPodUnreadable(podName))));
+            (await this.isPodLost(podName, jobEndsAt))));
       return {
         success: false,
         exitCode: 1,
@@ -3354,18 +3357,26 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     ]).finally(() => clearTimeout(timer));
   }
 
-  /** Whether Kubernetes itself does not answer. A pod that is gone is an answer. */
-  private async isPodUnreadable(podName: string): Promise<boolean> {
+  /**
+   * Whether Kubernetes does not answer, or took the pod away before its Job ended. The run's own code can cause
+   * neither: it can only hold up our commands until the Job ends.
+   */
+  private async isPodLost(
+    podName: string,
+    jobEndsAt: number,
+  ): Promise<boolean> {
     try {
-      await this.bounded(
+      const pod = await this.bounded(
         this.coreApi!.readNamespacedPod({
           name: podName,
           namespace: this.executionNamespace,
         }),
       );
-      return false;
+      return !!pod.metadata?.deletionTimestamp && Date.now() < jobEndsAt;
     } catch (error) {
-      return (error as { code?: unknown })?.code !== 404;
+      return (
+        (error as { code?: unknown })?.code !== 404 || Date.now() < jobEndsAt
+      );
     }
   }
 

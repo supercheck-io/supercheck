@@ -4292,6 +4292,13 @@ describe('ContainerExecutorService', () => {
           );
         };
         const readable = () => Promise.resolve(podState({ running: {} }));
+        const gone = () =>
+          Promise.reject(Object.assign(new Error(), { code: 404 }));
+        const deleting = () =>
+          Promise.resolve({
+            ...podState({ running: {} }),
+            metadata: { deletionTimestamp: new Date() },
+          });
         const copyStalled = () =>
           Object.assign(new Error('artifact extraction timed out'), {
             code: 'ETIMEDOUT',
@@ -4310,6 +4317,18 @@ describe('ContainerExecutorService', () => {
             new Error(CLUSTER_LOST_ERROR),
             { startedAtMs: Date.now() - 5_000, apiFailed: true },
           ],
+          [
+            'the pod went with its machine during the report copy',
+            gone,
+            copyStalled(),
+            undefined,
+          ],
+          [
+            'the pod is being deleted during the report copy',
+            deleting,
+            copyStalled(),
+            undefined,
+          ],
         ])('says so when %s', async (_name, read, failure, evidence) => {
           await expect(after(read, failure, evidence)).resolves.toMatchObject({
             runnerFault: 'cluster',
@@ -4325,11 +4344,6 @@ describe('ContainerExecutorService', () => {
             new Error('Execution pod terminated before requested artifacts'),
           ],
           ['blocked every command', readable, new Error(CLUSTER_LOST_ERROR)],
-          [
-            'is gone with its pod',
-            () => Promise.reject(Object.assign(new Error(), { code: 404 })),
-            copyStalled(),
-          ],
         ])(
           'does not when the script may have %s',
           async (_name, read, failure) => {
@@ -4337,6 +4351,36 @@ describe('ContainerExecutorService', () => {
             expect(result.runnerFault).toBe('cluster');
             expect(result.billableMs).toBeGreaterThan(0);
             expect(result).not.toHaveProperty('clusterOutage');
+          },
+        );
+
+        it.each([
+          ['gone', gone],
+          ['being deleted', deleting],
+        ])(
+          'does not when a script held the report copy until its Job ended and the pod is %s',
+          async (_name, read) => {
+            const now = Date.now();
+            const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+            try {
+              usePodReads(jest.fn(read));
+              const result = await run(
+                {
+                  waitForExecutionOutcome: jest.fn(
+                    (_pod, _workspace, _timeout, seen) => {
+                      Object.assign(seen, { startedAtMs: now });
+                      clock.mockReturnValue(now + 3_600_000);
+                      return Promise.reject(copyStalled());
+                    },
+                  ),
+                },
+                true,
+              );
+              expect(result.runnerFault).toBe('cluster');
+              expect(result).not.toHaveProperty('clusterOutage');
+            } finally {
+              clock.mockRestore();
+            }
           },
         );
 
