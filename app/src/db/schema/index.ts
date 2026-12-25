@@ -51,6 +51,9 @@ export * from "./report";
 export * from "./statusPage";
 export * from "./maintenance";
 
+// On-call tables
+export * from "./on-call";
+
 // Audit log tables
 export * from "./audit";
 
