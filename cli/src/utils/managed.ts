@@ -236,7 +236,10 @@ export function rejectAmbiguousCreates(local: LocalResource[], remote: RemoteRes
     // An ID that is gone from the project is planned as a create too, so it needs the same check.
     if (item.id && remoteIds.has(`${item.type}:${item.id}`)) continue
     const existing = remote.find((other) => other.type === item.type && other.name === (item.definition.title ?? item.name) && !(item.id && seenIds.has(`${other.type}:${other.id}`)))
-    if (existing && seenIds.has(`${existing.type}:${existing.id}`)) throw new CLIError(`Duplicate title: ${item.type}/${item.name} has the title "${existing.name}", which another local file already manages with ID ${existing.id}. Give the new one its own title.`, ExitCode.ConfigError)
+    if (existing && seenIds.has(`${existing.type}:${existing.id}`)) {
+      const label = item.type === 'test' ? 'title' : 'name'
+      throw new CLIError(`Duplicate ${label}: ${item.type}/${item.name} has the ${label} "${existing.name}" of the ${item.type} that your files already manage with ID ${existing.id}. Give the new one its own ${label}.`, ExitCode.ConfigError)
+    }
     if (existing) throw new CLIError(`UNMANAGED_RESOURCE: ${item.type}/${item.name} already exists with ID ${existing.id}. Names do not establish ownership. To adopt it, ${adoptStep(item, existing.id)}.`, ExitCode.ConfigError)
   }
 }

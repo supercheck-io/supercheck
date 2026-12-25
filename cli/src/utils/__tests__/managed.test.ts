@@ -46,6 +46,8 @@ describe('target-bound deployment identity', () => {
     expect(() => rejectAmbiguousCreates([file('e2e/login.test.ts')], [login])).toThrow('run `supercheck pull`')
     // A copy of a managed file: adopting the ID would only define it twice.
     expect(() => rejectAmbiguousCreates([{ ...file(`playwright/login.${b}.pw.ts`), id: b }, file('playwright/checkout.pw.ts')], [login])).toThrow('Give the new one its own title')
+    // A managed monitor renamed in the config, and a new one with its old name.
+    expect(() => rejectAmbiguousCreates([{ ...monitor, id: a, name: 'API v2' }, monitor], [{ id: a, type: 'monitor', name: 'API', raw: {} }])).toThrow('Give the new one its own name')
   })
   it('refuses a same-name create for an ID that is gone from the project', () => {
     const monitor = (id: string) => ({ type: 'monitor' as const, id, name: 'API', definition: {} })
