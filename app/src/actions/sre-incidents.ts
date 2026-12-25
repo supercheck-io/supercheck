@@ -73,6 +73,7 @@ import {
   findOpenIncidentForSource,
   getDefaultAssigneeId,
   getSourceRecoveredAt,
+  lockLiveSource,
   noteFailureReturned,
   recordRepeatAlert,
   INCIDENT_REOPEN_WINDOW_MS,
@@ -1427,6 +1428,7 @@ export async function createSreIncidentFromAlert(
     const title = alertIncidentTitle(targetName, alert.type);
 
     const result = await db.transaction(async (tx) => {
+      if (sourceId && !(await lockLiveSource(tx, { organizationId, projectId: project.id, sourceType, sourceId }))) return null;
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtext(${organizationId}))`,
       );
@@ -1792,6 +1794,7 @@ export async function createSreIncidentFromAlert(
 
       return { incident, existing: false };
     });
+    if (!result) return { success: false, error: "Alert not found or access denied" };
 
     const correlation = "correlation" in result ? result.correlation : null;
 

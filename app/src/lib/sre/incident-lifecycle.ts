@@ -751,6 +751,27 @@ const linkedSourceMatch = (source: SourceRef) =>
 
 const triggerSourceMatch = (source: SourceRef) => and(linkedSourceMatch(source), eq(sreIncidentAlerts.role, "trigger"));
 
+/**
+ * First step of a transaction that opens or updates an incident for a monitor or job: false once that source is gone or
+ * being deleted. A deletion takes the row FOR UPDATE, so either it is seen here, or it waits and then ends the incident.
+ * FOR KEY SHARE, so a plain update of the row, such as a check's new status, does not wait.
+ */
+export async function lockLiveSource(tx: Executor, source: SourceRef): Promise<boolean> {
+  const rows =
+    source.sourceType === "monitor"
+      ? await tx
+          .select({ id: monitors.id })
+          .from(monitors)
+          .where(and(eq(monitors.id, source.sourceId), eq(monitors.organizationId, source.organizationId), eq(monitors.projectId, source.projectId), liveMonitor()))
+          .for("key share")
+      : await tx
+          .select({ id: jobs.id })
+          .from(jobs)
+          .where(and(eq(jobs.id, source.sourceId), eq(jobs.organizationId, source.organizationId), eq(jobs.projectId, source.projectId), liveJob()))
+          .for("key share");
+  return rows.length > 0;
+}
+
 /** In a query on incidents: an alert opened it, also when a person made the incident from that alert. */
 const openedByAlert = () =>
   sql`exists (select 1 from ${sreIncidentAlerts} opener where opener.incident_id = ${sreIncidents.id} and opener.role = 'trigger')`;

@@ -18,6 +18,7 @@ jest.mock("@/lib/logger/index", () => ({ createLogger: () => ({ warn: (...a: unk
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: jest.fn().mockResolvedValue(undefined) }));
 jest.mock("@/lib/sre/incident-lifecycle", () => ({
   applySourceRecovery: jest.fn(),
+  lockLiveSource: jest.fn().mockResolvedValue(true),
   reopenRecentlyAutoResolved: jest.fn(),
   findOpenIncidentForSource: jest.fn().mockResolvedValue(null),
   recordRepeatAlert: jest.fn().mockResolvedValue(true),

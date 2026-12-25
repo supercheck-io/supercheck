@@ -1324,3 +1324,32 @@ describe("automatic triage that keeps failing", () => {
     expect((await states(only.id)).filter((state) => state === "triage_skipped")).toHaveLength(1);
   });
 });
+
+it.each([
+  ["monitor", "monitor_failure"],
+  ["job", "job_failed"],
+] as const)("opens nothing for a %s that is being deleted while its alert is processed", async (kind, type) => {
+  const id = kind === "monitor" ? monitorId : jobId;
+  const [row] = await mockDatabase
+    .insert(schema.alertHistory)
+    .values({ projectId, message: "down", type, target: "Checkout", targetType: kind, monitorId: kind === "monitor" ? id : null, jobId: kind === "job" ? id : null, provider: "slack", status: "sent", sentAt: minutes(0) })
+    .returning();
+  let commit = () => {};
+  const processing = new Promise<void>((resolve) => { commit = resolve; });
+  let flag = () => {};
+  const flagged = new Promise<void>((resolve) => { flag = resolve; });
+  const deletion = client.begin(async (tx) => {
+    await tx`SELECT id FROM ${tx(`${kind}s`)} WHERE id = ${id} FOR UPDATE`;
+    await tx`UPDATE ${tx(`${kind}s`)} SET deleting_at = now() WHERE id = ${id}`;
+    flag();
+    await processing;
+  });
+  await flagged;
+  const processed = processSreBackgroundAlertTriageJob({ alertHistoryId: row.id });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  commit();
+  await deletion;
+  expect(await processed).toEqual({ success: true, skipped: true, reason: "alert_not_found" });
+  expect(await incidents()).toEqual([]);
+  expect(await mockDatabase.select().from(schema.sreAlertEvents)).toEqual([]);
+});
