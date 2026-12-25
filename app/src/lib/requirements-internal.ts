@@ -324,6 +324,17 @@ async function recomputeCoverageSnapshot(requirementId: string, executor: Execut
     .where(eq(requirementCoverageSnapshots.requirementId, requirementId));
 }
 
+/** Requirements linked to any of these tests, in the fixed order that keeps their snapshot locks deadlock-free. */
+export async function requirementIdsOfTests(testIds: string[], executor: Executor = db): Promise<string[]> {
+  if (testIds.length === 0) return [];
+  const rows = await executor
+    .selectDistinct({ requirementId: testRequirements.requirementId })
+    .from(testRequirements)
+    .where(inArray(testRequirements.testId, testIds))
+    .orderBy(testRequirements.requirementId);
+  return rows.map((row) => row.requirementId);
+}
+
 /** Recompute every requirement linked to a test in the job (after a run is cancelled or deleted). */
 export async function updateCoverageSnapshotsForJob(jobId: string, executor: Executor = db): Promise<void> {
   const rows = await executor

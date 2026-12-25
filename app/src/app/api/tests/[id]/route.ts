@@ -26,6 +26,7 @@ import {
   encodeStoredTestScript,
 } from "@/lib/test-script";
 import { removeServiceResourceLinks } from "@/lib/resource-deletion/linked-records";
+import { requirementIdsOfTests, updateCoverageSnapshot } from "@/lib/requirements-internal";
 
 import { permissionDeniedResponse } from "@/lib/deletion/org-state";
 // Matches the tests.title varchar(255) column.
@@ -401,6 +402,7 @@ export async function DELETE(
         };
       }
 
+      const requirementIds = await requirementIdsOfTests([id], tx); // the delete removes the links
       await removeServiceResourceLinks(tx, "test", [id]);
       // Delete scoped to org/project for defense-in-depth
       await tx
@@ -412,6 +414,7 @@ export async function DELETE(
             eq(tests.organizationId, organizationId),
           ),
         );
+      for (const requirementId of requirementIds) await updateCoverageSnapshot(requirementId, tx);
 
       return { success: true as const, test: existingTest };
     });

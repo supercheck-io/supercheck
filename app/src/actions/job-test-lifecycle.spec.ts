@@ -47,6 +47,12 @@ jest.mock("@/lib/job-scheduler", () => ({
   scheduleJob: jest.fn(),
 }));
 
+// Covered on real tables by requirements-coverage.writes.db.spec.ts.
+jest.mock("@/lib/requirements-internal", () => ({
+  requirementIdsOfTests: async () => [],
+  updateCoverageSnapshot: jest.fn(),
+}));
+
 import { db } from "@/utils/db";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";

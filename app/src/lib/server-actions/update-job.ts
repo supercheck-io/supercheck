@@ -21,6 +21,7 @@ import { PROJECT_MISMATCH_MESSAGE, requireProjectContext } from "@/lib/project-c
 import { checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { validateNotificationProviderOwnership } from "@/lib/notification-providers/ownership";
+import { requirementIdsOfTests, updateCoverageSnapshot } from "@/lib/requirements-internal";
 import { subscriptionService, SubscriptionAccessDeniedError } from "@/lib/services/subscription-service";
 import type { TestType } from "@/db/schema/types";
 import {
@@ -436,6 +437,15 @@ export async function updateJob(data: UpdateJobData, contextOverride?: UpdateJob
           }
         }
       });
+
+      // Coverage follows the runs of the jobs a test is in now. Derived, so a failure must not fail the saved job.
+      if (testsChanged) {
+        try {
+          for (const requirementId of await requirementIdsOfTests([...currentTestIds, ...testIds])) await updateCoverageSnapshot(requirementId);
+        } catch (coverageError) {
+          console.error(`Error refreshing requirement coverage for job ${validatedData.jobId} (job still saved):`, coverageError);
+        }
+      }
 
       // Handle scheduling changes
       const previousSchedule = job.cronSchedule;
