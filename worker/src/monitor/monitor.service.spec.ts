@@ -294,16 +294,23 @@ jest.mock('dgram', () => {
 jest.mock('tls', () => {
   const actual = jest.requireActual('tls');
   const { EventEmitter } = jest.requireActual('events');
-  const state = { daysUntilExpiry: 90, authorized: true };
+  const state = {
+    validFromDays: -1,
+    daysUntilExpiry: 90,
+    authorized: true,
+    authorizationError: 'DEPTH_ZERO_SELF_SIGNED_CERT', // Node gives a string code here
+  };
 
   const connect = jest.fn((_options: unknown, callback?: () => void) => {
     const socket: Record<string, unknown> = new EventEmitter();
     socket.authorized = state.authorized;
     socket.authorizationError = state.authorized
       ? null
-      : 'DEPTH_ZERO_SELF_SIGNED_CERT'; // Node gives a string code here
+      : state.authorizationError;
     socket.getPeerCertificate = () => ({
-      valid_from: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+      valid_from: new Date(
+        Date.now() + state.validFromDays * 24 * 60 * 60 * 1000,
+      ).toISOString(),
       valid_to: new Date(
         Date.now() + state.daysUntilExpiry * 24 * 60 * 60 * 1000,
       ).toISOString(),
@@ -593,8 +600,10 @@ describe('MonitorService', () => {
     // Default network fakes to "unreachable" so a test that forgets to set a
     // behaviour still cannot reach the real network.
     netState.behavior = 'error';
+    tlsState.validFromDays = -1;
     tlsState.daysUntilExpiry = 90;
     tlsState.authorized = true;
+    tlsState.authorizationError = 'DEPTH_ZERO_SELF_SIGNED_CERT';
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -1793,6 +1802,55 @@ describe('MonitorService', () => {
       type: 'website' as const,
       target: 'https://example.com',
       config: { ...mockJobData.config, enableSslCheck: true },
+    });
+
+    describe.each([
+      [
+        'has expired',
+        { daysUntilExpiry: -1, authorizationError: 'CERT_HAS_EXPIRED' },
+        'Certificate has expired',
+      ],
+      [
+        'is not valid yet',
+        { validFromDays: 1, authorizationError: 'CERT_NOT_YET_VALID' },
+        'Certificate is not yet valid',
+      ],
+      [
+        'names another host',
+        { authorizationError: 'ERR_TLS_CERT_ALTNAME_INVALID' },
+        'Certificate does not match the hostname',
+      ],
+    ])('a certificate that %s', (_name, certificate, reason) => {
+      beforeEach(() =>
+        Object.assign(tlsState, { authorized: false, ...certificate }),
+      );
+
+      it('takes a site that answers down and says why', async () => {
+        const result = await runCheck(sslWebsiteJob());
+        expect(result).toMatchObject({
+          status: 'down',
+          isUp: false,
+          details: {
+            errorMessage: expect.stringContaining(reason),
+            sslCertificate: { valid: false },
+          },
+        });
+      });
+
+      it('is added to the failure of a site that is already down', async () => {
+        mockHttpService.request.mockReturnValue(
+          of({ status: 503, statusText: 'Down', headers: {}, data: '' }),
+        );
+        const result = await runCheck(sslWebsiteJob());
+        expect(result).toMatchObject({
+          status: 'down',
+          isUp: false,
+          details: {
+            errorMessage: expect.stringContaining('503'),
+            sslError: reason,
+          },
+        });
+      });
     });
 
     it('saves the certificate on the monitor so it outlives the recent results', async () => {
