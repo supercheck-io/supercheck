@@ -211,6 +211,18 @@ describe("validateTestScript", () => {
   it("rejects malformed source on saved-test submission", () => {
     expect(validateTestScript("const x = ;", "browser").valid).toBe(false);
   });
+  it("names the import that a pasted script declares twice", () => {
+    const script = "import { expect, test } from '@playwright/test';\n\nimport { test, expect } from '@playwright/test';\ntest('a', async () => { expect(1).toBe(1); });";
+    expect(validateTestScript(script, "browser")).toMatchObject({
+      valid: false,
+      error: "Syntax error: Identifier 'test' has already been declared",
+      errorType: "syntax",
+    });
+  });
+  it("accepts a type imported without the type keyword", () => {
+    const script = "import { test, Page } from '@playwright/test';\nconst open = (page: Page) => page.goto('/');\ntest('a', async ({ page }) => { await open(page); });";
+    expect(validateTestScript(script, "browser").valid).toBe(true);
+  });
   it("accepts TypeScript and Node built-ins", () => {
     expect(
       validateTestScript(
