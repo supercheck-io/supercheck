@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, linkSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, posix, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { constants as osConstants, hostname } from 'node:os'
 import { z } from 'zod'
@@ -7,6 +7,7 @@ import type { ApiClient } from '../api/client.js'
 import type { SupercheckConfig } from '../config/schema.js'
 import type { LocalResource, RemoteResource } from './reconcile.js'
 import { CLIError, ExitCode } from './errors.js'
+import { exitAfterWrite } from './interrupt.js'
 import { extractUuidFromFilename, normalizeTestRef } from './slug.js'
 
 const stateSchema = z.object({ version: z.literal(1), targets: z.record(z.string(), z.record(z.string(), z.string().guid())) }).strict()
@@ -84,7 +85,7 @@ export function deploymentLock(configPath?: string | null): () => void {
     // Remove the lock only if it is still ours, so a late release cannot delete a successor's lock.
     try { if (readFileSync(path, 'utf8') === lockBody) unlinkSync(path) } catch { /* already removed; must not mask the deploy outcome */ }
   }
-  const onSignal = (signal: NodeJS.Signals) => { release(); process.exit(128 + (osConstants.signals[signal] ?? 0)) }
+  const onSignal = (signal: NodeJS.Signals) => exitAfterWrite(() => { release(); process.exit(128 + (osConstants.signals[signal] ?? 0)) })
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
   return release
@@ -230,7 +231,20 @@ export function rejectAmbiguousCreates(local: LocalResource[], remote: RemoteRes
     if (previous && (!item.id || !previous.id || item.id === previous.id)) throw new CLIError(`Duplicate local resource identity: ${key}. Give each new resource a unique name.`, ExitCode.ConfigError)
     seen.set(key, item)
   }
-  for (const item of local) if (!item.id && remote.some((existing) => existing.type === item.type && existing.name === (item.definition.title ?? item.name))) {
-    throw new CLIError(`UNMANAGED_RESOURCE: ${item.type}/${item.name} already exists. Pull or set its explicit ID to adopt it; names do not establish ownership.`, ExitCode.ConfigError)
+  const remoteIds = new Set(remote.map((existing) => `${existing.type}:${existing.id}`))
+  for (const item of local) {
+    // An ID that is gone from the project is planned as a create too, so it needs the same check.
+    if (item.id && remoteIds.has(`${item.type}:${item.id}`)) continue
+    const existing = remote.find((other) => other.type === item.type && other.name === (item.definition.title ?? item.name) && !(item.id && seenIds.has(`${other.type}:${other.id}`)))
+    if (existing) throw new CLIError(`UNMANAGED_RESOURCE: ${item.type}/${item.name} already exists with ID ${existing.id}. Names do not establish ownership. To adopt it, ${adoptStep(item, existing.id)}.`, ExitCode.ConfigError)
   }
+}
+/** A test has its ID in the file name, anything else in its definition. */
+function adoptStep(item: LocalResource, id: string): string {
+  if (item.type !== 'test') return `set id: '${id}' in its definition`
+  const file = posix.basename(item.name)
+  const stem = file.replace(/\.(?:pw|k6|spec)\.[jt]s$/, '')
+  if (stem === file) return 'run `supercheck pull`'
+  const old = extractUuidFromFilename(file)
+  return `rename the file to ${(old ? stem.slice(0, -old.length) : `${stem}.`)}${id}${file.slice(stem.length)} and update the references to it`
 }

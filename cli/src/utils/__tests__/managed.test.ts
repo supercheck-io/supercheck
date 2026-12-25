@@ -36,6 +36,24 @@ describe('target-bound deployment identity', () => {
     expect(() => rejectAmbiguousCreates([local, local], [])).toThrow('Duplicate')
     expect(() => rejectAmbiguousCreates([{ ...local, id: a }, { ...local, id: a, name: 'Other' }], [])).toThrow('Duplicate local resource ID')
   })
+  it('tells which ID to adopt, and how', () => {
+    const monitor = { type: 'monitor' as const, name: 'API', definition: {} }
+    const file = (name: string) => ({ type: 'test' as const, name, definition: { title: 'Login' } })
+    const login = { id: b, type: 'test' as const, name: 'Login', raw: {} }
+    expect(() => rejectAmbiguousCreates([monitor], [{ id: a, type: 'monitor', name: 'API', raw: {} }])).toThrow(`set id: '${a}' in its definition`)
+    expect(() => rejectAmbiguousCreates([file('playwright/login.pw.ts')], [login])).toThrow(`rename the file to login.${b}.pw.ts and`)
+    expect(() => rejectAmbiguousCreates([{ ...file(`playwright/login.${a}.pw.ts`), id: a }], [login])).toThrow(`rename the file to login.${b}.pw.ts and`)
+    expect(() => rejectAmbiguousCreates([file('e2e/login.test.ts')], [login])).toThrow('run `supercheck pull`')
+  })
+  it('refuses a same-name create for an ID that is gone from the project', () => {
+    const monitor = (id: string) => ({ type: 'monitor' as const, id, name: 'API', definition: {} })
+    const remote = (id: string, name = 'API') => ({ id, type: 'monitor' as const, name, raw: {} })
+    expect(() => rejectAmbiguousCreates([monitor(a)], [remote(b)])).toThrow(`UNMANAGED_RESOURCE: monitor/API already exists with ID ${b}`)
+    // Deleted and not made again, renamed in the app, and a same-name monitor that the config has too.
+    expect(() => rejectAmbiguousCreates([monitor(a)], [remote(b, 'Other')])).not.toThrow()
+    expect(() => rejectAmbiguousCreates([monitor(a)], [remote(a, 'Renamed'), remote(b)])).not.toThrow()
+    expect(() => rejectAmbiguousCreates([monitor(a), monitor(b)], [remote(b)])).not.toThrow()
+  })
   it('keeps explicit-ID reference aliases transient when recording unrelated resources', () => {
     const path = join(dir, 'supercheck.config.ts')
     const state = managedState(client, context, path)

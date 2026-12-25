@@ -27,6 +27,9 @@ Notable changes to `@supercheck/cli`. The format follows [Keep a Changelog](http
 
 ### Fixed
 
+- **Ctrl+C during `deploy`.** The change in progress is finished and saved before the CLI stops, so the next deploy continues where this one ended. Before, that deploy stopped with `UNMANAGED_RESOURCE`. Press Ctrl+C again to stop at once.
+- **Resources deleted and made again in the app.** `diff` and `deploy` stop when a resource of the same name exists under another ID. Before, `deploy` made a second monitor, or failed with `409` every time.
+- **`UNMANAGED_RESOURCE` says what to do.** The error shows the ID of the existing resource and where to put it.
 - **Job schedules that never run.** `validate`, `diff` and `deploy` now refuse a `cronSchedule` for a day that does not exist, such as `0 0 31 4 *`. The server refuses it too.
 - **Local Playwright runs in folders with special characters.** `test run` and `job run --local` find the tests when the folder name contains characters such as `(`, `[` or `+`, and with Windows paths. They used to stop with "No tests found".
 - **Windows line endings.** `diff` and `deploy` no longer list a test as changed only because its file has Windows line endings.

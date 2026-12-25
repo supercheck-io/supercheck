@@ -38,6 +38,7 @@ jest.unstable_mockModule('../../utils/managed.js', () => ({
 }))
 const { deployCommand, deployErrorMessage, verificationLine } = await import('../deploy.js')
 const { ApiRequestError } = await import('../../utils/errors.js')
+const { exitAfterWrite } = await import('../../utils/interrupt.js')
 const { setOutputFormat } = await import('../../output/formatter.js')
 const { monitorAlertDefaults, normalizeAlertConfig, normalizeLocalAlertConfig } = await import('../../utils/alert-config.js')
 const MONITOR_ALERT_DEFAULTS = monitorAlertDefaults('heartbeat')
@@ -59,6 +60,16 @@ describe('deploy heartbeat monitors', () => {
     expect(lines[0][1]).toEqual({ redact: false })
     // Managed state stores only the id.
     expect(JSON.stringify(record.mock.calls)).not.toContain(TOKEN)
+  })
+
+  it('saves the ID and shows the ping URL before a Ctrl+C during the request takes effect', async () => {
+    post.mockImplementationOnce(async () => {
+      exitAfterWrite(() => { throw new Error('stopped') })
+      return { data: { id: M1, type: 'heartbeat', heartbeat: { pingUrl: PING_URL, state: 'pending' } } }
+    })
+    await expect(deployCommand.parseAsync(['node', 'deploy', '--force'])).rejects.toThrow('stopped')
+    expect(record).toHaveBeenCalledWith('monitor', definition.name, M1, undefined)
+    expect(output).toHaveBeenCalledWith(expect.stringContaining(PING_URL), { redact: false })
   })
 
   it.each(['json', 'quiet'] as const)('keeps the ping URL out of %s output and says how to reveal it', async (format) => {
