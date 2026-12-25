@@ -3460,31 +3460,22 @@ describe('ContainerExecutorService', () => {
         },
       );
 
-      it.each([
-        ['answers', true, [[true], [false]]],
-        ['does not answer', undefined, [[true]]],
-      ])(
-        'stops a run at once, and bills it if the user had cancelled it as well: Redis %s',
-        async (_name, cancelled, calls) => {
-          jest.useFakeTimers();
-          const { executor, cancellation } = build();
-          if (cancelled === undefined)
-            cancellation.isCancelled.mockReturnValue(new Promise(() => {}));
-          else cancellation.isCancelled.mockResolvedValue(cancelled);
-          const onCancelled = jest.fn();
-          executor.abortRun('run-1', true);
-          const timer = (executor as any).startKubernetesCancellationPoller(
-            'run-1',
-            'job-1',
-            onCancelled,
-          );
-          await jest.advanceTimersByTimeAsync(1_000);
-          expect((executor as any).deleteExecutionJob).toHaveBeenCalledTimes(1);
-          await jest.advanceTimersByTimeAsync(10_000);
-          clearInterval(timer);
-          expect(onCancelled.mock.calls).toEqual(calls);
-        },
-      );
+      it('stops a run at once when Redis does not answer', async () => {
+        jest.useFakeTimers();
+        const { executor, cancellation } = build();
+        cancellation.isCancelled.mockReturnValue(new Promise(() => {}));
+        const onCancelled = jest.fn();
+        executor.abortRun('run-1', true);
+        const timer = (executor as any).startKubernetesCancellationPoller(
+          'run-1',
+          'job-1',
+          onCancelled,
+        );
+        await jest.advanceTimersByTimeAsync(1_000);
+        clearInterval(timer);
+        expect(onCancelled).toHaveBeenCalledWith(true);
+        expect((executor as any).deleteExecutionJob).toHaveBeenCalledTimes(1);
+      });
 
       it.each([
         ['our outage', true, false],
@@ -4681,18 +4672,64 @@ describe('ContainerExecutorService', () => {
           expect(result.billableMs).toBeGreaterThanOrEqual(5_000);
         });
 
-        it('is free when its reservation was lost and its container then ended', async () => {
-          const result = await run(
-            {
-              startKubernetesCancellationPoller: jest.fn(
-                (_runId, _jobName, onCancelled) => onCancelled(true),
-              ),
-              ...outcome({ exitCode: 137 }, Date.now() - 5_000),
+        const copyFailed = {
+          waitForExecutionOutcome: jest.fn(
+            (_pod, _workspace, _timeout, seen) => {
+              Object.assign(seen, { startedAtMs: Date.now() - 5_000 });
+              return Promise.reject(copyStalled());
             },
-            { runId: 'run-stopped' },
-          );
-          expect(result).toMatchObject({ cancelled: true, billableMs: 0 });
-        });
+          ),
+        };
+        const containerEnded = () =>
+          outcome({ exitCode: 137 }, Date.now() - 5_000);
+        it.each([
+          ['its container then ended', containerEnded, false, true],
+          ['Redis does not answer', containerEnded, undefined, true],
+          ['the user had cancelled it too', containerEnded, true, false],
+          ['the report copy then failed', () => copyFailed, false, true],
+          [
+            'the copy failed and the user had cancelled it too',
+            () => copyFailed,
+            true,
+            false,
+          ],
+        ])(
+          'decides on a run whose reservation was lost: %s',
+          async (_name, end, byUser, free) => {
+            const now = Date.now();
+            const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+            jest
+              .spyOn(service['cancellationService'], 'isCancelled')
+              .mockImplementation(() => {
+                // The wait for the answer is not billed.
+                clock.mockReturnValue(now + 3_000);
+                return new Promise((resolve) => {
+                  // Later than the outcome of the pod.
+                  if (byUser !== undefined)
+                    setTimeout(() => resolve(byUser), 20);
+                });
+              });
+            try {
+              const result = await run(
+                {
+                  startKubernetesCancellationPoller: jest.fn(
+                    (_runId, _jobName, onCancelled) => onCancelled(true),
+                  ),
+                  sleep: () =>
+                    new Promise((resolve) => setTimeout(resolve, 500)),
+                  ...end(),
+                },
+                { runId: 'run-stopped' },
+              );
+              expect(result).toMatchObject({
+                cancelled: true,
+                billableMs: free ? 0 : 5_000,
+              });
+            } finally {
+              clock.mockRestore();
+            }
+          },
+        );
 
         it.each([
           ['its reservation was lost', true, false, 0],

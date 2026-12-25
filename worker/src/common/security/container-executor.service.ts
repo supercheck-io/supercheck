@@ -1203,6 +1203,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     let killed = false;
     // We stopped it ourselves because of our own outage.
     let killedByOutage = false;
+    // If the user had cancelled it as well, it is billed like any cancelled run.
+    const stoppedByOutage = async () =>
+      killedByOutage && !(await this.cancellationRequested(options.runId!));
     let timedOut = false;
     let podStartupDurationMs = 0;
     let artifactExtractionDurationMs = 0;
@@ -1449,6 +1452,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
 
       const duration = Date.now() - startTime;
+      const billableMs = computeBillableMs(startEvidence, limits.timeoutMs);
       const exitCode = killed
         ? 137
         : (outcome.exitCode ?? (timedOut ? 124 : 1));
@@ -1464,9 +1468,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         duration,
         // Our own fault cut it off, so the customer has no result. A script can cause its own eviction.
         billableMs:
-          killedByOutage || (interrupted && !outcome.evicted)
+          (await stoppedByOutage()) || (interrupted && !outcome.evicted)
             ? 0
-            : computeBillableMs(startEvidence, limits.timeoutMs),
+            : billableMs,
         timedOut,
         // An interrupted run with no observed start may still have started: never call it unstarted.
         started: hasStartEvidence(startEvidence) || interrupted,
@@ -1508,7 +1512,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       const deletedByShutdown = this.shutdownDeletedRunIds.has(trackKey);
       // A cancel deletes the pod too, so one that came in during that read must not look like an outage.
       const free =
-        killedByOutage || (!killed && (clusterOutage || deletedByShutdown));
+        (await stoppedByOutage()) ||
+        (!killed && (clusterOutage || deletedByShutdown));
       const message = error instanceof Error ? error.message : String(error);
       // Cancelled (before the pod existed, or a post-run step failed after the cancel deleted the Job): a cancellation, never a failure or re-queue.
       if (killed && !deletedByShutdown) {
@@ -3296,11 +3301,6 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
               `[${runId}] Cancellation detected — deleting execution job ${jobName}`,
             );
             onCancelled(abort?.ourOutage === true);
-            // If the user had cancelled it as well, it is billed like any cancelled run. The stop does not wait for that.
-            if (abort?.ourOutage)
-              void this.cancellationRequested(runId).then(
-                (byUser) => byUser && onCancelled(false),
-              );
           }
           deleting = true;
           // The cluster can be away for a moment: keep trying, or the cancelled run goes on.
