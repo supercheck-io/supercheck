@@ -162,6 +162,14 @@ describe("deliverTrialReminder", () => {
     expect(mockRender.mock.lastCall[0].unsubscribeUrl).toContain(`/email/unsubscribe/${userId}.`);
     expect(mockSendOne.mock.lastCall[0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${userId}.`);
     expect(mockSendOne.mock.lastCall[0].replyTo).toBe("hello@supercheck.io");
+    mockRender.mockClear();
+    mockSendOne.mockClear();
+    const other = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f01";
+    await deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients: ["owner@example.com", "admin@example.com"], optOutUserIds: { "owner@example.com": userId, "admin@example.com": other } });
+    [userId, other].forEach((id, i) => {
+      expect(mockRender.mock.calls[i][0].unsubscribeUrl).toContain(`/email/unsubscribe/${id}.`);
+      expect(mockSendOne.mock.calls[i][0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${id}.`);
+    });
     for (const notDelivered of [true, false]) {
       mockSendOne.mockResolvedValue({ success: false, notDelivered });
       await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toBe(!notDelivered);

@@ -118,8 +118,12 @@ it("sends the day-3 tip only to accounts with a monitor or test and no synthetic
   await monitor(synthetic, { type: "synthetic_test" });
   const deletedOnly = await trial(3.5);
   await monitor(deletedOnly, { deletingAt: NOW });
+  const deletedProject = await trial(3.5);
+  await monitor(deletedProject);
+  await test(deletedProject);
+  await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, deletedProject.projectId));
   const sent = await run();
-  expect([empty, withMonitor, withTest, synthetic, deletedOnly].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], []]);
+  expect([empty, withMonitor, withTest, synthetic, deletedOnly, deletedProject].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], [], []]);
   expect((await entitlement(empty)).day3TipNotifiedAt).toBeNull();
 });
 

@@ -96,7 +96,9 @@ function sessionFlag(key: string): boolean {
 export function Welcome({ mode, projectName, organizationName, initialPersona = null, onDone }: WelcomeProps) {
   // Change mode always has a current choice: the saved persona, or "A bit of everything" when there is none.
   const [choice, setChoice] = useState<Choice | null>(mode === "change" ? initialPersona ?? "default" : null);
-  const { isSelfHosted, isFetched: configLoaded } = useAppConfig();
+  const { isSelfHosted, isFetched, error: configError } = useAppConfig();
+  // A failed load falls back to the Cloud defaults, which would be wrong on a self-hosted install.
+  const configLoaded = isFetched && !configError;
   const [heardAbout, setHeardAbout] = useState("");
   const [noSetupEmails, setNoSetupEmails] = useState(false);
   // UK and EU rules: a chance to say no when signing up. Only a new Cloud account starts a trial and gets these emails.

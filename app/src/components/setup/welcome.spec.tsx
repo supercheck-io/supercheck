@@ -211,6 +211,7 @@ describe("Welcome", () => {
       ["an invited member", "member" as const, { isFetched: true }],
       ["a later change of focus", "change" as const, { isFetched: true }],
       ["a self-hosted install", "creator" as const, { isFetched: true, isSelfHosted: true }],
+      ["an install whose configuration failed to load", "creator" as const, { isFetched: true, isSelfHosted: false, error: new Error("offline") }],
       ["a config that has not loaded", "creator" as const, { isFetched: false }],
     ])("is not asked, and no answer is sent, for %s", async (_label, mode, config) => {
       useAppConfig.mockReturnValue({ setupFeatures: FEATURES, ...config });

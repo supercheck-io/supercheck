@@ -561,9 +561,9 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       isNull(executionEntitlements.day3TipNotifiedAt),
       // It teaches synthetic monitors: only for an account that has started and has none yet. Held rows stay
       // unmarked, so someone who sets up on day 5 still gets it.
-      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()})
-        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId}))`,
-      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()})`,
+      sql`(EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})
+        OR EXISTS (SELECT 1 FROM ${tests} WHERE ${tests.organizationId} = ${executionEntitlements.organizationId} AND ${notInDeletedProject(tests.projectId)}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${monitors} WHERE ${monitors.organizationId} = ${executionEntitlements.organizationId} AND ${monitors.type} = 'synthetic_test' AND ${liveMonitor()} AND ${notInDeletedProject(monitors.projectId)})`,
       // Not within a day of a setup reminder to one of its owners or admins.
       sql`NOT EXISTS (SELECT 1 FROM lifecycle_emails l JOIN member m ON m.user_id = l.user_id
         WHERE m.organization_id = ${executionEntitlements.organizationId} AND m.role IN ('org_owner', 'org_admin')
