@@ -13,6 +13,7 @@ import {
   MonitorAlertEmail,
   IncidentUpdateEmail,
   TestEmail,
+  SetupNudgeEmail,
   TrialNotificationEmail,
   UsageNotificationEmail,
   OrganizationDeletionEmail,
@@ -40,6 +41,7 @@ const cases: Array<[string, React.ReactElement, string[]]> = [
   ["incident-notification", <IncidentNotificationEmail key="f" statusPageName="Acme Status" statusPageUrl="https://s.io" incidentName="DB down" incidentStatus="investigating" incidentImpact="major" incidentDescription="Looking" affectedComponents={["API"]} updateTimestamp="now" unsubscribeUrl="https://s.io/unsub" />, ["DB down", "https://s.io/unsub", "API"]],
   ["monitor-alert", <MonitorAlertEmail key="g" title="Down" message="API down" fields={[{ title: "Monitor", value: "API" }]} footer="Supercheck Monitoring System" type="failure" incidentsUrl="https://app.io/incidents" />, ["API down", "View incidents", "https://app.io/incidents"]],
   ["incident-update", <IncidentUpdateEmail key="h" event="created" incidentNumber={7} title="Checkout failing" severity="sev1" statusLabel="Open" serviceName="Checkout" detail="<b>x</b>" incidentUrl="https://app.io/incidents/7" assigneeName="Ada" actorName="Grace" />, ["Open incident #7", "SEV1", "Checkout failing", "&lt;b&gt;x&lt;/b&gt;", "https://app.io/incidents/7", "Incident details", "Ada", "Grace", "Supercheck"]],
+  ["setup-nudge", <SetupNudgeEmail key="sn" organizationName="Acme" setupUrl="https://x.io/setup" unsubscribeUrl="https://x.io/unsub" />, ["No monitor is running yet", "Acme", "Start monitoring", "https://x.io/setup", "Unsubscribe from setup emails", "https://x.io/unsub"]],
   ["test-email", <TestEmail key="i" />, ["Supercheck"]],
 ];
 

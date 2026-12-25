@@ -31,6 +31,7 @@ dependency on the app being up.
 |---|---|---|
 | `password-reset`, `email-verification`, `organization-invitation`, `test-email` | user | app |
 | `usage-notification`, `trial-notification` | org owners | app |
+| `setup-nudge` (setup reminder) | owners of a trial with nothing set up | app |
 | `status-page-verification`, `status-page-welcome` (sent once a subscriber verifies), `incident-notification` | public status-page subscribers | app |
 | `incident-update` | team (incident created/assigned/acknowledged/AI finding/resolved/recovered/reopened) | app (`renderIncidentUpdateEmail`) |
 | `monitor-alert` (also used for job failure/success/timeout) | alert recipients | worker |
@@ -69,7 +70,7 @@ deletion pending. Times are measured from the trial start.
 | Email | When | Also needs | Button |
 |---|---|---|---|
 | Welcome (`welcome`) | first 2 days | | `/setup` |
-| Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, and no synthetic monitor | synthetic monitor docs |
+| Playwright tip (`day3Tip`) | day 3 to day 6 | a monitor or test, no synthetic monitor, and a yes to setup emails (see **Choice** below) | synthetic monitor docs |
 | Trial ending (`ending`) | last 3 days | | plan page; `/setup` with nothing set up |
 | Trial ended (`ended`) | after expiry, once resources are paused, for up to 7 days | | plan page; with nothing set up it asks for a reply |
 | Half of browser minutes used (`browserHalf`) | while the trial runs | 50% used, not all | plan page |
@@ -77,6 +78,53 @@ deletion pending. Times are measured from the trial start.
 
 Ending and ended name what will be, or was, paused and archived, and say something else for an account with
 nothing set up (no monitor, status page, test or job).
+
+### Setup reminders
+
+Off unless `LIFECYCLE_NUDGES_START_AT` is set on the app (an ISO date-time with a zone, such as
+`2030-01-01T00:00:00Z`; anything else logs one warning and stays off). Only trials started after it qualify, and
+self-hosted installs never send them. `sendSetupNudges` (`lib/execution/lifecycle-emails.ts`) runs in the same job,
+after the trial emails, so `TRIAL_LIFECYCLE_ENABLED=false` stops them too. The template is `setup-nudge.tsx`.
+
+| Email | When | Also needs | Button |
+|---|---|---|---|
+| Setup reminder (`setupNudge`) | 48 to 96 hours | | `/setup` |
+
+**Who.** Verified owners of an active trial who were asked about setup emails and have not opted out (see **Choice**).
+They must have no monitor, status page, test or job in any organization they belong to. We ignore deleted projects
+and monitors or jobs marked for deletion. At claim time, we exclude organizations with a current or past
+subscription on record or a pending deletion request.
+We skip banned users and platform administrators. There is no separate list of test accounts, but addresses on
+a blocked domain (`SMTP_BLOCKED_RECIPIENT_DOMAINS`) are recorded as skipped. A missed window is not made up.
+
+**Limits.** At most one per person. It is not sent within a day of a trial email to the same person, and the tip is not sent within a day of a setup reminder; welcome, ending, ended and
+browser-minute emails are not held back. Each run sends at most 50.
+
+**Send record** (`lifecycle_emails`). A row is claimed, after re-checking the account, before the email goes out.
+`sent` and `skipped` are final. We retry confirmed failures within the window, up to three attempts in total.
+A mail server failure stops the run. We undo that attempt only if we record that the message did not go out.
+If delivery is uncertain or the process stops before recording the outcome, the row stays `claimed` and we do not retry.
+Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
+
+**Choice** (`setup_email_choices`). UK and EU rules ask for a chance to say no both when someone signs up and in every
+email. So the first setup page of a new Cloud account (`components/setup/welcome.tsx`) has an unticked "Don't email me
+setup reminders or tips" box, for everyone because we do not store where people are. The answer is saved with either
+button. New GitHub and Google accounts are sent to that page (`components/auth/login-form.tsx`), unless their link
+continues somewhere else, such as a device approval. No row means the person was never asked (an invited member, an
+account from before the box, or someone who did not reach or finish that page), and they get neither the setup reminder nor the Playwright tip. An admin impersonating them cannot answer.
+
+Both emails also have a signed link to `/email/unsubscribe/<token>` and one-click `List-Unsubscribe` headers
+(`/api/email/unsubscribe/<token>`); opening the page changes nothing. A no is never turned back into a yes. Replies go
+to support. Welcome, trial ending, trial ended and browser-minute emails do not depend on the choice.
+
+**Before turning them on**
+
+1. SPF, DKIM and DMARC pass for app email.
+2. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
+3. The app release with the box above and the privacy policy that describes these emails are live. Set the start date
+   after both.
+
+To stop at any time, unset `LIFECYCLE_NUDGES_START_AT`.
 
 ## Changing a worker-rendered template
 

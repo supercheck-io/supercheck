@@ -50,12 +50,13 @@ beforeEach(async () => {
   await mockDatabase.delete(schema.executionEntitlements);
 });
 
-/** A trial `elapsed` days old out of 30, with one verified owner. */
+/** A trial `elapsed` days old out of 30, with one verified owner who did not say no to tips. */
 async function trial(elapsed: number, options: { owner?: Partial<typeof schema.user.$inferInsert>; deleting?: boolean } = {}) {
   const [org] = await mockDatabase.insert(schema.organization)
     .values({ name: "Trial", createdAt: new Date(), deletionRequestedAt: options.deleting ? NOW : null }).returning();
   const [owner] = await mockDatabase.insert(schema.user)
     .values({ name: "Owner", email: `${randomUUID()}@acme.io`, emailVerified: true, ...options.owner }).returning();
+  await mockDatabase.insert(schema.setupEmailChoices).values({ userId: owner.id, allowed: true });
   await mockDatabase.insert(schema.member).values({ organizationId: org.id, userId: owner.id, role: "org_owner", createdAt: new Date() });
   const started = new Date(NOW.getTime() - elapsed * DAY);
   await mockDatabase.insert(schema.executionEntitlements).values({
@@ -117,8 +118,12 @@ it("sends the day-3 tip only to accounts with a monitor or test and no synthetic
   await monitor(synthetic, { type: "synthetic_test" });
   const deletedOnly = await trial(3.5);
   await monitor(deletedOnly, { deletingAt: NOW });
+  const deletedProject = await trial(3.5);
+  await monitor(deletedProject);
+  await test(deletedProject);
+  await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, deletedProject.projectId));
   const sent = await run();
-  expect([empty, withMonitor, withTest, synthetic, deletedOnly].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], []]);
+  expect([empty, withMonitor, withTest, synthetic, deletedOnly, deletedProject].map((at) => sentTo(sent, at))).toEqual([[], ["day3Tip"], ["day3Tip"], [], [], []]);
   expect((await entitlement(empty)).day3TipNotifiedAt).toBeNull();
 });
 

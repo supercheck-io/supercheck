@@ -1,10 +1,12 @@
 /** @jest-environment node */
 const mockSend = jest.fn();
+const mockSendOne = jest.fn();
 const mockRender = jest.fn();
 jest.mock("@/lib/email-service", () => ({
   EmailService: {
     getInstance: () => ({
       sendEmailToMultiple: (...args: unknown[]) => mockSend(...args),
+      sendEmail: (...args: unknown[]) => mockSendOne(...args),
     }),
   },
 }));
@@ -126,5 +128,57 @@ describe("deliverTrialReminder", () => {
   it("counts a reminder as handled when every address was skipped as undeliverable", async () => {
     mockSend.mockResolvedValue({ sentCount: 0, failedAddresses: [], errors: {}, skippedAddresses: ["owner@example.com"] });
     await expect(deliverTrialReminder(delivery)).resolves.toMatchObject({ done: true });
+  });
+
+  it("does not try the other people once the mail server has failed", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    mockSendOne.mockClear();
+    mockSendOne.mockResolvedValue({ success: false, notDelivered: true, serverFailed: true });
+    const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
+    const recipients = ["a@example.com", "b@example.com"];
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds: { [recipients[0]]: userId, [recipients[1]]: userId } })).resolves.toEqual({ done: false, serverFailed: true });
+    expect(mockSendOne).toHaveBeenCalledTimes(1);
+    delete process.env.SECRET_ENCRYPTION_KEY;
+  });
+
+  it.each([
+    ["sent", { success: true }],
+    ["possibly delivered", { success: false, notDelivered: false }],
+  ] as const)("counts the tip as handled when the first message was %s and the server then fails", async (_label, first) => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    try {
+      const recipients = ["a@example.com", "b@example.com", "c@example.com"];
+      const optOutUserIds = Object.fromEntries(recipients.map((to, i) => [to, `01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f0${i}`]));
+      mockSendOne.mockResolvedValueOnce(first).mockResolvedValueOnce({ success: false, notDelivered: true, serverFailed: true });
+
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds })).resolves.toEqual({ done: true, serverFailed: true });
+      expect(mockSendOne.mock.calls.map(([message]) => message.to)).toEqual(recipients.slice(0, 2));
+    } finally {
+      delete process.env.SECRET_ENCRYPTION_KEY;
+    }
+  });
+
+  it("sends each person their own unsubscribe link and header when the tip carries one", async () => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    mockSendOne.mockResolvedValue({ success: true });
+    const userId = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f00";
+    await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toEqual({ done: true, serverFailed: false });
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockRender.mock.lastCall[0].unsubscribeUrl).toContain(`/email/unsubscribe/${userId}.`);
+    expect(mockSendOne.mock.lastCall[0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${userId}.`);
+    expect(mockSendOne.mock.lastCall[0].replyTo).toBe("hello@supercheck.io");
+    mockRender.mockClear();
+    mockSendOne.mockClear();
+    const other = "01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f01";
+    await deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients: ["owner@example.com", "admin@example.com"], optOutUserIds: { "owner@example.com": userId, "admin@example.com": other } });
+    [userId, other].forEach((id, i) => {
+      expect(mockRender.mock.calls[i][0].unsubscribeUrl).toContain(`/email/unsubscribe/${id}.`);
+      expect(mockSendOne.mock.calls[i][0].headers["List-Unsubscribe"]).toContain(`/api/email/unsubscribe/${id}.`);
+    });
+    for (const notDelivered of [true, false]) {
+      mockSendOne.mockResolvedValue({ success: false, notDelivered });
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", optOutUserIds: { "owner@example.com": userId } })).resolves.toMatchObject({ done: !notDelivered });
+    }
+    delete process.env.SECRET_ENCRYPTION_KEY;
   });
 });

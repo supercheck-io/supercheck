@@ -83,6 +83,8 @@ const CONNECTION_ERROR_CODES = new Set([
   "EDNS", "ENOTFOUND", "EHOSTUNREACH", "EGREETING", "EAUTH", "ETLS",
 ]);
 
+const isServerFailure = (error: unknown) => CONNECTION_ERROR_CODES.has((error as { code?: string } | undefined)?.code ?? "");
+
 /** True only when the message certainly did not go out; a connection lost mid-send may have delivered it. */
 function wasNotDelivered(error: unknown): boolean {
   const { responseCode, code, message } = (error ?? {}) as { responseCode?: number; code?: string; message?: string };
@@ -149,7 +151,7 @@ export class EmailService {
    */
   async sendEmail(
     options: EmailOptions
-  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean }> {
+  ): Promise<{ success: boolean; message: string; error?: string; skipped?: boolean; notDelivered?: boolean; serverFailed?: boolean }> {
     // Reserved/blocked domains only bounce (and bounces get the SMTP account blocked); treat as done.
     // `skipped` lets flows that need real delivery (verification links) tell it from a send.
     if (isUndeliverableRecipient(options.to)) {
@@ -157,7 +159,7 @@ export class EmailService {
     }
     const transporter = this.getTransporter();
     if ("error" in transporter) {
-      return { success: false, message: "", error: transporter.error };
+      return { success: false, message: "", error: transporter.error, notDelivered: true };
     }
     const sender = smtpSender();
 
@@ -177,6 +179,8 @@ export class EmailService {
         success: false,
         message: "",
         error: smtpErrorText(error),
+        notDelivered: wasNotDelivered(error),
+        serverFailed: isServerFailure(error),
       };
     }
   }
@@ -235,10 +239,7 @@ export class EmailService {
         failedAddresses.push(recipient);
         errors[recipient] = msg;
         if (!wasNotDelivered(error)) maybeDelivered = true;
-        const code = (error as { code?: unknown })?.code;
-        if (typeof code === "string" && CONNECTION_ERROR_CODES.has(code)) {
-          connectionError = msg;
-        }
+        if (isServerFailure(error)) connectionError = msg;
       }
     }
 

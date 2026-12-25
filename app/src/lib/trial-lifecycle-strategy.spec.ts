@@ -25,6 +25,8 @@ jest.mock("@/lib/execution/trial-lifecycle", () => ({
 jest.mock("@/lib/billing/plan-caps", () => ({
   enforcePlanResourceCaps: jest.fn(async () => ({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 })),
 }));
+const mockSendSetupNudges = jest.fn();
+jest.mock("@/lib/execution/lifecycle-emails", () => ({ sendSetupNudges: () => mockSendSetupNudges() }));
 jest.mock("@/lib/execution/trial-reminder-delivery", () => ({
   deliverTrialReminder: jest.fn(),
 }));
@@ -147,4 +149,16 @@ it("suspends lapsed subscriptions each run and keeps going when that step fails"
   const result = await strategy().execute();
   expect(result.errors).toEqual(["Lapsed organization suspension failed: lock timeout"]);
   expect(mockSendTrialReminders).toHaveBeenCalledTimes(2);
+});
+
+it("sends setup reminders after the trial reminders, reports them only when on, and survives their failure", async () => {
+  mockEndExpiredTrials.mockResolvedValue({ organizations: 0, monitorsPaused: 0, statusPagesArchived: 0 });
+  mockSendSetupNudges.mockResolvedValueOnce(null);
+  expect((await strategy().execute()).details).not.toHaveProperty("setupNudges");
+  mockSendSetupNudges.mockResolvedValueOnce({ sent: 1 });
+  await expect(strategy().execute()).resolves.toMatchObject({ details: { setupNudges: { sent: 1 } } });
+  expect(mockSendTrialReminders.mock.invocationCallOrder[0]).toBeLessThan(mockSendSetupNudges.mock.invocationCallOrder[0]);
+  mockSendSetupNudges.mockRejectedValueOnce(new Error("db down"));
+  const failed = await strategy().execute();
+  expect(failed).toMatchObject({ success: true, errors: ["Setup reminders failed: db down"] });
 });

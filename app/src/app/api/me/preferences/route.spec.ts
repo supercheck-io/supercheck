@@ -4,15 +4,18 @@ import { NextRequest } from "next/server";
 jest.mock("@/lib/deletion/org-state", () => ({ permissionDeniedResponse: jest.fn() }));
 jest.mock("@/lib/rbac/middleware", () => ({
   requireAuth: jest.fn(),
+  getImpersonationState: jest.fn(),
   resolveProjectPermissionContext: jest.fn(),
   checkPermissionWithContext: jest.fn(),
 }));
 jest.mock("@/lib/sre/sre-rate-limiter", () => ({ checkSetupReadRateLimit: jest.fn(), checkSetupPersonaRateLimit: jest.fn() }));
 jest.mock("@/lib/setup/setup-state", () => ({ getUserPreferences: jest.fn(), setUserPersona: jest.fn() }));
+jest.mock("@/lib/setup/setup-email-choice", () => ({ saveSetupEmailChoice: jest.fn() }));
 
 import { GET, PUT } from "./route";
-import { requireAuth } from "@/lib/rbac/middleware";
+import { getImpersonationState, requireAuth } from "@/lib/rbac/middleware";
 import { checkSetupPersonaRateLimit, checkSetupReadRateLimit } from "@/lib/sre/sre-rate-limiter";
+import { saveSetupEmailChoice } from "@/lib/setup/setup-email-choice";
 import { getUserPreferences, setUserPersona } from "@/lib/setup/setup-state";
 
 const req = (method: string, body?: unknown, headers: Record<string, string> = {}) =>
@@ -21,6 +24,8 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = {
 beforeEach(() => {
   jest.clearAllMocks();
   (requireAuth as jest.Mock).mockResolvedValue({ userId: "u1" });
+  (getImpersonationState as jest.Mock).mockResolvedValue("none");
+  (saveSetupEmailChoice as jest.Mock).mockResolvedValue(undefined);
   (checkSetupReadRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (checkSetupPersonaRateLimit as jest.Mock).mockResolvedValue({ allowed: true, remaining: 1 });
   (getUserPreferences as jest.Mock).mockResolvedValue({ persona: "qa", seen: true });
@@ -58,8 +63,36 @@ describe("PUT /api/me/preferences", () => {
   });
   it("uses the effective (impersonated) user", async () => {
     (requireAuth as jest.Mock).mockResolvedValue({ userId: "eff" });
+    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
     await PUT(req("PUT", { persona: "leader" }));
     expect(setUserPersona).toHaveBeenCalledWith("eff", "leader");
+  });
+  it("saves the setup email answer for the session user, and nothing when it was not asked", async () => {
+    await PUT(req("PUT", { persona: null }));
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
+    for (const setupEmails of [true, false]) {
+      expect((await PUT(req("PUT", { persona: "qa", setupEmails }))).status).toBe(200);
+      expect(saveSetupEmailChoice).toHaveBeenLastCalledWith("u1", setupEmails);
+    }
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: "yes" }))).status).toBe(400);
+    expect(saveSetupEmailChoice).toHaveBeenCalledTimes(2);
+  });
+  it.each([true, false])("rejects impersonated setupEmails=%s without marking the question answered", async (setupEmails) => {
+    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
+    const response = await PUT(req("PUT", { persona: "qa", setupEmails }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "impersonated" });
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
+    expect(setUserPersona).not.toHaveBeenCalled();
+  });
+  it("keeps the question open when the answer cannot be saved or attributed", async () => {
+    (getImpersonationState as jest.Mock).mockResolvedValueOnce("unknown");
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: false }))).status).toBe(503);
+    expect(saveSetupEmailChoice).not.toHaveBeenCalled();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    (saveSetupEmailChoice as jest.Mock).mockRejectedValueOnce(new Error("db"));
+    expect((await PUT(req("PUT", { persona: "qa", setupEmails: false }))).status).toBe(500);
+    expect(setUserPersona).not.toHaveBeenCalled();
   });
   it("400 for unknown persona and bad JSON, 413 when large", async () => {
     expect((await PUT(req("PUT", { persona: "ceo" }))).status).toBe(400);
