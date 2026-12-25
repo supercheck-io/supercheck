@@ -2087,12 +2087,11 @@ describe('ContainerExecutorService', () => {
     );
 
     it.each([
-      ['a container that ended', ended(137, 'Error'), 0],
-      // Seen gone only now: past the Job deadline, the deadline may have removed it.
-      ['a pod that is gone', gone, undefined],
+      ['still present', ended(137, 'Error')],
+      ['gone on recheck', gone],
     ])(
-      'dates the end of %s for the Job deadline',
-      async (_name, second, expected) => {
+      'keeps the original termination time when the pod is %s',
+      async (_name, second) => {
         const endedAt = Date.now();
         const clock = jest.spyOn(Date, 'now').mockReturnValue(endedAt);
         const readNamespacedPod = jest
@@ -2115,14 +2114,34 @@ describe('ContainerExecutorService', () => {
             { startedAtMs: null, finishedAtMs: null },
             jest.fn(),
           );
-          expect(outcome.endedAtMs).toBe(
-            expected === undefined ? undefined : endedAt + expected,
-          );
+          expect(outcome.endedAtMs).toBe(endedAt);
         } finally {
           clock.mockRestore();
         }
       },
     );
+
+    it('checks for a missing pod before the delay would cross the Job deadline', async () => {
+      const now = Date.now();
+      service['coreApi'] = {
+        readNamespacedPod: jest
+          .fn()
+          .mockResolvedValueOnce(ended(137, 'Error'))
+          .mockRejectedValue(gone),
+      } as unknown as NonNullable<(typeof service)['coreApi']>;
+      service['sleep'] = jest.fn().mockResolvedValue(undefined);
+      const outcome = await service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        60_000,
+        { startedAtMs: now - 1000, finishedAtMs: null },
+        jest.fn(),
+        0,
+        now + 3000,
+      );
+      expect(service['sleep']).not.toHaveBeenCalled();
+      expect(outcome.missingAtMs).toBeLessThan(now + 3000);
+    });
 
     it('reports a pod that no longer exists as lost and bills only the time it ran', async () => {
       service['coreApi'] = {
@@ -2930,8 +2949,36 @@ describe('ContainerExecutorService', () => {
       });
     };
 
+    it('does not bill an interruption when the recheck crosses the Job deadline', async () => {
+      const start = 1_800_000_000_000;
+      const now = jest.spyOn(Date, 'now').mockReturnValue(start);
+      try {
+        const result = await runWithLostPod(
+          { hardDeadlineMs: 20_000 },
+          (evidence) => {
+            evidence.startedAtMs = start + 1_000;
+            now.mockReturnValue(start + 21_000);
+            return { endedAtMs: start + 16_000 };
+          },
+        );
+        expect(result).toMatchObject({
+          timedOut: false,
+          interrupted: true,
+          billableMs: 0,
+        });
+      } finally {
+        now.mockRestore();
+      }
+    });
+
     it.each<[string, object, boolean, object]>([
       ['gone', {}, true, { timedOut: true }],
+      [
+        'first missing after cutoff',
+        { endedAtMs: 1_800_000_016_000, missingAtMs: 1_800_000_019_200 },
+        true,
+        { timedOut: true },
+      ],
       ['killed', { podLost: false, exitCode: 143 }, true, { timedOut: true }],
       [
         'out of memory',
