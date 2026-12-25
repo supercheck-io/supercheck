@@ -53,6 +53,17 @@ import { renderK6SummaryReportHtml } from '../../common/utils/k6-summary-report'
 import { parsePositiveIntEnv } from '../../common/utils/positive-int-env';
 import { VariableResolverService } from '../../common/services/variable-resolver.service';
 
+/**
+ * More than a real summary holds, about 40,000 checks. The summary is masked, rendered and saved with the run, and the
+ * app loads it again, so it must stay smaller than a file that is only read.
+ */
+const MAX_SUMMARY_VALUES = 250_000;
+const MAX_SUMMARY_BYTES = 10 * 1024 * 1024;
+const SUMMARY_UNREADABLE_ERROR =
+  "k6's summary.json is damaged or too large (over 10 MB or 250,000 entries), so the result of this run could not be read.";
+/** A threshold is named after its metric and tags, which can be any text of the script. */
+const MAX_THRESHOLD_NAME_CHARS = 200;
+
 /** k6's own names in summary.json that the run's numbers are read from. */
 const K6_SUMMARY_FIELDS: JsonFieldNames = {
   metrics: {
@@ -73,7 +84,6 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  */
 export function toK6Summary(parsed: unknown): Record<string, unknown> | null {
   if (!isObject(parsed)) return null;
-  if (!['string', 'number'].includes(typeof parsed.runId)) delete parsed.runId;
   if (!isObject(parsed.metrics)) {
     delete parsed.metrics;
     return parsed;
@@ -98,6 +108,8 @@ export function toK6Summary(parsed: unknown): Record<string, unknown> | null {
 export function k6FailureReason(
   summary: Record<string, unknown>,
   exitCode: number,
+  /** Before a name is shortened: a secret cut in half would no longer be found. */
+  redact: (text: string) => string = (text) => text,
 ): string | null {
   // 99 is k6's code for crossed thresholds; any other nonzero exit has its own error.
   if (exitCode !== 0 && exitCode !== 99) return null;
@@ -112,13 +124,19 @@ export function k6FailureReason(
         ([, value]) =>
           value === true || (value as { ok?: unknown } | null)?.ok === false,
       )
-      .map(([expression]) => `${name} ${expression}`),
+      .map(([expression]) => [name, expression]),
   );
+  const label = (threshold: string[]) => {
+    const text = redact(threshold.join(' '));
+    return text.length > MAX_THRESHOLD_NAME_CHARS
+      ? `${text.slice(0, MAX_THRESHOLD_NAME_CHARS)}…`
+      : text;
+  };
   const failedChecks = metrics.checks?.fails ?? 0;
   const parts: string[] = [];
   if (crossed.length)
     parts.push(
-      `${crossed.length} ${crossed.length === 1 ? 'threshold' : 'thresholds'} crossed: ${crossed.slice(0, 5).join(', ')}${crossed.length > 5 ? ` and ${crossed.length - 5} more` : ''}`,
+      `${crossed.length} ${crossed.length === 1 ? 'threshold' : 'thresholds'} crossed: ${crossed.slice(0, 5).map(label).join(', ')}${crossed.length > 5 ? ` and ${crossed.length - 5} more` : ''}`,
     );
   if (failedChecks > 0)
     parts.push(
@@ -691,8 +709,14 @@ export class K6ExecutionService {
         }
       }
       let summary: Record<string, unknown> | null = null;
+      let summaryUnreadable = false;
       try {
-        summary = toK6Summary(parseRunJson(await fs.readFile(summaryPath)));
+        const file = await fs.readFile(summaryPath);
+        summaryUnreadable = true;
+        if (file.length > MAX_SUMMARY_BYTES)
+          throw new Error('The JSON file is too large');
+        summary = toK6Summary(parseRunJson(file, MAX_SUMMARY_VALUES));
+        summaryUnreadable = summary === null;
       } catch (error) {
         // A JSON parse error quotes the customer-produced summary.
         this.logger.warn(
@@ -886,18 +910,26 @@ export class K6ExecutionService {
 
       // Test passes only if BOTH thresholds pass AND all checks pass without a timeout
       const overallSuccess =
-        !timedOut && !interrupted && thresholdsPassed && !checksFailed;
+        !timedOut &&
+        !interrupted &&
+        !summaryUnreadable &&
+        thresholdsPassed &&
+        !checksFailed;
 
       // A non-zero exit with no summary is an execution error even when stderr was empty.
       const executionError =
         (summary && !timedOut && !interrupted && !execResult.cancelled
           ? // Threshold names and URL tags come from the script, so they can hold a secret.
-            redactConsoleText(
-              k6FailureReason(summary, exitCode),
-              redactionSecrets,
+            k6FailureReason(
+              summary,
+              exitCode,
+              (text) => redactConsoleText(text, redactionSecrets) ?? '',
             )
           : null) ||
         execResult.error ||
+        (summaryUnreadable && !timedOut && !interrupted && !execResult.cancelled
+          ? SUMMARY_UNREADABLE_ERROR
+          : null) ||
         (!summary && !execResult.cancelled && exitCode !== 0
           ? `k6 exited with code ${exitCode} before producing a summary`
           : null);

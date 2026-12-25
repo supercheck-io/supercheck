@@ -133,6 +133,18 @@ describe('k6FailureReason', () => {
     );
   });
 
+  it('masks each name before it shortens it', () => {
+    const secret = 'topsecret';
+    const name = `${'n'.repeat(195)}${secret}${'n'.repeat(1_000_000)}`;
+    const reason = k6FailureReason(
+      { metrics: { [name]: { thresholds: { 'count<1': true } } } },
+      99,
+      (text) => text.replaceAll(secret, '********'),
+    )!;
+    expect(reason.length).toBeLessThan(400);
+    expect(reason).not.toContain('top');
+  });
+
   it('leaves passing runs and crashes to their own message', () => {
     expect(k6FailureReason({ metrics: {} }, 0)).toBeNull();
     expect(k6FailureReason(failing, 137)).toBeNull();
@@ -161,7 +173,6 @@ describe('toK6Summary', () => {
             thresholds: { 'p(95)<1': { ok: false } },
           },
         },
-        runId: 'cloud-7',
       },
     ],
   ])('keeps a summary that k6 wrote with %s', (_name, summary) => {
@@ -179,7 +190,6 @@ describe('toK6Summary', () => {
           http_req_duration: { avg: null, 'p(95)': 3 },
           checks: { passes: 1, fails: [[2]] },
         },
-        runId: ['x'],
       }),
     ).toEqual({
       metrics: {
@@ -2151,8 +2161,21 @@ describe('K6ExecutionService', () => {
       }
     });
 
+    it.each([
+      ['holds too many entries', `[${'0,'.repeat(300_000)}0]`],
+      ['is too large', JSON.stringify({ a: 'a'.repeat(11 * 1024 * 1024) })],
+      ['is no object', '"text"'],
+      ['is damaged', '{"metrics":'],
+    ])('does not pass a run whose summary.json %s', async (_name, summary) => {
+      expect(await runWithSummary(summary)).toMatchObject({
+        success: false,
+        summary: null,
+        error: expect.stringContaining('summary.json') as unknown,
+      });
+    });
+
     it('reads a summary.json of the wrong shape as one without metrics', async () => {
-      const summary = JSON.stringify({ metrics: 'text', runId: { a: 1 } });
+      const summary = JSON.stringify({ metrics: 'text' });
       const result = await runWithSummary(summary);
       expect(result).toMatchObject({ success: true, error: null });
       expect(result!.summary).toEqual({});

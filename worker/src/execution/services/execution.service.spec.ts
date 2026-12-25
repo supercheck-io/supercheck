@@ -859,6 +859,32 @@ describe('single Playwright execution outcome', () => {
     ]);
   });
 
+  it('stays fast on many failing tests with a long blank name', async () => {
+    const service = Object.create(ExecutionService.prototype) as unknown as {
+      playwrightFailures: (dir: string) => Promise<string[]>;
+    };
+    const failing = { tests: [{ results: [{ status: 'failed' }] }] };
+    Object.assign(service, {
+      loadPlaywrightReport: async () => ({
+        suites: [
+          {
+            title: 'a.spec.ts',
+            suites: [
+              { title: ' '.repeat(1_000_000), specs: Array(200).fill(failing) },
+            ],
+          },
+        ],
+      }),
+    });
+    const start = performance.now();
+    await expect(service.playwrightFailures('/tmp/reports')).resolves.toEqual([
+      'Unnamed test',
+      'Unnamed test',
+      'Unnamed test',
+    ]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('names the first failing test and its error from results.json, without ANSI codes', async () => {
     const service = Object.create(ExecutionService.prototype) as unknown as {
       executePlaywrightDirectly: (

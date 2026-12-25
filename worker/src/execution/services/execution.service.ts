@@ -121,6 +121,13 @@ interface PlaywrightExecutionResult {
   billableMs?: number; // Container run time evidenced by Kubernetes
 }
 
+/** The test id in a job's `NNN-<testId>.spec.ts`. Read once per name: a script can write a very long one. */
+const jobTestId = (file: string) =>
+  file
+    .split(/[\\/]/)
+    .pop()
+    ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+
 @Injectable()
 export class ExecutionService implements OnModuleDestroy {
   private readonly logger = new Logger(ExecutionService.name);
@@ -1731,14 +1738,11 @@ export class ExecutionService implements OnModuleDestroy {
     const statuses: Record<string, 'passed' | 'failed' | 'skipped'> = {};
     try {
       const parsed = await report;
-      const visit = (node: unknown, file?: string) => {
+      const visit = (node: unknown, inherited?: string) => {
         if (!node || typeof node !== 'object') return;
         const obj = node as Record<string, unknown>;
-        const currentFile = typeof obj.file === 'string' ? obj.file : file;
-        const testId = currentFile
-          ?.split(/[\\/]/)
-          .pop()
-          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        const testId =
+          typeof obj.file === 'string' ? jobTestId(obj.file) : inherited;
         if (testId && known.has(testId) && Array.isArray(obj.tests)) {
           for (const test of obj.tests as PlaywrightTestEntry[]) {
             if (!test) continue;
@@ -1764,7 +1768,7 @@ export class ExecutionService implements OnModuleDestroy {
         for (const key of ['suites', 'projects', 'specs']) {
           const children = obj[key];
           if (Array.isArray(children)) {
-            children.forEach((child) => visit(child, currentFile));
+            children.forEach((child) => visit(child, testId));
           }
         }
       };
@@ -1795,14 +1799,11 @@ export class ExecutionService implements OnModuleDestroy {
     const hardFailed = new Set<string>();
     try {
       const parsed = await report;
-      const visit = (node: unknown, file?: string) => {
+      const visit = (node: unknown, inherited?: string) => {
         if (!node || typeof node !== 'object') return;
         const obj = node as Record<string, unknown>;
-        const currentFile = typeof obj.file === 'string' ? obj.file : file;
-        const testId = currentFile
-          ?.split(/[\\/]/)
-          .pop()
-          ?.match(/^\d+-(.+?)(?:\.agent)?\.spec\.ts$/)?.[1];
+        const testId =
+          typeof obj.file === 'string' ? jobTestId(obj.file) : inherited;
         if (testId && known.has(testId) && Array.isArray(obj.tests)) {
           for (const test of obj.tests as PlaywrightTestEntry[]) {
             if (!test) continue;
@@ -1821,7 +1822,7 @@ export class ExecutionService implements OnModuleDestroy {
         for (const key of ['suites', 'projects', 'specs']) {
           const children = obj[key];
           if (Array.isArray(children)) {
-            children.forEach((child) => visit(child, currentFile));
+            children.forEach((child) => visit(child, testId));
           }
         }
       };
@@ -1932,12 +1933,12 @@ export class ExecutionService implements OnModuleDestroy {
             (failed?.errors as unknown[] | undefined)?.[0]) as
             { message?: unknown } | undefined;
           // Drop the file name (the first suite): it is the generated spec file, not the user's test name.
-          const title = clean(path.slice(1).join(' › ') || path.join(' › '));
+          const title =
+            clean(path.slice(1).join(' › ') || path.join(' › ')) ||
+            'Unnamed test';
           const message = clean(error?.message);
-          if (title) {
-            found.push(message ? `${title}: ${message}` : title);
-            break; // one entry per spec, even when it failed in several projects
-          }
+          found.push(message ? `${title}: ${message}` : title);
+          break; // one entry per spec, even when it failed in several projects
         }
         for (const key of ['suites', 'specs'] as const) {
           for (const child of (Array.isArray(obj[key])

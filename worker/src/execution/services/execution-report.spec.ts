@@ -584,6 +584,27 @@ describe('ExecutionService per-test statuses for job runs', () => {
 
   const read = () => service['readJobTestStatuses'](directory, [A, B]);
 
+  it('stays fast when a script writes a very long file name', async () => {
+    const report = {
+      suites: [
+        {
+          file: `${'a/'.repeat(500_000)}001-${A}.spec.ts`,
+          specs: Array.from({ length: 200 }, () => ({
+            tests: [test('a', ['passed'])],
+          })),
+        },
+      ],
+    };
+    const start = performance.now();
+    const found = await service['readJobTestStatuses'](
+      directory,
+      [A, B],
+      Promise.resolve(report as never),
+    );
+    expect(Object.keys(found)).toEqual([A]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it('maps each spec file back to its test, so only the failing test is failed', async () => {
     writeResults(directory, {
       suites: [
@@ -670,6 +691,27 @@ describe('ExecutionService per-test retries for job runs', () => {
   });
 
   const read = () => service['readJobTestRetries'](directory, [A, B]);
+
+  it('stays fast when a script writes a very long file name', async () => {
+    const report = {
+      suites: [
+        {
+          file: `${'a/'.repeat(500_000)}001-${A}.spec.ts`,
+          specs: Array.from({ length: 200 }, () => ({
+            tests: [test('a', ['passed'])],
+          })),
+        },
+      ],
+    };
+    const start = performance.now();
+    const found = await service['readJobTestRetries'](
+      directory,
+      [A, B],
+      Promise.resolve(report as never),
+    );
+    expect(Object.keys(found)).toEqual([A]);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
 
   it('flags a test that passed after a retry and counts retries per test', async () => {
     writeResults(directory, {
