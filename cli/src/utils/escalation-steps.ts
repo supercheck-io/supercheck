@@ -14,5 +14,5 @@ export const stepLinks = (definition: Record<string, unknown>) => stepsOf(defini
 export const withStepTargets = (definition: Record<string, unknown>, resolve: (type: 'onCallSchedule' | 'notificationProvider', ref: string) => string): Step[] =>
   stepsOf(definition).map((step) => {
     const type = targetOf(step)
-    return type ? { ...step, targetId: resolve(type, step.targetId).toLowerCase() } : step
+    return type ? { ...step, targetId: resolve(type, step.targetId) } : step
   })

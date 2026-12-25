@@ -207,7 +207,7 @@ export function managedState(client: ApiClient, context: ProjectContext, configP
           return { ...item, definition: { ...item.definition, tests: item.definition.tests.map((ref) => lookup('test', String(ref)) ?? ref) } }
         }
         if (item.type === 'escalationPolicy') {
-          return { ...item, definition: { ...item.definition, steps: withStepTargets(item.definition, (type, ref) => lookup(type, ref) ?? ref) } }
+          return { ...item, definition: { ...item.definition, steps: withStepTargets(item.definition, (type, ref) => lookup(type, ref)?.toLowerCase() ?? ref) } }
         }
         const config = item.definition.config
         if (item.type === 'monitor' && item.definition.type === 'synthetic_test' && config && typeof config === 'object' && 'testId' in config && typeof config.testId === 'string') {

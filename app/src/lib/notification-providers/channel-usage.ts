@@ -8,7 +8,7 @@ export type ChannelUsage = { monitors: number; jobs: number; policy: boolean; on
 
 /** What sends to each channel: live monitors and jobs, whether the project's incident policy uses it (directly or for escalation), and whether an on-call policy pages it. */
 export async function loadChannelUsage(projectId: string, providerIds: string[]): Promise<Map<string, ChannelUsage>> {
-  const usage = new Map(providerIds.map((id) => [id, { monitors: 0, jobs: 0, policy: false }]));
+  const usage = new Map<string, ChannelUsage>(providerIds.map((id) => [id, { monitors: 0, jobs: 0, policy: false }]));
   if (providerIds.length === 0) return usage;
   const monitorCounts = await db
     .select({ id: monitorNotificationSettings.notificationProviderId, n: count() })
