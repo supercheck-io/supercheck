@@ -1,5 +1,4 @@
 import type { ExpoConfig } from "expo/config";
-import { withInfoPlist, type ConfigPlugin } from "expo/config-plugins";
 
 import { version } from "./package.json";
 
@@ -9,15 +8,6 @@ const fonts = Object.entries(FONTS).map(([fontFamily, style]) => ({ fontFamily, 
 
 /** Apple grants this entitlement per account. A build that asks for it without the grant cannot be signed. */
 const criticalAlerts = process.env.CRITICAL_ALERTS === "1";
-
-/** expo-task-manager asks for background fetch. Only Android uses a task here, and Apple turns down modes an app does not use. */
-const withoutBackgroundFetch: ConfigPlugin = (config) =>
-  withInfoPlist(config, (plist) => {
-    const modes = (plist.modResults.UIBackgroundModes ?? []).filter((mode) => mode !== "fetch");
-    if (modes.length > 0) plist.modResults.UIBackgroundModes = modes;
-    else delete plist.modResults.UIBackgroundModes;
-    return plist;
-  });
 
 const config: ExpoConfig = {
   name: "Supercheck",
@@ -78,4 +68,4 @@ const config: ExpoConfig = {
   },
 };
 
-export default withoutBackgroundFetch(config);
+export default config;

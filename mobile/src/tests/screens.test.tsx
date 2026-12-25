@@ -35,7 +35,6 @@ jest.mock("expo-notifications", () => ({
 }));
 jest.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: jest.fn() }) }));
 jest.mock("expo-local-authentication", () => ({ isEnrolledAsync: async () => false, hasHardwareAsync: async () => false, supportedAuthenticationTypesAsync: async () => [] }));
-jest.mock("expo-task-manager", () => ({ defineTask: jest.fn() }));
 jest.mock("@/lib/notification-actions", () => ({ ACKNOWLEDGE: "acknowledge" }));
 jest.mock("expo-haptics", () => ({ notificationAsync: async () => undefined, NotificationFeedbackType: { Success: "success" } }));
 

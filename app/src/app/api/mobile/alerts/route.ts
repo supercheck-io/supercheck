@@ -8,7 +8,7 @@ import { db } from "@/utils/db";
 
 const LIMIT = 100;
 
-/** The person's alerts of the last 7 days, newest first, from every project they can still open. */
+/** The person's alerts, newest first (the sweep removes them after 7 days), from every project they can still open. */
 export async function GET() {
   try {
     const current = await requireMobileDevice();

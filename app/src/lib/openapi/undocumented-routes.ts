@@ -106,7 +106,7 @@ export const UNDOCUMENTED_ROUTES: readonly UndocumentedRoutes[] = [
     ],
   },
   {
-    reason: "Used by the mobile app and its sign-in, not with a CLI token",
+    reason: "Made for the mobile app's own screens and sign-in, so they can change with the app",
     routes: [
       "/api/mobile/alerts",
       "/api/mobile/auth/authorize",

@@ -33,7 +33,7 @@ npm run bundle   # what CI builds: the JavaScript for both systems
 | `src/lib/api.ts` | The only place that calls the server |
 | `src/lib/queries.ts` | What each screen loads and changes, and how often it refreshes |
 | `src/lib/notifications.ts` | Permission, Android channels, and registering the phone |
-| `src/lib/notification-actions.ts` | **Acknowledge** on a notification, also when the app is closed |
+| `src/lib/notification-actions.ts` | **Acknowledge** on an iPhone notification. Android has no button: it would work on a locked phone |
 
 - **Sign-in** happens in the system browser on the server's own page, so every sign-in method and two-factor works. The app gets a one-time code, protected with PKCE, and swaps it for a session of its own. The session is kept in the keychain or keystore, never in a backup, and can be ended from the web under **Notifications**, **My phones**.
 - **The server decides.** Screens hide what a role may not do, but every request is checked again on the server.

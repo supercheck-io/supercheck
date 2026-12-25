@@ -48,6 +48,9 @@ async function post<T>(path: "send" | "getReceipts", body: unknown): Promise<T> 
   return result.data;
 }
 
+/** The request with this message failed after an earlier one was accepted. */
+export const UNREACHABLE = "Unreachable";
+
 type RawResult = { status: "ok" | "error"; id?: string; details?: { error?: string } };
 
 const failure = (raw: RawResult | undefined) => {
@@ -59,7 +62,15 @@ export async function sendPushMessages(messages: PushMessage[]): Promise<PushTic
   const tickets: PushTicket[] = [];
   for (let at = 0; at < messages.length; at += MESSAGES_PER_REQUEST) {
     const batch = messages.slice(at, at + MESSAGES_PER_REQUEST);
-    const results = await post<RawResult[]>("send", batch);
+    let results: RawResult[];
+    try {
+      results = await post<RawResult[]>("send", batch);
+    } catch (error) {
+      if (!tickets.length) throw error;
+      // Earlier requests were accepted: the caller must hear that, or a retry rings those phones again.
+      tickets.push(...messages.slice(at).map(() => ({ ok: false as const, code: UNREACHABLE, gone: false })));
+      break;
+    }
     tickets.push(...batch.map((_, i) => (results[i]?.status === "ok" && results[i].id ? { ok: true as const, id: results[i].id } : failure(results[i]))));
   }
   return tickets;

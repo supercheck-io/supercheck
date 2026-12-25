@@ -56,6 +56,19 @@ it("creates every channel the server names, because Android hides an alert for a
   expect(alarm).toMatch(/^[a-z][a-z0-9_]*\.wav$/);
 });
 
+it.each([["android", 0], ["ios", 1]] as const)("offers Acknowledge on a notification only where the phone is unlocked first (%s)", async (os, times) => {
+  // The setup runs once per start of the app, so each system needs a fresh copy.
+  let run = Promise.resolve();
+  let category!: jest.Mock;
+  jest.isolateModules(() => {
+    jest.replaceProperty(jest.requireActual<typeof import("react-native")>("react-native").Platform, "OS", os);
+    category = jest.requireMock("expo-notifications").setNotificationCategoryAsync;
+    run = jest.requireActual<typeof import("@/lib/notifications")>("@/lib/notifications").prepareNotifications();
+  });
+  await run;
+  expect(category).toHaveBeenCalledTimes(times);
+});
+
 it("tells the server that an Android phone can wake its owner only once both loud channels may", async () => {
   allow("urgent");
   await registerDevice();

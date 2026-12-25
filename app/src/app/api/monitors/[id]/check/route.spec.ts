@@ -52,6 +52,15 @@ it("does not run a second check a moment later", async () => {
   expect(mockQueue.add).not.toHaveBeenCalled();
 });
 
+it("still counts the 30 seconds when the clock passes a half minute", async () => {
+  jest.useFakeTimers({ now: 30_100 });
+  mockQueue.getJob.mockImplementation(async (id: string) => (id.endsWith("-0") ? { timestamp: 29_900 } : undefined));
+  expect((await check()).status).toBe(429);
+  jest.setSystemTime(59_950);
+  expect((await check()).status).toBe(202);
+  jest.useRealTimers();
+});
+
 it.each([
   ["another site's request", 403, () => {}, { Origin: "https://evil.example" }, ID],
   ["a viewer", 403, () => mockCan.mockReturnValue(false), {}, ID],

@@ -4,8 +4,9 @@ import { LoginForm } from "./login-form";
 jest.mock("./social-auth-buttons", () => ({ SocialAuthButtons: () => null }));
 jest.mock("./turnstile-captcha", () => ({ TurnstileCaptcha: () => null }));
 jest.mock("@/hooks/use-captcha", () => ({ useCaptcha: () => ({ captchaToken: null, captchaError: null, captchaRef: { current: null }, handleCaptchaSuccess: jest.fn(), handleCaptchaError: jest.fn(), handleCaptchaExpire: jest.fn() }) }));
+const mockSocial = { github: true, apple: false };
 jest.mock("@/hooks/use-app-config", () => ({
-  useAppConfig: () => ({ isFetched: true, error: null, isGithubEnabled: true, isGoogleEnabled: true, isSelfHosted: false, isSignupEnabled: true, isCloudHosted: true, isLoading: false, hasSocialAuth: true }),
+  useAppConfig: () => ({ isFetched: true, error: null, isGithubEnabled: mockSocial.github, isGoogleEnabled: true, isAppleEnabled: mockSocial.apple, isSelfHosted: false, isSignupEnabled: true, isCloudHosted: true, isLoading: false, hasSocialAuth: true }),
 }));
 
 const base = { onSubmit: jest.fn(), isLoading: false, error: null, inviteData: null, inviteToken: null };
@@ -15,6 +16,18 @@ describe("LoginForm on Cloud", () => {
     render(<LoginForm {...base} startTrial />);
     expect(screen.getByText("Start your free trial")).toBeInTheDocument();
     expect(screen.getByText(/30 days free, no card required/)).toBeInTheDocument();
+  });
+
+  it.each([
+    [true, false, "GitHub or Google"],
+    [true, true, "GitHub, Google or Apple"],
+    [false, true, "Google or Apple"],
+    [false, false, "Google"],
+  ])("names only the ways to sign in that are on (GitHub %s, Apple %s)", (github, apple, names) => {
+    Object.assign(mockSocial, { github, apple });
+    render(<LoginForm {...base} startTrial />);
+    Object.assign(mockSocial, { github: true, apple: false });
+    expect(screen.getByText(new RegExp(`Continue with ${names} to create`))).toBeInTheDocument();
   });
 
   it("keeps the sign-in wording otherwise", () => {

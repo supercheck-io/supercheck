@@ -91,7 +91,8 @@ export function LoginForm({
     error: configError,
   } = useAppConfig();
   const hasSocialAuth = isGithubEnabled || isGoogleEnabled || isAppleEnabled;
-  const socialNames = isAppleEnabled ? "GitHub, Google or Apple" : "GitHub or Google";
+  const socialNames =
+    [isGithubEnabled && "GitHub", isGoogleEnabled && "Google", isAppleEnabled && "Apple"].filter(Boolean).join(", ").replace(/, (\w+)$/, " or $1") || "GitHub or Google";
   const shouldShowSocialAuth = (hasSocialAuth || !isFetched || !!configError);
   const shouldShowLegalFooter = isFetched && !configError && isCloudHosted;
 

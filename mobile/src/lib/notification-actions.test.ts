@@ -9,7 +9,6 @@ jest.mock("expo-notifications", () => ({
   dismissNotificationAsync: jest.fn(async () => undefined),
   scheduleNotificationAsync: jest.fn(async () => "id"),
 }));
-jest.mock("expo-task-manager", () => ({ defineTask: jest.fn() }));
 jest.mock("@/lib/api", () => ({ ...jest.requireActual("@/lib/api"), api: jest.fn() }));
 
 const apiMock = api as unknown as jest.Mock;

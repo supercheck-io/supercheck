@@ -52,9 +52,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { monitorSchedulerQueue } = await getQueues();
     // One job id per time slot, so two people pressing at once start one check. The scheduler reads the monitor
     // again when it runs, so a change or pause made in between still counts.
-    const slot = Math.floor(Date.now() / (COOLDOWN_SECONDS * 1000));
+    const now = Date.now();
+    const slot = Math.floor(now / (COOLDOWN_SECONDS * 1000));
     const jobId = `check-now-${monitor.id}-${slot}`;
-    if (await monitorSchedulerQueue.getJob(jobId)) {
+    const previous = await monitorSchedulerQueue.getJob(`check-now-${monitor.id}-${slot - 1}`);
+    if ((previous && now - previous.timestamp < COOLDOWN_SECONDS * 1000) || (await monitorSchedulerQueue.getJob(jobId))) {
       return NextResponse.json({ error: "This monitor was checked a moment ago. Try again shortly." }, { status: 429, headers: { "Retry-After": String(COOLDOWN_SECONDS) } });
     }
     await monitorSchedulerQueue.add(

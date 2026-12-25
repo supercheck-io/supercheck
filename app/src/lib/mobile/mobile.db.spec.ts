@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import path from "node:path";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { eq } from "drizzle-orm";
+import { eq, gt } from "drizzle-orm";
 import * as schema from "@/db/schema";
 
 let mockDatabase: ReturnType<typeof drizzle<typeof schema>>;
@@ -175,6 +175,33 @@ describe("sign-in", () => {
     await mockDatabase.update(schema.user).set({ banned: true }).where(eq(schema.user.id, owner));
     expect(await exchange(bannedCode)).toBeNull();
   });
+
+  it("does not leave a phone signed in when every session is ended at the same moment", async () => {
+    const code = await createMobileCode({ sessionId: (await addSession(owner)).id, codeChallenge });
+    const waiting = async (count: number) => {
+      for (let i = 0; i < 100; i++) {
+        const [{ n }] = await client`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (n >= count) return;
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      throw new Error("nothing waited");
+    };
+    let signIn!: Promise<unknown>;
+    let signOut!: Promise<unknown>;
+    // Holding the person's row stops the sign-in after it checked the browser's session and before it adds its own.
+    await client.begin(async (tx) => {
+      await tx`SELECT 1 FROM "user" WHERE id = ${owner} FOR UPDATE`;
+      signIn = exchange(code);
+      await waiting(1);
+      signOut = mockDatabase.update(schema.session).set({ expiresAt: new Date(0) }).where(eq(schema.session.userId, owner)).execute();
+      await waiting(2);
+    });
+    await signOut;
+    expect(await signIn).toBeNull();
+    const live = await mockDatabase.select().from(schema.session).where(gt(schema.session.expiresAt, new Date()));
+    expect(live).toEqual([]);
+    expect(await mockDatabase.select().from(schema.mobileDevices)).toEqual([]);
+  });
 });
 
 describe("devices", () => {
@@ -248,6 +275,16 @@ describe("incident alerts", () => {
     await expect(deliverIncidentPush(event)).rejects.toThrow("offline");
     expect(await deliverIncidentPush(event)).toHaveLength(1);
     expect(await mockDatabase.select().from(schema.mobileAlerts)).toHaveLength(1);
+  });
+
+  it("tries again only for the people the push service was not told about", async () => {
+    await addPhone(owner);
+    await addPhone(viewer);
+    const event = push((await addIncident()).id, "created");
+    mockSend.mockResolvedValueOnce([{ ok: true, id: "first" }, { ok: false, code: "Unreachable", gone: false }]);
+    await expect(deliverIncidentPush(event)).rejects.toThrow("not reached");
+    expect(await deliverIncidentPush(event)).toHaveLength(1);
+    expect(sentTo()[2].to).toBe(sentTo()[1].to);
   });
 
   it("does not reach a phone that was signed out, expired, or whose person was removed", async () => {
@@ -325,6 +362,12 @@ describe("incident alerts", () => {
     expect(sentTo().slice(1).map((message) => message.to)).toEqual([other.device.pushToken]);
     await deliverIncidentPush(push(incident.id, "unacknowledged"), new Date(Date.now() + 5 * 60_000));
     expect(sentTo().slice(2).map((message) => message.to).sort()).toEqual([paged.device.pushToken, other.device.pushToken].sort());
+  });
+
+  it("calls a test alert a test, also on a phone that hides details", async () => {
+    const { device } = await addPhone(owner, { hideDetails: true });
+    await sendTestPush({ ...device, pushToken: device.pushToken! });
+    expect(sentTo()[0]).toMatchObject({ title: "Test alert" });
   });
 
   it("forgets a dead token, but not one the phone registered since", async () => {

@@ -19,6 +19,14 @@ it("sends 100 messages per request and keeps the tickets in order", async () => 
   expect(tickets[120]).toEqual({ ok: false, code: "DeviceNotRegistered", gone: true });
 });
 
+it("keeps the tickets it has when a later request fails, so nobody already reached is alerted again", async () => {
+  fetchMock.mockResolvedValueOnce(reply({ data: Array.from({ length: 100 }, (_, n) => ({ status: "ok", id: `t${n}` })) }));
+  fetchMock.mockRejectedValueOnce(new Error("offline"));
+  const tickets = await sendPushMessages(Array.from({ length: 150 }, (_, n) => message(n)));
+  expect(tickets[99]).toEqual({ ok: true, id: "t99" });
+  expect(tickets.slice(100)).toEqual(Array(50).fill({ ok: false, code: "Unreachable", gone: false }));
+});
+
 it("signs requests only when an access token is set", async () => {
   fetchMock.mockResolvedValue(reply({ data: [{ status: "ok", id: "1" }] }));
   await sendPushMessages([message(1)]);

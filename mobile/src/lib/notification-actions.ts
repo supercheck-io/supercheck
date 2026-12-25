@@ -1,5 +1,4 @@
 import * as Notifications from "expo-notifications";
-import * as TaskManager from "expo-task-manager";
 import { Platform } from "react-native";
 
 import { api, ApiError } from "@/lib/api";
@@ -7,7 +6,6 @@ import { queryClient } from "@/lib/query-client";
 import { getSession } from "@/lib/session";
 
 export const ACKNOWLEDGE = "acknowledge";
-const ACTION_TASK = "supercheck-notification-action";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type PushTarget = { kind: "incident" | "job" | "monitor"; targetId: string; projectId: string };
@@ -32,7 +30,6 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
   if (response.actionIdentifier !== ACKNOWLEDGE) return;
   const { identifier, content } = response.notification.request;
   const target = pushTarget(content.data);
-  // Android can report one tap both to the task and to the listener.
   if (target?.kind !== "incident" || handled.has(identifier)) return;
   handled.add(identifier);
   try {
@@ -48,20 +45,14 @@ export async function acknowledgeFromNotification(response: ActionResponse): Pro
         body: `${error instanceof ApiError ? error.message : "This phone has no connection."} Open the incident and try again.`,
         data: content.data ?? {},
         sound: "default",
-        ...(Platform.OS === "ios" ? { categoryIdentifier: "incident" } : {}),
+        categoryIdentifier: "incident",
       },
-      trigger: Platform.OS === "android" ? { channelId: "alerts" } : null,
+      trigger: null,
     });
   }
 }
 
-if (Platform.OS !== "web") {
+// The only system with the button; see prepareNotifications.
+if (Platform.OS === "ios") {
   Notifications.addNotificationResponseReceivedListener((response) => void acknowledgeFromNotification(response));
-}
-if (Platform.OS === "android") {
-  // Android runs a task, not the listener, when the app is not open.
-  TaskManager.defineTask<Notifications.NotificationTaskPayload>(ACTION_TASK, async ({ data }) => {
-    if (data && "actionIdentifier" in data) await acknowledgeFromNotification(data as ActionResponse);
-  });
-  void Notifications.registerTaskAsync(ACTION_TASK).catch(() => undefined);
 }

@@ -64,9 +64,11 @@ export function prepareNotifications(): Promise<void> {
         Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
       ]);
     }
+    // Only iOS asks to unlock the phone before the button works. On Android anyone holding a locked phone could tell the
+    // team that the incident is in hand, so there a tap opens the incident, which needs the phone unlocked.
+    if (Platform.OS !== "ios") return;
     await Notifications.setNotificationCategoryAsync(
       "incident",
-      // Unlocking first: anyone holding the phone could otherwise tell the team that the incident is in hand.
       [{ identifier: ACKNOWLEDGE, buttonTitle: "Acknowledge", options: { opensAppToForeground: false, isAuthenticationRequired: true } }],
       // iOS shows this on a lock screen that hides previews.
       { previewPlaceholder: "An incident needs a look" },

@@ -3,7 +3,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { member, mobileAlerts, mobileDevices, projects, session, sreIncidents, user } from "@/db/schema";
 import { isIncidentPagingSuppressed } from "@/lib/maintenance/predicate";
 import { alertLine, buildPushMessage, deviceWants, isUrgent, type AlertContent, type AlertDevice } from "@/lib/mobile/push-copy";
-import { getPushReceipts, pushTokenHash, sendPushMessages } from "@/lib/mobile/push-client";
+import { getPushReceipts, pushTokenHash, sendPushMessages, UNREACHABLE } from "@/lib/mobile/push-client";
 import { checkPermissionWithContext, resolveProjectPermissionContext } from "@/lib/rbac/middleware";
 import { db } from "@/utils/db";
 
@@ -105,6 +105,8 @@ export async function deliverAlert(alert: AlertContent, dedupeKey: string, recip
   }
   await forgetTokens(gone);
   if (failures.size) console.warn("Some mobile alerts were refused by the push service:", [...failures].join(", "));
+  // The queue tries again, and skips the people already recorded above.
+  if (failures.has(UNREACHABLE)) throw new Error("Some phones were not reached");
   return sent;
 }
 
@@ -253,7 +255,7 @@ export async function sendSignOutWarnings(phones: { device: AlertDevice & { push
 /** A test alert to one phone, sent as an urgent one so the person hears what an outage sounds like. */
 export async function sendTestPush(device: AlertDevice & { pushToken: string }, now = new Date()): Promise<SentTicket | "gone" | "failed"> {
   const message = buildPushMessage(
-    device,
+    { ...device, hideDetails: false },
     { kind: "incident", event: "test", projectId: "", targetId: "", title: "Test alert", body: "This is how Supercheck reaches you when something breaks.", severity: "sev1" },
     now,
   );

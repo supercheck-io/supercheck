@@ -75,8 +75,8 @@ export async function exchangeMobileCode(input: {
   const expected = Buffer.from(codeChallenge);
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
 
-  return db.transaction(async (tx) => {
-    // Locked, so a sign-out or password reset running now either removes it first or waits and then finds the phone.
+  const signedIn = await db.transaction(async (tx) => {
+    // Locked, so a sign-out or password reset running now either ends it first or waits for this to finish.
     const [approver] = await tx
       .select({
         userId: session.userId,
@@ -122,8 +122,15 @@ export async function exchangeMobileCode(input: {
         lastSeenAt: now,
       })
       .returning({ id: mobileDevices.id });
-    return { userId: approver.userId, deviceId: device.id, token, expiresAt };
+    return { sessionId: created.id, userId: approver.userId, deviceId: device.id, token, expiresAt };
   });
+  if (!signedIn) return null;
+  // One that waited does not see the phone's new session. This lock is granted after it, so ask once more.
+  const [stillApproved] = await db.select({ id: session.id }).from(session).where(and(eq(session.id, sessionId), gt(session.expiresAt, now))).for("update").limit(1);
+  const { sessionId: phoneSessionId, ...result } = signedIn;
+  if (stillApproved) return result;
+  await db.delete(session).where(eq(session.id, phoneSessionId));
+  return null;
 }
 
 /** The signed cookie value Better Auth reads: `<token>.<HMAC-SHA256>`, percent-encoded. */
