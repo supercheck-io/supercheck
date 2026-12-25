@@ -508,10 +508,10 @@ export interface TrialReminderDelivery {
   recipients: string[];
 }
 
-/** Sends one reminder; resolves false only if it should be tried again. */
+/** Sends one reminder. Not `done` means try again on the next run; `serverFailed` means every other email would fail too. */
 export type DeliverTrialReminder = (
   delivery: TrialReminderDelivery,
-) => Promise<boolean>;
+) => Promise<{ done: boolean; serverFailed?: boolean }>;
 
 export interface TrialReminderResult {
   welcome: number;
@@ -588,8 +588,10 @@ function reminderCondition(kind: TrialNotificationKind, now: Date) {
       isNull(executionEntitlements.browserFullNotifiedAt),
     );
   }
+  // Seven days: an address that always refuses mail is not tried for ever.
   return and(
     lte(ends, now),
+    gt(ends, new Date(now.getTime() - 7 * DAY_MS)),
     isNotNull(executionEntitlements.lifecycleEndedAt),
     isNull(executionEntitlements.endedNotifiedAt),
   );
@@ -640,7 +642,8 @@ async function markSentAfterDelivery(mark: () => PromiseLike<unknown>, organizat
  * Emails the organization owners when the trial starts, on day 3, in its last
  * three days, and after it ends. Each reminder is sent at most once, only to verified
  * owners, and never to an organization that has since subscribed. A reminder
- * that could not be delivered is retried on the next run.
+ * that could not be delivered is retried on the next run, and a failing mail
+ * server ends the run.
  */
 export async function sendTrialReminders(options: {
   deliver: DeliverTrialReminder;
@@ -671,7 +674,7 @@ export async function sendTrialReminders(options: {
       )
       // Not marked as sent: the deletion can still be cancelled.
       .where(and(reminderCondition(kind, now), notInPendingOrganization(executionEntitlements.organizationId)))
-      // Soonest to close first. Ended has no window, so newest first keeps addresses that always fail at the back.
+      // Soonest to close first. Ended runs newest first, which keeps addresses that always fail at the back.
       .orderBy(kind === "ended" ? desc(executionEntitlements.expiresAt) : asc(executionEntitlements.expiresAt))
       .limit(REMINDER_BATCH_SIZE);
 
@@ -714,7 +717,7 @@ export async function sendTrialReminders(options: {
           await markSent(entry.organizationId);
           continue;
         }
-        const delivered = await options.deliver({
+        const { done, serverFailed } = await options.deliver({
           kind,
           organizationId: entry.organizationId,
           organizationName: entry.name,
@@ -728,9 +731,12 @@ export async function sendTrialReminders(options: {
           isEmpty: entry.isEmpty,
           recipients,
         });
-        if (!delivered) continue;
-        await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
-        result[kind] += 1;
+        if (done) {
+          await markSentAfterDelivery(() => markSent(entry.organizationId), entry.organizationId, kind);
+          result[kind] += 1;
+        }
+        // Going on could mark a whole batch as sent when the server drops every connection late.
+        if (serverFailed) return result;
       } catch (error) {
         // One account's failure must not hold up everyone else's emails.
         console.error(`Trial ${kind} reminder for org ${entry.organizationId} failed:`, error instanceof Error ? error.name : "unknown error");

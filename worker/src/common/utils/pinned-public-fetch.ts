@@ -9,13 +9,12 @@ import {
   isMetadataOrLinkLocalAddress,
   isPrivateOrReservedAddress,
 } from './url-validator';
+import { isSelfHostedEnvironment } from '../runtime-mode';
 
 const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 
 function allowsDevelopmentPrivateNetworks() {
-  const selfHosted =
-    process.env.SELF_HOSTED === 'true' || process.env.SELF_HOSTED === '1';
-  return process.env.NODE_ENV === 'development' && selfHosted;
+  return process.env.NODE_ENV === 'development' && isSelfHostedEnvironment();
 }
 
 /** Rejects when the signal aborts so a slow DNS answer cannot outlive the caller's timeout. */

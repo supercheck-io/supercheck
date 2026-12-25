@@ -105,7 +105,7 @@ k6 does not support `readFile()`. Use `open(getFile('KEY'))` in the init context
 Execution output masks secrets. Do not log them on purpose: masking cannot recognise a secret that a script reverses, splits up or encodes in another way.
 
 <Callout type="warn">
-Masking does not cover traces, screenshots, videos, or text files over 20 MB. If a test types a secret into a page, it can appear in those artifacts. Do not type secrets into pages whose reports you share.
+Masking does not cover traces, screenshots, videos, files over 20 MB, or attachments of other types, such as `.log`, `.csv` and `.har`. If a test types a secret into a page, it can appear in those artifacts. Do not type secrets into pages whose reports you share.
 </Callout>
 
 <Accordions>

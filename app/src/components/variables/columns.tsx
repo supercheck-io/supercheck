@@ -253,7 +253,7 @@ const typeBadgeKey = (type: unknown) =>
 export const columns: ColumnDef<Variable>[] = [
   {
     accessorKey: "key",
-    meta: { label: "Name", fill: true },
+    meta: { label: "Name", fill: true, fillMinClass: "min-w-44" },
     header: ({ column }) => (
       <DataTableColumnHeader column={column} title="Name" />
     ),

@@ -450,7 +450,6 @@ export async function POST(request: NextRequest) {
         expiresAt: newInvitation.expiresAt,
         inviteLink: inviteUrl,
         emailSent: emailResult.success,
-        emailError: emailResult.success ? undefined : emailResult.error,
       },
     });
   } catch (error) {

@@ -407,7 +407,7 @@ During a window:
 - Checks keep running and results are stored, marked as maintenance. The monitors list shows a **Maintenance** badge next to the real status.
 - No alerts are sent and no incidents open. Incidents declared by a person still page.
 - Uptime on monitor pages, the dashboard and status pages leaves those checks out.
-- Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that recovers during the window recovers without a notification.
+- Failures do not count toward the alert threshold. A monitor still down after the window alerts once it fails its threshold again. A monitor that fails and recovers during the window sends nothing. One that alerted before the window and recovers in it is reported as recovered when the window ends.
 
 **End now** stops the active occurrence at once (a recurring window moves to its next one). **Extend** adds time. **Cancel** stops a scheduled window or the rest of a series. **Delete** removes a window that is not active.
 
@@ -461,7 +461,7 @@ Also available through `supercheck maintenance`, `/api/maintenance-windows` and 
 Some checks are skipped and never counted as down:
 
 - A monitor's locations cannot run checks right now. If one location cannot run its check, the others are judged. If leaving it out would change the monitor's status, the status stays as it is and no alert is sent, for at most three check intervals or 15 minutes, whichever is longer. A failure that another location saw still counts in the uptime.
-- A scheduled check waited in a busy queue for more than three times the interval (at least 3 minutes) and a newer result exists.
+- A scheduled check started late by more than three times the interval (at least 3 minutes) and a newer result exists.
 
 Skipped checks record no result, downtime or alert.
 

@@ -314,6 +314,7 @@ export function SreIncidentDetailView({
               <IncidentTimeline
                 incidentId={incident.id}
                 canUpdate={permissions.canUpdate && open}
+                live={open || investigation?.status === "running"}
                 statusPagePosts={statusPagePosts}
               />
             </TabsContent>

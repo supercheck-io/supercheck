@@ -637,7 +637,8 @@ export function ReportViewer({
           !isReportLoading &&
           !iframeError &&
           !hideFullscreenButton && (
-            <div className="absolute top-2 right-2 z-10">
+            // Never over the report: the k6 view has a header row for it, a Playwright report fills its own first row.
+            <div className={isK6Report ? "absolute top-3 right-3 z-10" : "flex shrink-0 justify-end px-2 pt-2"}>
               <Button
                 aria-label="Open report in full screen"
                 size="sm"
@@ -655,7 +656,7 @@ export function ReportViewer({
             key={iframeSrc}
             src={iframeSrc}
             className={`${iframeClassName} ${isReportLoading ? "opacity-0 pointer-events-none" : "opacity-100"
-              } ${isValidationError ? "h-4/5 flex-grow" : "h-full"} ${!isK6Report ? "bg-card" : ""}`}
+              } ${isValidationError ? "h-4/5 flex-grow" : "min-h-0 flex-1"} ${!isK6Report ? "bg-card" : ""}`}
             sandbox="allow-same-origin allow-scripts allow-forms allow-downloads"
             style={{
               visibility: isReportLoading ? "hidden" : "visible",

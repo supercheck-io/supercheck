@@ -324,21 +324,6 @@ export class AISecurityService {
     try {
       const parsedUrl = new URL(url);
 
-      // Only allow HTTP(S) in production, also allow http for development
-      const isProduction = process.env.NODE_ENV === "production";
-      if (isProduction && parsedUrl.protocol !== "https:") {
-        // Allow http only for localhost in production (for internal services)
-        if (
-          parsedUrl.protocol === "http:" &&
-          (parsedUrl.hostname === "localhost" ||
-            parsedUrl.hostname === "127.0.0.1")
-        ) {
-          // Allow localhost HTTP in production for internal services
-        } else {
-          return false;
-        }
-      }
-
       if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
         return false;
       }
@@ -346,7 +331,7 @@ export class AISecurityService {
       // Build set of trusted hostnames for exact matching
       const trustedHosts = new Set<string>(["localhost", "127.0.0.1"]);
 
-      // Add the configured S3 endpoint host
+      // Add the configured S3 endpoint host. A self-hosted one is often plain http inside the network.
       const s3Endpoint = process.env.S3_ENDPOINT;
       if (s3Endpoint) {
         try {
@@ -360,6 +345,11 @@ export class AISecurityService {
       // Check for exact hostname match first
       if (trustedHosts.has(parsedUrl.hostname)) {
         return true;
+      }
+
+      // Any other host is reached over the internet, so production needs https.
+      if (process.env.NODE_ENV === "production" && parsedUrl.protocol !== "https:") {
+        return false;
       }
 
       // Check for valid S3 subdomain patterns using strict regex
@@ -518,34 +508,30 @@ export class AuthService {
     _request: Request,
     _testId: string,
   ): Promise<UserSession> {
-    try {
-      // Use the existing auth pattern from the app
-      const { requireAuth } = await import("@/lib/rbac/middleware");
-      const { getActiveOrganization } = await import("@/lib/session");
+    // Use the existing auth pattern from the app
+    const { requireAuth } = await import("@/lib/rbac/middleware");
+    const { getActiveOrganization } = await import("@/lib/session");
 
-      // Validate authentication using Better Auth session
-      const authResult = await requireAuth();
+    // Validate authentication using Better Auth session
+    const authResult = await requireAuth();
 
-      // Get user's active organization
-      const activeOrg = await getActiveOrganization();
+    // Get user's active organization
+    const activeOrg = await getActiveOrganization();
 
-      // Log access attempt for security auditing (in production)
-      if (process.env.NODE_ENV === "production") {
-        console.log(`User ${authResult.user.id} accessing test ${_testId}`);
-      }
-
-      return {
-        user: {
-          id: authResult.user.id,
-          email: authResult.user.email || "",
-          organizationId: activeOrg?.id,
-        },
-        tier: (activeOrg as unknown as Record<string, unknown> | undefined)
-          ?.tier as string | undefined,
-      };
-    } catch {
-      throw new Error("Authentication required");
+    // Log access attempt for security auditing (in production)
+    if (process.env.NODE_ENV === "production") {
+      console.log(`User ${authResult.user.id} accessing test ${_testId}`);
     }
+
+    return {
+      user: {
+        id: authResult.user.id,
+        email: authResult.user.email || "",
+        organizationId: activeOrg?.id,
+      },
+      tier: (activeOrg as unknown as Record<string, unknown> | undefined)
+        ?.tier as string | undefined,
+    };
   }
 
   /**

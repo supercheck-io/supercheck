@@ -53,7 +53,6 @@ export class PlaygroundPage extends BasePage {
   readonly templatesButton: Locator;
 
   /** Theme toggle button */
-  readonly themeToggle: Locator;
 
   /** Test type selector */
   readonly testTypeSelector: Locator;
@@ -118,10 +117,6 @@ export class PlaygroundPage extends BasePage {
     this.templatesButton = page
       .locator('[data-testid="templates-button"]')
       .or(page.locator('button:has-text("Templates")'));
-
-    this.themeToggle = page
-      .locator('[data-testid="theme-toggle"]')
-      .or(page.locator('button[aria-label="Toggle theme"]'));
 
     this.testTypeSelector = page
       .locator('[data-testid="test-type-selector"]')

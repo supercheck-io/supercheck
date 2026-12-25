@@ -43,6 +43,21 @@ export function resolveFileMimeType(file: { name: string; type: string }): strin
   return null;
 }
 
+/**
+ * The parts of a file variable upload. Null when the body is not a form, a part has the wrong kind (a file sent as
+ * text), or a text holds NUL, which Postgres cannot store.
+ */
+export async function readVariableForm(request: Request) {
+  const form = await request.formData().catch(() => null);
+  if (!form) return null;
+  const key = form.get("key");
+  const description = form.get("description");
+  const file = form.get("file");
+  if (key instanceof File || description instanceof File || typeof file === "string") return null;
+  if (description?.includes("\u0000") || file?.name.includes("\u0000")) return null;
+  return { key, description, file };
+}
+
 export const keySchema = z
   .string()
   .min(4, "Variable name must be at least 4 characters")

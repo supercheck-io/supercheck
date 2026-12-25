@@ -259,6 +259,8 @@ export async function collectNativeEvidence(input: {
   // After a manual reopen the linked alerts belong to the earlier outage, so the reopen time is the anchor.
   const alertIsCurrent = primaryAlert && (!incident.reopenedAt || primaryAlert.firedAt.getTime() >= startedAt.getTime() - DEFAULT_LOOKBACK_MINUTES * 60_000);
   const window = resolveWindow(alertIsCurrent ? primaryAlert.firedAt : null, startedAt);
+  // The linked alert can be from before the reopen: the window must still reach the reopened outage.
+  if (incident.reopenedAt) window.until = new Date(Math.max(window.until.getTime(), startedAt.getTime() + DEFAULT_FORWARD_BUFFER_MINUTES * 60_000));
   const evidence: NativeEvidenceCandidate[] = [];
   const monitorIds = Array.from(
     new Set(linkedAlerts.flatMap((alert) => alert.sourceType === "monitor" && alert.sourceId ? [alert.sourceId] : []))

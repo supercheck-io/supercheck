@@ -54,7 +54,7 @@ beforeEach(() => {
 
 describe("guards", () => {
   it("401 anonymous and bearer, 404 bad or unknown target", async () => {
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await POST(req(both), params)).status).toBe(401);
     expect((await POST(req(both, { authorization: "Bearer t" }), params)).status).toBe(401);
     expect((await POST(req(both), { params: Promise.resolve({ id: "x" }) })).status).toBe(404);

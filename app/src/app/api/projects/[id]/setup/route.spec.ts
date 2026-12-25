@@ -238,7 +238,7 @@ describe("PUT /api/projects/[id]/setup", () => {
   it("404 cross-org, 401 anonymous or bearer, 429 limited", async () => {
     (resolveProjectPermissionContext as jest.Mock).mockResolvedValueOnce(null);
     expect((await PUT(req("PUT", {}), params())).status).toBe(404);
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await PUT(req("PUT", {}), params())).status).toBe(401);
     expect((await PUT(req("PUT", {}, { Authorization: "Bearer t" }), params())).status).toBe(401);
     (checkSetupWriteRateLimit as jest.Mock).mockResolvedValueOnce({ allowed: false, remaining: 0, resetTime: Date.now() + 1000 });

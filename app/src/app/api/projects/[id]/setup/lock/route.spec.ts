@@ -69,7 +69,7 @@ describe.each([
     expect((await handler(req(method), { params: Promise.resolve({ id: "x" }) })).status).toBe(404);
   });
   it("401 anonymous and bearer", async () => {
-    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("x"));
+    (requireAuth as jest.Mock).mockRejectedValueOnce(new Error("Authentication required"));
     expect((await handler(req(method), params)).status).toBe(401);
     expect((await handler(req(method, { authorization: "Bearer t" }), params)).status).toBe(401);
   });

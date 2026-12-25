@@ -695,7 +695,8 @@ export function validTimeZone(zone: string | null | undefined): string {
   try {
     const name = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone;
     knownZones ??= new Set(Intl.supportedValuesOf("timeZone"));
-    return knownZones.has(name) ? name : "UTC";
+    // The fixed-offset zones are valid browser zones that the list leaves out.
+    return knownZones.has(name) || /^Etc\/GMT[+-]\d{1,2}$/.test(name) ? name : "UTC";
   } catch {
     return "UTC";
   }

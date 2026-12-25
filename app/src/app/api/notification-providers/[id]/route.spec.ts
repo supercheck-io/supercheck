@@ -61,3 +61,28 @@ it("returns 400 with the merge's message when stored headers would follow the ch
   expect((await response.json()).error).toMatch(/Enter the webhook headers again/);
   expect(mockUpdate).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["a rename", { name: "New name" }],
+  ["a full save", { name: "Hook", type: "webhook", config: { name: "Hook", url: "https://a.example.com/x" } }],
+])("answers 404 when the channel is deleted during %s", async (_name, body) => {
+  const { mergeNotificationProviderConfig } = jest.requireMock("@/lib/notification-providers/crypto");
+  const config = { name: "Hook", url: "https://a.example.com/x" };
+  mergeNotificationProviderConfig.mockReturnValue(config);
+  mockAudit.mockClear();
+  mockSelect.mockReturnValue({ from: jest.fn().mockReturnThis(), where: jest.fn().mockResolvedValue([{ id, name: "Hook", type: "webhook", createdByUserId: id, config }]) });
+  mockUpdate.mockReturnValue({ set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), returning: jest.fn(async () => []) });
+  const response = await PUT(new NextRequest(`https://example.com/api/notification-providers/${id}`, { method: "PUT", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+  expect(response.status).toBe(404);
+  expect(await response.json()).toEqual({ error: "Notification provider not found" });
+  expect(mockAudit).not.toHaveBeenCalled();
+});
+
+it("accepts its own answer sent back, with the dates as text", async () => {
+  const config = { name: "Ops", webhookUrl: "https://example.com/x" };
+  mockSelect.mockReturnValue({ from: jest.fn().mockReturnThis(), where: jest.fn().mockResolvedValue([{ id, name: "Ops", type: "discord", createdByUserId: id, config }]) });
+  mockUpdate.mockReturnValue({ set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), returning: jest.fn(async () => [{ id, name: "Ops", type: "discord", config }]) });
+  const body = JSON.stringify({ name: "Ops", type: "discord", createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-02T00:00:00.000Z" });
+  const response = await PUT(new NextRequest(`https://example.com/api/notification-providers/${id}`, { method: "PUT", body }), { params: Promise.resolve({ id }) });
+  expect(response.status).toBe(200);
+});

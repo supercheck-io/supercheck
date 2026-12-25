@@ -19,6 +19,7 @@ describe("GET /api/runs lists job runs only", () => {
   const wheres: SQL[] = [];
   const orderBys: unknown[][] = [];
   const selections: Record<string, unknown>[] = [];
+  const offsets: number[] = [];
   let rows: unknown[] = [];
 
   beforeEach(() => {
@@ -26,6 +27,7 @@ describe("GET /api/runs lists job runs only", () => {
     wheres.length = 0;
     orderBys.length = 0;
     selections.length = 0;
+    offsets.length = 0;
     rows = [];
     jest.mocked(requireAuthContext).mockResolvedValue({
       organizationId: "org-1",
@@ -36,7 +38,7 @@ describe("GET /api/runs lists job runs only", () => {
     jest.mocked(db.select).mockImplementation(((fields: Record<string, unknown>) => {
       if (fields) selections.push(fields);
       const query: Record<string, unknown> = {};
-      for (const method of ["from", "innerJoin", "innerJoinLateral", "offset", "as"]) {
+      for (const method of ["from", "innerJoin", "innerJoinLateral", "as"]) {
         query[method] = jest.fn(() => query);
       }
       query.where = jest.fn((condition: SQL) => {
@@ -48,10 +50,23 @@ describe("GET /api/runs lists job runs only", () => {
         return query;
       });
       query.limit = jest.fn(() => query);
+      query.offset = jest.fn((offset: number) => {
+        offsets.push(offset);
+        return query;
+      });
       query.then = (resolve: (rows: unknown[]) => unknown) =>
         Promise.resolve(rows).then(resolve);
       return query;
     }) as never);
+  });
+
+  it.each([
+    ["page=2", 1000],
+    ["page=3&limit=20", 40],
+    ["", 0],
+  ])("starts ?%s at row %i", async (query, offset) => {
+    expect((await GET(new NextRequest(`http://localhost/api/runs?${query}`))).status).toBe(200);
+    expect(offsets).toEqual([offset]);
   });
 
   // The list query is scoped by its own where plus the lateral job lookup's; the count carries both in one.

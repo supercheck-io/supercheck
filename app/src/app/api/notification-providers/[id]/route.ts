@@ -179,6 +179,9 @@ export async function PUT(
       organizationId,
       projectId: project.id,
       createdByUserId: existingProvider.createdByUserId ?? userId,
+      // GET returns these as text, so a client that sends its copy back must not be refused for them.
+      createdAt: undefined,
+      updatedAt: undefined,
     };
 
     // If config is not provided in the update, preserve the existing config.
@@ -283,6 +286,8 @@ export async function PUT(
           )
         )
         .returning();
+      // Deleted since it was read above.
+      if (!updatedProvider) return NextResponse.json({ error: "Notification provider not found" }, { status: 404 });
 
       const decryptedConfig = decryptNotificationProviderConfig(
         updatedProvider.config,
@@ -331,6 +336,7 @@ export async function PUT(
           )
         )
         .returning();
+      if (!updatedProvider) return NextResponse.json({ error: "Notification provider not found" }, { status: 404 });
 
       let decryptedConfig: PlainNotificationProviderConfig | null = null;
       try {

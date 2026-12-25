@@ -555,8 +555,8 @@ describe("settings that would be ignored or could never work", () => {
       if (selfHosted === undefined) delete process.env.SELF_HOSTED;
       else process.env.SELF_HOSTED = selfHosted;
     });
-    const port = (value: number, storedConfig?: unknown) =>
-      validateMonitorConfiguration({ type: "port_check", target: "example.com", incomingTarget: "example.com", config: { port: value, protocol: "tcp" }, incomingConfig: { port: value, protocol: "tcp" }, storedConfig });
+    const port = (value: number, storedConfig?: unknown, storedType = "port_check") =>
+      validateMonitorConfiguration({ storedType, type: "port_check", target: "example.com", incomingTarget: "example.com", config: { port: value, protocol: "tcp" }, incomingConfig: { port: value, protocol: "tcp" }, storedConfig });
     const url = (target: string, incomingTarget?: string) =>
       validateMonitorConfiguration({ type: "http_request", target, incomingTarget, config: {}, incomingConfig: {} });
 
@@ -569,6 +569,11 @@ describe("settings that would be ignored or could never work", () => {
       expect(url("https://example.com:9100/metrics")).toEqual({ success: true });
       for (const target of ["https://example.com", "https://example.com:8443/6443"]) expect(url(target, target)).toEqual({ success: true });
       expect(port(6442)).toEqual({ success: true });
+      // A port that another type kept without using it starts to count when the monitor becomes a port check.
+      expect(port(6443, { port: 6443 }, "http_request")).toMatchObject({ success: false });
+      expect(url(" https://example.com:9100", " https://example.com:9100")).toMatchObject({ success: false });
+      const ping = { port: 9100 };
+      expect(validateMonitorConfiguration({ type: "ping_host", target: "example.com", incomingTarget: "example.com", config: ping, incomingConfig: ping })).toEqual({ success: true });
     });
 
     it("are accepted on a self-hosted server", () => {

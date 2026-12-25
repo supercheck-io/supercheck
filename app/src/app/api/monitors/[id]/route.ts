@@ -2,7 +2,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { deleteMonitorWithContext } from "@/lib/resource-deletion/monitor";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
 import { isDeepStrictEqual } from "node:util";
-import { executionConfig, MONITOR_CONFLICT_ERROR, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
+import { executionConfig, MONITOR_CONFLICT_ERROR, MonitorTargetChangedError, refuseIfMonitorExists, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
 import { cronFallbackMinutes, trialIntervalMinutes } from "@/lib/heartbeat/schedule";
@@ -60,7 +60,7 @@ import {
   scheduleOutOfSync,
   scheduleFailureResponse,
   syncMonitorProviderRows,
-  syntheticFrequencyError,
+  syntheticFrequencyUpdateError,
   thrownStatusResponse,
   assertAgentMonitorRunnable,
   timeoutFrequencyError,
@@ -269,11 +269,7 @@ export async function PUT(
       if (timeoutError) return NextResponse.json({ error: "Invalid configuration", details: timeoutError }, { status: 400 });
     }
 
-    // Only a change to type or frequency is checked, so legacy sub-5-minute monitors can still be paused or renamed.
-    const syntheticError = (rawData.type !== undefined || rawData.frequencyMinutes !== undefined) && syntheticFrequencyError(
-      rawData.type ?? currentMonitor.type,
-      rawData.frequencyMinutes ?? currentMonitor.frequencyMinutes,
-    );
+    const syntheticError = syntheticFrequencyUpdateError(rawData, currentMonitor);
     if (syntheticError) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticError }, { status: 400 });
     }
@@ -295,6 +291,7 @@ export async function PUT(
       incomingConfig: updateData.config,
       // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
       incomingTarget: updateData.target === currentMonitor.target ? undefined : updateData.target,
+      storedType: currentMonitor.type,
       storedConfig: currentMonitor.config,
       storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });
@@ -447,6 +444,9 @@ export async function PUT(
     // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
     const guardTarget = writeDependsOnStoredState(currentMonitor, { type: updateData.type, target: updateData.target, config: updateData.config });
 
+    // A partial alertConfig was merged onto the row read above, so a change saved since would be undone.
+    const expectedVersion = expected.data === undefined && isObject(rawData.alertConfig) ? currentMonitor.updatedAt?.toISOString() ?? null : expected.data;
+
     let updatedMonitor;
     try {
       const mcpDropped = updatePayload.config ? [] : workerKeysDroppedByWrite(currentMonitor, { target: updatePayload.target });
@@ -473,15 +473,15 @@ export async function PUT(
               eq(monitors.projectId, authCtx.project.id),
               eq(monitors.organizationId, authCtx.organizationId),
               liveMonitor(),
-              unchangedSince(monitors.updatedAt, expected.data),
+              unchangedSince(monitors.updatedAt, expectedVersion),
               ...(guardTarget ? [secretStateUnchanged(monitors, { target: currentMonitor.target, config: currentMonitor.config })] : []),
             ),
           )
           .returning();
 
         if (!updated) {
-          if (expected.data !== undefined) throw new MonitorTargetChangedError(MONITOR_CONFLICT_ERROR);
-          if (guardTarget) throw new MonitorTargetChangedError();
+          if (expectedVersion !== undefined) await refuseIfMonitorExists(tx, id, MONITOR_CONFLICT_ERROR);
+          if (guardTarget) await refuseIfMonitorExists(tx, id);
           return null;
         }
 
@@ -703,11 +703,7 @@ export async function PATCH(
     // Same name and target handling as create; credentials in config are never rewritten.
     sanitizeMonitorFields(rawData);
 
-    // Only a change to type or frequency is checked, so legacy sub-5-minute monitors can still be paused or renamed.
-    const syntheticError = (rawData.type !== undefined || rawData.frequencyMinutes !== undefined) && syntheticFrequencyError(
-      rawData.type ?? currentMonitor.type,
-      rawData.frequencyMinutes ?? currentMonitor.frequencyMinutes,
-    );
+    const syntheticError = syntheticFrequencyUpdateError(rawData, currentMonitor);
     if (syntheticError) {
       return NextResponse.json({ error: "Invalid frequency", details: syntheticError }, { status: 400 });
     }
@@ -773,6 +769,7 @@ export async function PATCH(
       incomingConfig: rawData.config,
       // A saved target sent back unchanged is not checked again, so a legacy one does not block an unrelated edit.
       incomingTarget: updatePayload.target === currentMonitor.target ? undefined : updatePayload.target,
+      storedType: currentMonitor.type,
       storedConfig: currentMonitor.config,
       storedTarget: currentMonitor.type === "website" ? currentMonitor.target : undefined,
     });
@@ -874,6 +871,10 @@ export async function PATCH(
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
           ...(writeDependsOnStoredState(currentMonitor, { type: updatePayload.type, target: updatePayload.target, config: updatePayload.config })
             ? { expectSecretState: { target: currentMonitor.target, config: currentMonitor.config } }
+            : {}),
+          // Both were merged onto the row read above, so a change saved since would be undone.
+          ...(rawData.config !== undefined || rawData.alertConfig !== undefined
+            ? { expectedUpdatedAt: currentMonitor.updatedAt?.toISOString() ?? null }
             : {}),
         },
       );

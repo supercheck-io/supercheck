@@ -140,10 +140,7 @@ export async function POST(request: NextRequest) {
     logger.error({ err: safeErrorFields(error) }, "Failed to invalidate sessions");
     
     return NextResponse.json(
-      { 
-        error: "Failed to invalidate sessions",
-        message: error instanceof Error ? error.message : "Unknown error",
-      },
+      { error: "Failed to invalidate sessions" },
       { status: 500 }
     );
   }

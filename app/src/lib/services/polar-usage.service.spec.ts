@@ -95,6 +95,7 @@ jest.mock("./usage-notification.service", () => ({
 import { db, postgresClient } from "@/utils/db";
 
 import { ingestTimeoutMs, polarUsageService } from "./polar-usage.service";
+import { billingSettingsService } from "./billing-settings.service";
 import { usageNotificationService } from "./usage-notification.service";
 import { organization } from "@/db/schema";
 
@@ -243,6 +244,22 @@ describe("PolarUsageService retry idempotency", () => {
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
     expect(spending).toMatchObject({ currentSpendingCents: 7000, isAtLimit: true });
+  });
+
+  it.each([
+    ["blocks at the cap", 7000, {}, true],
+    ["allows one cent below the cap", 6999, {}, false],
+    ["allows at the cap with the hard stop off", 7000, { hardStop: false }, false],
+    ["allows any spending with the cap off", 7000, { enabled: false }, false],
+  ])("%s", async (_name, totalOverageCostCents, cap, blocked) => {
+    const usage = jest.spyOn(polarUsageService, "getUsageMetrics").mockResolvedValue({ totalOverageCostCents } as never);
+    const limit = jest.spyOn(billingSettingsService, "getEffectiveSpendingLimit").mockResolvedValue({
+      source: "custom", enabled: true, limitCents: 7000, hardStop: true, planDefaultCents: null, ...cap,
+    });
+    const decision = await polarUsageService.shouldBlockUsage("org-1");
+    usage.mockRestore();
+    limit.mockRestore();
+    expect(decision.blocked).toBe(blocked);
   });
 
   it("applies the plan default cap when the owner has not set one", async () => {

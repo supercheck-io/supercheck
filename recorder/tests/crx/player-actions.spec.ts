@@ -15,6 +15,7 @@
  */
 
 import { dumpLogHeaders, expect, test } from './crxRecorderTest';
+import { editCode, getCode } from './utils';
 
 test('should play all supported actions except setInputFiles', async ({ context, page, recorderPage, baseURL, mockPaths, recordAction, attachRecorder }) => {
   await mockPaths({
@@ -140,4 +141,31 @@ test('should fail while playing setInputFiles', async ({ page, recorderPage, bas
     expect(recorderPage.locator('.source-line-error-widget')).toHaveText('player does not support setInputFiles yet'),
     expect(recorderPage.locator('.call-log-message.error')).toHaveText('player does not support setInputFiles yet'),
   ]);
+});
+
+test('should answer dialogs as the edited test does', async ({ page, recorderPage, baseURL, recordAction, mockPaths }) => {
+  await mockPaths({
+    'root.html': `<button onclick="this.textContent = confirm('Delete?') ? 'Deleted' : 'Kept'">Delete</button>
+      <button onclick="this.textContent = prompt('Name?') ?? 'No name'">Rename</button>
+      <button onclick="this.textContent = confirm('Leave?') ? 'Left' : 'Stayed'">Leave</button>`,
+  });
+  await recordAction(() => page.goto(`${baseURL}/root.html`));
+  for (const name of ['Delete', 'Rename', 'Leave'])
+    await recordAction(() => page.getByRole('button', { name }).click());
+  await expect(page.getByRole('button')).toHaveText(['Kept', 'No name', 'Stayed']);
+
+  const [confirmed, prompted] = [`dialog.accept()`, `dialog.accept('Ada')`];
+  await editCode(recorderPage, (await getCode(recorderPage)).replace('dialog.dismiss()', confirmed).replace('dialog.dismiss()', prompted));
+  await recorderPage.getByTitle('Record', { exact: true }).click();
+  await recorderPage.getByTitle('Resume (F8)').click();
+
+  await expect(page.getByRole('button')).toHaveText(['Deleted', 'Ada', 'Stayed']);
+
+  // The first of two handlers answers, and one that computes its answer stops Resume.
+  await editCode(recorderPage, (await getCode(recorderPage))
+      .replace(`  page.once('dialog'`, `  page.once('dialog', dialog => dialog.dismiss());\n  page.once('dialog'`)
+      .replace(prompted, `dialog.accept(dialog.message() + '!')`));
+  await recorderPage.getByTitle('Resume (F8)').click();
+  await expect(recorderPage.locator('.source-line-error-widget')).toContainText('Resume cannot run this dialog handler');
+  await expect(page.getByRole('button')).toHaveText(['Kept', 'Rename', 'Leave']);
 });

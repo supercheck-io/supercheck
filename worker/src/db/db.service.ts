@@ -4,6 +4,7 @@ import { liveMonitor } from '../db/deletion-visibility';
 import * as schema from './schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { DB_PROVIDER_TOKEN } from './db.constants';
+import { retryWhileDatabaseIsAway } from '../execution/services/db-retry';
 
 @Injectable()
 export class DbService {
@@ -37,6 +38,7 @@ export class DbService {
   /**
    * The test a synthetic monitor runs, only while both belong to the same project: its script runs with that
    * project's variables and secrets, and the monitor's project sees the result.
+   * A failed read throws: null means the test is gone, which the monitor would record as an error.
    */
   async getTestById(
     testId: string,
@@ -49,8 +51,8 @@ export class DbService {
     organizationId: string | null;
     projectId: string | null;
   } | null> {
-    try {
-      const [test] = await this.db
+    const [test] = await retryWhileDatabaseIsAway(() =>
+      this.db
         .select({
           id: schema.tests.id,
           title: schema.tests.title,
@@ -70,19 +72,14 @@ export class DbService {
           ),
         )
         .where(eq(schema.tests.id, testId))
-        .limit(1);
-      return test || null;
-    } catch (error) {
-      this.logger.error(
-        `Failed to get test ${testId}: ${(error as Error).message}`,
-      );
-      return null;
-    }
+        .limit(1),
+    );
+    return test || null;
   }
 
   /**
    * Gets all variables for a project
-   * Used for resolving variables in synthetic monitor execution
+   * A failed read throws: an empty list would run the test without its variables and secrets.
    * @param projectId The project ID
    * @returns Array of project variable records
    */
@@ -99,8 +96,8 @@ export class DbService {
       storagePath: string | null;
     }[]
   > {
-    try {
-      const variables = await this.db.query.projectVariables.findMany({
+    return retryWhileDatabaseIsAway(() =>
+      this.db.query.projectVariables.findMany({
         where: eq(schema.projectVariables.projectId, projectId),
         columns: {
           key: true,
@@ -113,13 +110,7 @@ export class DbService {
           mimeType: true,
           storagePath: true,
         },
-      });
-      return variables;
-    } catch (error) {
-      this.logger.error(
-        `Failed to get project variables for ${projectId}: ${(error as Error).message}`,
-      );
-      return [];
-    }
+      }),
+    );
   }
 }

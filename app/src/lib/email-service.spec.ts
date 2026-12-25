@@ -171,6 +171,10 @@ describe("EmailService", () => {
     ["Message failed: 451 try later", { code: "EMESSAGE", responseCode: 451 }, undefined],
     ["Message size larger than allowed 1000", { code: "EMESSAGE" }, undefined],
     ["Invalid login", { code: "EAUTH" }, undefined],
+    ["self-signed certificate; if the root CA is installed locally, try running Node.js with --use-system-ca", { code: "ESOCKET" }, undefined],
+    ["Hostname/IP does not match certificate's altnames: Host: smtp.test. is not in the cert's altnames", { code: "ESOCKET" }, undefined],
+    ["C0A1:error:0A00010B:SSL routines:tls_validate_record_header:wrong version number", { code: "ESOCKET" }, undefined],
+    ["Client network socket disconnected before secure TLS connection was established", { code: "ESOCKET" }, undefined],
   ])("says whether a failed send may have gone out (%s)", async (message, fields, maybeDelivered) => {
     mockedCreateTransport.mockReturnValue({ sendMail: jest.fn().mockRejectedValue(Object.assign(new Error(message), fields)) });
     const result = await service.sendEmailToMultiple({ recipients: ["a@test.com"], subject: "S", text: "T", html: "H" });
@@ -200,7 +204,30 @@ describe("EmailService", () => {
         "second@test.com": "Connection timeout",
       },
       skippedAddresses: [],
+      serverFailed: true,
     });
+  });
+});
+
+describe("a failed send", () => {
+  it("names neither the mail server nor the rejected address", async () => {
+    process.env.SMTP_HOST = "smtp.mail-host.com";
+    process.env.SMTP_FROM_EMAIL = "alerts@example.com";
+    const failing = { sendMail: jest.fn().mockRejectedValue(new Error("getaddrinfo ENOTFOUND smtp.mail-host.com for a@x.io")) };
+    (nodemailer.createTransport as jest.Mock).mockReturnValue(failing);
+    const service = EmailService.getInstance();
+    (service as unknown as { transporter?: unknown }).transporter = undefined;
+    const email = { subject: "s", text: "t", html: "h" };
+    const texts = [
+      (await service.sendEmail({ to: "a@x.io", ...email })).error,
+      (await service.sendEmailToMultiple({ recipients: ["a@x.io"], ...email })).errors["a@x.io"],
+    ];
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_FROM_EMAIL;
+    for (const text of texts) {
+      expect(text).toContain("getaddrinfo ENOTFOUND");
+      expect(text).not.toMatch(/mail-host|a@x\.io/);
+    }
   });
 });
 

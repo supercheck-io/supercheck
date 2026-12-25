@@ -233,3 +233,14 @@ describe("when the connection was lost", () => {
     view.unmount();
   });
 });
+
+it("refreshes run lists when a job run starts, even one started elsewhere", () => {
+  const client = new QueryClient();
+  const invalidate = jest.spyOn(client, "invalidateQueries");
+  render(<QueryClientProvider client={client}><JobProvider><span /></JobProvider></QueryClientProvider>);
+  send({ runId: "r-9", jobId: "j-9", status: "running", hasJobId: true });
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
+  invalidate.mockClear();
+  send({ runId: "r-10", jobId: "t-1", status: "running", hasJobId: false });
+  expect(invalidate).not.toHaveBeenCalledWith({ queryKey: RUNS_QUERY_KEY });
+});

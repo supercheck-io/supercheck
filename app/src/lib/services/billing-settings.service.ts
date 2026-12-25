@@ -182,8 +182,17 @@ class BillingSettingsService {
       if (enabled && (cents === null || cents <= 0)) {
         throw new BillingSettingsValidationError("A positive monthly spending limit is required when spending limits are enabled");
       }
+      // Older app versions stored spending alerts without their cap (-1 to -3), which would mute a changed cap.
+      const sent = current.notificationsSentThisPeriod ?? [];
+      const kept = sent.filter((key) => key < -3 || key > -1);
+      const oldCap = kept.length < sent.length
+        ? (await this.getEffectiveSpendingLimit(organizationId, tx)).limitCents : undefined;
       const [updated] = await tx.update(billingSettings).set(updateData)
         .where(eq(billingSettings.organizationId, organizationId)).returning();
+      if (oldCap !== undefined && oldCap !== (await this.getEffectiveSpendingLimit(organizationId, tx)).limitCents) {
+        await tx.update(billingSettings).set({ notificationsSentThisPeriod: kept })
+          .where(eq(billingSettings.organizationId, organizationId));
+      }
       return this.formatSettings(updated);
     });
   }
@@ -289,6 +298,7 @@ class BillingSettingsService {
     threshold: NotificationThreshold,
     resource?: NotificationResource,
     periodStart?: Date | null,
+    capCents?: number,
   ): Promise<void> {
     await db.transaction(async (tx) => {
       // Rollover holds this same lock. An email sent for the old period must
@@ -305,7 +315,7 @@ class BillingSettingsService {
       // Positive keys identify quota/resource thresholds; negative keys identify
       // spending alerts. The lock also prevents concurrent keys being lost.
       const sentThisPeriod: number[] = settings.notificationsSentThisPeriod ?? [];
-      const thresholdNum = this.getNotificationSentKey(threshold, resource);
+      const thresholdNum = this.getNotificationSentKey(threshold, resource, capCents);
       if (!sentThisPeriod.includes(thresholdNum)) sentThisPeriod.push(thresholdNum);
       await tx.update(billingSettings).set({
         notificationsSentThisPeriod: sentThisPeriod,
@@ -323,6 +333,7 @@ class BillingSettingsService {
     organizationId: string,
     threshold: NotificationThreshold,
     resource?: NotificationResource,
+    capCents?: number,
   ): Promise<boolean> {
     const settings = await db.query.billingSettings.findFirst({
       where: eq(billingSettings.organizationId, organizationId),
@@ -334,17 +345,20 @@ class BillingSettingsService {
 
     // notificationsSentThisPeriod is now a jsonb array of numbers
     const sentThisPeriod: number[] = settings.notificationsSentThisPeriod;
-    const thresholdNum = this.getNotificationSentKey(threshold, resource);
-    return sentThisPeriod.includes(thresholdNum);
+    // The key without the cap was stored by older app versions, so an alert they sent is not repeated.
+    return sentThisPeriod.includes(this.getNotificationSentKey(threshold, resource, capCents)) ||
+      sentThisPeriod.includes(this.getNotificationSentKey(threshold, resource));
   }
 
   private getNotificationSentKey(
     threshold: NotificationThreshold,
     resource?: NotificationResource,
+    capCents = 0,
   ): number {
-    if (threshold === "spending_warning") return -1;
-    if (threshold === "spending_limit") return -2;
-    if (threshold === "spending_90") return -3;
+    // Spending alerts are remembered per cap, so a raised cap (or a new plan's cap) alerts again.
+    if (threshold === "spending_warning") return -(capCents * 10 + 1);
+    if (threshold === "spending_limit") return -(capCents * 10 + 2);
+    if (threshold === "spending_90") return -(capCents * 10 + 3);
 
     const thresholdNum = parseInt(threshold, 10);
     if (resource === "k6") return 1000 + thresholdNum;

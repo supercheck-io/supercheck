@@ -18,6 +18,7 @@ import {
   validateAIConfiguration,
 } from "@/lib/ai/ai-provider";
 import { requireProjectContext } from "@/lib/project-context";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import { createLogger } from "@/lib/logger/index";
 import { checkPermissionWithContext, getImpersonationState } from "@/lib/rbac/middleware";
 import { recordSreTokenUsage, sreDailyTokenLimitResponse } from "@/lib/sre/sre-daily-token-limit";
@@ -679,6 +680,8 @@ export async function POST(request: NextRequest) {
     prepareStep: ({ stepNumber }) =>
       stepNumber === budget.maxSteps - 1 ? { toolChoice: "none" as const } : undefined,
     maxOutputTokens: budget.maxOutputTokens,
+    // The SDK's default prints the raw error, which holds the whole chat.
+    onError: ({ error }) => logger.error({ conversationId: activeConversationId, error: safeErrorFields(error) }, "Copilot model call failed"),
     onStepFinish: (event) => recordSreTokenUsage(context.organizationId, event.usage),
     // Stop the model when the client disconnects, not only on the time budget.
     abortSignal: AbortSignal.any([

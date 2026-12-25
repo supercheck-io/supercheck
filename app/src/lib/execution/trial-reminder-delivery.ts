@@ -26,10 +26,7 @@ function trialCtaUrl(kind: TrialNotificationKind, isEmpty: boolean): string | un
   return undefined;
 }
 
-/**
- * Renders and sends one trial reminder to the organization owners. Resolves
- * false only when a send failed and reached nobody, so it is retried later.
- */
+/** Renders and sends one trial reminder to the organization owners. Not done only when a send failed and reached nobody. */
 export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
   const email = await renderTrialNotificationEmail({
     organizationName: delivery.organizationName,
@@ -53,5 +50,8 @@ export const deliverTrialReminder: DeliverTrialReminder = async (delivery) => {
   });
   // Skipped (undeliverable) addresses are not failures: retrying them forever would hold up real ones. Neither is a
   // send that may have gone out: a server that drops every connection late would get the same email each run.
-  return result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true;
+  return {
+    done: result.sentCount > 0 || result.failedAddresses.length === 0 || result.maybeDelivered === true,
+    serverFailed: result.serverFailed === true,
+  };
 };

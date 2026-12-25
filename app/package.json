@@ -39,6 +39,7 @@
     "build:webpack": "next build --webpack",
     "start": "next start",
     "lint": "eslint . --max-warnings 0",
+    "typecheck": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit",
     "test": "jest",
     "test:db": "jest -c jest.db.config.js",
     "sync:sre-providers": "node scripts/sync-sre-providers.mjs",

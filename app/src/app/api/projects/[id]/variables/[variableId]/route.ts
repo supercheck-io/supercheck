@@ -6,7 +6,7 @@ import { projectVariables } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { resolveProjectPermissionContext, checkPermissionWithContext } from "@/lib/rbac/middleware";
 import { requireUserAuthContext, isAuthError, authErrorStatus } from "@/lib/auth-context";
-import { updateVariableSchema, keySchema, MAX_FILE_SIZE, ALLOWED_FILE_MIME_TYPES, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
+import { updateVariableSchema, keySchema, MAX_FILE_SIZE, ALLOWED_FILE_MIME_TYPES, readVariableForm, resolveFileMimeType, variableValidationDetails, type VariableType } from "@/lib/validations/variable";
 import { logAuditEvent } from "@/lib/audit-logger";
 import { encryptValue } from "@/lib/encryption";
 import { getS3Client } from "@/lib/s3-proxy";
@@ -289,6 +289,7 @@ export async function PUT(
           )
         )
         .returning();
+        if (!row) return null; // Deleted since it was read above.
 
         await logAuditEvent({
         userId,
@@ -307,6 +308,7 @@ export async function PUT(
       }, tx, { strict: true });
         return row;
       });
+      if (!updatedVariable) return NextResponse.json({ error: "Variable not found" }, { status: 404 });
 
       // Return the variable without encrypted data
       const responseVariable = {
@@ -498,10 +500,9 @@ async function handleFileVariableUpdate(
     );
   }
 
-  const formData = await request.formData();
-  const key = formData.get("key") as string | null;
-  const description = formData.get("description") as string | null;
-  const file = formData.get("file") as File | null;
+  const form = await readVariableForm(request);
+  if (!form) return NextResponse.json({ error: "Invalid form data" }, { status: 400 });
+  const { key, description, file } = form;
 
   const updateData: Record<string, unknown> = {
     updatedAt: new Date(),
@@ -607,6 +608,7 @@ async function handleFileVariableUpdate(
   delete updateData._oldStoragePath;
 
   let updatedVariable;
+  let updateError: unknown;
   try {
     [updatedVariable] = await db
       .update(projectVariables)
@@ -619,7 +621,10 @@ async function handleFileVariableUpdate(
       )
       .returning();
   } catch (dbError) {
-    // If we uploaded a new file but DB update failed, clean up the new S3 file
+    updateError = dbError;
+  }
+  if (!updatedVariable) {
+    // The update failed, or the variable was deleted since it was read: remove the file uploaded above.
     if (updateData.storagePath && typeof updateData.storagePath === 'string') {
       try {
         const s3 = getS3Client();
@@ -633,7 +638,8 @@ async function handleFileVariableUpdate(
         console.error("Failed to clean up S3 file after DB update failure:", cleanupError);
       }
     }
-    throw dbError;
+    if (updateError) throw updateError;
+    return NextResponse.json({ error: "Variable not found" }, { status: 404 });
   }
 
   await logAuditEvent({

@@ -38,7 +38,7 @@ export function ProjectLocationsDialog({
   projectId,
   projectName,
 }: ProjectLocationsDialogProps) {
-  const { locations: allLocations, isLoading: locationsLoading } = useLocations();
+  const { locations: allLocations, isLoading: locationsLoading, error: locationsError } = useLocations();
   const { invalidateAll } = useLocationInvalidation();
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [restrictionEntries, setRestrictionEntries] = React.useState<
@@ -137,12 +137,17 @@ export function ProjectLocationsDialog({
   };
 
   const handleSave = async () => {
+    // Strip disabled location IDs — only save enabled locations
+    const idsToSave = Array.from(selectedIds).filter((id) =>
+      enabledLocationIds.has(id)
+    );
+    // An empty list means "all locations", which nobody asked for here.
+    if (selectedIds.size > 0 && idsToSave.length === 0) {
+      toast.error("Every selected location is disabled. Select an enabled location, or choose All Locations.");
+      return;
+    }
     setSaving(true);
     try {
-      // Strip disabled location IDs — only save enabled locations
-      const idsToSave = Array.from(selectedIds).filter((id) =>
-        enabledLocationIds.has(id)
-      );
       const result = await setProjectLocationRestrictions(
         projectId,
         idsToSave
@@ -160,6 +165,7 @@ export function ProjectLocationsDialog({
   };
 
   const loading = locationsLoading || (!restrictionsLoaded && !loadError);
+  const loadFailed = loadError || !!locationsError;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -180,10 +186,10 @@ export function ProjectLocationsDialog({
           <div className="flex items-center justify-center py-8">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
-        ) : loadError ? (
+        ) : loadFailed ? (
           <div className="flex flex-col items-center justify-center gap-2 py-8 text-destructive">
             <AlertCircle className="h-5 w-5" />
-            <p className="text-sm">Failed to load restrictions. Close and try again.</p>
+            <p className="text-sm">Failed to load {loadError ? "restrictions" : "locations"}. Close and try again.</p>
           </div>
         ) : (
           <div className="space-y-1 max-h-[320px] overflow-y-auto py-2">
@@ -273,7 +279,7 @@ export function ProjectLocationsDialog({
           >
             Cancel
           </Button>
-          <Button onClick={handleSave} disabled={loading || saving || loadError}>
+          <Button onClick={handleSave} disabled={loading || saving || loadFailed}>
             {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             Save
           </Button>

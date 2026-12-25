@@ -12,6 +12,7 @@ import * as path from 'path';
 import { getContentType } from '../services/execution.service';
 import { writeRunArtifact } from './run-callback';
 import { MEMORY_LIMITS } from '../../common/constants/memory.constants';
+import { isSelfHostedEnvironment } from '../../common/runtime-mode';
 
 // Utility function to safely get error message
 function getErrorMessage(error: unknown): string {
@@ -137,8 +138,9 @@ export class S3Service implements OnModuleInit {
       'S3_OPERATION_TIMEOUT',
       5000,
     );
-    this.isSelfHosted =
-      this.configService.get<string>('SELF_HOSTED')?.toLowerCase() === 'true';
+    this.isSelfHosted = isSelfHostedEnvironment({
+      SELF_HOSTED: this.configService.get<string>('SELF_HOSTED'),
+    });
 
     this.logger.debug(
       `S3 initialized with buckets: playwright=[test=${this.testBucketName}, job=${this.jobBucketName}, monitor=${this.monitorBucketName}], k6=[test=${this.k6TestBucketName}, job=${this.k6JobBucketName}], status=${this.statusBucketName}`,

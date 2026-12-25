@@ -285,10 +285,27 @@ type CollectedOutput = Pick<
 interface ContainerStartEvidence {
   startedAtMs: number | null;
   finishedAtMs: number | null;
-  /** Time the Kubernetes API could not be read. A finished script waits for us meanwhile, so it is not billed. */
-  outageMs?: number;
+  /** From and to of each time the Kubernetes API did not answer. A finished script waits for us meanwhile, so it is not billed. */
+  outages?: Array<[fromMs: number, toMs: number]>;
   /** When a read of the pod last failed. Unlike our commands in its container, the run's own code cannot break that. */
   apiFailedAtMs?: number;
+}
+
+/** Notes when Kubernetes stops answering one kind of call, and when it is back. */
+function trackOutage(evidence: ContainerStartEvidence) {
+  let current: [number, number] | undefined;
+  return {
+    /** Returns when this outage began. */
+    failed(calledAt: number): number {
+      if (!current)
+        (evidence.outages ??= []).push((current = [calledAt, Infinity]));
+      return current[0];
+    },
+    over(): void {
+      if (current) current[1] = Date.now();
+      current = undefined;
+    },
+  };
 }
 
 /** Billable time for a container: zero unless Kubernetes reported it started. */
@@ -350,10 +367,18 @@ export function computeBillableMs(
     return 0;
   }
   const end = evidence.finishedAtMs ?? Date.now();
-  const elapsed = Math.max(
-    0,
-    end - evidence.startedAtMs - (evidence.outageMs ?? 0),
-  );
+  // Only what an outage took out of the container's own run time, and never twice where two overlap.
+  let elapsed = Math.max(0, end - evidence.startedAtMs);
+  let countedTo = evidence.startedAtMs;
+  for (const [from, to] of [...(evidence.outages ?? [])].sort(
+    (a, b) => a[0] - b[0],
+  )) {
+    const start = Math.max(from, countedTo);
+    const stop = Math.min(to, end);
+    if (stop <= start) continue;
+    elapsed -= stop - start;
+    countedTo = stop;
+  }
   // A container cannot outlive its Job's deadline, so never bill past it
   // (guards against clock skew or malformed timestamps).
   return timeoutMs === undefined
@@ -1339,6 +1364,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
                 extractSource,
                 options.extractToHost,
                 workspace,
+                startEvidence,
               );
               artifactsExtracted = true;
               artifactExtractionDurationMs = Date.now() - extractionStartedAt;
@@ -2068,12 +2094,20 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   /** Repeats a call through a short outage of the Kubernetes API. */
   private async retryClusterCall<T>(
     call: (attempt: number) => Promise<T>,
+    run?: { podName: string; evidence: ContainerStartEvidence },
   ): Promise<T> {
     const startedAt = Date.now();
+    const outage = run && trackOutage(run.evidence);
     for (let attempt = 1; ; attempt++) {
+      const calledAt = Date.now();
       try {
-        return await call(attempt);
+        const result = await call(attempt);
+        outage?.over();
+        return result;
       } catch (error) {
+        if (run && (await this.provesOutage(error, run.podName, run.evidence)))
+          outage?.failed(calledAt);
+        else outage?.over();
         if (
           !isTransientClusterError(error) ||
           attempt >= CLUSTER_CALL_ATTEMPTS ||
@@ -2084,6 +2118,26 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         await this.sleep(CLUSTER_CALL_RETRY_MS);
       }
     }
+  }
+
+  /**
+   * Whether a failed command in a run's pod was an outage. A script can stop or break every command in its own
+   * container, but not the reading of its pod.
+   * shortcut: a node whose kubelet is down still has a readable pod, so that wait counts as run time; check the
+   * node's Ready condition when that happens in practice.
+   */
+  private async provesOutage(
+    error: unknown,
+    podName: string,
+    evidence: ContainerStartEvidence,
+  ): Promise<boolean> {
+    if (!isTransientClusterError(error)) return false;
+    const proven = await this.coreApi!.readNamespacedPod({
+      name: podName,
+      namespace: this.executionNamespace,
+    }).then(() => false, isTransientClusterError);
+    if (proven) evidence.apiFailedAtMs = Date.now();
+    return proven;
   }
 
   private buildKubernetesEnv(
@@ -2759,7 +2813,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     // One extra pass after the deadline: a script that finished just before it
     // waits for our exit signal, so only the marker check can see it completed.
     let finalPass = false;
-    let readFailingSince: number | undefined;
+    const readOutage = trackOutage(startEvidence);
+    const signalOutage = trackOutage(startEvidence);
     let markerUnreadable = false;
     for (;;) {
       if (Date.now() >= timeoutAt) {
@@ -2773,17 +2828,14 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
           name: podName,
           namespace: this.executionNamespace,
         });
-        if (readFailingSince !== undefined) {
-          startEvidence.outageMs =
-            (startEvidence.outageMs ?? 0) + Date.now() - readFailingSince;
-          readFailingSince = undefined;
-        }
+        readOutage.over();
       } catch (podError) {
         // The code only: a pod name or another error's text can hold "404" too.
         if ((podError as { code?: unknown })?.code === 404) {
           // Deleted by the cancellation poller, by shutdown, or by the cluster (a failed or
           // drained node). The caller knows which.
           this.logger.warn(`Pod ${podName} no longer exists`);
+          readOutage.over();
           // Charge only what actually ran; a pod deleted while still pending
           // has no start evidence and is billed zero.
           if (startEvidence.startedAtMs !== null) {
@@ -2799,16 +2851,12 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
         startEvidence.apiFailedAtMs = Date.now();
         // The script runs on without the API, and waits for our exit signal when done. Past the deadline too:
         // only a successful read tells a finished script from a timed-out one.
-        if (readFailingSince === undefined)
+        const failingSince = readOutage.failed(readAt);
+        if (failingSince === readAt)
           this.logger.warn(
             `Kubernetes API unavailable while pod ${podName} runs; still waiting: ${getErrorMessage(podError)}`,
           );
-        readFailingSince ??= readAt;
-        if (Date.now() - readFailingSince >= POD_READ_OUTAGE_MS) {
-          // Not billed for the outage.
-          startEvidence.finishedAtMs ??= readFailingSince;
-          throw podError;
-        }
+        if (Date.now() - failingSince >= POD_READ_OUTAGE_MS) throw podError;
         finalPass = false;
         await this.sleep(ContainerExecutorService.OUTCOME_POLL_MEDIUM_MS);
         continue;
@@ -2946,9 +2994,16 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       }
       // The pod waits for this signal, so repeat one that an API restart swallowed.
       if (artifactsCollected && !exitSignalled) {
+        const signalledAt = Date.now();
         exitSignalled = await this.signalExecutionExit(podName, workspace).then(
-          () => true,
-          (error) => {
+          () => {
+            signalOutage.over();
+            return true;
+          },
+          async (error) => {
+            if (await this.provesOutage(error, podName, startEvidence))
+              signalOutage.failed(signalledAt);
+            else signalOutage.over();
             this.logger.debug(
               `Failed to signal execution pod exit for ${podName}: ${getErrorMessage(error)}`,
             );
@@ -3136,6 +3191,7 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
     sourcePath: string,
     destPath: string,
     workspaceRoot: string,
+    evidence?: ContainerStartEvidence,
   ): Promise<void> {
     const cleanSource = sourcePath.replace(/\/\.$/g, '');
     if (!this.isPathWithinBase(cleanSource, workspaceRoot)) {
@@ -3144,8 +3200,9 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const archive = await this.retryClusterCall(() =>
-      this.capturePodTarStream(podName, cleanSource),
+    const archive = await this.retryClusterCall(
+      () => this.capturePodTarStream(podName, cleanSource),
+      evidence && { podName, evidence },
     );
     if (archive.length === 0) {
       this.logger.debug(`No artifacts found at ${cleanSource} in ${podName}`);

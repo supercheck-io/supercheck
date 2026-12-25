@@ -13,9 +13,6 @@ import { SubscriptionAccessDeniedError } from '@/lib/services/subscription-servi
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/** The largest queue of a Cloud plan: the header counts these items, and a run missing here counts as ended. */
-const MAX_QUEUED_ITEMS = 100;
-
 interface ExecutionItem {
   runId: string;
   jobId: string | null;
@@ -245,7 +242,8 @@ export async function GET() {
         const bTime = b.startedAt?.getTime() || 0;
         return bTime - aTime; // Most recent first
       }),
-      queued: queuedItems.slice(0, MAX_QUEUED_ITEMS),
+      // The whole queue (its length is the queued capacity): the header counts these items, and a run missing here counts as ended.
+      queued: queuedItems,
       runningCapacity: capacityLimits.runningCapacity,
       queuedCapacity: capacityLimits.queuedCapacity,
     });

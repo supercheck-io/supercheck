@@ -1507,6 +1507,7 @@ export class K6ExecutionService {
     // k6/encoding import is injected at the top of the script (see bottom of method)
     // so __scB64Decode is available as the native k6 base64 decoder.
     const helperCode = `
+function __scInstallHelpers() {
 const __scEnv = (typeof __ENV !== 'undefined' && __ENV)
   ? __ENV
   : ((typeof process !== 'undefined' && process.env) ? process.env : {});
@@ -1615,16 +1616,17 @@ globalThis.getFile = function getFile(key) {
   }
   return __scTmpDir + '/' + filePath;
 };
+}
 `;
 
     // Inject k6/encoding import for reliable base64 decoding in k6's Sobek runtime.
     // k6 v1.x exposes a non-functional Buffer polyfill that silently breaks
     // Buffer.from(value, 'base64'), so we use k6's native b64decode instead.
-    const k6EncodingImport = `import { b64decode as __scB64Decode } from 'k6/encoding';\n`;
+    const k6EncodingImport = `import { b64decode as __scB64Decode } from 'k6/encoding';`;
 
-    // Always first: imports are hoisted, so the helpers never need to go after the script's own. Looking for
-    // the end of the import block broke scripts whose imports have no semicolons.
-    return `${k6EncodingImport}${helperCode}\n${script}`;
+    // On the script's first line, with the helpers hoisted from below it: errors keep the user's own line numbers, and
+    // the script itself is never searched for its import block.
+    return `${k6EncodingImport} __scInstallHelpers(); ${script}\n${helperCode}`;
   }
 
   /**

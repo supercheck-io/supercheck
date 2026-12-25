@@ -1,6 +1,7 @@
 import { generateText } from "ai";
 import { aiRateLimiter } from "./ai-rate-limiter";
 import { isSelfHosted } from "@/lib/feature-flags";
+import { safeErrorFields } from "@/lib/log-safe-error";
 import {
   getActualModelName,
   getProviderGenerationOptions,
@@ -217,8 +218,7 @@ EXPLANATION:
       };
     } catch (error) {
       console.error(
-        "AI Response parsing failed, raw response:",
-        response.substring(0, 500)
+        `AI response parsing failed (${response.length} characters)`
       );
       throw new Error(
         `Failed to parse AI response: ${
@@ -314,7 +314,7 @@ EXPLANATION:
       };
     } catch (error) {
       const duration = Date.now() - startTime;
-      const errorMessage = error instanceof Error ? error.message : "Unknown error";
+      const errorMessage = safeErrorFields(error).message;
 
       // Log failure metrics for monitoring
       await this.logAIUsage({
@@ -339,32 +339,6 @@ EXPLANATION:
       // Re-throw with sanitized error message
       const sanitizedMessage = errorMessage.replace(/api[_\s]*key/gi, "[REDACTED]");
       throw new Error(`AI_FIX_ERROR: ${sanitizedMessage}`);
-    }
-  }
-
-  // Health check method for monitoring
-  static async healthCheck(): Promise<{
-    status: "healthy" | "unhealthy";
-    details?: string;
-  }> {
-    try {
-      const testPrompt = "Test prompt for health check";
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      await generateText({
-        model: this.getProviderModel(),
-        prompt: testPrompt,
-        abortSignal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-      return { status: "healthy" };
-    } catch (error) {
-      return {
-        status: "unhealthy",
-        details: error instanceof Error ? error.message : "Unknown error",
-      };
     }
   }
 }

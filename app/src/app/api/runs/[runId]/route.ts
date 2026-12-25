@@ -58,6 +58,7 @@ export async function GET(
         testId: sql<string | null>`${runs.metadata}->>'testId'`,
         testType: sql<string | null>`${runs.metadata}->>'testType'`,
         testStatuses: sql<unknown>`${runs.metadata}->'testStatuses'`,
+        testsNotRun: sql<unknown>`${runs.metadata}->'testsNotRun'`,
         // Only the agent summary leaves the row, through the sanitizer.
         agentMetadata: sql<unknown>`${runs.metadata}->'agent'`,
         projectId: runs.projectId,
@@ -92,7 +93,7 @@ export async function GET(
 
     // Get test count for this job
     let testCount = 0;
-    const executed = executedTestCount(run.testStatuses);
+    const executed = executedTestCount(run.testStatuses, run.testsNotRun);
     if (executed !== null) {
       testCount = executed; // what this run executed, not the job's current links
     } else if (run.jobId) {
@@ -106,7 +107,7 @@ export async function GET(
       testCount = 1; // a single-test run has no job to count tests through
     }
 
-    const { agentMetadata, testType, logsS3Url, testStatuses: _testStatuses, ...rest } = run;
+    const { agentMetadata, testType, logsS3Url, testStatuses: _testStatuses, testsNotRun: _testsNotRun, ...rest } = run;
     const response = {
       ...rest,
       errorDetails: publicRunFailureReason(rest.status, rest.errorDetails, runHasReport(rest.reportUrl)),

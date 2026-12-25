@@ -20,6 +20,7 @@ import {
   Loader2,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Mail,
   Webhook,
   Slack,
@@ -307,11 +308,11 @@ export function SubscribeDialog({
       });
 
       if (result.success) {
-        setWebhookVerificationPending(result.requiresVerification === true);
+        const pending = result.requiresVerification === true;
+        setWebhookVerificationPending(pending);
         setIsSuccess(true);
-        toast.success(t.toastWebhookSuccess, {
-          description: t.toastWebhookSuccessDescription,
-        });
+        // Not subscribed until the endpoint answers the challenge; the dialog says so.
+        if (!pending) toast.success(t.toastWebhookSuccess, { description: t.toastWebhookSuccessDescription });
       } else {
         toast.error(t.toastWebhookFailed, {
           description: getFailureDescription(
@@ -426,10 +427,16 @@ export function SubscribeDialog({
 
         {isSuccess ? (
           <div className="py-8 text-center">
-            <CheckCircle2 className="h-14 w-14 text-green-600 mx-auto mb-4" />
-            <h3 className="text-lg font-semibold mb-2">
-              {mode === "email" ? t.toastSubscriptionSuccess : t.subscriptionSuccess}
-            </h3>
+            {mode === "webhook" && webhookVerificationPending ? (
+              <Clock className="h-14 w-14 text-muted-foreground mx-auto mb-4" />
+            ) : (
+              <>
+                <CheckCircle2 className="h-14 w-14 text-green-600 mx-auto mb-4" />
+                <h3 className="text-lg font-semibold mb-2">
+                  {mode === "email" ? t.toastSubscriptionSuccess : t.subscriptionSuccess}
+                </h3>
+              </>
+            )}
             <p className="text-muted-foreground">
               {mode === "email"
                 ? t.checkEmailForVerification

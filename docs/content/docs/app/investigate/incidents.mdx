@@ -190,7 +190,7 @@ Drafts are generated in the dashboard only; the CLI reads and saves sections. Th
 
 When a monitor or job alert fires (alerts enabled, a channel attached, outside a maintenance window), Supercheck opens an incident. This needs no AI and happens even if alert delivery fails. It opens once the alert fires: after the failure threshold you set is reached, and once the check cycle has decided the monitor is down, which can take a short while when several regions run the check.
 
-**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs open incidents from their delivered alerts.
+**Monitors need no channel for incidents.** With **Open an incident when this alerts** on, a monitor opens, updates and resolves incidents without a notification channel. It also works with alerts off if you switch it on (off by default then). Jobs need a notification channel.
 
 API, CLI and config-as-code details:
 
@@ -267,7 +267,7 @@ One **Default policy** per project, edited from **Organization → Projects → 
 - A failed run retries on a later trigger, up to three attempts.
 - A manual run of another type doesn't block it.
 
-Reminders and escalation stop when someone acknowledges or resolves the incident, or lowers its severity (raising it doesn't restart them). A reopen restarts the schedule. They wait during [maintenance windows](/docs/app/monitor#maintenance-windows). An organization sends at most 30 reminders per hour. Escalations have no limit. The timeline records every reminder, escalation and send that fails everywhere. The CLI reads and changes these settings with `supercheck incident policy get` and `supercheck incident policy set`. MCP `get_incident_policy` reads them.
+Reminders and escalation stop when someone acknowledges or resolves the incident, or lowers its severity (raising it doesn't restart them). A reopen restarts the schedule. They wait during [maintenance windows](/docs/app/monitor#maintenance-windows), and while every check behind an alert-opened incident is paused, disabled or deleted. An organization sends at most 30 reminders per hour. Escalations have no limit. The timeline records every reminder, escalation and send that fails everywhere. The CLI reads and changes these settings with `supercheck incident policy get` and `supercheck incident policy set`. MCP `get_incident_policy` reads them.
 
 Channels: email, Slack, Teams, Discord, Telegram and plain webhooks. Paging services (webhooks with a preset or body template) are skipped, since alerts already page them. Messages name the incident, severity and service with a link, never raw evidence, logs, credentials or AI conclusions. Recovery and reopen emails reach each person at most once every 10 minutes.
 

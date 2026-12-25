@@ -25,10 +25,9 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **SSL expiry alerts.** Turning **SSL Check** on while editing a monitor now also turns on its certificate expiry alert, even if you save without opening **Alerts**.
 - **Editing a monitor.** Saving from **Alerts** or **Location Settings** now also saves changes you made in the form, instead of dropping them.
 - **Subscriber notifications.** You can send subscriber notifications from a status page up to 20 times in 10 minutes. Past that you can still post without notifying them. Automatic outage and maintenance notices are not limited.
-- **Self-hosted K3s version.** New self-hosted installs use K3s 1.37 instead of 1.32, which no longer receives security fixes. Existing installs keep their version: `setup-k3s.sh` warns when it is old, and the self-hosted guide has the upgrade steps.
 - **Faster monitor results and dashboard.** The results list on a monitor page and the dashboard stay fast for monitors with a long history.
 - **Faster jobs list.** The jobs list no longer slows down as jobs collect runs.
-- **Job run retention.** Expired job runs are now cleaned up every hour, so workspaces with many runs no longer fall far behind the plan's retention.
+- **Job run retention.** Expired job runs are now cleaned up every hour, so organizations with many runs no longer fall far behind the plan's retention.
 - **Stored response headers.** Each check now stores up to 1,024 characters of response headers. Longer values are cut and end with `[TRUNCATED]`.
 - **Runs during an outage.** On Supercheck Cloud, a test, job, load test or synthetic check that an outage or restart on our side cut off no longer uses your allowance and is not billed.
 - **Evidence briefs during a trial.** Generating an evidence brief needs a paid plan, as the documentation says. During a free trial it was still possible on an incident that already showed a conclusion.
@@ -39,6 +38,30 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 
 ### Fixed
 
+- **Your own line numbers.** Playwright reports and k6 errors now show the lines of the script you wrote. They used to be about 140 lines too high.
+- **Unsaved changes.** The job and monitor edit pages, the post-mortem and the command palette now ask before they drop what you typed. A job run that ends while you edit the job no longer resets the form.
+- **Job setup steps.** Going back from **Alert Settings** keeps the title, schedule and tests. **Select Tests** also keeps tests you ticked before a second search.
+- **Jobs without a description.** You can now edit the schedule, tests and alerts of a job that the CLI or API created without a description.
+- **Publish now in project setup.** The status page is published on the first try. It used to end as **Failed**.
+- **Keyword check.** A new HTTP or website monitor now expects the keyword to be present, as the form suggests. It used to expect it to be absent, so a healthy page was shown as down. Check monitors you created with a keyword.
+- **Runs during a short database problem.** A run now waits and tries again. It could start without its variables, or say its test did not exist.
+- **Heartbeat pings.** During a short problem on our side a ping is now answered within seconds. It could wait until your job gave up.
+- **Execution minutes.** Time a run spends waiting for our infrastructure is no longer counted.
+- **Spending alerts.** After you change a spending cap, its alerts are sent again for the new amount in the same period.
+- **Two incidents for one job.** A job that is already part of an open incident no longer opens a second one when it fails for another reason.
+- **Incidents that stayed open.** An incident you opened from an alert now ends when its last check recovers or is deleted. Reminders pause while every check behind the incident is paused.
+- **Ended maintenance.** Moving the start of a repeating window you ended no longer starts it again, and renaming a window no longer skips a repeat that has just begun.
+- **Cut-off AI answers.** When the AI service fails halfway, the app now says so instead of showing the part it got as finished. A failed **AI Create** can no longer empty the editor.
+- **Duplicate imports.** A script that imports the same name twice now gets that reason. It used to say "Validation service error".
+- **Requirement coverage.** Coverage updates when a linked test or job is deleted or a job's tests change, and a test that never ran no longer counts as passed.
+- **Location limits.** A project limited to one location keeps the limit when that location is switched off. It used to change to all locations.
+- **Run charts.** Daily run counts use your own time zone, as the other charts do.
+- **Failed deliveries.** The notification history now shows why a delivery failed.
+- **Webhook subscriptions.** A webhook that still has to be verified is no longer announced as subscribed.
+- **Status page feed.** An outage that is still going on stays in the RSS feed, however many newer updates there are.
+- **Lists.** Priority sorts by importance and incident age by the time shown. On phones, names are no longer cut to a few letters.
+- **Reports.** The full-screen button no longer covers the report's own controls.
+- **Job runs in lists.** A run appears as soon as its job starts, and long queues show every run's status.
 - **Incident escalation.** Escalations and reminders now go out even if a send is interrupted halfway, so an unacknowledged incident is no longer left without its escalation. On rare occasions the same message can arrive twice. Escalations are also no longer limited to 30 per hour when many incidents open at once.
 - **Repeated incident emails.** When one address of an email channel fails, the other people no longer get the same incident email again.
 - **Deleted projects.** Incidents of a deleted project no longer send reminders or escalations.
@@ -46,11 +69,11 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Far-away targets.** Monitors and webhook alerts no longer fail when a server with both IPv4 and IPv6 addresses takes more than a quarter of a second to accept the connection.
 - **Valid URLs shown as down.** HTTP and website monitors now check addresses that contain `..`, `@`, `data:` or similar in the path or query, or a host such as `localhost.example.com`, instead of always failing them.
 - **False downtime.** A monitor no longer goes down when an older check finishes after a newer one. A late check also no longer changes how many failures or passes in a row are counted for alerts and incidents.
+- **Runs during a short outage.** A run keeps its result and report when Supercheck has a short outage during the run, and a run you cancel at that moment still stops. A passed run is no longer reported as timed out when the connection failed just as it finished.
 - **Unusual run output.** A test that prints a very long number or line, or writes a result file with millions of entries, no longer delays other runs or slows down the app. A result file with millions of entries is refused, and the run fails with a clear message. For k6 the limit is 10 MB or 250,000 entries.
 - **Dashboard with large load tests.** The dashboard now loads in a project with a long k6 run with many virtual users, for example an hour with 600. It failed before.
 - **Very large k6 numbers.** The result of a k6 run is now saved when a count or time in it is over 2 billion. The k6 analytics show such a number as 2,147,483,647, and the report keeps the exact one.
 - **AI Fix.** AI Fix now works from the failures the run recorded and counts each one once. It no longer adds a second summary that could be wrong, and it skips result files over 5 MB. For k6, it now sees failed checks, and it no longer calls a passed threshold failed.
-- **Runs while Kubernetes restarts.** A run keeps its result and report when the cluster API restarts during the run, and a run you cancel at that moment still stops. A passed run is no longer reported as timed out when the connection failed just as it finished.
 - **Monitor status during a Supercheck problem.** When Supercheck itself cannot start a check, the monitor now keeps its status and uptime. It was shown as down before, although your site had not been checked. With several locations, a check that Supercheck skips in one of them no longer causes a false Down or Recovered alert.
 - **Job success alerts.** A job with a custom alert message no longer sends that failure text when it passes.
 - **Prometheus and Tempo connection tests.** Testing a Prometheus connector now works with Grafana Mimir, Thanos and other Prometheus-compatible services. Testing a Tempo connector works behind a gateway that only allows queries.
@@ -67,7 +90,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Status page updates.** Components and automatic incidents follow your monitors sooner when many status pages are in use. Editing a component waits less for the background update.
 - **Stopped Copilot answers.** An answer you stop, or leave by reloading or closing the tab, stays marked as interrupted. It used to look complete after a reload, and Copilot treated it as complete.
 - **Copilot errors.** When the AI service does not answer, or the connection drops partway through an answer, Copilot now says so.
-- **Queue alerts on self-hosted servers.** The queue alert webhook now also tells you when scheduled work is overdue, or when a running worker has not reached Redis for 5 minutes. Both used to be silent.
 - **Changing a recurring maintenance window while it runs.** A new start that would be lost, or that falls before the running window ends, is now refused with a message to end it first. The window used to drop the new date or keep muting alerts after you ended it. Editing a recurring window after you end it no longer starts it again, unless you set its start to now.
 - **Recurring maintenance on status pages.** An upcoming maintenance post that you delete, reschedule or change is no longer posted again, and subscribers are not notified a second time. The next occurrence is posted as usual.
 - **Incident page tabs.** Saving feedback on an investigation no longer puts a tab you had left back in the page address, so a reload opens the tab you were on.
@@ -85,7 +107,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Secrets in Kubernetes evidence.** Pod annotations, which can hold a copy of the pod's configuration, are no longer stored as evidence. Values of variables with a secret-looking name are also hidden when a source lists them as name and value.
 - **Connector credentials that cannot be read.** When a stored credential cannot be decrypted, for example after the encryption key changed, Supercheck now asks you to enter it again. A Private Agent also goes on with its other searches.
 - **PagerDuty connector.** A search for two statuses now returns the incidents in either of them. It used to return nothing.
-- **Upgrades and restarts during a backup.** On a self-hosted server, starting the app while a database backup runs no longer blocks API requests until the backup ends. If an upgrade has to change a table that is in use, it lets other requests through and tries again for up to 5 minutes.
 - **Schedules that never run.** The API, CLI and config-as-code now refuse a job schedule for a day that does not exist, such as 31 April. It used to be accepted, and the job never ran.
 - **Outage duration in recovery alerts.** When a service recovers during a maintenance window, the alert sent after the window now gives the time until the recovery, not until the end of the window.
 - **Queued runs after a restart.** A run that waits for free capacity now starts within seconds of an app restart. It could wait 5 more minutes for a slot that nobody used.
@@ -122,7 +143,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **GitHub through a Private Agent.** AI SRE no longer loses a GitHub search when a commit date has a timezone offset.
 - **GitHub commit times.** A GitHub search through a Private Agent now covers only the time window under investigation, so older commits no longer appear as evidence. Update the Private Agent to get this fix.
 - **Runs and dashboard speed.** The Runs list and the dashboard's response times stay fast in projects with a long history of runs and monitor checks.
-- **Self-hosted log size.** Each container in the self-hosted Compose files keeps at most 50 MB of logs, so they can no longer fill the disk.
 - **API reference.** The reference now covers project variables and files, k6 and Playwright analytics, dashboard statistics, monitor history, report files, requirement tags and other endpoints that were missing from it.
 - **Reason in down alerts.** Every down alert now says why the monitor is down, such as "Received status code: 500", instead of only "Monitor is down in 1 location". `{{errorMessage}}` in webhook templates is filled for monitors too.
 - **Timeout reason.** A website or HTTP check that runs into its time limit now says "Request timed out after 30 seconds" instead of "canceled".
@@ -198,9 +218,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Synthetic monitor targets.** Changing the test of a synthetic monitor through the API or CLI now also updates its target.
 - **Test titles.** The API refuses a test title that contains only spaces, as the app does.
 - **Evidence briefs without evidence.** A brief for an incident with no evidence no longer shows a confidence score.
-- **Webhooks to private addresses.** On self-hosted installs with `ALLOW_INTERNAL_TARGETS=true` and the `monitor-control` profile, alerts that service sends now reach webhooks on private addresses too.
-- **Self-hosted servers with a firewall.** The installer no longer says Supercheck is ready when a firewall such as `ufw` keeps the worker from starting tests. It prints the rule to add and exits with code `3`. On worker servers and manual installs, check with `sudo bash setup-k3s.sh --check-worker`.
-- **Four workers on one self-hosted server.** The test sandbox now has room for four browser tests at once, the most the scaling guide suggests. The fourth used to wait and could fail. The normal upgrade steps apply this; if you only pull new images, run the new release's `sudo bash setup-k3s.sh` once on each server.
 - **Restoring a backup on another server.** `backup.sh --restore` now restores the files into the storage Supercheck uses when the backup had another project name. It keeps the server's own addresses and ports, so a backup from a multi-server setup no longer fails half-way. It also checks the settings before it changes anything.
 - **Error messages in dark mode.** Form errors, error boxes, delete entries in menus and the red border of an invalid field are now easy to read in dark mode. In light mode the red is a little darker.
 - **Empty lists on phones.** Messages such as "No results" now stay in view when a list is wider than the screen. They used to sit outside the visible part.
@@ -216,7 +233,6 @@ The CLI is versioned separately; see [cli/CHANGELOG.md](cli/CHANGELOG.md). Prere
 - **Pages that could not be loaded.** During a short outage, a run or requirement was shown as not existing. The page now says that it could not be loaded. **Try Again** on the error page loads it again; before, it only showed the same error.
 - **Jobs that stayed on Running.** A job whose run ended while the browser was offline or asleep kept showing **Running** until you reloaded the page. It now updates when the connection is back.
 - **Queued runs in the header.** The number of waiting runs is right again when more than 20 wait.
-- **Several tabs over HTTP.** On a self-hosted install without HTTPS, the third open Supercheck tab stopped loading. Tabs in the background no longer hold live connections and refresh when you return to them.
 - **Editing a status page component.** Saving a component changes only what you edited. It used to write every field back, so it could reset a status that a monitor had set, or undo a change by someone else, while the form was open. Changing a component's monitors also no longer shows it as **Operational** for a moment while an open incident affects it.
 - **Subscribing twice to a status page.** Subscribing by email now gives the same answer for every address, and says how to change an existing subscription. It used to announce an email that never came.
 - **Subscribe errors in the page's language.** When a subscription is refused, the status page says why in its own language. In Arabic, the **Subscribe** dialog runs from right to left.

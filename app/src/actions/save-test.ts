@@ -243,30 +243,31 @@ export async function saveTest(
         }
       }
 
-      // Insert the test into the database
-      await db.insert(tests).values({
-        id: newTestId,
-        title: validatedData.title,
-        description: validatedData.description,
-        script: scriptToSave,
-        priority: validatedData.priority as TestPriority,
-        type: resolvedType as TestType,
-        organizationId: organizationId,
-        projectId: project.id,
-        createdByUserId: userId,
-        createdAt: new Date(),
-        // Don't set updatedAt on creation - it should remain null until first update
-      }).catch(rethrowNameConflict("test", validatedData.title));
+      // The test, its requirement link and the coverage are saved together: a test left behind by a failed link
+      // would block the retry with its name.
+      await db.transaction(async (tx) => {
+        await tx.insert(tests).values({
+          id: newTestId,
+          title: validatedData.title,
+          description: validatedData.description,
+          script: scriptToSave,
+          priority: validatedData.priority as TestPriority,
+          type: resolvedType as TestType,
+          organizationId: organizationId,
+          projectId: project.id,
+          createdByUserId: userId,
+          createdAt: new Date(),
+          // Don't set updatedAt on creation - it should remain null until first update
+        }).catch(rethrowNameConflict("test", validatedData.title));
 
-      // If requirementId is provided, link the test to the requirement
-      if (validatedData.requirementId) {
-        await db.insert(testRequirements).values({
-          testId: newTestId,
-          requirementId: validatedData.requirementId,
-        });
-        // Update the coverage snapshot to reflect the new link
-        await updateCoverageSnapshot(validatedData.requirementId);
-      }
+        if (validatedData.requirementId) {
+          await tx.insert(testRequirements).values({
+            testId: newTestId,
+            requirementId: validatedData.requirementId,
+          });
+          await updateCoverageSnapshot(validatedData.requirementId, tx);
+        }
+      });
 
       // Log the audit event for test creation
       await logAuditEvent({

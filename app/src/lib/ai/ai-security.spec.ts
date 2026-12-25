@@ -9,7 +9,10 @@
  * - URL validation
  */
 
-import { AISecurityService } from "./ai-security";
+jest.mock("@/lib/rbac/middleware", () => ({ requireAuth: jest.fn() }));
+jest.mock("@/lib/session", () => ({ getActiveOrganization: jest.fn() }));
+
+import { AISecurityService, AuthService } from "./ai-security";
 import { AICodeValidator } from "./ai-code-validator";
 import { AIPromptBuilder } from "./ai-prompts";
 
@@ -221,6 +224,18 @@ describe("AISecurityService", () => {
 
       for (const url of bypassAttempts) {
         expect(AISecurityService.validateReportUrl(url)).toBe(false);
+      }
+    });
+
+    it("accepts the configured storage over http in production, and nothing else over http", () => {
+      const env = { ...process.env };
+      Object.assign(process.env, { NODE_ENV: "production", S3_ENDPOINT: "http://rustfs:9000" });
+      try {
+        expect(AISecurityService.validateReportUrl("http://rustfs:9000/bucket/file.md")).toBe(true);
+        expect(AISecurityService.validateReportUrl("http://mybucket.s3.amazonaws.com/file.md")).toBe(false);
+        expect(AISecurityService.validateReportUrl("ftp://rustfs:9000/bucket/file.md")).toBe(false);
+      } finally {
+        process.env = env;
       }
     });
 
@@ -625,5 +640,14 @@ describe("URL Validation Security", () => {
         expect(AISecurityService.validateReportUrl(url)).toBe(false);
       }
     });
+  });
+});
+
+describe("AuthService.validateUserAccess", () => {
+  const { requireAuth } = jest.requireMock("@/lib/rbac/middleware") as { requireAuth: jest.Mock };
+
+  it.each(["Authentication required", "connection refused"])("reports what went wrong: %s", async (message) => {
+    requireAuth.mockRejectedValueOnce(new Error(message));
+    await expect(AuthService.validateUserAccess(null as never, "test")).rejects.toThrow(message);
   });
 });

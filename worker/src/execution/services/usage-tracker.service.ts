@@ -3,6 +3,7 @@ import {
   MIN_RESERVED_RUN_MS,
 } from './execution-admission.service';
 import { ceilUsageCostCents } from '../../common/utils/usage-cost';
+import { isSelfHostedEnvironment } from '../../common/runtime-mode';
 import { v7 as uuidv7 } from 'uuid';
 import {
   Injectable,
@@ -38,12 +39,8 @@ export {
 const POLAR_API_VERSION = '2026-10';
 
 // Check if Polar is enabled (cloud mode)
-function isSelfHosted(): boolean {
-  return process.env.SELF_HOSTED === 'true' || process.env.SELF_HOSTED === '1';
-}
-
 function isPolarEnabled(): boolean {
-  return !isSelfHosted() && !!process.env.POLAR_ACCESS_TOKEN;
+  return !isSelfHostedEnvironment() && !!process.env.POLAR_ACCESS_TOKEN;
 }
 
 /**
@@ -921,7 +918,7 @@ export class UsageTrackerService implements OnModuleInit, OnModuleDestroy {
     organizationId: string,
     options: { checkSpendingLimit?: boolean; monitorId?: string } = {},
   ): Promise<{ blocked: boolean; reason?: string }> {
-    if (isSelfHosted()) return { blocked: false };
+    if (isSelfHostedEnvironment()) return { blocked: false };
     if (!process.env.POLAR_ACCESS_TOKEN) {
       try {
         const org = await this.db.query.organization.findFirst({

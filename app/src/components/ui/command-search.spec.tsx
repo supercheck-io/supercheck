@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { CommandSearch, COMMAND_NAV_SECTIONS, openCommandMenu } from "./command-search";
+import { useLeavePageDialog } from "@/components/shared/leave-page-dialog";
 import { CREATE_ACTIONS, CREATE_GROUPS, createActionsFor } from "@/lib/create-actions";
 import { AREA_TEXT, NAV } from "@/lib/nav-areas";
 
@@ -10,7 +11,8 @@ const mockAdmin = { isAdmin: true, isOrgAdmin: true };
 jest.mock("@/hooks/use-admin-status", () => ({ useAdminStatus: () => mockAdmin }));
 let mockMcpEnabled = true;
 jest.mock("@/hooks/use-app-config", () => ({ useAppConfig: () => ({ isMcpEnabled: mockMcpEnabled }) }));
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
 const mockSetOpenMobile = jest.fn();
 jest.mock("@/components/ui/sidebar", () => ({ useSidebar: () => ({ setOpenMobile: mockSetOpenMobile }) }));
 Element.prototype.scrollIntoView = jest.fn();
@@ -120,5 +122,33 @@ describe("command palette", () => {
     const titles = openPalette({ ...all, canCreateProjects: false, canInviteMembers: false, canCreateCliTokens: false, canConfigureSreConnectors: false }).flatMap((g) => g.items.map((i) => i.title));
     expect(titles).toContain("Services");
     for (const hidden of ["Integrations", "Private agents", "Private Agent", "CLI Token", "Member"]) expect(titles).not.toContain(hidden);
+  });
+});
+
+describe("command palette on a page with unsaved changes", () => {
+  function Page({ dirty }: { dirty: boolean }) {
+    return <>{useLeavePageDialog(dirty, "Your editor")}<CommandSearch /></>;
+  }
+  const chooseMonitors = () => {
+    fireEvent.click(screen.getByRole("button", { name: /open command menu/i }));
+    fireEvent.click(Array.from(document.querySelectorAll("[cmdk-item]")).find((item) => item.textContent === "Monitors")!);
+  };
+
+  it("asks first, and goes there once the person confirms", async () => {
+    mockPush.mockClear();
+    render(<Page dirty />);
+    chooseMonitors();
+    expect(await screen.findByRole("alertdialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Leave page" }));
+    expect(mockPush).toHaveBeenCalledWith("/monitors");
+  });
+
+  it("goes straight there when the changes were saved", () => {
+    mockPush.mockClear();
+    const { rerender } = render(<Page dirty />);
+    rerender(<Page dirty={false} />);
+    chooseMonitors();
+    expect(mockPush).toHaveBeenCalledWith("/monitors");
   });
 });

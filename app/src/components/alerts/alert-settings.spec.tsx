@@ -44,10 +44,13 @@ describe("AlertSettings incidents block", () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ autoResolveIncident: false }));
   });
 
-  it("disables auto-resolve with a hint when recovery alerts are off", () => {
-    render(<AlertSettings value={{ ...base, alertOnRecovery: false }} />);
-    expect(screen.getByLabelText(/Resolve automatically on recovery/)).toBeDisabled();
-    expect(screen.getByText("Turn on recovery alerts to auto-resolve")).toBeInTheDocument();
+  it("lets auto-resolve be turned off while recovery alerts are off, since the incident resolves without them", () => {
+    const onChange = jest.fn();
+    render(<AlertSettings value={{ ...base, alertOnRecovery: false }} onChange={onChange} />);
+    const autoResolve = screen.getByLabelText(/Resolve automatically on recovery/);
+    expect(autoResolve).toBeChecked();
+    fireEvent.click(autoResolve);
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ autoResolveIncident: false }));
   });
 
   it("shows a stored severity", () => {
@@ -93,18 +96,12 @@ describe("AlertSettings incidents block (extended)", () => {
     render(<AlertSettings value={{ ...base, alertOnSuccess: false, alertOnRecovery: false }} context="job" onChange={onChange} />);
     expect(screen.getByLabelText(/Job success/)).not.toBeChecked();
     expect(onChange).not.toHaveBeenCalledWith(expect.objectContaining({ alertOnSuccess: true }));
-    expect(screen.getByLabelText(/Resolve automatically on recovery/)).toBeDisabled();
+    expect(screen.getByLabelText(/Resolve automatically on recovery/)).toBeChecked();
   });
 
   it("job mode defaults success alerts on for a new job", () => {
     render(<AlertSettings value={base} context="job" />);
     expect(screen.getByLabelText(/Job success/)).toBeChecked();
-  });
-
-  it("enables auto-resolve in job mode when success alerts are on", () => {
-    render(<AlertSettings value={{ ...base, alertOnSuccess: true, alertOnRecovery: false }} context="job" />);
-    expect(screen.getByLabelText(/Resolve automatically on recovery/)).toBeEnabled();
-    expect(screen.queryByText("Turn on recovery alerts to auto-resolve")).not.toBeInTheDocument();
   });
 
   it("keeps the other config keys intact when toggling", () => {

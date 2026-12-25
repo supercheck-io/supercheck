@@ -1323,6 +1323,26 @@ describe('PlaywrightExecutionProcessor', () => {
 
         expect(mockDbService.syncJobStatusFromRuns).toHaveBeenCalledWith(jobId);
       });
+
+      it.each([
+        [
+          'once for the spending limit',
+          'Monthly spending limit of $70.00 reached. Current spending: $70.00.',
+          1,
+        ],
+        ['not at all for any other block', 'Subscription required', 0],
+      ])('sends the limit notice %s', async (_name, reason, times) => {
+        mockUsageTrackerService.shouldBlockExecution.mockResolvedValue({
+          blocked: true,
+          reason,
+        });
+
+        await processor.process(createMockJob(mockJobTask));
+
+        expect(mockHardStopNotificationService.notify.mock.calls).toEqual(
+          Array(times).fill([mockJobTask.organizationId, runId, reason]),
+        );
+      });
     });
 
     describe('Job Status Update Logic', () => {
