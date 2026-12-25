@@ -2058,6 +2058,8 @@ export class ContainerExecutorService implements OnModuleInit, OnModuleDestroy {
   /**
    * Whether a failed command in a run's pod was an outage. A script can stop or break every command in its own
    * container, but not the reading of its pod.
+   * shortcut: a node whose kubelet is down still has a readable pod, so that wait counts as run time; check the
+   * node's Ready condition when that happens in practice.
    */
   private async provesOutage(
     error: unknown,

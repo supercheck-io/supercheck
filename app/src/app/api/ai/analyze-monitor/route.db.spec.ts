@@ -87,7 +87,9 @@ it("gives the AI the same 24h and 7d figures as the monitor page: one verdict pe
   const buildPrompt = jest.spyOn(AIPromptBuilder, "buildMonitorAnalyzePrompt");
   const response = await POST(new NextRequest("http://app.test/api/ai/analyze-monitor", { method: "POST", body: JSON.stringify({ monitorId }) }));
   expect(response.status).toBe(200);
-  const { stats24h, stats7d } = buildPrompt.mock.calls[0][0];
+  const { stats24h, stats7d, recentResults } = buildPrompt.mock.calls[0][0];
+  // The last ten results reach into the maintenance check; the AI is told that failure was planned.
+  expect(recentResults.map((r) => r.inMaintenance)).toEqual([...Array(9).fill(false), true]);
 
   const read = async (route: (r: NextRequest, c: { params: Promise<{ id: string }> }) => Promise<Response>, url: string) =>
     (await (await route(new NextRequest(`http://app.test/api/monitors/${monitorId}/${url}`), { params: Promise.resolve({ id: monitorId }) })).json()).data;

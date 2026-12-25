@@ -4178,6 +4178,46 @@ describe('ContainerExecutorService', () => {
       expect(computeBillableMs(evidence, 300_000)).toBe(60_000);
     });
 
+    it('bills again once the pod can be read, while the exit signal still fails', async () => {
+      jest.useFakeTimers();
+      const base = Date.now();
+      const evidence = { startedAtMs: base, finishedAtMs: null };
+      let finished = false;
+      usePodReads(
+        jest.fn(async () => {
+          if (finished && Date.now() < base + 10_000)
+            throw new Error('ECONNREFUSED');
+          return podState({ running: { startedAt: new Date(base) } });
+        }),
+      );
+      service['readExecutionExitCode'] = jest.fn(async () => {
+        finished = true;
+        return 0;
+      });
+      service['signalExecutionExit'] = jest
+        .fn()
+        .mockRejectedValue(new Error('ECONNREFUSED'));
+      const ended = service['waitForExecutionOutcome'](
+        'pod',
+        '/tmp/run',
+        60_000,
+        evidence,
+        jest.fn().mockResolvedValue(undefined),
+      ).then(
+        () => Date.now(),
+        () => Date.now(),
+      );
+      await jest.advanceTimersByTimeAsync(400_000);
+      const endedAt = await ended;
+      expect(endedAt - base).toBeGreaterThan(60_000);
+      const unbilled =
+        endedAt -
+        base -
+        computeBillableMs({ ...evidence, finishedAtMs: endedAt });
+      expect(unbilled).toBeGreaterThanOrEqual(10_000);
+      expect(unbilled).toBeLessThan(20_000);
+    });
+
     it.each(['the report copy', 'the exit signal'])(
       'bills the whole run when a script stalls %s, since its pod can still be read',
       async (stalled) => {
