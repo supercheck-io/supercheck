@@ -935,6 +935,21 @@ it("skips a queued failure for a paused or disabled monitor, but still resolves 
   expect(await incidents()).toHaveLength(1);
 });
 
+it.each([
+  ["firing", 1],
+  ["resolved", 2],
+] as const)("a job grouped into another check's incident, whose own alert is %s, then times out: %i open incident(s)", async (status, expected) => {
+  await alert("monitor_failure", minutes(0));
+  const [incident] = await incidents();
+  await mockDatabase.insert(schema.sreAlertEvents).values({
+    organizationId: orgId, projectId, sourceType: "job", sourceId: jobId, title: "Nightly export: Job failed", dedupKey: `job:${jobId}:job_failed`, fingerprintHash: "nightly", status, firedAt: minutes(1),
+  } as never);
+  const [jobAlert] = await mockDatabase.select().from(schema.sreAlertEvents).where(eq(schema.sreAlertEvents.sourceId, jobId));
+  await mockDatabase.insert(schema.sreIncidentAlerts).values({ incidentId: incident.id, alertEventId: jobAlert.id, role: "related", createdAt: minutes(1) } as never);
+  await alert("job_timeout", minutes(90), { job: true });
+  expect(await incidents()).toHaveLength(expected);
+});
+
 it("sets severity by alert type only, and raises it when a more severe alert joins (INC-8)", async () => {
   await alert("job_failed", minutes(0), { job: true, message: "a critical sev1 export failed" });
   const [opened] = await incidents();

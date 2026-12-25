@@ -1228,8 +1228,15 @@ export async function findOpenIncidentForSource(tx: Executor, source: SourceRef)
     .from(sreIncidentAlerts)
     .innerJoin(sreIncidents, eq(sreIncidentAlerts.incidentId, sreIncidents.id))
     .innerJoin(sreAlertEvents, eq(sreIncidentAlerts.alertEventId, sreAlertEvents.id))
-    .where(and(triggerSourceMatch(source), ne(sreIncidents.status, "resolved")))
-    .orderBy(desc(sreIncidents.createdAt))
+    .where(
+      and(
+        linkedSourceMatch(source),
+        ne(sreIncidents.status, "resolved"),
+        // A check that joined another check's incident counts while its own alert is still firing.
+        or(eq(sreIncidentAlerts.role, "trigger"), and(eq(sreIncidentAlerts.role, "related"), eq(sreAlertEvents.status, "firing"))),
+      ),
+    )
+    .orderBy(desc(sreIncidentAlerts.role), desc(sreIncidents.createdAt)) // "trigger" before "related"
     .limit(1);
   return open ?? null;
 }

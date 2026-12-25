@@ -248,7 +248,7 @@ export function PostmortemCard({
   };
 
   const leavePageDialog = useLeavePageDialog(
-    editing && Object.entries(currentSections()).some(([key, text]) => text !== (key === "follow_ups" ? serializeFollowUps(parseFollowUps(saved?.sections.follow_ups)) : (saved?.sections[key] ?? ""))),
+    editing && Object.entries(currentSections()).some(([key, text]) => text !== (key === "follow_ups" ? serializeFollowUps(parseFollowUps(saved?.sections.follow_ups)) : (saved?.sections[key as keyof typeof saved.sections] ?? ""))),
     "The post-mortem",
   );
 
