@@ -68,7 +68,7 @@ let mockResult: Record<string, unknown>;
 let mockHeaderRight: (() => ReactNode) | undefined;
 
 function serve(can: Permissions, rest: Record<string, unknown>) {
-  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), ...rest };
+  answers = { "/api/mobile/me": { user: { id: "me", name: "Maya", email: "" }, device: { pushEnabled: true, breakThrough: true, quietHours: true, quietStart: 1320, quietEnd: 420, projectLevels: {} }, projects: [{ id: "p1", name: "Storefront", organizationName: "Shop", isDefault: true, can }] }, "/api/mobile/home": home(), "/api/mobile/on-call": { waiting: [], schedules: [] }, ...rest };
 }
 function show(children: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity, refetchInterval: false }, mutations: { gcTime: Infinity } } });
