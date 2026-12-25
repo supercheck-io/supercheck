@@ -399,7 +399,8 @@ describe("collection write paths", () => {
     insertMonitorRecord: jest.Mock;
   };
   const { checkPermissionWithContext } = jest.requireMock("@/lib/rbac/middleware") as { checkPermissionWithContext: jest.Mock };
-  const stored = { projectId: "project-1", organizationId: "org-1", type: "http_request", frequencyMinutes: 5, status: "up", alertConfig: null, target: "https://example.com", config: {} };
+  const UPDATED_AT = new Date("2026-12-01T00:00:00.123Z");
+  const stored = { updatedAt: UPDATED_AT, projectId: "project-1", organizationId: "org-1", type: "http_request", frequencyMinutes: 5, status: "up", alertConfig: null, target: "https://example.com", config: {} };
   const put = (body: object) =>
     PUT(new NextRequest("http://localhost/api/monitors", { method: "PUT", body: JSON.stringify({ id: MONITOR, ...body }) }));
   const postBody = (body: object) =>
@@ -458,13 +459,13 @@ describe("collection write paths", () => {
       .mockReturnValueOnce({ from: () => ({ where: async () => [{ id }] }) });
     const res = await put({ alertConfig: { enabled: false, notificationProviders: [id] } });
     expect(res.status).toBe(200);
-    expect(updateMonitorHandler.mock.calls[0][2]).toEqual({ providerSync: { ids: [id], organizationId: "org-1", projectId: "project-1" } });
+    expect(updateMonitorHandler.mock.calls[0][2]).toEqual({ providerSync: { ids: [id], organizationId: "org-1", projectId: "project-1" }, expectedUpdatedAt: UPDATED_AT.toISOString() });
   });
 
   it("PUT leaves rows alone when alertConfig has no notificationProviders", async () => {
     const res = await put({ alertConfig: { failureThreshold: 3 } });
     expect(res.status).toBe(200);
-    expect(updateMonitorHandler.mock.calls[0][2]).toEqual({});
+    expect(updateMonitorHandler.mock.calls[0][2]).toEqual({ expectedUpdatedAt: UPDATED_AT.toISOString() });
   });
 
   it("PUT audits a saved change, then answers 503, when the schedule cannot be updated", async () => {

@@ -108,6 +108,12 @@ it.each([["PATCH", PATCH], ["PUT", PUT], ["PUT of the collection", putInCollecti
   expect((await row(id)).alertConfig?.notificationProviders).toEqual([provider.id]);
 });
 
+it.each([["PATCH", PATCH], ["PUT", PUT], ["PUT of the collection", putInCollection]])("%s of part of alertConfig is saved when nothing else changed the monitor", async (_name, handler) => {
+  const id = await seed();
+  expect((await call(handler, id, { alertConfig: { failureThreshold: 3 } })).status).toBe(200);
+  expect((await row(id)).alertConfig).toMatchObject({ failureThreshold: 3, incidentEnabled: true });
+});
+
 it("PATCH that merges nothing still applies over another change", async () => {
   const id = await seed();
   mockMeanwhile = colleagueSaves(id, { config: { method: "HEAD", timeoutSeconds: 30 } });

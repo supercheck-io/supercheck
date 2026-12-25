@@ -750,6 +750,7 @@ export async function PUT(req: NextRequest) {
         alertConfig: monitors.alertConfig,
         target: monitors.target,
         config: monitors.config,
+        updatedAt: monitors.updatedAt,
       })
       .from(monitors)
       .where(
