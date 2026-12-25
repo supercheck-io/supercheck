@@ -6,6 +6,7 @@ import { liveJob, liveMonitor, notInPendingOrganization } from "@/lib/deletion/v
 import { renderSetupNudgeEmail } from "@/lib/email-renderer";
 import { EmailService, isEmailConfigured } from "@/lib/email-service";
 import { lifecycleNudgesStartAt } from "@/lib/feature-flags";
+import { notInDeletedProject } from "@/lib/middleware/plan-limit-lock";
 import { signEmailOptOutToken } from "@/lib/subscriber-tokens";
 import { db } from "@/utils/db";
 import { SUPPORT_REPLY_TO } from "./trial-reminder-delivery";
@@ -49,10 +50,10 @@ function eligibility(database: Pick<typeof db, "select">, now: Date, start: Date
     // They were asked when signing up and did not say no, then or since.
     exists(database.select(one).from(setupEmailChoices).where(and(eq(setupEmailChoices.userId, user.id), eq(setupEmailChoices.allowed, true)))),
     // Nothing set up, in this organization or another one they belong to: someone already using Supercheck needs no reminder.
-    notExists(database.select(one).from(monitors).where(and(inArray(monitors.organizationId, theirs), liveMonitor()))),
-    notExists(database.select(one).from(tests).where(inArray(tests.organizationId, theirs))),
-    notExists(database.select(one).from(jobs).where(and(inArray(jobs.organizationId, theirs), liveJob()))),
-    notExists(database.select(one).from(statusPages).where(inArray(statusPages.organizationId, theirs))),
+    notExists(database.select(one).from(monitors).where(and(inArray(monitors.organizationId, theirs), liveMonitor(), notInDeletedProject(monitors.projectId)))),
+    notExists(database.select(one).from(tests).where(and(inArray(tests.organizationId, theirs), notInDeletedProject(tests.projectId)))),
+    notExists(database.select(one).from(jobs).where(and(inArray(jobs.organizationId, theirs), liveJob(), notInDeletedProject(jobs.projectId)))),
+    notExists(database.select(one).from(statusPages).where(and(inArray(statusPages.organizationId, theirs), notInDeletedProject(statusPages.projectId)))),
     // Once per person; only a failed send of this organization's email is tried again.
     notExists(database.select(one).from(lifecycleEmails).where(and(
       eq(lifecycleEmails.userId, user.id),

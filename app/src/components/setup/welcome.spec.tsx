@@ -166,6 +166,27 @@ describe("Welcome", () => {
   describe("setup email choice", () => {
     const box = () => screen.queryByRole("checkbox", { name: "Don't email me setup reminders or tips" });
 
+    it("lets an impersonating admin continue without saving the person's answers", async () => {
+      respond({ error: "impersonated" }, 403);
+      const onDone = jest.fn();
+      const { Wrapper, client } = createWrapper();
+      render(<Welcome mode="creator" projectName="Web App" onDone={onDone} />, { wrapper: Wrapper });
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+      expect(toast.error).toHaveBeenCalledWith("Preferences weren’t saved because you’re impersonating this user.");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData(["user-preferences"])).toBeUndefined();
+    });
+
+    it.each([403, 503])("keeps the question open for other errors (%s)", async (status) => {
+      respond({ error: "Session error" }, status);
+      const onDone = jest.fn();
+      render(<Welcome mode="creator" projectName="Web App" onDone={onDone} />, { wrapper: createWrapper().Wrapper });
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Could not save your choice. Try again."));
+      expect(onDone).not.toHaveBeenCalled();
+    });
+
     it("cannot be changed while the answer is being saved, because the change would be lost", async () => {
       fetchMock.mockReturnValue(new Promise(() => {}));
       render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });

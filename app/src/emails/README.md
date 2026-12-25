@@ -90,19 +90,21 @@ after the trial emails, so `TRIAL_LIFECYCLE_ENABLED=false` stops them too. The t
 |---|---|---|---|
 | Setup reminder (`setupNudge`) | 48 to 96 hours | | `/setup` |
 
-**Who.** Every verified organization owner of a running trial with no monitor, status page, test or job in any
-project, or in any other organization they belong to (deleted monitors and jobs do not count). **Never:** an organization that pays or has paid or is being deleted; a banned or unverified
-user; a platform administrator; anyone who said no to setup emails or was never asked (see **Choice**). There is no separate list of test accounts, but addresses on
+**Who.** Verified owners of an active trial who were asked about setup emails and have not opted out (see **Choice**).
+They must have no monitor, status page, test or job in any organization they belong to. We ignore deleted projects
+and monitors or jobs marked for deletion. At claim time, we exclude organizations with a current or past
+subscription on record or a pending deletion request.
+We skip banned users and platform administrators. There is no separate list of test accounts, but addresses on
 a blocked domain (`SMTP_BLOCKED_RECIPIENT_DOMAINS`) are recorded as skipped. A missed window is not made up.
 
 **Limits.** At most one per person. It is not sent within a day of a trial email to the same person, and the tip is not sent within a day of a setup reminder; welcome, ending, ended and
 browser-minute emails are not held back. Each run sends at most 50.
 
 **Send record** (`lifecycle_emails`). A row is claimed, after re-checking the account, before the email goes out.
-`sent` and `skipped` are final. `failed` (the message certainly did not go out) is tried again, three times at
-most, inside the window. A row left at `claimed` (the process died, or the connection dropped mid-send) is never
-sent again. When the mail server itself fails, the run stops there and the next one carries on, without using up a
-try. Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
+`sent` and `skipped` are final. We retry confirmed failures within the window, up to three attempts in total.
+A mail server failure stops the run. We undo that attempt only if we record that the message did not go out.
+If delivery is uncertain or the process stops before recording the outcome, the row stays `claimed` and we do not retry.
+Each run logs counts by outcome, without addresses (`[SETUP_NUDGES]`).
 
 **Choice** (`setup_email_choices`). UK and EU rules ask for a chance to say no both when someone signs up and in every
 email. So the first setup page of a new Cloud account (`components/setup/welcome.tsx`) has an unticked "Don't email me

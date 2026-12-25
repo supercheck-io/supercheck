@@ -136,6 +136,19 @@ it("sends the nudge only to a trial with nothing set up, once per owner", async 
   expect(counts).toEqual({ sent: 3, skipped: 0, failed: 0, unknown: 0 });
 });
 
+it("reminds an owner whose only monitor, test, job and status page are in a deleted project", async () => {
+  const at = await trial(3 * DAY);
+  const scope = { organizationId: at.orgId, projectId: at.projectId };
+  await monitor(at);
+  await mockDatabase.insert(schema.tests).values({ ...scope, title: randomUUID() });
+  await mockDatabase.insert(schema.jobs).values({ ...scope, name: randomUUID() });
+  await mockDatabase.insert(schema.statusPages).values({ ...scope, name: "S", subdomain: randomUUID().replaceAll("-", ""), status: "draft" });
+  await mockDatabase.update(schema.projects).set({ status: "deleted" }).where(eq(schema.projects.id, at.projectId));
+
+  await run();
+  expect(recipients()).toEqual([at.email]);
+});
+
 it.each([
   ["a paid subscription", { org: { subscriptionId: "sub-1", subscriptionPlan: "plus" as const, subscriptionStatus: "active" as const } }],
   ["a revoked subscription", { org: { subscriptionId: "sub-2" } }],

@@ -53,7 +53,10 @@ export async function PUT(request: NextRequest) {
         return NextResponse.json({ error: "Could not verify your session. Please try again." }, { status: 503 });
       }
       // Only the person can answer this, not an admin who is impersonating them.
-      if (impersonation === "none") await saveSetupEmailChoice(userId, setupEmails);
+      if (impersonation !== "none") {
+        return NextResponse.json({ error: "impersonated" }, { status: 403 });
+      }
+      await saveSetupEmailChoice(userId, setupEmails);
     }
     return NextResponse.json(await setUserPersona(userId, persona));
   } catch (error) {

@@ -70,7 +70,8 @@ export default function PrivacyPage() {
                         <p className="mb-4">
                             During a free trial we may email you a setup reminder or a tip to help you get started. You can
                             say no when you set up your account, or later with the unsubscribe link in each of these
-                            emails. We keep your choice and a record of the reminder for as long as you have an account.
+                            emails. We keep your choice until your account is deleted. We delete the reminder record when
+                            your account or the organization is deleted, whichever comes first.
                             Emails about your account, such as when your trial is ending, still go out.
                         </p>
 

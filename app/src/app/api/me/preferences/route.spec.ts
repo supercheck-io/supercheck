@@ -63,6 +63,7 @@ describe("PUT /api/me/preferences", () => {
   });
   it("uses the effective (impersonated) user", async () => {
     (requireAuth as jest.Mock).mockResolvedValue({ userId: "eff" });
+    (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
     await PUT(req("PUT", { persona: "leader" }));
     expect(setUserPersona).toHaveBeenCalledWith("eff", "leader");
   });
@@ -76,11 +77,13 @@ describe("PUT /api/me/preferences", () => {
     expect((await PUT(req("PUT", { persona: "qa", setupEmails: "yes" }))).status).toBe(400);
     expect(saveSetupEmailChoice).toHaveBeenCalledTimes(2);
   });
-  it("does not let an impersonating admin answer for the person", async () => {
+  it.each([true, false])("rejects impersonated setupEmails=%s without marking the question answered", async (setupEmails) => {
     (getImpersonationState as jest.Mock).mockResolvedValue("impersonated");
-    expect((await PUT(req("PUT", { persona: "qa", setupEmails: true }))).status).toBe(200);
+    const response = await PUT(req("PUT", { persona: "qa", setupEmails }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "impersonated" });
     expect(saveSetupEmailChoice).not.toHaveBeenCalled();
-    expect(setUserPersona).toHaveBeenCalledWith("u1", "qa");
+    expect(setUserPersona).not.toHaveBeenCalled();
   });
   it("keeps the question open when the answer cannot be saved or attributed", async () => {
     (getImpersonationState as jest.Mock).mockResolvedValueOnce("unknown");

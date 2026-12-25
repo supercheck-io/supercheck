@@ -134,7 +134,14 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
       onSuccess: () => {
         onDone();
       },
-      onError: () => toast.error("Could not save your choice. Try again."),
+      onError: (error) => {
+        if ("status" in error && error.status === 403 && error.message === "impersonated") {
+          toast.error("Preferences weren’t saved because you’re impersonating this user.");
+          onDone();
+          return;
+        }
+        toast.error("Could not save your choice. Try again.");
+      },
     });
   };
 

@@ -136,6 +136,23 @@ describe("deliverTrialReminder", () => {
     delete process.env.SECRET_ENCRYPTION_KEY;
   });
 
+  it.each([
+    ["sent", { success: true }],
+    ["possibly delivered", { success: false, notDelivered: false }],
+  ] as const)("counts the tip as handled when the first message was %s and the server then fails", async (_label, first) => {
+    process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
+    try {
+      const recipients = ["a@example.com", "b@example.com", "c@example.com"];
+      const optOutUserIds = Object.fromEntries(recipients.map((to, i) => [to, `01890f3e-1b2c-7d3e-8f4a-5b6c7d8e9f0${i}`]));
+      mockSendOne.mockResolvedValueOnce(first).mockResolvedValueOnce({ success: false, notDelivered: true, serverFailed: true });
+
+      await expect(deliverTrialReminder({ ...delivery, kind: "day3Tip", recipients, optOutUserIds })).resolves.toBe(true);
+      expect(mockSendOne.mock.calls.map(([message]) => message.to)).toEqual(recipients.slice(0, 2));
+    } finally {
+      delete process.env.SECRET_ENCRYPTION_KEY;
+    }
+  });
+
   it("sends each person their own unsubscribe link and header when the tip carries one", async () => {
     process.env.SECRET_ENCRYPTION_KEY = "a".repeat(64);
     mockSendOne.mockResolvedValue({ success: true });
