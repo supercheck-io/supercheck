@@ -117,10 +117,9 @@ to support. Welcome, trial ending, trial ended and browser-minute emails do not 
 
 **Before turning them on**
 
-1. The email provider has confirmed that setup reminders are allowed on the transactional account.
-2. SPF, DKIM and DMARC pass for app email.
-3. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
-4. The app release with the box above and the privacy policy that describes these emails are live. Set the start date
+1. SPF, DKIM and DMARC pass for app email.
+2. `SECRET_ENCRYPTION_KEY` and SMTP are set (without them nothing is sent).
+3. The app release with the box above and the privacy policy that describes these emails are live. Set the start date
    after both.
 
 To stop at any time, unset `LIFECYCLE_NUDGES_START_AT`.
