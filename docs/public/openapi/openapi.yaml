@@ -3609,6 +3609,14 @@ paths:
               - "90"
             default: "30"
           description: Days to cover. Any other value falls back to 30.
+        - name: tz
+          in: query
+          schema:
+            type: string
+            default: UTC
+            example: Europe/Berlin
+          description: IANA time zone for the daily run counts. An unknown zone counts as
+            UTC.
       responses:
         "200":
           description: Playwright analytics
