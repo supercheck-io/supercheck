@@ -15,7 +15,8 @@ export type IncidentUpdateEvent =
   | "commented"
   | "severity_changed"
   | "unacknowledged"
-  | "escalated";
+  | "escalated"
+  | "paged";
 
 export type IncidentUpdateSeverity = "sev1" | "sev2" | "sev3" | "sev4";
 
@@ -58,6 +59,7 @@ export const INCIDENT_EVENT_COLOR: Record<IncidentUpdateEvent, string> = {
   severity_changed: PALETTE.warning,
   unacknowledged: PALETTE.failure,
   escalated: PALETTE.failure,
+  paged: PALETTE.failure,
 };
 
 export function incidentSeverityLabel(severity: string): string {
@@ -97,6 +99,8 @@ export function incidentUpdateHeadline(
       return "Incident still needs acknowledging";
     case "escalated":
       return "Incident escalated: still unacknowledged";
+    case "paged":
+      return "On-call page: please acknowledge";
   }
 }
 
@@ -147,6 +151,7 @@ export const INCIDENT_EVENT_MESSAGE: Record<IncidentUpdateEvent, string> = {
   severity_changed: "The severity of this incident changed.",
   unacknowledged: "Nobody has acknowledged this incident yet. Acknowledge it so the team knows someone is on it.",
   escalated: "Nobody acknowledged this incident in time, so it was escalated to you. Acknowledge it so the team knows someone is on it.",
+  paged: "You are being paged for this incident. Acknowledge it to stop the next page.",
 };
 
 export function incidentUpdateFields(

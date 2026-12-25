@@ -63,7 +63,9 @@ export type IncidentNotifyEvent =
   | "severity_changed"
   | "commander_set"
   | "unacknowledged"
-  | "escalated";
+  | "escalated"
+  /** On-call only (lib/on-call/page-send): never sent through notifyIncidentEvent. */
+  | "paged";
 
 /** Where a `created` message went because the worker's own alert did not reach anyone. */
 export type IncidentFallback = "policy_channels" | "admins" | "none";
@@ -112,6 +114,7 @@ const EVENT_LABEL: Record<IncidentNotifyEvent, string> = {
   commander_set: "has a new commander",
   unacknowledged: "is still unacknowledged",
   escalated: "was escalated (still unacknowledged)",
+  paged: "needs someone now",
 };
 
 /** Emailed to the owner, commander and watchers only: the text can be internal, so channels never get it. */
@@ -172,7 +175,7 @@ async function claimEvent(input: IncidentNotifyInput): Promise<string | null> {
   }
 }
 
-type Message = {
+export type Message = {
   title: string;
   text: string;
   url: string;
@@ -316,7 +319,7 @@ const TEAMS_COLOR: Partial<Record<IncidentNotifyEvent, string>> = {
 };
 
 /** Resolves true when a message went out, false when this provider type deliberately sends nothing. */
-async function sendToProvider(
+export async function sendToProvider(
   provider: { type: string; config: PlainNotificationProviderConfig },
   message: Message,
 ): Promise<boolean> {

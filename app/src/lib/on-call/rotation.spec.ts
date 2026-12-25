@@ -127,7 +127,7 @@ describe("for any schedule", () => {
       const current = onCallAt(old, now)!.userId;
       const edited: Rotation = { ...after, anchorDate: anchorFor(after, old, now), overrides: [] };
       const next = onCallAt(edited, now)!.userId;
-      if (after.memberIds.includes(current)) expect(next).toBe(current);
+      if ((after.memberIds as string[]).includes(current)) expect(next).toBe(current);
       else expect(after.memberIds).toContain(next);
     }), { numRuns: 400 });
   });

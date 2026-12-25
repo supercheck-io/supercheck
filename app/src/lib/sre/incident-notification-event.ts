@@ -10,7 +10,7 @@ const NAMED_CHANNELS = 3;
 const listText = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? null));
 
 /** Who a reminder or escalation reached: channel names when known (else counts), never addresses. */
-function reachedText(data: Record<string, unknown>, refs?: Pick<SreIncidentTimelineRefs, "providers">) {
+function reachedText(data: Record<string, unknown>, refs?: Pick<SreIncidentTimelineRefs, "providers"> & Partial<Pick<SreIncidentTimelineRefs, "users">>) {
   const seen = new Set<string>();
   // A channel listed twice counts once.
   const reached = Array.isArray(data.channels)
@@ -43,7 +43,7 @@ function reachedText(data: Record<string, unknown>, refs?: Pick<SreIncidentTimel
 /** Title and body for an incident timeline `notification` event (reminder, escalation, failed page). */
 export function describeNotificationEvent(
   data: Record<string, unknown>,
-  refs?: Pick<SreIncidentTimelineRefs, "providers">,
+  refs?: Pick<SreIncidentTimelineRefs, "providers"> & Partial<Pick<SreIncidentTimelineRefs, "users">>,
 ): { title: string; body: string | null; warning: boolean } {
   // Given up after repeated failed sends: say so, rather than "sent" or "target removed".
   if (data.failed === true && (data.kind === "reminder" || data.kind === "escalation")) {
@@ -78,6 +78,17 @@ export function describeNotificationEvent(
           : null;
     const key = data.terminal === true ? "Check the integration key." : null;
     return { title: `${vendor} page failed${status}`, body: [key, fallback].filter(Boolean).join(" ") || null, warning: true };
+  }
+  if (data.kind === "on_call") {
+    const who = (typeof data.assigneeUserId === "string" && refs?.users?.[data.assigneeUserId]) || reachedText({ channels: Array.isArray(data.channels) ? data.channels.map((channel: Channel) => ({ ...channel, ok: true })) : [] }, refs);
+    const emailed = typeof data.emailed === "number" ? data.emailed : 0;
+    switch (data.state) {
+      case "paged": return { title: `Paged ${who || "the on-call person"}`, body: `Step ${data.step}`, warning: false };
+      case "nobody": return { title: `Step ${data.step} reached nobody`, body: who ? `${who} cannot be paged for this project.` : "Nobody was on call.", warning: true };
+      case "escalated_now": return { title: "Moved to the next escalation step", body: null, warning: false };
+      case "passed": return { title: `Page passed to ${who || "someone else"}`, body: null, warning: false };
+      case "exhausted": return { title: "Nobody acknowledged the pages", body: emailed ? `Every step was tried. ${plural(emailed, "project admin")} emailed.` : "Every step was tried, and no project admin could be emailed.", warning: true };
+    }
   }
   if (data.kind === "fallback") {
     const reached = reachedText(data, refs);

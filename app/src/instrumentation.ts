@@ -50,6 +50,13 @@ export async function register() {
       console.error('[Instrumentation] Failed to start incident reminders and escalation:', error);
     }
 
+    try {
+      const { startOnCallTimer } = await import('@/lib/on-call/engine');
+      startOnCallTimer();
+    } catch (error) {
+      console.error('[Instrumentation] Failed to start on-call paging:', error);
+    }
+
     // Initialize job schedulers (MOVED from SchedulerInitializer component)
     try {
       console.log('[Instrumentation] Initializing job schedulers...');

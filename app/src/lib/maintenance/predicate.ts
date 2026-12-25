@@ -87,3 +87,22 @@ export async function isIncidentPagingSuppressed(incidentId: string, at: Date, e
   `);
   return firstFlag(result);
 }
+
+/**
+ * On-call's rule: held only while maintenance covers every monitor that is failing (or, when none is failing any more,
+ * every monitor behind the incident). A failing job, or an incident a person declared, is never held.
+ */
+export async function isIncidentFullyInMaintenance(incidentId: string, at: Date, executor: Executor = db): Promise<boolean> {
+  const result = await executor.execute(sql`
+    WITH alerts AS (
+      SELECT e.source_type, e.source_id, e.status = 'firing' AS firing FROM sre_incident_alerts a
+        JOIN sre_alert_events e ON e.id = a.alert_event_id
+        WHERE a.incident_id = ${incidentId}::uuid AND a.role IN ('trigger', 'related')
+    ), counted AS (SELECT * FROM alerts WHERE firing OR NOT EXISTS (SELECT 1 FROM alerts WHERE firing))
+    SELECT (
+      EXISTS (SELECT 1 FROM counted)
+      AND NOT EXISTS (SELECT 1 FROM counted WHERE source_type <> 'monitor' OR source_id IS NULL OR NOT ${monitorInMaintenanceSql(sql`counted.source_id`, at)})
+    ) AS held
+  `);
+  return firstFlag(result);
+}
