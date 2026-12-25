@@ -9,8 +9,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 
 let mockDatabase: ReturnType<typeof drizzle>;
 jest.mock("@/utils/db", () => ({ get db() { return mockDatabase; } }));
-// No Redis: the per-org cap fails open (covered with Redis in incident-renotify.spec.ts).
-jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => { throw new Error("no redis"); }), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
+// The per-org cap is never reached here (covered in incident-renotify.spec.ts).
+jest.mock("@/lib/queue", () => ({ getRedisConnection: jest.fn(async () => ({ get: async () => null, incr: async () => 1, expire: async () => 1 })), queueLogger: { error: jest.fn(), warn: jest.fn() } }));
 const notifyIncidentEvent = jest.fn();
 jest.mock("@/lib/sre/incident-notifier", () => ({ notifyIncidentEvent: (...a: unknown[]) => notifyIncidentEvent(...a) }));
 // Stored configs here are plain JSON; the real envelope decryption is covered in crypto.spec.ts.
@@ -226,6 +226,18 @@ it("skips incidents of organizations pending deletion", async () => {
   await client`UPDATE organization SET deletion_requested_at = now() WHERE id = ${org}`;
   expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(0);
   expect(notifyIncidentEvent).not.toHaveBeenCalled();
+});
+
+it.each([{ first: 15 }, { escalate: 15, user: "00000000-0000-4000-8000-000000000009" }])("sends nothing for a deleted project, and starts again once it is restored: %j", async (values) => {
+  await policy(values);
+  await incident();
+  await client`UPDATE projects SET status = 'deleted' WHERE id = ${project}`;
+  try {
+    expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(0);
+  } finally {
+    await client`UPDATE projects SET status = 'active' WHERE id = ${project}`;
+  }
+  expect(await renotifyUnacknowledgedIncidents(at(60))).toBe(1);
 });
 
 it("A7: a scheduled maintenance holds the send without using a reminder", async () => {

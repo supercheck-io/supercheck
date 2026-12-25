@@ -860,6 +860,15 @@ describe("watchers, policy and fallback", () => {
     expect(report.fallback).not.toBe("admins");
   });
 
+  it("counts an email channel as delivered when only one of its addresses fails, so the others do not get it again", async () => {
+    mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false });
+    mockPolicyProviders.mockResolvedValue([{ id: "p9", type: "email", projectId: "project-1", config: { emails: "ops@example.com,gone@example.com" } }]);
+    sendEmailToMultiple.mockResolvedValue({ sentCount: 1, failedAddresses: ["gone@example.com"], errors: {} });
+    selectQueue.push([{ ...incident, assigneeUserId: null }], [], []);
+    expect(await notifyIncidentEvent({ ...base, event: "created", assigneeUserId: null, actorUserId: null })).toBe(true);
+    expect(JSON.stringify(inserted)).toContain('"ok":true');
+  });
+
   it("does not record an email channel as delivered when every address was skipped", async () => {
     mockPolicy.mockResolvedValue({ channelIds: ["p9"], emailServiceOwnersOnSev12: false, renotifyUnackedMinutes: null, autoInvestigateOnOpen: false });
     mockPolicyProviders.mockResolvedValue([{ id: "p9", type: "email", projectId: "project-1", config: { emails: "ops@example.com" } }]);

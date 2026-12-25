@@ -265,7 +265,12 @@ async function sendEmail(recipients: string[], message: Message, max = MAX_EMAIL
     failures += batch.failed;
     accepted += batch.accepted;
   }
-  if (failures > 0) throw new Error(`email failed for ${failures}/${unique.length} recipient(s)`);
+  if (failures > 0) {
+    const problem = `email failed for ${failures}/${unique.length} recipient(s)`;
+    // A caller that sees an error sends again, also to everyone who already has the email.
+    if (accepted === 0) throw new Error(problem);
+    logger.warn({ incidentId: message.incident.id }, `Incident ${problem}`);
+  }
   return accepted;
 }
 
