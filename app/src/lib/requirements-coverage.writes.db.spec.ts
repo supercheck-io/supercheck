@@ -143,6 +143,20 @@ it("recomputes the requirements of the tests a job edit removed and added", asyn
   expect(await coverage(ofAdded)).toEqual({ status: "covered", linked: 1, passed: 1, failed: 0 });
 });
 
+it.each(["another project", "another organization"])("refuses a job edit that adds a test of %s and keeps the job's tests", async (owner) => {
+  const kept = await seedTest();
+  const job = await seedJob({ [kept]: "passed" });
+  const organizationId = owner === "another project" ? mockContext.organizationId
+    : (await mockDatabase.insert(schema.organization).values({ name: "Other", createdAt: new Date() }).returning())[0].id;
+  const [project] = await mockDatabase.insert(schema.projects).values({ organizationId, name: `Elsewhere ${randomUUID()}` }).returning();
+  const [foreign] = await mockDatabase.insert(schema.tests).values({ organizationId, projectId: project.id, title: "Foreign", type: "browser" }).returning();
+
+  expect(await updateJob({ jobId: job.id, name: "Renamed", description: "", tests: [{ id: kept }, { id: foreign.id }] })).toMatchObject({ success: false });
+
+  expect(await mockDatabase.select({ testId: schema.jobTests.testId }).from(schema.jobTests).where(eq(schema.jobTests.jobId, job.id))).toEqual([{ testId: kept }]);
+  expect(await mockDatabase.select({ name: schema.jobs.name }).from(schema.jobs).where(eq(schema.jobs.id, job.id))).toEqual([{ name: job.name }]);
+});
+
 it("leaves no test behind when linking a new test to its requirement fails, so a retry works", async () => {
   const requirement = await seedRequirement([await seedTest()]);
   const [user] = await mockDatabase.insert(schema.user).values({ name: "U", email: `${randomUUID()}@example.test`, createdAt: new Date(), updatedAt: new Date() }).returning();
