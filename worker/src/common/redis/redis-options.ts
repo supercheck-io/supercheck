@@ -23,11 +23,15 @@ function parseSentinels(
   });
 }
 
+type QueueRedisOptions = RedisOptions & {
+  retryStrategy?: NonNullable<RedisOptions['retryStrategy']>;
+};
+
 /** Builds one failover-safe Redis configuration for BullMQ and direct clients. */
 export function buildRedisOptions(
   config: ConfigService,
-  overrides: Partial<RedisOptions> = {},
-): RedisOptions {
+  overrides: Partial<QueueRedisOptions> = {},
+): QueueRedisOptions {
   const sentinels = parseSentinels(config.get<string>('REDIS_SENTINELS'));
   const tlsEnabled =
     config.get<string>('REDIS_TLS_ENABLED', 'false') === 'true';
