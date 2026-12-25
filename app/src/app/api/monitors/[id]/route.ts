@@ -2,7 +2,7 @@ import { liveMonitor } from "@/lib/deletion/visibility";
 import { deleteMonitorWithContext } from "@/lib/resource-deletion/monitor";
 import { isInvalidUuidError, isUuid } from "@/lib/uuid";
 import { isDeepStrictEqual } from "node:util";
-import { executionConfig, MONITOR_CONFLICT_ERROR, MonitorTargetChangedError, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
+import { executionConfig, MONITOR_CONFLICT_ERROR, MonitorTargetChangedError, refuseIfMonitorExists, secretStateUnchanged, updateMonitorHandler } from "@/lib/monitor-service";
 import { reconcileMonitorSchedule } from "@/lib/monitor-schedule-reconcile";
 import { resumeRefusalResponse, withResumeWithinPlan, ResumeRefusedError } from "@/lib/middleware/plan-enforcement";
 import { cronFallbackMinutes, trialIntervalMinutes } from "@/lib/heartbeat/schedule";
@@ -477,8 +477,8 @@ export async function PUT(
           .returning();
 
         if (!updated) {
-          if (expected.data !== undefined) throw new MonitorTargetChangedError(MONITOR_CONFLICT_ERROR);
-          if (guardTarget) throw new MonitorTargetChangedError();
+          if (expected.data !== undefined) await refuseIfMonitorExists(tx, id, MONITOR_CONFLICT_ERROR);
+          if (guardTarget) await refuseIfMonitorExists(tx, id);
           return null;
         }
 
@@ -868,6 +868,10 @@ export async function PATCH(
           // Secrets involved, or the target moves: write only while the target and secret names are what the checks saw.
           ...(writeDependsOnStoredState(currentMonitor, { type: updatePayload.type, target: updatePayload.target, config: updatePayload.config })
             ? { expectSecretState: { target: currentMonitor.target, config: currentMonitor.config } }
+            : {}),
+          // Both were merged onto the row read above, so a change saved since would be undone.
+          ...(rawData.config !== undefined || rawData.alertConfig !== undefined
+            ? { expectedUpdatedAt: currentMonitor.updatedAt?.toISOString() ?? null }
             : {}),
         },
       );

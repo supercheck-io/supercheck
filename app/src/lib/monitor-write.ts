@@ -327,7 +327,8 @@ export async function mirrorProviderRowsToAlertConfig(tx: Pick<typeof db, "selec
   // Unlinking the last channel of an enabled alert that cannot open incidents would leave an alert that never delivers.
   const invalid = enabledAlertConfigError(normalized.value);
   if (invalid) throw new AlertConfigConflictError(invalid);
-  await tx.update(monitors).set({ alertConfig: normalized.value }).where(eq(monitors.id, monitorId));
+  // updatedAt too, so an edit that read the monitor before this link is refused instead of undoing it.
+  await tx.update(monitors).set({ alertConfig: normalized.value, updatedAt: new Date() }).where(eq(monitors.id, monitorId));
 }
 
 /**

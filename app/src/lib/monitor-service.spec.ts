@@ -2,6 +2,7 @@ jest.mock("@/utils/db", () => ({
   db: {
     query: { monitors: { findFirst: jest.fn() } },
     update: jest.fn(),
+    select: jest.fn(),
     transaction: jest.fn(),
   },
 }));
@@ -151,6 +152,7 @@ describe("updateMonitorHandler write safety", () => {
   it("refuses the write when the target changed since the secret checks read it", async () => {
     const c = { ...chain({}), returning: jest.fn().mockResolvedValue([]) };
     (db.update as jest.Mock).mockReturnValue(c);
+    (db.select as jest.Mock).mockReturnValue({ from: () => ({ where: async () => [{ id: existing.id }] }) });
     await expect(
       updateMonitorHandler(existing.id, { name: "x" }, { expectSecretState: { target: "https://example.com", config: {} } }),
     ).rejects.toBeInstanceOf(MonitorTargetChangedError);
