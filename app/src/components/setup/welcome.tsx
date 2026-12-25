@@ -223,6 +223,7 @@ export function Welcome({ mode, projectName, organizationName, initialPersona = 
             id="no-setup-emails"
             className="mt-0.5 border-muted-foreground"
             checked={noSetupEmails}
+            disabled={save.isPending}
             onCheckedChange={(checked) => setNoSetupEmails(checked === true)}
             aria-describedby="no-setup-emails-help"
           />

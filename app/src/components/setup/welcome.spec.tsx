@@ -166,6 +166,15 @@ describe("Welcome", () => {
   describe("setup email choice", () => {
     const box = () => screen.queryByRole("checkbox", { name: "Don't email me setup reminders or tips" });
 
+    it("cannot be changed while the answer is being saved, because the change would be lost", async () => {
+      fetchMock.mockReturnValue(new Promise(() => {}));
+      render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
+      const box = screen.getByRole("checkbox", { name: /Don't email me/ });
+      expect(box).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(box).toBeDisabled());
+    });
+
     it.each(["Start setup", "Skip"])("starts unticked, and a tick is saved as a no with %s", async (button) => {
       respond({ persona: null, seen: true });
       render(<Welcome mode="creator" projectName="Web App" onDone={jest.fn()} />, { wrapper: createWrapper().Wrapper });
