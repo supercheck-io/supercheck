@@ -23,6 +23,7 @@ import { ORG_SENDS_PER_HOUR, allowOrgIncidentSend, recordOrgIncidentSend, renoti
 const counts = new Map<string, number>();
 beforeEach(() => {
   counts.clear();
+  resetHeldIncidentsForTest();
   incr.mockReset().mockImplementation(async (key: string) => {
     counts.set(key, (counts.get(key) ?? 0) + 1);
     return counts.get(key);
@@ -51,6 +52,16 @@ it("A8: checking the cap does not use it up (only delivered sends count)", async
   for (let i = 0; i < 100; i++) await allowOrgIncidentSend("org-a", now);
   expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
   expect(incr).not.toHaveBeenCalled();
+});
+
+it("A8: keeps the cap when Redis answers reads but refuses writes", async () => {
+  incr.mockRejectedValue(new Error("READONLY"));
+  const now = new Date("2026-11-14T13:15:00Z");
+  for (let i = 0; i < ORG_SENDS_PER_HOUR; i++) {
+    expect(await allowOrgIncidentSend("org-a", now)).toBe(true);
+    await recordOrgIncidentSend("org-a", now);
+  }
+  expect(await allowOrgIncidentSend("org-a", now)).toBe(false);
 });
 
 it("A8: still sends, but keeps the cap, while Redis is unavailable", async () => {

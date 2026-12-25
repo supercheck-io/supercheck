@@ -51,9 +51,10 @@ function recentlyHeld(now: Date) {
   return ids;
 }
 
-/** Test hook: forget remembered holds. */
+/** Test hook: forget remembered holds and uncounted sends. */
 export function resetHeldIncidentsForTest() {
   heldUntil.clear();
+  localSends.clear();
 }
 
 /** Reminders per organization per hour; a flapping monitor restarts the schedule on each reopen. Escalations have no
@@ -68,20 +69,22 @@ const retryDelayMs = (failures: number) => 2 ** failures * 60_000;
 
 const orgCapKey = (organizationId: string, now: Date) => `supercheck:sre:renotify:org:${organizationId}:${Math.floor(now.getTime() / 3_600_000)}`;
 
-/** Counts of this replica while Redis is away, so an outage does not lift the cap. Only the current hour is kept. */
+/** Sends of this replica that Redis could not count, so an outage does not lift the cap. Only the current hour is kept. */
 const localSends = new Map<string, number>();
 
 /** True while the org has sent fewer reminders than the hourly cap. Only delivered sends count, so a channel that
  * keeps failing cannot use up the org's budget. Without Redis each
  * replica counts for itself. */
 export async function allowOrgIncidentSend(organizationId: string, now = new Date()): Promise<boolean> {
+  const key = orgCapKey(organizationId, now);
+  const uncounted = localSends.get(key) ?? 0;
   try {
     const redis = await getRedisConnection();
     // Bounded, so a Redis outage (the client queues commands) cannot stall the tick.
-    return Number((await withRedisDeadline(redis, () => redis.get(orgCapKey(organizationId, now)))) ?? 0) < ORG_SENDS_PER_HOUR;
+    return Number((await withRedisDeadline(redis, () => redis.get(key))) ?? 0) + uncounted < ORG_SENDS_PER_HOUR;
   } catch (error) {
     queueLogger.warn({ err: error }, "Incident reminder rate limit unavailable; counting in this process");
-    return (localSends.get(orgCapKey(organizationId, now)) ?? 0) < ORG_SENDS_PER_HOUR;
+    return uncounted < ORG_SENDS_PER_HOUR;
   }
 }
 
