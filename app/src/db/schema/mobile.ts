@@ -43,7 +43,7 @@ export const mobileDevices = pgTable(
     pushToken: varchar("push_token", { length: 200 }),
     /** SEV1 and SEV2 may break through silent mode where the operating system allows it. */
     breakThrough: boolean("break_through").notNull().default(true),
-    /** iOS granted critical alerts; without the grant such an alert is sent as time-sensitive instead. */
+    /** The phone lets urgent alerts through silent mode and Do Not Disturb. On iOS that is the critical alerts grant; without it they are sent as time-sensitive. */
     criticalAllowed: boolean("critical_allowed").notNull().default(false),
     jobFailures: boolean("job_failures").notNull().default(true),
     /** Keep names out of the notification text, for a phone whose lock screen others can read. */

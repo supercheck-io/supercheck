@@ -43,23 +43,23 @@ export function prepareNotifications(): Promise<void> {
     });
     if (Platform.OS === "android") {
       const { AndroidImportance, AndroidNotificationVisibility } = Notifications;
+      const loud = {
+        importance: AndroidImportance.MAX,
+        // Android applies this only once the person allows it on the channel's own settings screen.
+        bypassDnd: true,
+        enableVibrate: true,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        // Heard at the alarm volume, which silent mode leaves alone.
+        audioAttributes: {
+          usage: Notifications.AndroidAudioUsage.ALARM,
+          contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+          flags: { enforceAudibility: true, requestHardwareAudioVideoSynchronization: false },
+        },
+      };
       await Promise.all([
-        Notifications.setNotificationChannelAsync("urgent", {
-          name: "Urgent: severity 1 and 2",
-          importance: AndroidImportance.MAX,
-          // Android applies this only once the person allows it on the channel's own settings screen.
-          bypassDnd: true,
-          sound: "default",
-          enableVibrate: true,
-          vibrationPattern: [0, 400, 200, 400, 200, 400],
-          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-          // Heard at the alarm volume, which silent mode leaves alone.
-          audioAttributes: {
-            usage: Notifications.AndroidAudioUsage.ALARM,
-            contentType: Notifications.AndroidAudioContentType.SONIFICATION,
-            flags: { enforceAudibility: true, requestHardwareAudioVideoSynchronization: false },
-          },
-        }),
+        // Android keeps a channel's first sound for as long as the app is installed: a new sound needs a new id.
+        Notifications.setNotificationChannelAsync("page", { ...loud, name: "On-call pages", sound: "page_alarm.wav", vibrationPattern: [0, ...Array.from({ length: 20 }, () => [800, 600]).flat()] }),
+        Notifications.setNotificationChannelAsync("urgent", { ...loud, name: "Urgent: severity 1 and 2", sound: "default", vibrationPattern: [0, 400, 200, 400, 200, 400] }),
         Notifications.setNotificationChannelAsync("alerts", { name: "Alerts", importance: AndroidImportance.HIGH, sound: "default", lockscreenVisibility: AndroidNotificationVisibility.PUBLIC }),
         Notifications.setNotificationChannelAsync("quiet", { name: "Quiet hours", importance: AndroidImportance.LOW, sound: null, enableVibrate: false }),
       ]);
@@ -93,7 +93,7 @@ export async function registerDevice(): Promise<void> {
     method: "PATCH",
     body: {
       ...(pushToken === undefined ? {} : { pushToken }),
-      criticalAllowed: permission.ios?.allowsCriticalAlerts === true,
+      criticalAllowed: await urgentAlertsAllowed(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(Application.nativeApplicationVersion ? { appVersion: Application.nativeApplicationVersion.slice(0, 32) } : {}),
     },
@@ -101,18 +101,23 @@ export async function registerDevice(): Promise<void> {
   queryClient.setQueryData<Me>(["me"], (me) => me && { ...me, device });
 }
 
+/** The first loud Android channel that Do Not Disturb still holds back. Each has its own switch in the phone's settings. */
+async function heldBackChannel(): Promise<string | undefined> {
+  for (const id of ["page", "urgent"]) if (!(await Notifications.getNotificationChannelAsync(id))?.bypassDnd) return id;
+}
+
 /** Whether the system lets urgent alerts through its silent mode, which only the person can allow. */
 export async function urgentAlertsAllowed(): Promise<boolean> {
-  if (Platform.OS === "android") return (await Notifications.getNotificationChannelAsync("urgent"))?.bypassDnd === true;
+  if (Platform.OS === "android") return !(await heldBackChannel());
   return Platform.OS === "ios" && (await Notifications.getPermissionsAsync()).ios?.allowsCriticalAlerts === true;
 }
 
-/** Opens the system screen where this app's alerts are allowed; on Android straight at the urgent ones. */
+/** Opens the system screen where this app's alerts are allowed; on Android straight at the loud ones it still holds back. */
 export async function openAlertSettings(permission: AlertPermission): Promise<void> {
   if (Platform.OS === "android" && permission === "granted" && Application.applicationId) {
     await Linking.sendIntent("android.settings.CHANNEL_NOTIFICATION_SETTINGS", [
       { key: "android.provider.extra.APP_PACKAGE", value: Application.applicationId },
-      { key: "android.provider.extra.CHANNEL_ID", value: "urgent" },
+      { key: "android.provider.extra.CHANNEL_ID", value: (await heldBackChannel()) ?? "urgent" },
     ]);
   } else await Linking.openSettings();
 }

@@ -26,6 +26,7 @@ The app is for the person who gets the alert. It reads, and it offers the few ac
 - A phone belongs to one person. Who gets a push is decided at delivery time from current membership and project access, not when the alert was queued.
 - A push is seen on a lock screen and passes through Expo, Apple and Google. Send a short title, text and ids; never secrets, response bodies or customer data.
 - Queueing a push must never fail or delay the incident or alert that caused it. `push-queue.ts` stays free of heavy imports for that reason.
+- Android hides a push whose channel the installed app does not have. Before the server uses a new `channelId`, make sure the versions people have installed create it.
 - Local runs must not reach the real push service. Stub `fetch` or leave no registered phones.
 
 ## App side

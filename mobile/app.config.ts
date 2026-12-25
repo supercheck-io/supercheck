@@ -67,7 +67,7 @@ const config: ExpoConfig = {
         android: { fonts: fonts.map(({ fontFamily, path }) => ({ fontFamily, fontDefinitions: [{ path, weight: 400 }] })) },
       },
     ],
-    ["expo-notifications", { icon: "./assets/notification-icon.png", color: "#e7000b", defaultChannel: "alerts", enableBackgroundRemoteNotifications: false }],
+    ["expo-notifications", { icon: "./assets/notification-icon.png", color: "#e7000b", defaultChannel: "alerts", enableBackgroundRemoteNotifications: false, sounds: ["./assets/page_alarm.wav"] }],
     ["expo-local-authentication", { faceIDPermission: "Supercheck asks for Face ID before you resolve an incident or pause a monitor." }],
     ["expo-secure-store", { configureAndroidBackup: false, faceIDPermission: false }],
   ],

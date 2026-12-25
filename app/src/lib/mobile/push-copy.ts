@@ -63,6 +63,8 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
   const urgent = isUrgent(alert.severity);
   const quiet = !urgent && inQuietHours(device, now);
   const breaksThrough = urgent && device.breakThrough;
+  // The long alarm is for the one person asked to take it. Everyone else hears an urgent alert.
+  const page = breaksThrough && alert.event === "escalated";
   const id = `${alert.kind}-${alert.targetId}`;
   return {
     to: device.pushToken,
@@ -71,9 +73,9 @@ export function buildPushMessage(device: AlertDevice & { pushToken: string }, al
     data: { kind: alert.kind, targetId: alert.targetId, projectId: alert.projectId },
     ttl: urgent ? 3600 : 4 * 3600,
     priority: quiet ? "normal" : "high",
-    ...(quiet ? {} : { sound: "default" as const }),
+    ...(quiet ? {} : { sound: page ? ("page_alarm.wav" as const) : ("default" as const) }),
     interruptionLevel: quiet ? "passive" : breaksThrough ? (device.criticalAllowed ? "critical" : "time-sensitive") : "active",
-    channelId: quiet ? "quiet" : breaksThrough ? "urgent" : "alerts",
+    channelId: quiet ? "quiet" : page ? "page" : breaksThrough ? "urgent" : "alerts",
     ...(alert.kind === "incident" ? { categoryId: "incident" as const } : {}),
     collapseId: id,
     tag: id,

@@ -35,6 +35,20 @@ it("uses a critical alert only when the phone allows it and the person wants it"
   expect(buildPushMessage({ ...device, criticalAllowed: true }, minor, noon).interruptionLevel).toBe("active");
 });
 
+it("rings the alarm only on the phone an urgent incident was escalated to", () => {
+  const page = { ...incident, event: "escalated" };
+  const quiet = { ...device, quietHours: true };
+  expect(buildPushMessage(quiet, page, night)).toMatchObject({ channelId: "page", sound: "page_alarm.wav", interruptionLevel: "time-sensitive", priority: "high" });
+  expect(buildPushMessage({ ...device, criticalAllowed: true }, page, noon)).toMatchObject({ sound: "page_alarm.wav", interruptionLevel: "critical" });
+  for (const event of ["created", "reopened", "unacknowledged", "assigned"]) expect(buildPushMessage(device, { ...incident, event }, noon)).toMatchObject({ channelId: "urgent", sound: "default" });
+});
+
+it("keeps to the person's own settings when an incident is escalated to them", () => {
+  expect(buildPushMessage({ ...device, breakThrough: false }, { ...incident, event: "escalated" }, noon)).toMatchObject({ channelId: "alerts", sound: "default" });
+  expect(buildPushMessage(device, { ...minor, event: "escalated" }, noon)).toMatchObject({ channelId: "alerts", sound: "default" });
+  expect(buildPushMessage({ ...device, quietHours: true }, { ...minor, event: "escalated" }, night)).toMatchObject({ channelId: "quiet" });
+});
+
 it("keeps names off the lock screen when asked", () => {
   const text = JSON.stringify(buildPushMessage({ ...device, hideDetails: true }, incident, noon));
   expect(text).toContain("An incident needs a look");

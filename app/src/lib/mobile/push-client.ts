@@ -15,10 +15,11 @@ export type PushMessage = {
   /** Seconds an undelivered message is kept: an old outage must not ring a phone that was switched off. */
   ttl: number;
   priority: "high" | "normal";
-  sound?: "default";
+  /** The alarm is a file in the app. Android takes the sound from the channel instead. */
+  sound?: "default" | "page_alarm.wav";
   interruptionLevel: "critical" | "time-sensitive" | "active" | "passive";
   /** Android; the app creates these channels. An unknown channel would hide the notification. */
-  channelId: "urgent" | "alerts" | "quiet";
+  channelId: "page" | "urgent" | "alerts" | "quiet";
   categoryId?: "incident";
   /** The same id replaces a notification instead of adding one, so a repeated send never shows twice. */
   collapseId: string;
